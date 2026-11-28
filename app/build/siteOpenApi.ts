@@ -2,7 +2,7 @@
  * Generates the static OpenAPI 3.1 specification (`openapi.json`) and offline Scalar reference page (`scalar.html`)
  * in `site/public/` from the shared Effect `HttpApi` contract. Run automatically before `site/` dev and build.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HttpRouter } from 'effect/http';
@@ -18,8 +18,8 @@ export const SITE_SERVERS = [
   { url: 'http://127.0.0.1:7860', description: 'Default local llama-webui server' },
 ] as const;
 
-function packageVersion(): string {
-  const pkg: unknown = JSON.parse(readFileSync(ROOT_PKG, 'utf8'));
+async function packageVersion(): Promise<string> {
+  const pkg: unknown = JSON.parse(await readFile(ROOT_PKG, 'utf8'));
   const version: unknown = typeof pkg === 'object' && pkg !== null ? Reflect.get(pkg, 'version') : undefined;
   if (typeof version !== 'string' || version.length === 0) {
     throw new Error(`siteOpenApi: missing version in ${ROOT_PKG}`);
@@ -47,13 +47,13 @@ export interface SiteOpenApiSummary {
 
 /** Writes `openapi.json` and offline `scalar.html` into `outDir`. */
 export async function generateSiteOpenApi(outDir: string): Promise<SiteOpenApiSummary> {
-  const version = packageVersion();
+  const version = await packageVersion();
   const options = { version, servers: SITE_SERVERS };
   const api = annotatedApi(options);
   const spec = openApiSpec(options);
 
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, 'openapi.json'), `${JSON.stringify(spec, null, 2)}\n`);
+  await mkdir(outDir, { recursive: true });
+  await writeFile(join(outDir, 'openapi.json'), `${JSON.stringify(spec, null, 2)}\n`);
 
   const { handler, dispose } = HttpRouter.toWebHandler(
     HttpApiScalar.layer(api, {
@@ -72,7 +72,7 @@ export async function generateSiteOpenApi(outDir: string): Promise<SiteOpenApiSu
   try {
     const res = await handler(new Request('http://local/docs'));
     if (res.status !== 200) throw new Error(`siteOpenApi: Scalar render returned HTTP ${res.status}`);
-    writeFileSync(join(outDir, 'scalar.html'), withScalarNotice(await res.text()));
+    await writeFile(join(outDir, 'scalar.html'), withScalarNotice(await res.text()));
   } finally {
     await dispose();
   }
