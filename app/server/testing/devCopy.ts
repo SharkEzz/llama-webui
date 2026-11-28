@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type TempDir, tempDir } from './tempDir.ts';
 
@@ -7,6 +7,20 @@ const SOURCE = resolve(import.meta.dirname, '../..');
 
 /** Vite's caches, left out of the copy's `node_modules`: the copy has its own. */
 const CACHES = new Set(['.vite', '.vite-temp']);
+const EXCLUDED = /^\/(?:node_modules|\.output|\.env[^/]*)(?:\/|$)/;
+
+/** Copies `src` to `dst` via `readdirSync`, avoiding `cpSync`'s filtered `opendirSync` (`DIRHANDLE` leaks before GC). */
+function copyFiltered(src: string, dst: string, rootLength: number): void {
+  mkdirSync(dst, { recursive: true });
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    const from = join(src, entry.name);
+    if (EXCLUDED.test(from.slice(rootLength))) continue;
+    const to = join(dst, entry.name);
+    if (entry.isDirectory()) copyFiltered(from, to, rootLength);
+    else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+    else copyFileSync(from, to);
+  }
+}
 
 export interface DevCopy extends TempDir {
   /** The copy of `app/`, where `vite dev` runs. */
@@ -22,10 +36,7 @@ export interface DevCopy extends TempDir {
 export function devCopy(): DevCopy {
   const work = tempDir('lw-dev-app-', join(SOURCE, '../.cache'));
   const app = join(work.path, 'app');
-  cpSync(SOURCE, app, {
-    recursive: true,
-    filter: (src) => !/^\/(?:node_modules|\.output|\.env[^/]*)(?:\/|$)/.test(src.slice(SOURCE.length)),
-  });
+  copyFiltered(SOURCE, app, SOURCE.length);
   mkdirSync(join(app, 'node_modules'));
   for (const entry of readdirSync(join(SOURCE, 'node_modules')))
     if (!CACHES.has(entry)) symlinkSync(join(SOURCE, 'node_modules', entry), join(app, 'node_modules', entry));
