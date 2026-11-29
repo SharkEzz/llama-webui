@@ -54,6 +54,14 @@ test('parseDeviceList keeps names with parentheses', async () => {
   assert.equal(d.find((x) => x.id === 'BLAS')?.backend, 'BLAS');
 });
 
+test('parseDeviceList reads a long device id in linear time', () => {
+  const id = `${'0'.repeat(50_000)}x7`;
+  const start = performance.now();
+  const [device] = parseDeviceList(`  ${id}: GPU (100 MiB, 50 MiB free)`);
+  assert.equal(device?.backend, `${'0'.repeat(50_000)}x`);
+  assert.ok(performance.now() - start < 100);
+});
+
 test('ERROR_LINE and OOM_LINE pick the lines that say why a tool stopped', async () => {
   const lines = (await bench('oom-stderr.txt')).split('\n');
   assert.equal(

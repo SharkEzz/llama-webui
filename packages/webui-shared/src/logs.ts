@@ -37,7 +37,8 @@ export const P2P_LOG_LINE = '[llama-webui] GGML_CUDA_P2P is set: direct transfer
 export const LEVEL_ORDER: LogLevel[] = ['debug', 'info', 'warn', 'error'];
 
 // llama.cpp format: "<m.ss.mmm.uuu> <L> <tag> <func>: message"
-const PREFIX = /^\d+\.\d+(?:\.\d+)*\s+([IWEDT])\s+(.*)$/;
+// `(\S.*)?`: the body starts after the spaces, so no run of spaces can be split two ways (no quadratic backtracking).
+const PREFIX = /^\d+\.\d+(?:\.\d+)*\s+([IWEDT])\s+(\S.*)?$/;
 const levelOfChar = (char: string): LogLevel =>
   char === 'E' ? 'error' : char === 'W' ? 'warn' : char === 'I' ? 'info' : 'debug';
 

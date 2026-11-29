@@ -2,7 +2,8 @@
  * Renders the Open Graph image (public/og.png, 1200 × 630): wordmark, tagline and a slice of the Dashboard capture.
  * Run after recapturing the dashboard: `pnpm og`.
  */
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch } from 'puppeteer-core';
 
@@ -44,16 +45,22 @@ h1 { position: absolute; left: 64px; top: 124px; width: 1000px; font-size: 62px;
 <div class="window"><img src="file://${shot}"></div>
 </body></html>`;
 
-const file = '/tmp/llama-webui-og.html';
-writeFileSync(file, html);
-const browser = await launch({
-  executablePath: '/usr/bin/chromium',
-  args: ['--allow-file-access-from-files'],
-});
-const page = await browser.newPage();
-await page.setViewport({ width: 1200, height: 630, deviceScaleFactor: 1 });
-await page.goto(`file://${file}`, { waitUntil: 'networkidle0' });
-await page.evaluate(() => document.fonts.ready);
-await page.screenshot({ path: out });
-await browser.close();
+// A folder of its own (mode 0700): no other account of the machine can put a file or a link in its place.
+const folder = mkdtempSync(join(tmpdir(), 'llama-webui-og-'));
+try {
+  const file = join(folder, 'og.html');
+  writeFileSync(file, html);
+  const browser = await launch({
+    executablePath: '/usr/bin/chromium',
+    args: ['--allow-file-access-from-files'],
+  });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1200, height: 630, deviceScaleFactor: 1 });
+  await page.goto(`file://${file}`, { waitUntil: 'networkidle0' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: out });
+  await browser.close();
+} finally {
+  rmSync(folder, { recursive: true, force: true });
+}
 console.log(`og: ${out}`);

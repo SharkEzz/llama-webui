@@ -9,7 +9,10 @@ export interface PageLinks {
   ids: Set<string>;
 }
 
-const decode = (v: string) => v.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#x27;', "'");
+const ENTITIES: Record<string, string> = { '&amp;': '&', '&quot;': '"', '&#x27;': "'" };
+
+/** One pass over the text: `&amp;quot;` gives `&quot;`, not `"`. */
+const decode = (v: string) => v.replaceAll(/&(?:amp|quot|#x27);/g, (entity) => ENTITIES[entity] ?? entity);
 
 export function extractLinks(html: string): PageLinks {
   const urls: string[] = [];

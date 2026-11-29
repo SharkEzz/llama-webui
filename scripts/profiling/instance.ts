@@ -1,7 +1,7 @@
 // The app under measure: the production build (with hidden source maps), the server under the inspector, its API,
 // the profile, and the undo that leaves the instance as it was found.
 import { type ChildProcess, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { connect } from 'node:net';
 import { basename, join } from 'node:path';
 import { Cdp } from './cdp.ts';
@@ -237,8 +237,9 @@ export async function startInstance(run: RunDir, options: Options, target: Targe
   const log = run.file('server.log');
   const args = ['--inspect=127.0.0.1:0', target.launcher, '--host', options.host, '--port', String(options.port)];
   if (options.dataDir !== null) args.push('--data-dir', options.dataDir);
-  const logged = existsSync(log) ? statSync(log).size : 0;
+  // The size of the file opened, read through its descriptor: no other file can take its place in between.
   const fd = openSync(log, 'a');
+  const logged = fstatSync(fd).size;
   const child = spawn(process.execPath, args, { cwd: REPO, detached: true, stdio: ['ignore', fd, fd] });
   closeSync(fd);
   child.unref();

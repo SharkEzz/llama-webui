@@ -109,7 +109,8 @@ export function parseDeviceList(text: string): BenchDevice[] {
         name: m[2]!,
         totalMib: Number(m[3]),
         freeMib: Number(m[4]),
-        backend: m[1]!.replace(/\d+$/, ''),
+        // `(?<!\d)`: the trailing digits are tried from the first of them only (linear, not quadratic).
+        backend: m[1]!.replace(/(?<!\d)\d+$/, ''),
       });
   }
   return out;

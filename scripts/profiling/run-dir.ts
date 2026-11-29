@@ -86,7 +86,14 @@ function toState(value: unknown): State {
 
 const writeJson = (path: string, data: unknown) => writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
 
+/** A run's folder: letters, digits, `_`, `-` and `.`, but neither `.` nor `..`. */
+const RUN_NAME = /^(?!\.\.?$)[\w.-]+$/;
+
+export const isRunName = (name: string): boolean => RUN_NAME.test(name);
+
+/** The folder of the run `name`, always right under PROFILING_ROOT: a name that would leave it throws. */
 export function runDir(name: string): RunDir {
+  if (!isRunName(name)) throw new Error(`not the name of a profiling run: ${JSON.stringify(name)}`);
   const path = join(PROFILING_ROOT, name);
   const file = (...parts: string[]) => join(path, ...parts);
   return {
