@@ -7,6 +7,7 @@ export const SCENARIO_NAMES = [
   'startup',
   'idle',
   'load',
+  'wire',
   'launch',
   'dashboard',
   'soak',
@@ -112,6 +113,12 @@ export interface PageLoad {
   byKind: Record<ResourceKind, { count: number; bytes: number }>;
 }
 
+/** Frames of one message type: how many, their bytes. */
+export interface Frames {
+  count: number;
+  bytes: number;
+}
+
 export type TpsMode = 'no-page' | 'dashboard' | 'static-page';
 
 export interface ScenarioResults {
@@ -119,6 +126,22 @@ export interface ScenarioResults {
   /** clean, profiled */
   idle: { windows: Window[] };
   load: { loads: PageLoad[] };
+  /** What each page loads, no timing: the figures that do not depend on the machine */
+  wire: {
+    pages: {
+      path: string;
+      requests: number;
+      apiRequests: number;
+      jsRequests: number;
+      jsBytes: number;
+      cssBytes: number;
+      /** the frames `/ws` sends a new client, up to and with its first snapshot, by message type */
+      connect: Record<string, Frames>;
+    }[];
+    /** every GET the pages make, fetched once more after a first call: the decoded body */
+    /** an error's body counts too: a route that cannot answer where it runs (`/api/flags` with no llama-server) answers alike on both sides */
+    routes: { url: string; status: number; bytes: number }[];
+  };
   launch: {
     readyMs: number;
     logLines: number;

@@ -4,7 +4,7 @@ import { clientOrigins } from './analyze/origins.ts';
 import { now, sleep, startTime } from './instance.ts';
 import { arr, isRecord, num, str } from './json.ts';
 import { type Context, sourcemaps } from './measure.ts';
-import type { Census, PageLoad, ResourceKind } from './results.ts';
+import type { Census, Frames, PageLoad, ResourceKind } from './results.ts';
 import type { RunDir } from './run-dir.ts';
 
 export const CHROME_FLAGS = [
@@ -256,12 +256,30 @@ export async function loadPage(ctx: Context, path: string, cache: 'cold' | 'warm
   return load;
 }
 
-/** `loadPage`, the page left open, with the API calls of the load and their duration (request to its last byte). */
+/** The message type of a `/ws` frame, `?` when it is not one of the app's messages. */
+function frameType(payload: string): string {
+  try {
+    const message: unknown = JSON.parse(payload);
+    return isRecord(message) && typeof message.type === 'string' ? message.type : '?';
+  } catch {
+    return '?';
+  }
+}
+
+/**
+ * `loadPage`, the page left open, with the API calls of the load and their duration (request to its last byte), and
+ * the `/ws` frames the page received up to and with the first snapshot, by type.
+ */
 export async function loadAndKeep(
   ctx: Context,
   path: string,
   cache: 'cold' | 'warm',
-): Promise<{ load: PageLoad; page: Page; apiCalls: { url: string; ms: number }[] }> {
+): Promise<{
+  load: PageLoad;
+  page: Page;
+  apiCalls: { url: string; ms: number }[];
+  connect: Record<string, Frames>;
+}> {
   await closePages(ctx);
   const page = await newPage(ctx, cache === 'cold');
   const url = `${ctx.instance.baseUrl}${path}`;
@@ -276,6 +294,7 @@ export async function loadAndKeep(
   let t0 = 0;
   // Set by the frame handler: an object, so that the wait below sees it change.
   const ws = { snapshotAt: 0 };
+  const connect: Record<string, Frames> = {};
   session.on('Network.requestWillBeSent', (ev) => {
     if (t0 === 0) t0 = ev.timestamp;
     const kind = ev.request.url.includes('/api/') ? 'api' : (KIND_OF_TYPE[ev.type ?? ''] ?? 'other');
@@ -296,8 +315,13 @@ export async function loadAndKeep(
     }
   });
   session.on('Network.webSocketFrameReceived', (ev) => {
-    if (ws.snapshotAt === 0 && t0 !== 0 && ev.response.payloadData.includes('"type":"snapshot"'))
-      ws.snapshotAt = (ev.timestamp - t0) * 1000;
+    if (ws.snapshotAt !== 0 || t0 === 0) return;
+    const payload = ev.response.payloadData;
+    const type = frameType(payload);
+    const frames = (connect[type] ??= { count: 0, bytes: 0 });
+    frames.count++;
+    frames.bytes += Buffer.byteLength(payload);
+    if (type === 'snapshot') ws.snapshotAt = (ev.timestamp - t0) * 1000;
   });
   const before = new Map((await session.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
   if (cache === 'warm') await page.reload({ waitUntil: 'networkidle2' });
@@ -342,5 +366,5 @@ export async function loadAndKeep(
   const apiCalls = list
     .filter((r) => r.kind === 'api' && r.url.startsWith('/api/') && r.end > 0)
     .map((r) => ({ url: r.url, ms: (r.end - r.start) * 1000 }));
-  return { load, page, apiCalls };
+  return { load, page, apiCalls, connect };
 }

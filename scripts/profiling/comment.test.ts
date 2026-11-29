@@ -1,13 +1,15 @@
 import { expect, test } from 'vitest';
-import { lastLines, parseComment, reply, withoutPaths } from './comment.ts';
+import { CI_MARKER, lastLines, parseComment, reply, withoutPaths } from './comment.ts';
 
 const args = (body: string) => {
   const parsed = parseComment(body);
   return parsed.ok ? parsed.args : parsed.error;
 };
 
-test('a bare /profiling measures everything; scenarios and --profile are taken from the first line', () => {
-  expect(args('/profiling')).toEqual(['all']);
+test('a bare /profiling measures what the diff moves; scenarios and --profile are taken from the first line (#108)', () => {
+  expect(args('/profiling')).toEqual(['--affected']);
+  expect(args('/profiling --profile 6')).toEqual(['--affected', '--profile', '6']);
+  expect(args('/profiling all')).toEqual(['all']);
   expect(args('/profiling chat  dashboard chat')).toEqual(['chat', 'dashboard']);
   expect(args('  /profiling all --profile 6\r\nand a word about why')).toEqual(['all', '--profile', '6']);
   expect(args('/profiling --profile=12 idle')).toEqual(['idle', '--profile', '12']);
@@ -32,7 +34,7 @@ test('a comment that is not the command is refused', () => {
 
 test('every argument a comment yields is a scenario name, --profile or digits', () => {
   for (const body of ['/profiling', '/profiling all', '/profiling load pages --profile 3', '/profiling --profile=9'])
-    for (const arg of args(body)) expect(arg).toMatch(/^([a-z]+|--profile|\d+)$/);
+    for (const arg of args(body)) expect(arg).toMatch(/^([a-z]+|--affected|--profile|\d+)$/);
 });
 
 test('paths of the runner are replaced, the longest first', () => {
@@ -55,6 +57,7 @@ const input = {
   runUrl: 'https://example.invalid/run/1',
   reportUrl: null,
   paths: { '<home>': '/home/me' },
+  ci: false,
 };
 
 test('the answer is the summary when the pass wrote one, with the commit and the run', () => {
@@ -83,4 +86,27 @@ test('the answer of a pass without a comparison is why, from the end of its outp
   expect(failed).not.toContain('/home/me');
   expect(failed.match(/```/g)).toHaveLength(2);
   expect(reply(input)).toContain('## Profiling did not start');
+});
+
+test('a pass that found nothing to measure says so, with the files it read (#108)', () => {
+  const text = reply({
+    ...input,
+    exitCode: 0,
+    log: 'profiling: the diff against master moves no scenario\n  site/x.mdx\n',
+  });
+  expect(text).toContain('## Nothing to measure');
+  expect(text).toContain('`/profiling all`');
+  expect(text).toContain('site/x.mdx');
+});
+
+test('the deterministic job’s comment starts with its marker, and says why it fails when a figure grew (#141)', () => {
+  const grew = reply({ ...input, ci: true, summary: '## Profiling: `a` against `b`\n', exitCode: 3 });
+  expect(grew.startsWith(`${CI_MARKER}\n## Profiling`)).toBe(true);
+  expect(grew).toContain(
+    'A deterministic figure grew past its threshold: the check fails. It is not required to merge',
+  );
+  const nothing = reply({ ...input, ci: true, exitCode: 0, log: 'profiling: the diff against x moves no scenario\n' });
+  expect(nothing).toContain('The pull request changes nothing the `wire` scenario measures.');
+  expect(nothing).not.toContain('/profiling all');
+  expect(reply({ ...input, summary: 'S\n', exitCode: 0 })).not.toContain(CI_MARKER);
 });

@@ -2,8 +2,24 @@
 // prints a number only through its figure.
 import type { PageLoad, Results, ScenarioName, Window } from './results.ts';
 
-/** Units: % of one core, % of the main thread, tokens/s, ms, bytes, a plain number, %. */
-export type FigureKind = 'cpu' | 'share' | 'tps' | 'duration' | 'size' | 'count' | 'gpuBusy';
+/**
+ * Units: % of one core, % of the main thread, tokens/s, ms, bytes, a plain number, %; then the deterministic kinds of
+ * the `wire` scenario: a number of requests or frames, the bytes of a build's assets, the bytes of an API response.
+ */
+export type FigureKind =
+  | 'cpu'
+  | 'share'
+  | 'tps'
+  | 'duration'
+  | 'size'
+  | 'count'
+  | 'gpuBusy'
+  | 'requests'
+  | 'assetBytes'
+  | 'apiBytes';
+
+/** The kinds that do not depend on the machine: `--fail-on-growth` fails when one of them grows past its threshold. */
+export const DETERMINISTIC: ReadonlySet<FigureKind> = new Set(['requests', 'assetBytes', 'apiBytes']);
 
 export interface Figure {
   id: string;
@@ -207,6 +223,38 @@ export function figures(results: Results): Figure[] {
           headline: field === 'fcpMs',
         });
     }
+  }
+  if (s.wire) {
+    const push = add('wire');
+    for (const p of s.wire.pages) {
+      const page: [string, string, number, FigureKind][] = [
+        ['requests', 'requests', p.requests, 'requests'],
+        ['apiRequests', 'API requests', p.apiRequests, 'requests'],
+        ['jsRequests', 'JS files', p.jsRequests, 'requests'],
+        ['jsBytes', 'JS on the wire', p.jsBytes, 'assetBytes'],
+        ['cssBytes', 'CSS on the wire', p.cssBytes, 'assetBytes'],
+      ];
+      for (const [field, label, value, kind] of page)
+        push({ ...plain, id: `wire.${p.path}.${field}`, label: `${p.path}: ${label}`, value, kind, headline: false });
+      for (const [type, f] of Object.entries(p.connect)) {
+        push({
+          ...plain,
+          id: `wire.${p.path}.connect.${type}.count`,
+          label: `${p.path}: /ws ${type} frames at connect`,
+          value: f.count,
+          kind: 'requests',
+        });
+        push({
+          ...plain,
+          id: `wire.${p.path}.connect.${type}.bytes`,
+          label: `${p.path}: /ws ${type} bytes at connect`,
+          value: f.bytes,
+          kind: 'apiBytes',
+        });
+      }
+    }
+    for (const r of s.wire.routes)
+      push({ ...plain, id: `wire.${r.url}.bytes`, label: `${r.url}: body`, value: r.bytes, kind: 'apiBytes' });
   }
   if (s.launch) {
     const push = add('launch');

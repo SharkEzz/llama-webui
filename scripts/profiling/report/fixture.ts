@@ -11,6 +11,8 @@ export interface FixtureOverrides {
   gpuBusy?: number;
   failed?: Results['failed'];
   gpuCompositing?: string | null;
+  /** adds the `wire` scenario, one page and one route, with these figures */
+  wire?: { apiRequests?: number; jsBytes?: number; logsBytes?: number };
 }
 
 const profile = (activeMs: number): ProfileSummary => ({
@@ -89,6 +91,24 @@ export function fixtureResults(overrides: FixtureOverrides = {}): Results {
       ],
     },
   };
+  if (overrides.wire !== undefined) {
+    const w = overrides.wire;
+    const apiRequests = w.apiRequests ?? 4;
+    scenarios.wire = {
+      pages: [
+        {
+          path: '/',
+          requests: 12 + apiRequests,
+          apiRequests,
+          jsRequests: 6,
+          jsBytes: w.jsBytes ?? 300_000,
+          cssBytes: 18_000,
+          connect: { hello: { count: 1, bytes: 80 }, snapshot: { count: 1, bytes: 4_000 } },
+        },
+      ],
+      routes: [{ url: '/api/logs', status: 200, bytes: w.logsBytes ?? 20_000 }],
+    };
+  }
   for (const name of overrides.without ?? []) delete scenarios[name];
   return {
     version: RESULTS_VERSION,

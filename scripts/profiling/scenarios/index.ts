@@ -14,11 +14,13 @@ import { pages } from './pages.ts';
 import { soak } from './soak.ts';
 import { startup } from './startup.ts';
 import { tps } from './tps.ts';
+import { wire } from './wire.ts';
 
 export const SCENARIO_RUNNERS: { [K in ScenarioName]: Scenario<K> } = {
   startup,
   idle,
   load,
+  wire,
   launch,
   dashboard,
   soak,

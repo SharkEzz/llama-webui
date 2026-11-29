@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, release, totalmem } from 'node:os';
 import type { Browser } from 'puppeteer-core';
+import { affectedScenarios, changedFiles } from './affected.ts';
 import { startBrowser } from './browser.ts';
 import { compare } from './compare.ts';
 import { copyDataDir, repoDataDir } from './datadir.ts';
@@ -129,6 +130,8 @@ interface Pass {
   dataDir: string | null;
   info: RunInfo;
   results: Results;
+  /** the deterministic figures that grew against the reference, once the pass is written out */
+  grown: number;
 }
 
 function newPass(options: Options, name: string, target: Target, reference: string | null): Pass {
@@ -140,14 +143,45 @@ function newPass(options: Options, name: string, target: Target, reference: stri
     dataDir: options.dataDir,
     info,
     results: { version: RESULTS_VERSION, run: info, scenarios: {}, failed: [] },
+    grown: 0,
   };
 }
 
 const never = (): Promise<number> => new Promise<number>(() => undefined);
 
-export async function runCommand(options: Options): Promise<number> {
+/**
+ * `--affected`: the candidate scenarios that the diff against the base moves, each said with the file that brought
+ * it. Null when it moves none: the command then measures nothing.
+ */
+function affectedOptions(options: Options, base: string): Options | null {
+  const files = changedFiles(base);
+  const { scenarios, why, unknown } = affectedScenarios(files);
+  for (const file of unknown)
+    say(`profiling: ${file} is in no entry of scripts/profiling/affected.ts: counted as moving every scenario`);
+  const chosen = options.scenarios.filter((name) => scenarios.includes(name));
+  if (chosen.length === 0) {
+    const named =
+      options.scenarios.length === SCENARIO_NAMES.length ? 'no scenario' : `none of ${options.scenarios.join(', ')}`;
+    say(
+      `profiling: the diff against ${options.base ?? base} (${String(files.length)} files) moves ${named}: nothing to measure`,
+    );
+    for (const file of files.slice(0, 20)) say(`  ${file}`);
+    if (files.length > 20) say(`  and ${String(files.length - 20)} more`);
+    return null;
+  }
+  for (const name of chosen) say(`[affected] ${name}: ${why[name] ?? ''}`);
+  return { ...options, scenarios: chosen };
+}
+
+export async function runCommand(asked: Options): Promise<number> {
   // A closed stdout (piped to head) must not stop a run before its undo.
   process.stdout.on('error', () => undefined);
+  const baseCommit = asked.base === null ? null : commitOf(asked.base);
+  if (asked.base !== null && baseCommit === null)
+    throw new UsageError(`--base: ${asked.base} names no commit of this repository`);
+  const narrowed = asked.affected && baseCommit !== null ? affectedOptions(asked, baseCommit) : asked;
+  if (narrowed === null) return 0;
+  const options = narrowed;
   const baseName = options.base === null ? null : baseRunName(options.name);
   for (const name of baseName === null ? [options.name] : [options.name, baseName]) {
     const dir = runDir(name);
@@ -157,9 +191,6 @@ export async function runCommand(options: Options): Promise<number> {
     throw new UsageError(
       `no reference run ${options.compare}: ${runDir(options.compare).file('results.json')} does not exist`,
     );
-  const baseCommit = options.base === null ? null : commitOf(options.base);
-  if (options.base !== null && baseCommit === null)
-    throw new UsageError(`--base: ${options.base} names no commit of this repository`);
   await cleanLeftovers();
   if (await portAnswers(options.host, options.port))
     throw new UsageError(`port ${String(options.port)} is in use: stop the instance that runs there first`);
@@ -211,6 +242,7 @@ export async function runCommand(options: Options): Promise<number> {
     const reference =
       pass.compare !== null && runDir(pass.compare).exists() ? runDir(pass.compare).readResults() : null;
     const comparison = reference === null ? null : compare(results, reference);
+    pass.grown = comparison?.grown.length ?? 0;
     const out = run.file('report.html');
     writeFileSync(out, renderReport(results, comparison));
     if (reference !== null && comparison !== null)
@@ -376,5 +408,10 @@ export async function runCommand(options: Options): Promise<number> {
   const out = await finish(head);
   await undoRest();
   say(out);
-  return passes.some((pass) => pass.results.failed.length > 0) ? 1 : 0;
+  if (passes.some((pass) => pass.results.failed.length > 0)) return 1;
+  if (options.failOnGrowth && head.grown > 0) {
+    say(`profiling: ${String(head.grown)} deterministic figure(s) grew past their threshold (--fail-on-growth)`);
+    return 3;
+  }
+  return 0;
 }

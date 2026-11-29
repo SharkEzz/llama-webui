@@ -2,7 +2,7 @@
 // either side and the comparison's notes. It names versions, scenarios and figures, nothing of the machine; only a
 // failed scenario's message may hold a path.
 import type { Comparison } from './compare.ts';
-import { figures } from './figures.ts';
+import { type Figure, figures } from './figures.ts';
 import { delta, num, value } from './report/format.ts';
 import type { Results } from './results.ts';
 
@@ -29,8 +29,31 @@ export function summary(results: Results, reference: Results, comparison: Compar
     facts.push(`**Chromium composited in software (${results.run.gpuCompositing}): page and GPU figures overstate**`);
   lines.push(`${facts.join(' · ')}.`, '');
 
+  const row = (f: Figure): string | null => {
+    const d = comparison.byId.get(f.id);
+    if (d === undefined) return null;
+    return `| ${f.scenario} | ${cell(f.label)} | ${value(d.reference, f.kind)} | ${value(f.value, f.kind)} | ${delta(d.delta, f.kind)}${relative(d.relative)} |`;
+  };
+  const head = ['| Scenario | Figure | Base | Head | Difference |', '| --- | --- | --- | --- | --- |'];
+  // First: the figures that do not depend on the machine and grew, what `--fail-on-growth` fails on.
+  if (comparison.grown.length > 0) {
+    lines.push(
+      `**${plural(comparison.grown.length, 'deterministic figure grew', 'deterministic figures grew')} past ${comparison.grown.length === 1 ? 'its threshold' : 'their thresholds'}.**`,
+      '',
+      ...head,
+    );
+    for (const f of comparison.grown.slice(0, rows)) {
+      const line = row(f);
+      if (line !== null) lines.push(line);
+    }
+    if (comparison.grown.length > rows) lines.push('', `${num(comparison.grown.length - rows)} more in the report.`);
+    lines.push('', '### Every change', '');
+  }
   const compared = comparison.byId.size;
   const changed = comparison.changed;
+  // The table below leaves out the figures already listed above.
+  const grown = new Set(comparison.grown.map((f) => f.id));
+  const others = changed.filter((f) => !grown.has(f.id));
   if (compared === 0) lines.push('No figure could be compared: the two sides share no scenario that ran.');
   else if (changed.length === 0)
     lines.push(
@@ -38,19 +61,16 @@ export function summary(results: Results, reference: Results, comparison: Compar
     );
   else {
     lines.push(
-      `**${num(changed.length)} of ${plural(compared, 'compared figure', 'compared figures')} outside the noise thresholds**, the largest excess first.`,
-      '',
-      '| Scenario | Figure | Base | Head | Difference |',
-      '| --- | --- | --- | --- | --- |',
+      `**${num(changed.length)} of ${plural(compared, 'compared figure', 'compared figures')} outside the noise thresholds**${others.length === changed.length ? ', the largest excess first.' : others.length === 0 ? ': the ones above.' : `: the ones above, then these, the largest excess first.`}`,
     );
-    for (const f of changed.slice(0, rows)) {
-      const d = comparison.byId.get(f.id);
-      if (d === undefined) continue;
-      lines.push(
-        `| ${f.scenario} | ${cell(f.label)} | ${value(d.reference, f.kind)} | ${value(f.value, f.kind)} | ${delta(d.delta, f.kind)}${relative(d.relative)} |`,
-      );
+    if (others.length > 0) {
+      lines.push('', ...head);
+      for (const f of others.slice(0, rows)) {
+        const line = row(f);
+        if (line !== null) lines.push(line);
+      }
+      if (others.length > rows) lines.push('', `${num(others.length - rows)} more in the report.`);
     }
-    if (changed.length > rows) lines.push('', `${num(changed.length - rows)} more in the report.`);
   }
 
   const failed = [

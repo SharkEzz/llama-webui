@@ -20,12 +20,14 @@ import { pages } from './sections/pages.ts';
 import { soak } from './sections/soak.ts';
 import { startup } from './sections/startup.ts';
 import { tps } from './sections/tps.ts';
+import { wire } from './sections/wire.ts';
 import { CSS, SCRIPT, THEME_SCRIPT } from './style.ts';
 
 const BY_SCENARIO = {
   startup,
   idle,
   load,
+  wire,
   launch,
   dashboard,
   soak,
@@ -44,6 +46,7 @@ const TITLES: Record<string, string> = {
   startup: 'Startup',
   idle: 'Idle',
   load: 'Load',
+  wire: 'Wire',
   launch: 'Launch',
   dashboard: 'Dashboard',
   soak: 'Soak',

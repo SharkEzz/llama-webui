@@ -3,23 +3,32 @@
 //
 //   node scripts/profiling/comment.ts args    PROFILING_COMMENT → the arguments on stdout; exit 2 with the usage
 //   node scripts/profiling/comment.ts reply   the answer in Markdown on stdout, from the PROFILING_* variables
+//   node scripts/profiling/comment.ts ci-reply  the same for the comment of .github/workflows/profiling-ci.yml, which the
+//                                               job edits on each push: it starts with CI_MARKER
 import { existsSync, readFileSync } from 'node:fs';
 import { isScenarioName, SCENARIO_NAMES } from './results.ts';
 import { runDir } from './run-dir.ts';
 
 export const COMMAND = '/profiling';
 
+/** The first line of the deterministic job's comment: the job finds it by this line to edit it. */
+export const CI_MARKER = '<!-- profiling-ci -->';
+
+/** The exit code of `pnpm profiling --fail-on-growth` when a deterministic figure grew. */
+export const GREW_EXIT = 3;
+
 export const COMMENT_USAGE = `Usage: \`${COMMAND} [scenario…|all] [--profile <id>]\`, on the first line of the comment.
 
-- Scenarios: ${SCENARIO_NAMES.map((s) => `\`${s}\``).join(', ')}, or \`all\` (the default).
+- No scenario: the ones the pull request's diff moves (\`pnpm profiling --affected\`).
+- Scenarios: ${SCENARIO_NAMES.map((s) => `\`${s}\``).join(', ')}, or \`all\`.
 - \`--profile <id>\`: the profile the scenarios with a model launch, instead of the default one.`;
 
 export type ParsedComment = { ok: true; args: string[] } | { ok: false; error: string };
 
 /**
- * The arguments a comment asks for: scenario names, `all`, `--profile <integer>`; no scenario means `all`. Only the
- * first line is read. Every word is checked against that list, so the result holds nothing but scenario names,
- * `--profile` and digits.
+ * The arguments a comment asks for: scenario names, `all`, `--profile <integer>`; no scenario means `--affected`. Only
+ * the first line is read. Every word is checked against that list, so the result holds nothing but scenario names,
+ * `--affected`, `--profile` and digits.
  */
 export function parseComment(body: string): ParsedComment {
   const [command, ...words] = (body.split(/\r?\n/)[0] ?? '').trim().split(/\s+/);
@@ -44,7 +53,10 @@ export function parseComment(body: string): ParsedComment {
   }
   return {
     ok: true,
-    args: [...(scenarios.length === 0 ? ['all'] : scenarios), ...(profile === null ? [] : ['--profile', profile])],
+    args: [
+      ...(scenarios.length === 0 ? ['--affected'] : scenarios),
+      ...(profile === null ? [] : ['--profile', profile]),
+    ],
   };
 }
 
@@ -80,6 +92,8 @@ export interface ReplyInput {
   /** where the report can be downloaded, null when none was uploaded */
   reportUrl: string | null;
   paths: Record<string, string | undefined>;
+  /** the comment of the deterministic job (profiling-ci.yml), not the answer to a `/profiling` comment */
+  ci: boolean;
 }
 
 /** The comment posted back: the comparison when there is one, else why there is none. */
@@ -90,14 +104,23 @@ export function reply(input: ReplyInput): string {
   const output = tail === '' ? '' : `\n\n\`\`\`text\n${tail.replaceAll('```', "'''")}\n\`\`\``;
   let body: string;
   if (input.summary !== null) {
-    const failed = input.exitCode !== null && input.exitCode !== 0;
-    body = `${input.summary.trimEnd()}${failed ? `\n\nThe command ended with exit code ${String(input.exitCode)}.` : ''}`;
-  } else if (input.exitCode === null)
-    body = `## Profiling did not start\n\nThe job failed before the measure.${output}`;
+    const end =
+      input.exitCode === GREW_EXIT
+        ? '\n\nA deterministic figure grew past its threshold: the check fails. It is not required to merge: a growth the change needs is explained in the pull request.'
+        : input.exitCode !== null && input.exitCode !== 0
+          ? `\n\nThe command ended with exit code ${String(input.exitCode)}.`
+          : '';
+    body = `${input.summary.trimEnd()}${end}`;
+  } else if (input.exitCode === 0)
+    // `--affected` found nothing to measure: the log lists the files it read.
+    body = input.ci
+      ? `## Profiling: nothing to measure\n\nThe pull request changes nothing the \`wire\` scenario measures.${output}`
+      : `## Nothing to measure\n\nThe pull request moves no scenario. To measure anyway, name them: \`${COMMAND} all\`.${output}`;
+  else if (input.exitCode === null) body = `## Profiling did not start\n\nThe job failed before the measure.${output}`;
   else if (input.exitCode === 2) body = `## Profiling refused to run${output}`;
   else
     body = `## Profiling failed\n\nThe command ended with exit code ${String(input.exitCode)}, without a comparison.${output}`;
-  return `${withoutPaths(body, input.paths)}\n\n${foot}\n`;
+  return `${input.ci ? `${CI_MARKER}\n` : ''}${withoutPaths(body, input.paths)}\n\n${foot}\n`;
 }
 
 function main(argv: string[], env: NodeJS.ProcessEnv): number {
@@ -111,7 +134,7 @@ function main(argv: string[], env: NodeJS.ProcessEnv): number {
     process.stdout.write(`${parsed.args.join(' ')}\n`);
     return 0;
   }
-  if (command === 'reply') {
+  if (command === 'reply' || command === 'ci-reply') {
     const name = env.PROFILING_RUN ?? '';
     const summaryFile = name === '' ? null : runDir(name).file('summary.md');
     const logFile = env.PROFILING_LOG ?? '';
@@ -133,11 +156,12 @@ function main(argv: string[], env: NodeJS.ProcessEnv): number {
           '<data>': env.PROFILING_DATA_DIR,
           '<home>': env.HOME,
         },
+        ci: command === 'ci-reply',
       }),
     );
     return 0;
   }
-  process.stderr.write('usage: node scripts/profiling/comment.ts args|reply\n');
+  process.stderr.write('usage: node scripts/profiling/comment.ts args|reply|ci-reply\n');
   return 2;
 }
 
