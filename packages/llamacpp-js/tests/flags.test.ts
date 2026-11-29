@@ -126,6 +126,13 @@ describe('describeFlag', () => {
       '--swa-full — use full-size SWA cache (default: false) [(more info)](https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)',
     );
   });
+
+  test('a help with a long run of spaces is read in linear time', () => {
+    const flag: Flag = { names: ['--x'], help: `a${' '.repeat(50_000)}b (env: LLAMA_X)`, section: 'common params' };
+    const start = performance.now();
+    assert.equal(describeFlag(flag), `--x — a${' '.repeat(50_000)}b`);
+    assert.ok(performance.now() - start < 100);
+  });
 });
 
 describe('catalogFrom', () => {

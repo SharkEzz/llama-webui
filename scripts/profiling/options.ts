@@ -1,6 +1,7 @@
 // The command line of `pnpm profiling` and `pnpm profiling:report`, and the table of scenarios.
 import { parseArgs } from 'node:util';
 import { isScenarioName, SCENARIO_NAMES, type ScenarioName } from './results.ts';
+import { isRunName } from './run-dir.ts';
 
 export interface Options {
   command: 'run' | 'report' | 'list';
@@ -116,13 +117,11 @@ export const USAGE = `usage: pnpm profiling <scenario…|all> [--name <run>] [--
        pnpm profiling --list
        pnpm profiling:report <run> [--compare <run>]`;
 
-const RUN_NAME = /^[\w.-]+$/;
-
 /** The run a `--base` ref is measured as. */
 export const baseRunName = (name: string): string => `${name}.base`;
 
 function runName(value: string, what: string): string {
-  if (!RUN_NAME.test(value)) throw new UsageError(`${what} must match [A-Za-z0-9._-]+: ${value}`);
+  if (!isRunName(value)) throw new UsageError(`${what} must match [A-Za-z0-9._-]+, other than . and ..: ${value}`);
   return value;
 }
 

@@ -237,7 +237,7 @@ export async function startInstance(run: RunDir, options: Options, target: Targe
   const log = run.file('server.log');
   const args = ['--inspect=127.0.0.1:0', target.launcher, '--host', options.host, '--port', String(options.port)];
   if (options.dataDir !== null) args.push('--data-dir', options.dataDir);
-  const logged = existsSync(log) ? statSync(log).size : 0;
+  const logged = statSync(log, { throwIfNoEntry: false })?.size ?? 0;
   const fd = openSync(log, 'a');
   const child = spawn(process.execPath, args, { cwd: REPO, detached: true, stdio: ['ignore', fd, fd] });
   closeSync(fd);

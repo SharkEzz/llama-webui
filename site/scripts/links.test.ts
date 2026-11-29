@@ -11,6 +11,12 @@ describe('extractLinks', () => {
     expect(urls).toEqual(['/llama-webui/docs/?a=1&b=2', '/a.webp', '/b.webp', '/c.webp']);
     expect([...ids]).toEqual(['setup']);
   });
+
+  test('decodes each entity once: an escaped entity stays an entity', () => {
+    const { urls, ids } = extractLinks('<a href="/a/?q=&amp;quot;x&amp;quot;&amp;#x27;"><h2 id="a&amp;amp;b">');
+    expect(urls).toEqual(['/a/?q=&quot;x&quot;&#x27;']);
+    expect([...ids]).toEqual(['a&amp;b']);
+  });
 });
 
 describe('classify', () => {
