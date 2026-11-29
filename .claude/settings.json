@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm lint)",
+      "Bash(pnpm check)",
+      "Bash(pnpm -s lint)",
+      "Bash(pnpm -s check)",
+      "Bash(pnpm exec oxfmt --check *)",
+      "Bash(pnpm exec tsc --noEmit *)",
+      "Bash(pnpm view *)",
+      "Bash(nvidia-smi --query-gpu=*)",
+      "Bash(nvidia-smi topo *)",
+      "Bash(gh project item-list *)",
+      "Bash(gh project field-list *)",
+      "Bash(gh project list *)",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "mcp__claude-in-chrome__find",
+      "mcp__claude-in-chrome__read_console_messages"
+    ]
+  }
+}
