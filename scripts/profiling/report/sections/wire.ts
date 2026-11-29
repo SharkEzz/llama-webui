@@ -24,13 +24,13 @@ export const wire: Section = (results, cell) => {
         cell(`wire.${p.path}.connect.${type}.bytes`),
       ]),
   );
-  const routes = s.routes.map((r) => [code(r.url), cell(`wire.${r.url}.bytes`)]);
+  const routes = s.routes.map((r) => [code(r.url), String(r.status), cell(`wire.${r.url}.bytes`)]);
   return section(
     'wire',
     'What each page loads',
     'Each page loaded cold, no timing: figures that do not depend on the machine, the ones the CI job compares with the base.',
     `${table(['Page', 'Requests', 'API', 'JS files', 'JS', 'CSS'], rows, [1, 2, 3, 4, 5])}
-${table(['Route', 'Body'], routes, [1])}
+${table(['Route', 'Status', 'Body'], routes, [1, 2])}
 ${details('/ws frames at connect, up to and with the first snapshot', table(['Page', 'Type', 'Frames', 'Bytes'], frames, [2, 3]))}`,
   );
 };

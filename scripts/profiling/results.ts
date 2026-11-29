@@ -139,7 +139,8 @@ export interface ScenarioResults {
       connect: Record<string, Frames>;
     }[];
     /** every GET the pages make, fetched once more after a first call: the decoded body */
-    routes: { url: string; bytes: number }[];
+    /** an error's body counts too: a route that cannot answer where it runs (`/api/flags` with no llama-server) answers alike on both sides */
+    routes: { url: string; status: number; bytes: number }[];
   };
   launch: {
     readyMs: number;

@@ -106,7 +106,7 @@ export function fixtureResults(overrides: FixtureOverrides = {}): Results {
           connect: { hello: { count: 1, bytes: 80 }, snapshot: { count: 1, bytes: 4_000 } },
         },
       ],
-      routes: [{ url: '/api/logs', bytes: w.logsBytes ?? 20_000 }],
+      routes: [{ url: '/api/logs', status: 200, bytes: w.logsBytes ?? 20_000 }],
     };
   }
   for (const name of overrides.without ?? []) delete scenarios[name];

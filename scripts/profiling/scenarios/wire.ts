@@ -34,17 +34,16 @@ export const wire: Scenario<'wire'> = {
     }
     const routes: ScenarioResults['wire']['routes'] = [];
     for (const url of [...urls].filter(replayable).toSorted()) {
+      // An error is kept with its body: with no llama-server (a hosted runner), `/api/flags` answers 503 on both sides.
       const get = async () => {
         const res = await fetch(`${ctx.instance.baseUrl}${url}`, { signal: AbortSignal.timeout(30_000) });
-        const bytes = (await res.arrayBuffer()).byteLength;
-        if (!res.ok) throw new Error(`GET ${url}: ${String(res.status)}`);
-        return bytes;
+        return { status: res.status, bytes: (await res.arrayBuffer()).byteLength };
       };
       // The first call may fill a cache of the server (a GGUF read, the flags of --help): the second is the one kept.
       await get();
-      const bytes = await get();
-      routes.push({ url, bytes });
-      ctx.log(`${url}: ${String(bytes)} B`);
+      const { status, bytes } = await get();
+      routes.push({ url, status, bytes });
+      ctx.log(`${url}: ${String(bytes)} B${status === 200 ? '' : ` (${String(status)})`}`);
     }
     return { pages, routes };
   },
