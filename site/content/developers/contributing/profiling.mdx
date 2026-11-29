@@ -289,6 +289,16 @@ The base and the pull request are measured in the same job, on an empty data dir
 depend on it are read, such as a page that loads the logs it does not show, or a response that grows with every
 release.
 
+<Callout type="warning">
+
+The data directory is empty and the runner has no `llama-server`: most API bodies are near empty (`/api/profiles`,
+`/api/models`), and `/api/flags` answers 503 on both sides. The job sees a request more, a `/ws` frame more, or a
+page's JS or CSS that grows; it does not see a response that grows only with data (many models, profiles, logs, the
+flags of `--help`). A green job is no guarantee there: measure such a change with
+[`/profiling`](#measure-a-pull-request-from-a-comment), on real data.
+
+</Callout>
+
 | Rule             | Detail                                                                                                                                                                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | When it measures | When the diff moves `wire` (`--affected`); otherwise the job passes without a run.                                                                                                                                                 |

@@ -36,3 +36,10 @@ Two `wire` runs of the same build on an empty data directory: 117 figures compar
 differences seen are the `/ws` snapshot (±100 B on ~3.2 KiB) and `/api/monitor/history` (~2 % on 8.7 KiB), both under
 `apiBytes`. Requests and asset bytes were equal. A page that makes one API call more (`/settings`) gave exit 3 with
 both of its request counts in the summary's first table.
+
+## Limit
+
+The job measures an app with no data: an empty data directory, offline, no `llama-server` (`/api/flags` answers 503 on
+both sides). It catches a request more, a `/ws` frame more, a page's JS or CSS that grows; not a response that grows
+only with data (models, profiles, logs, flags). Those stay for `/profiling` on real data. Seeding the job's data
+directory with a fixed set is #173.
