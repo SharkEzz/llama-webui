@@ -90,3 +90,14 @@ test("the collectors section shows a full and a light NVML sample and each call'
     expect(html).toContain(text);
   expect(html).not.toMatch(/NaN|undefined|Infinity/);
 });
+
+test('the wire scenario has its section, alone and compared (#141)', () => {
+  const run = fixtureResults({ wire: { apiRequests: 5 } });
+  const alone = renderReport(run, null);
+  expect(alone).toContain('id="wire"');
+  expect(alone).toContain('/ws frames at connect');
+  expect(alone).not.toMatch(/NaN|undefined|Infinity|\[object/);
+  const compared = renderReport(run, compare(run, fixtureResults({ wire: {} })));
+  expect(compared).toContain('<span class="win">/: </span>API requests');
+  expect(compared).not.toMatch(/NaN|undefined|Infinity|\[object/);
+});

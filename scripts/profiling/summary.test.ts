@@ -45,3 +45,28 @@ test('a summary warns when Chromium composited in software', () => {
   const run = fixtureResults({ gpuCompositing: 'disabled_software' });
   expect(summary(run, run, compare(run, run))).toContain('Chromium composited in software (disabled_software)');
 });
+
+test('a summary lists the deterministic figures that grew first (#141)', () => {
+  const base = fixtureResults({ wire: {} });
+  const head = fixtureResults({ wire: { apiRequests: 5 } });
+  const text = summary(head, base, compare(head, base));
+  expect(text).toContain('**2 deterministic figures grew past their thresholds.**');
+  expect(text).toContain('| wire | /: API requests | 4 | 5 | +1 (+25%) |');
+  expect(text.indexOf('grew past')).toBeLessThan(text.indexOf('### Every change'));
+  expect(summary(base, base, compare(base, base))).not.toContain('grew past');
+});
+
+test('a summary lists a grown figure once, then only the other changes (#141)', () => {
+  const base = fixtureResults({ wire: {} });
+  const head = fixtureResults({ wire: { apiRequests: 5 }, cpu: { dashboard: { clean: { 'chrome-gpu': 40 } } } });
+  const text = summary(head, base, compare(head, base));
+  expect(text.split('\n').filter((line) => line.startsWith('| wire | /: API requests |'))).toHaveLength(1);
+  expect(text).toContain('the ones above, then these');
+  expect(text).toMatch(/### Every change[\s\S]*\| dashboard \|/);
+  const only = summary(
+    fixtureResults({ wire: { apiRequests: 5 } }),
+    base,
+    compare(fixtureResults({ wire: { apiRequests: 5 } }), base),
+  );
+  expect(only).toContain('outside the noise thresholds**: the ones above.');
+});

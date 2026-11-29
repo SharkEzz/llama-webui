@@ -1,5 +1,5 @@
 // Two runs compared figure by figure: the difference, and whether it exceeds the noise of its kind.
-import { type Figure, type FigureKind, figures, windowsOf } from './figures.ts';
+import { DETERMINISTIC, type Figure, type FigureKind, figures, windowsOf } from './figures.ts';
 import { RESULTS_VERSION, type Results, SCENARIO_NAMES, type ScenarioName } from './results.ts';
 
 /**
@@ -24,6 +24,14 @@ export const NOISE: Record<FigureKind, { relative: number; absolute: number } | 
   // up to 4.9 %
   count: { relative: 0.05, absolute: 1 },
   gpuBusy: null,
+  // The `wire` scenario's figures: the same on any machine, so tight. Taken alone, a threshold lets a slow drift through
+  // (ten pull requests each under it); the weekly pass against the last release shows their sum.
+  // requests and /ws frames at connect: any difference is a change
+  requests: { relative: 0, absolute: 0 },
+  // a page's JS or CSS: the same bytes for the same code; a line of code moves a few bytes
+  assetBytes: { relative: 0.005, absolute: 512 },
+  // an API body or a /ws frame: part of it follows the clock (the monitor's history, uptimes)
+  apiBytes: { relative: 0.1, absolute: 1024 },
 };
 
 export interface Difference {
@@ -39,6 +47,8 @@ export interface Comparison {
   byId: Map<string, Difference>;
   /** Sorted by how many times the difference exceeds its threshold, largest first */
   changed: Figure[];
+  /** The deterministic figures of `changed` that grew: what `--fail-on-growth` fails on */
+  grown: Figure[];
   notes: { scenario: ScenarioName; note: string }[];
 }
 
@@ -97,10 +107,7 @@ export function compare(run: Results, reference: Results): Comparison {
         });
     }
   }
-  return {
-    reference: reference.run.name,
-    byId,
-    changed: ranked.toSorted((a, b) => b.excess - a.excess).map((x) => x.figure),
-    notes,
-  };
+  const changed = ranked.toSorted((a, b) => b.excess - a.excess).map((x) => x.figure);
+  const grown = changed.filter((f) => DETERMINISTIC.has(f.kind) && (byId.get(f.id)?.delta ?? 0) > 0);
+  return { reference: reference.run.name, byId, changed, grown, notes };
 }

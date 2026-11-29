@@ -1,6 +1,6 @@
 ---
 title: Profiling
-description: Measure what the app costs (server, NVML sampler, browser, llama-server's throughput) with pnpm profiling, check a fix by running the same scenario before and after it, measure a branch against its base in one run or from a pull request comment, and read a comparison of two runs.
+description: Measure what the app costs (server, NVML sampler, browser, llama-server's throughput) with pnpm profiling, check a fix by running the same scenario before and after it, measure a branch against its base in one run or from a pull request comment, measure only what a diff moves, check the deterministic figures of every pull request in CI, and read a comparison of two runs.
 ---
 
 `pnpm profiling` measures the app as a person uses it: it builds it, starts it on your machine, opens its pages in
@@ -33,6 +33,7 @@ pnpm profiling dashboard aurora --name before      # two scenarios, the run name
 pnpm profiling all --name baseline                 # every scenario: about an hour
 pnpm profiling chat --compare baseline             # a run compared with an earlier one
 pnpm profiling chat --base master                  # master, then the working tree compared with it
+pnpm profiling --affected                          # the scenarios the diff against master moves, compared with it
 pnpm profiling:report before --compare baseline    # rewrite a report from its results.json
 ```
 
@@ -41,6 +42,8 @@ pnpm profiling:report before --compare baseline    # rewrite a report from its r
 | `--name <run>`     | The run's folder under `.cache/profiling/`; the date and time when absent. An existing name is refused.       |
 | `--compare <run>`  | Compare with an earlier run; a run whose results have another format version is refused.                      |
 | `--base <ref>`     | Measure a git ref first, then the working tree compared with it. Not with `--compare` nor `--no-build`.       |
+| `--affected`       | Only the scenarios the diff moves, against `--base` (`master` when absent). Not with `--compare`.             |
+| `--fail-on-growth` | Exit 3 when a deterministic figure grows past its threshold. Needs `--base` or `--compare`.                   |
 | `--profile <id>`   | The profile the model scenarios launch, instead of the default one.                                           |
 | `--data-dir <dir>` | The server's data directory.                                                                                  |
 | `--host`, `--port` | The server's address, `127.0.0.1:7860` by default.                                                            |
@@ -57,6 +60,7 @@ starts the server from the result: `app/.output` ends as after `pnpm build`.
 | `startup`    |       |         | 1       | Spawn to `/api/health` and SIGTERM to exit, five launches; one CPU profile of a launch                            |
 | `idle`       |       |         | 1       | The server and the NVML sampler with no page: CPU per process and thread, event loop                              |
 | `load`       |       | yes     | 1       | The Dashboard's load, cold and warm cache, three each: TTFB, FCP, LCP, script time, requests, bytes               |
+| `wire`       |       | yes     | 1       | Every page loaded cold, no timing: requests, JS and CSS bytes, each GET's body, the `/ws` frames at connect       |
 | `launch`     | yes   | yes     | 1       | The profile's start with the Dashboard open: time to ready, log lines, `/ws` messages, server CPU                 |
 | `dashboard`  | yes   | yes     | 3       | The Dashboard at rest: a clean window, a profiled window (server and page), a trace, a census of the page's work  |
 | `soak`       | yes   | yes     | 6       | The Dashboard open five minutes: JS heap after GC, DOM nodes, listeners, `/ws` traffic, the server's RSS and heap |
@@ -169,6 +173,27 @@ Three things differ from a run without `--base`:
 Stopping the command (Ctrl+C, SIGTERM) removes the worktree and the copies; so does the next `pnpm profiling` after a
 kill.
 
+## Measure what a diff moves
+
+`--affected` reads the files the working tree changes since it left the base (`git diff` from their merge base, plus
+the untracked files) and keeps the scenarios they can move. With scenario names, it keeps those of them the diff moves;
+without, it picks among all of them. The base is `--base`, `master` when absent, and the run is then an ordinary
+`--base` run. Each scenario kept is printed with the first file that brought it.
+
+```bash title="Terminal"
+pnpm profiling --affected                          # against master
+pnpm profiling chat pages --affected --base v0.4.3  # chat and pages, if the diff against v0.4.3 moves them
+```
+
+When the diff moves nothing (tests, docs, the site, `scripts/`), the command prints the files it read and ends with
+exit 0, without a run.
+
+The table of paths is `AFFECTED` in `scripts/profiling/affected.ts`; the longest path that covers a file decides.
+`affected.test.ts` fails when a folder of `app/server/`, `app/src/`, `app/src/features/` or `packages/` has no entry of
+its own: the change that adds a folder places it in the table. A file no entry covers counts as moving every scenario,
+and is printed. Tests, test data, Markdown and the configs of the tools never move anything, wherever they are.
+`scripts/profiling/` moves nothing either: the working tree's copy of the tool measures both sides.
+
 ## Read a comparison
 
 With `--compare`, the report opens on **What changed**: the figures whose difference exceeds the noise of their kind,
@@ -193,6 +218,14 @@ path and nothing of the machine but what a failed scenario's message holds.
 | Size                                | 10 %                       | 1 KiB   |
 | Count                               | 5 %                        | 1       |
 | AMD `gpu_busy_percent`              | indicative, never a change | —       |
+| Requests, `/ws` frames at connect   | any difference             | —       |
+| JS or CSS of a page                 | 0.5 %                      | 512 B   |
+| API body, `/ws` frame               | 10 %                       | 1 KiB   |
+
+The last three kinds come from the `wire` scenario and do not depend on the machine: the same code gives the same
+figures. A body or a frame part of which follows the clock (the monitor's history, the uptimes) keeps a wider threshold.
+With `--fail-on-growth`, one of them that grows past its threshold ends the command with exit 3, and `summary.md`
+lists them first; one that shrinks never does.
 
 Three things to keep in mind:
 
@@ -242,6 +275,27 @@ on the port after the run, is left alone, and what could not be undone is printe
 A run killed before its undo (`kill -9`, a crash) leaves its `state.json`: the next `pnpm profiling` undoes it before
 it starts, and prints what it cleaned. A run whose `pnpm profiling` still runs is left as it is.
 
+## Deterministic checks in CI
+
+`.github/workflows/profiling-ci.yml` runs the `wire` scenario on a hosted runner, with no model and no GPU, on every
+pull request:
+
+```bash title="The job's command"
+node scripts/profiling/cli.ts wire --affected --fail-on-growth --base origin/<base branch> --name ci
+```
+
+The base and the pull request are measured in the same job, on an empty data directory, with
+`LLAMA_WEBUI_TEST_OFFLINE=1`. Its timings would say nothing on a shared virtual machine: only the figures that do not
+depend on it are read, such as a page that loads the logs it does not show, or a response that grows with every
+release.
+
+| Rule             | Detail                                                                                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| When it measures | When the diff moves `wire` (`--affected`); otherwise the job passes without a run.                                                                                                                                                 |
+| When it fails    | A deterministic figure grew past its threshold (exit 3). The check is not required to merge: a growth the change needs is explained in the pull request.                                                                           |
+| Where it answers | The job's summary, and one comment on the pull request, edited on each push (its first line is `<!-- profiling-ci -->`). A pull request from a fork gets no comment: its token cannot write. The report is an artifact of the run. |
+| A slow drift     | Ten pull requests each under a threshold pass one by one. Every Monday, and by hand (`gh workflow run profiling-ci.yml --ref master`), the job measures `master` against the last `v*` tag, in its summary only, never red.        |
+
 ## Measure a pull request from a comment
 
 A comment on a pull request starts a pass on the maintainer's machine and gets the comparison as an answer:
@@ -250,11 +304,12 @@ A comment on a pull request starts a pass on the maintainer's machine and gets t
 /profiling chat dashboard --profile 6
 ```
 
-The first line holds the command: scenario names or `all` (the default when none is named), and `--profile <id>`.
-Anything else is answered with the usage. `.github/workflows/profiling.yml` then runs
-`pnpm profiling <scenarios> --base origin/<base branch>` on the pull request's last commit, and posts the run's
+The first line holds the command: scenario names or `all`, and `--profile <id>`; with no scenario, the ones the pull
+request's diff moves (`--affected`). Anything else is answered with the usage. `.github/workflows/profiling.yml` then
+runs `pnpm profiling <scenarios> --base origin/<base branch>` on the pull request's last commit, and posts the run's
 `summary.md` with the commit it measured, a link to the workflow run and a link to the report. A pass that is refused or fails answers with
-the end of its output, the runner's paths replaced by placeholders.
+the end of its output, the runner's paths replaced by placeholders; one whose diff moves no scenario says so, and
+`/profiling all` measures anyway.
 
 | Rule                 | Detail                                                                                                                                                                                                                                                                                              |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

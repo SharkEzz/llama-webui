@@ -1,0 +1,121 @@
+# The deterministic profiling check (docs: site/content/developers/contributing/profiling.mdx, "Deterministic checks in
+# CI"): the `wire` scenario on a hosted runner, no model, figures that do not depend on the machine (requests and
+# bytes each page loads, the body of each API response, the /ws frames at connect).
+#
+# - On a pull request: the base then the pull request, in the same job, when the diff moves the scenario
+#   (`--affected`). The job fails when a figure grows past its threshold (`--fail-on-growth`, exit 3); the check is not
+#   required to merge. The comparison goes to the job's summary and to one comment of the pull request, edited on each
+#   push (not for a pull request from a fork: its token cannot write).
+# - Every week and by hand (`gh workflow run profiling-ci.yml --ref master`): master against the last release tag, in
+#   the job's summary only, never red. The sum of the small growths each pull request let through under its threshold.
+name: Profiling (deterministic)
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profiling-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  wire:
+    name: Profiling (deterministic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROFILING_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # The Hub's routes answer 502 at once instead of waiting on the network.
+      LLAMA_WEBUI_TEST_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the base's commit, and the tags the build's version and the weekly reference come from
+      - uses: ./.github/actions/setup
+
+      - name: Measure the base, then the head
+        id: measure
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set +e
+          if [ "$EVENT" = pull_request ]; then
+            base="origin/$BASE_REF"
+            args=(--affected --fail-on-growth)
+          else
+            base=$(git describe --tags --abbrev=0 --match 'v*')
+            args=()
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          node scripts/profiling/cli.ts wire "${args[@]}" --base "$base" --name ci \
+            --chrome "$(command -v google-chrome)" --data-dir "$RUNNER_TEMP/data" 2>&1 | tee "$RUNNER_TEMP/profiling.log"
+          echo "exit=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Write the job's summary
+        if: always() && steps.measure.outputs.exit != ''
+        run: |
+          if [ -f .cache/profiling/ci/summary.md ]; then
+            cat .cache/profiling/ci/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            { echo '## Profiling (deterministic)'; echo; echo '```text'; tail -n 20 "$RUNNER_TEMP/profiling.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # One file, not zipped: the download opens in a browser as it is.
+      - name: Upload the report
+        id: report
+        if: always() && steps.measure.outputs.exit != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: .cache/profiling/ci/report.html
+          archive: false
+          if-no-files-found: ignore
+          overwrite: true
+
+      # The job's own comment, found by its first line and edited: one comment per pull request, whatever the pushes.
+      - name: Comment on the pull request
+        if: >-
+          always()
+          && github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && steps.measure.outputs.exit != ''
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          PROFILING_RUN: ci
+          PROFILING_EXIT: ${{ steps.measure.outputs.exit }}
+          PROFILING_LOG: ${{ runner.temp }}/profiling.log
+          PROFILING_SHA: ${{ github.event.pull_request.head.sha }}
+          PROFILING_BASE: ${{ github.base_ref }}
+          PROFILING_DATA_DIR: ${{ runner.temp }}/data
+          PROFILING_REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: |
+          node scripts/profiling/comment.ts ci-reply > "$RUNNER_TEMP/reply.md"
+          id=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- profiling-ci -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GH_REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/reply.md" --silent
+          else
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/reply.md"
+          fi
+
+      - name: Fail when the pass did, or a figure grew
+        if: steps.measure.outputs.exit != '0'
+        env:
+          EXIT: ${{ steps.measure.outputs.exit }}
+        run: |
+          if [ "$EXIT" = 3 ]; then echo '::error::A deterministic figure grew past its threshold: see the summary.'; fi
+          exit 1

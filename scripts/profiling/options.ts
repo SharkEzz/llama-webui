@@ -11,6 +11,13 @@ export interface Options {
   compare: string | null;
   /** A git ref measured first, in a worktree, as the run `<name>.base` this one is compared with */
   base: string | null;
+  /**
+   * The scenarios are those the diff against the base moves (of the ones named, when some are): `scenarios` holds the
+   * candidates, run.ts narrows them
+   */
+  affected: boolean;
+  /** Exit 3 when a deterministic figure grew past its threshold against the reference */
+  failOnGrowth: boolean;
   profile: number | null;
   dataDir: string | null;
   host: string;
@@ -49,6 +56,12 @@ export const SCENARIOS: Record<ScenarioName, ScenarioInfo> = {
     needsBrowser: true,
     minutes: 1,
     summary: 'Dashboard load, cold and warm cache, three each: TTFB, FCP, LCP, script time, requests, bytes',
+  },
+  wire: {
+    needsModel: false,
+    needsBrowser: true,
+    minutes: 1,
+    summary: 'what each page loads, no timing: requests, JS and CSS bytes, API response bytes, /ws frames at connect',
   },
   launch: {
     needsModel: true,
@@ -114,8 +127,13 @@ export const SCENARIOS: Record<ScenarioName, ScenarioInfo> = {
 
 export const USAGE = `usage: pnpm profiling <scenario…|all> [--name <run>] [--compare <run> | --base <ref>] [--profile <id>]
                        [--data-dir <dir>] [--host <host>] [--port <port>] [--chrome <path>] [--no-build]
+                       [--fail-on-growth]
+       pnpm profiling [scenario…] --affected [--base <ref>] [options above]
        pnpm profiling --list
        pnpm profiling:report <run> [--compare <run>]`;
+
+/** The base `--affected` compares with when no `--base` is given. */
+export const AFFECTED_BASE = 'master';
 
 /** The run a `--base` ref is measured as. */
 export const baseRunName = (name: string): string => `${name}.base`;
@@ -149,6 +167,8 @@ export function parseOptions(argv: string[], now: Date): Options {
         name: { type: 'string' },
         compare: { type: 'string' },
         base: { type: 'string' },
+        affected: { type: 'boolean' },
+        'fail-on-growth': { type: 'boolean' },
         profile: { type: 'string' },
         'data-dir': { type: 'string' },
         host: { type: 'string' },
@@ -166,7 +186,9 @@ export function parseOptions(argv: string[], now: Date): Options {
     scenarios: [],
     name: values.name === undefined ? stamp(now) : runName(values.name, '--name'),
     compare: values.compare === undefined ? null : runName(values.compare, '--compare'),
-    base: values.base ?? null,
+    base: values.base ?? (values.affected === true ? AFFECTED_BASE : null),
+    affected: values.affected === true,
+    failOnGrowth: values['fail-on-growth'] === true,
     profile: values.profile === undefined ? null : integer(values.profile, '--profile'),
     dataDir: values['data-dir'] ?? null,
     host: values.host ?? '127.0.0.1',
@@ -181,6 +203,10 @@ export function parseOptions(argv: string[], now: Date): Options {
     if (rest.length > 0) throw new UsageError(`report takes one run, got: ${positionals.slice(1).join(' ')}`);
     return { ...options, command: 'report', name: runName(run, 'the run') };
   }
+  if (options.affected && options.compare !== null)
+    throw new UsageError('--affected measures the base then the working tree: it does not take --compare');
+  if (options.affected && !options.build)
+    throw new UsageError('--affected measures the base, which has no build to reuse: drop --no-build');
   if (options.base !== null) {
     if (options.base === '' || options.base.startsWith('-'))
       throw new UsageError(`--base takes a git ref (a branch, a tag, a commit): ${options.base}`);
@@ -190,6 +216,9 @@ export function parseOptions(argv: string[], now: Date): Options {
       );
     if (!options.build) throw new UsageError('--base and --no-build: the base has no build to reuse');
   }
+  if (options.failOnGrowth && options.base === null && options.compare === null)
+    throw new UsageError('--fail-on-growth needs a reference: --base <ref> or --compare <run>');
+  if (options.affected && positionals.length === 0) return { ...options, scenarios: [...SCENARIO_NAMES] };
   if (positionals.length === 0) throw new UsageError(`name at least one scenario: ${SCENARIO_NAMES.join(', ')}, all`);
   const asked = new Set<ScenarioName>();
   for (const word of positionals) {

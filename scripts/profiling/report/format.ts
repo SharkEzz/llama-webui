@@ -42,8 +42,11 @@ export function value(x: number, kind: FigureKind): string {
     case 'duration':
       return ms(x);
     case 'size':
+    case 'assetBytes':
+    case 'apiBytes':
       return bytes(x);
     case 'count':
+    case 'requests':
       return num(x, countDigits(x));
   }
 }
@@ -64,8 +67,11 @@ export function delta(d: number, kind: FigureKind): string {
     case 'duration':
       return `${sign(d)}${ms(abs)}`;
     case 'size':
+    case 'assetBytes':
+    case 'apiBytes':
       return `${sign(d)}${bytes(abs)}`;
     case 'count':
+    case 'requests':
       return `${sign(d)}${num(abs, countDigits(abs))}`;
   }
 }

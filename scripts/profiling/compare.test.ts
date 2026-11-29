@@ -49,3 +49,23 @@ test('a small process saving a point of CPU is a change in a clean window, not i
     compare(sampler('profiled', 2), sampler('profiled', 3.2)).byId.get('dashboard.profiled.cpu.nvml-worker')?.changed,
   ).toBe(false);
 });
+
+test('one request more is a change; a build or a body that grows within its threshold is not (#141)', () => {
+  const base = fixtureResults({ wire: {} });
+  const c = compare(fixtureResults({ wire: { apiRequests: 5, jsBytes: 300_400, logsBytes: 21_000 } }), base);
+  expect(c.byId.get('wire./.apiRequests')).toMatchObject({ delta: 1, changed: true });
+  expect(c.byId.get('wire./.requests')).toMatchObject({ delta: 1, changed: true });
+  expect(c.byId.get('wire./.jsBytes')?.changed).toBe(false); // 400 B: under 512 B
+  expect(c.byId.get('wire./api/logs.bytes')?.changed).toBe(false); // 5 %: under 10 %
+  expect(compare(fixtureResults({ wire: { jsBytes: 302_000 } }), base).byId.get('wire./.jsBytes')?.changed).toBe(true);
+});
+
+test('only a deterministic figure that grew counts as grown, never one that shrank or a timing (#141)', () => {
+  const base = fixtureResults({ wire: {} });
+  const grew = compare(fixtureResults({ wire: { apiRequests: 6 } }), base);
+  expect(grew.grown.map((f) => f.id).toSorted()).toEqual(['wire./.apiRequests', 'wire./.requests']);
+  expect(compare(fixtureResults({ wire: { apiRequests: 2, jsBytes: 100_000 } }), base).grown).toEqual([]);
+  const slower = compare(fixtureResults({ wire: {}, cpu: { dashboard: { clean: { 'chrome-gpu': 40 } } } }), base);
+  expect(slower.changed.length).toBeGreaterThan(0);
+  expect(slower.grown).toEqual([]);
+});

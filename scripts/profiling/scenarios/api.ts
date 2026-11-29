@@ -10,7 +10,7 @@ import { PAGE_PATHS } from './pages.ts';
 const REPEATS = 20;
 
 /** Streams never end and Hub calls leave the machine: neither is replayed. */
-const replayable = (url: string) => !url.includes('/stream') && !url.startsWith('/api/hf');
+export const replayable = (url: string): boolean => !url.includes('/stream') && !url.startsWith('/api/hf');
 
 export const api: Scenario<'api'> = {
   name: 'api',

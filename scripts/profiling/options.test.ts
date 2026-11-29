@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { baseRunName, parseOptions, UsageError } from './options.ts';
+import { SCENARIO_NAMES } from './results.ts';
 import { PROFILING_ROOT, runDir } from './run-dir.ts';
 
 const NOW = new Date(2026, 10, 23, 9, 5);
@@ -35,4 +36,29 @@ test('a run name stays a folder of .cache/profiling: no separator, neither . nor
   expect(parse('chat', '--name', '.hidden').name).toBe('.hidden');
   expect(() => runDir('..')).toThrow('not the name of a profiling run');
   expect(runDir('pr-12.base').path).toBe(`${PROFILING_ROOT}/pr-12.base`);
+});
+
+test('--affected alone takes every scenario as a candidate and master as the base (#108)', () => {
+  const options = parse('--affected');
+  expect(options).toMatchObject({ affected: true, base: 'master', compare: null });
+  expect(options.scenarios).toEqual([...SCENARIO_NAMES]);
+  expect(parse('wire', 'chat', '--affected', '--base', 'origin/main')).toMatchObject({
+    affected: true,
+    base: 'origin/main',
+    scenarios: ['wire', 'chat'],
+  });
+  expect(parse('chat').affected).toBe(false);
+});
+
+test('--affected is refused with --compare and with --no-build (#108)', () => {
+  expect(() => parse('--affected', '--compare', 'before')).toThrow('does not take --compare');
+  expect(() => parse('--affected', '--no-build')).toThrow('drop --no-build');
+});
+
+test('--fail-on-growth needs a reference to grow from (#141)', () => {
+  expect(parse('wire', '--base', 'master', '--fail-on-growth').failOnGrowth).toBe(true);
+  expect(parse('wire', '--compare', 'before', '--fail-on-growth').failOnGrowth).toBe(true);
+  expect(parse('wire', '--affected', '--fail-on-growth').failOnGrowth).toBe(true);
+  expect(() => parse('wire', '--fail-on-growth')).toThrow('--fail-on-growth needs a reference');
+  expect(parse('wire', '--base', 'master').failOnGrowth).toBe(false);
 });
