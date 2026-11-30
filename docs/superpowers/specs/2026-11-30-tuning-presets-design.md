@@ -43,7 +43,10 @@ Each lot gets its detailed plan in `docs/superpowers/plans/` before its work sta
   repository's GitHub Pages and publishes through a prefilled github.com "new file" URL: no OAuth, no token in the app.
 - **What a community preset may emit**: the structured tuning parameters, a closed list of llama-server flags, and
   environment variables allowed **name by name**. Every `LLAMA_ARG_*` variable is refused: almost every llama-server
-  flag has one, which would bypass the flag list. A preset the user wrote is as free as a profile.
+  flag has one, which would bypass the flag list. A preset the user wrote in the editor is as free as a profile.
+- **Every import is "from elsewhere"**: a preset imported from a file goes through the same allow-list and the same
+  review step as one from the community repository. A file outside the allow-list is refused, with the flags and
+  variables that refuse it; nothing is imported as trusted because it came as a file.
 - **#175**: environment variables apply to both tools; llama-server flags go to server runs, sweep validation and the
   created profile; a new free "llama-bench flags" field goes to llama-bench runs, hence to a sweep's exploration.
 - **#174**: a general "Draft model" field, not an MTP-only one, with the speculation type next to it.
@@ -111,7 +114,7 @@ Calls made while designing, open to correction:
 - **Modules** (`src/`): `lexer`, `parser` (recovers line by line), `checker` (returns what the preset reads and
   emits), `eval`, `builtins`, `diagnostics` (line and column), `format`, `context` (one Schema that also gives the
   checker its type environment), `resolve`, `builtin-presets`, `legacy` (the frozen values old sweeps rank by),
-  `allowlist` and `cli` (L4). The Effect APIs are chosen in the lot's plan, after reading
+  `allowlist` (L3: the file import needs it) and `cli` (L4). The Effect APIs are chosen in the lot's plan, after reading
   `app/node_modules/effect/CLAUDE.md`.
 
 ### The language
@@ -166,7 +169,11 @@ score = 0.7 * pp + 0.3 * tg
   their slugs reserved.
 - `PresetsApi` under `/api/tuning/presets`: list, get, create, update, remove, duplicate, export, import, `context`,
   `evaluate`. Errors: `PresetNotFound` 404, `PresetNameTaken` 409, `PresetReadOnly` 409, `PresetInvalid` 422 with its
-  diagnostics.
+  diagnostics, `PresetNotAllowed` 422 with the flags and variables outside the allow-list.
+- **Import of a file**: the server checks the allow-list (`allowlist.ts`: a table `{flag, type, bounds}` with no flag
+  that takes a path, a URL or a host; variables by exact name; `LLAMA_ARG_*` refused; the evaluated values validated
+  again). The UI then shows the source and the flags and variables the preset emits before the user accepts it. The
+  table's first content is settled in the lot's review.
 - The client parses, checks and evaluates stage 1 and the score on each keystroke; the server evaluates stage 2,
   takes the snapshot and checks every save.
 - Server: `app/server/presets/{PresetsRepo,Presets,http}.ts`, added to `ApiRoutes`, `Services` and `ServicesTest`.
@@ -206,9 +213,7 @@ page (`site/src/landing/`), the Tuning screenshots.
   - No `pull_request_target`. CODEOWNERS and a required review cover everything outside `presets/`.
   - `publish.yml` writes `index.json` to Pages: `path`, `author`, `name`, `description`, `rev`, `sha256`, `dynamic`,
     `reads`, `flags`, `env`, `source`.
-- **Allow-list** (`allowlist.ts`, the same in the CI and in the app): a table `{flag, type, bounds}` with no flag that
-  takes a path, a URL or a host; variables by exact name; `LLAMA_ARG_*` refused; the evaluated values validated again.
-  The table's first content is settled in the lot's review.
+- **Allow-list**: the one L3 wrote for the file import, run by the repository's CI and again by the app at import.
 - **App**: `app/server/presets/CommunityHttp.ts` on the model of `HfHttp` (`proxyEnv`, `LLAMA_WEBUI_TEST_OFFLINE`); a
   `CommunityPresets` service (ETag, 10 s, 2 MiB, no redirect, a 10 min cache, 502 `CommunityUnreachable`).
   `CommunityDialog.tsx`: the list, the source, the flags and variables it emits, its evaluation on this machine, edit,
@@ -216,8 +221,9 @@ page (`site/src/landing/`), the Tuning screenshots.
 - **Publish**: `https://github.com/<owner>/llama-webui-presets/new/main?filename=presets/<login>/<slug>.preset&value=…`;
   past about 6000 characters the source goes to the clipboard instead.
 - **Docs**: a sharing guide, `docs/security.mdx`.
-- **Confirmed with the owner before it is done**: creating the public repository, turning Pages on, the auto-merge
-  settings.
+- **The repository**: created by the owner, private while it is built. A private repository has no public index the app
+  can read without a token: it goes public when the lot ships, and Pages and the auto-merge settings are turned on
+  then, each confirmed with the owner first.
 
 ## Non-goals
 
@@ -234,6 +240,8 @@ page (`site/src/landing/`), the Tuning screenshots.
 - `draftBytes` is counted on the first card: an approximation, to document.
 - A `LLAMA_ARG_*` variable in a profile's environment already bypasses `RESERVED_FLAGS`: existing behaviour, out of
   scope, to open as an issue.
+- A profile imported from a file keeps any flag and any variable, with no review step (`POST /api/profiles/import`):
+  the same exposure as a preset file, existing behaviour, out of scope, to open as an issue.
 - A non-monotonic score makes the noise band of `rankRuns` negative (`sweep.ts:252-257`): clamp it at zero.
 - Which PCIe topology fields the context exposes: chosen in L3 (the monitor is a stub in the tests).
 - The length limit of GitHub's `value` parameter and the delay of the Pages CDN: measured in L4.
