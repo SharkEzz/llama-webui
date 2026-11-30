@@ -52,8 +52,9 @@ with or without a profile:
 
 The two flag fields refuse what the [Benchmark](/docs/benchmark/#run-a-benchmark) form refuses: a flag llama-webui
 sets itself, a flag that has its own field in the recommendation and the search space (`--threads: use the -t field`),
-and, for llama-bench, a list of values. A field keeps its last valid value while what you type does not parse or
-holds a refused flag.
+and, for llama-bench, a list of values. While what you type does not parse or holds a refused flag, the field says why,
+the plan keeps the field's last valid value, and **Run sweep** stays disabled: a sweep never starts with something
+other than what the fields show.
 
 Under **Other server flags**, notes list the flags llama-bench ignores, the `-c` added from the recommendation (see
 [Sweeps](/docs/sweeps/#validate-on-the-server)), and the typed flags the recommendation also sets (`-c`, `--numa`…):

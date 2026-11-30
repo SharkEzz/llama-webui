@@ -8,11 +8,9 @@ import {
   shellQuote,
   withCtx,
 } from '@llama-webui/shared';
-import { Option } from 'effect';
 import { Box, Lock } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
-import { formatEnv, parseArgs, parseEnv } from '@/components/args/argsText';
 import { EnvEditor } from '@/components/args/EnvEditor';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
@@ -31,68 +29,17 @@ import { flagNames } from './actions';
 
 const NO_PROFILE = '__none';
 
-/**
- * A text draft of `value`, committed each time it parses (`parse` gives undefined otherwise) to something else. A new
- * `value` from elsewhere (a profile picked) replaces the text, in the render that sees it; the one the draft just
- * committed leaves it as typed.
- */
-function useCommittedText<T>(
-  value: T,
-  codec: { format: (value: T) => string; parse: (text: string) => T | undefined },
-  commit: (value: T) => void,
-): [string, (text: string) => void] {
-  const { format, parse } = codec;
-  const [text, setText] = useState(() => format(value));
-  const [seen, setSeen] = useState(value);
-  if (!Object.is(value, seen)) {
-    setSeen(value);
-    const typed = parse(text);
-    if (typed === undefined || format(typed) !== format(value)) setText(format(value));
-  }
-  const onChange = (next: string) => {
-    setText(next);
-    const typed = parse(next);
-    if (typed !== undefined && format(typed) !== format(value)) commit(typed);
-  };
-  return [text, onChange];
-}
-
-/** Flags that parse and that `issue` refuses none of. */
-const argsCodec = (issue: (arg: string) => Option.Option<string>) => ({
-  format: (args: ReadonlyArray<string>) => shellQuote(args),
-  parse: (text: string): ReadonlyArray<string> | undefined => {
-    const args = parseArgs(text);
-    return Array.isArray(args) && !args.some((arg) => Option.isSome(issue(arg))) ? args : undefined;
-  },
-});
-const SERVER_ARGS = argsCodec(serverArgIssue);
-const BENCH_ARGS = argsCodec(benchArgIssue);
-const ENV = {
-  format: (env: Readonly<Record<string, string>>) => formatEnv(env),
-  parse: (text: string): Readonly<Record<string, string>> | undefined => {
-    const env = parseEnv(text);
-    return 'error' in env ? undefined : env;
-  },
-};
-
 /** Model to tune: from a profile (model, projector, other flags) or picked directly. */
 export function ModelCard() {
   const modelPath = useTuning((s) => s.modelPath);
   const mmprojPath = useTuning((s) => s.mmprojPath);
   const profileId = useTuning((s) => s.profileId);
   const profileArgs = useTuning((s) => s.serverArgs);
-  const benchArgs = useTuning((s) => s.benchArgs);
-  const env = useTuning((s) => s.env);
+  const texts = useTuning((s) => s.texts);
   const estimateCtx = useTuning((s) => s.estimate?.ctx);
   const estimateArgs = useTuning((s) => s.estimate?.serverArgs);
   const { catalog } = useFlags();
-  const [serverText, setServerText] = useCommittedText(profileArgs, SERVER_ARGS, (args) =>
-    useTuning.getState().setServerArgs(args),
-  );
-  const [benchText, setBenchText] = useCommittedText(benchArgs, BENCH_ARGS, (args) =>
-    useTuning.getState().setBenchArgs(args),
-  );
-  const [envText, setEnvText] = useCommittedText(env, ENV, (vars) => useTuning.getState().setEnv(vars));
+  const setText = useTuning((s) => s.setText);
   // What the sweep carries: the profile's flags, plus the recommendation's -c when they set no context (#24).
   const serverArgs = withCtx(profileArgs, estimateCtx);
   const addedCtx = serverArgs !== profileArgs;
@@ -195,8 +142,8 @@ export function ModelCard() {
           <Label htmlFor="tuning-serverArgs">Other server flags</Label>
           <ArgsEditor
             id="tuning-serverArgs"
-            value={serverText}
-            onChange={setServerText}
+            value={texts.serverArgs}
+            onChange={(text) => setText('serverArgs', text)}
             rows={2}
             placeholder="--jinja --spec-type draft-mtp"
             issue={serverArgIssue}
@@ -226,8 +173,8 @@ export function ModelCard() {
           <Label htmlFor="tuning-benchArgs">llama-bench flags</Label>
           <ArgsEditor
             id="tuning-benchArgs"
-            value={benchText}
-            onChange={setBenchText}
+            value={texts.benchArgs}
+            onChange={(text) => setText('benchArgs', text)}
             rows={2}
             placeholder="--numa distribute --prio 2"
             issue={benchArgIssue}
@@ -240,8 +187,8 @@ export function ModelCard() {
           <Label htmlFor="tuning-env">Environment variables</Label>
           <EnvEditor
             id="tuning-env"
-            value={envText}
-            onChange={setEnvText}
+            value={texts.env}
+            onChange={(text) => setText('env', text)}
             hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
           />
         </div>

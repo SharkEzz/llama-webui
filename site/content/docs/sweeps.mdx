@@ -83,8 +83,9 @@ what keeps configurations that would not fit in daily use out of the sweep.
 
 ## Run the sweep
 
-Click **Run sweep**. It is disabled when there is nothing to run, when a sweep is already running, or when an external
-`llama-server` is using the GPUs.
+Click **Run sweep**. It is disabled when there is nothing to run, when a field of the **Model** card has an error
+(flags that do not parse, a refused flag, a variable without `=`), when a sweep is already running, or when an
+external `llama-server` is using the GPUs.
 
 If a profile is running, a **Stop llama-server?** dialog asks first: the server is stopped once for the whole sweep and
 restarted with the same command at the end, even if the sweep fails or is cancelled. [Chat](/docs/chat/) is unavailable

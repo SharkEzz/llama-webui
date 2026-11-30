@@ -1,4 +1,5 @@
 import {
+  benchArgIssue,
   type BenchDevice,
   type BenchLive,
   type BenchParams,
@@ -12,6 +13,8 @@ import {
   type PresetId,
   type Profile,
   presetOf,
+  serverArgIssue,
+  shellQuote,
   type Sweep,
   type SweepLive,
   type SweepSpace,
@@ -19,8 +22,10 @@ import {
   type TuningHardware,
   withCtx,
 } from '@llama-webui/shared';
+import { Option } from 'effect';
 import { toast } from 'sonner';
 import { create } from 'zustand';
+import { parseArgs, parseEnv } from '@/components/args/argsText';
 import { call, errorMessage, errorTag } from './api';
 import { debugStore } from './debug/stores';
 import { formatShortDate } from './format';
@@ -37,6 +42,11 @@ interface TuningState {
   benchArgs: ReadonlyArray<string>;
   /** The sweep's variables, over those of Settings and of the source profile. */
   env: Readonly<Record<string, string>>;
+  /**
+   * The three fields above as they are typed. A text that does not parse or holds a refused flag leaves its field at
+   * its last valid value, and no sweep starts until it is fixed (`invalidTexts`).
+   */
+  texts: Readonly<Record<TextField, string>>;
   /** Profile flags the estimator sets itself (-ngl, -ctk…): replaced by the recommendation unless pinned. */
   profileParams: BenchParams;
   preset: PresetId;
@@ -66,9 +76,7 @@ interface TuningState {
   loadHardware: () => Promise<void>;
   setModel: (path: string | null, mmproj?: string | null) => void;
   fromProfile: (id: number | null) => Promise<void>;
-  setServerArgs: (args: ReadonlyArray<string>) => void;
-  setBenchArgs: (args: ReadonlyArray<string>) => void;
-  setEnv: (env: Readonly<Record<string, string>>) => void;
+  setText: (field: TextField, text: string) => void;
   setPreset: (id: PresetId) => void;
   pin: (patch: Partial<BenchParams>) => void;
   unpin: (key: keyof BenchParams) => void;
@@ -151,6 +159,27 @@ export function suggestedSpace(e: Estimate, hw: TuningHardware, preset: PresetId
   if (dev.length > 1) space.dev = dev;
   if (preset === 'agent') space.ub = [512, 2048];
   return space;
+}
+
+/** The fields of the Model card typed as text: the other server flags, the llama-bench flags, the variables. */
+export type TextField = 'serverArgs' | 'benchArgs' | 'env';
+const TEXT_FIELDS = ['serverArgs', 'benchArgs', 'env'] as const;
+
+/** What `text` gives its field; undefined when it does not parse or holds a flag its field refuses. */
+function fromText(field: TextField, text: string): Partial<Pick<TuningState, TextField>> | undefined {
+  if (field === 'env') {
+    const env = parseEnv(text);
+    return 'error' in env ? undefined : { env };
+  }
+  const args = parseArgs(text);
+  const issue = field === 'serverArgs' ? serverArgIssue : benchArgIssue;
+  if (!Array.isArray(args) || args.some((arg) => Option.isSome(issue(arg)))) return undefined;
+  return field === 'serverArgs' ? { serverArgs: args } : { benchArgs: args };
+}
+
+/** The fields whose text is not what the sweep would run with: the editor under each says why. */
+export function invalidTexts(texts: TuningState['texts']): TextField[] {
+  return TEXT_FIELDS.filter((field) => fromText(field, texts[field]) === undefined);
 }
 
 type SweepForm = Pick<
@@ -249,6 +278,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     serverArgs: [],
     benchArgs: [],
     env: {},
+    texts: { serverArgs: '', benchArgs: '', env: '' },
     profileParams: {},
     preset: 'chat',
     pinned: {},
@@ -289,7 +319,14 @@ export const useTuning = create<TuningState>()((set, get) => {
 
     async fromProfile(id) {
       if (id === null) {
-        set({ profileId: null, serverArgs: [], benchArgs: [], env: {}, profileParams: {} });
+        set({
+          profileId: null,
+          serverArgs: [],
+          benchArgs: [],
+          env: {},
+          texts: { serverArgs: '', benchArgs: '', env: '' },
+          profileParams: {},
+        });
         return;
       }
       try {
@@ -299,6 +336,7 @@ export const useTuning = create<TuningState>()((set, get) => {
           modelPath: d.modelPath,
           mmprojPath: d.mmprojPath,
           serverArgs: d.serverArgs,
+          texts: { ...get().texts, serverArgs: shellQuote(d.serverArgs) },
           profileParams: d.params,
           estimate: null,
           plan: null,
@@ -309,19 +347,11 @@ export const useTuning = create<TuningState>()((set, get) => {
       }
     },
 
-    setServerArgs(serverArgs) {
-      set({ serverArgs });
-      schedulePlan();
-    },
-
-    setBenchArgs(benchArgs) {
-      set({ benchArgs });
-      schedulePlan();
-    },
-
-    setEnv(env) {
-      set({ env });
-      schedulePlan();
+    setText(field, text) {
+      const typed = fromText(field, text);
+      const before = JSON.stringify(get()[field]);
+      set({ texts: { ...get().texts, [field]: text }, ...typed });
+      if (typed !== undefined && JSON.stringify(get()[field]) !== before) schedulePlan();
     },
 
     setPreset(preset) {
@@ -375,8 +405,9 @@ export const useTuning = create<TuningState>()((set, get) => {
     async launch(stopServer = false) {
       set({ launching: true });
       using _launching = defer(() => set({ launching: false }));
-      const { modelPath } = get();
-      if (!modelPath) return 'error';
+      const { modelPath, texts } = get();
+      // A field in error would run the sweep with its last valid value, not with what is typed
+      if (!modelPath || invalidTexts(texts).length > 0) return 'error';
       return await guarded(async () => {
         const r = await call((api) =>
           api.sweeps.create({ payload: { spec: sweepSpecOf(get(), modelPath), stopServer } }),
