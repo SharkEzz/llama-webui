@@ -1,0 +1,254 @@
+# Bench and Tuning flags, draft models, custom and shared tuning presets (#175, #174, #176)
+
+Four lots, one pull request each, in this order: each builds on the one before.
+
+| Lot | Issue | What it delivers                                                                 |
+| --- | ----- | -------------------------------------------------------------------------------- |
+| L1  | #175  | Free flags and environment variables on the Benchmark and Tuning pages           |
+| L2  | #174  | A draft model field (`-md`) on profiles, Benchmark and Tuning                    |
+| L3  | #176  | The preset language (new package `@llama-webui/presets`) and custom presets      |
+| L4  | #176  | Community sharing: the `llama-webui-presets` repository and its dialog in the UI |
+
+Each lot gets its detailed plan in `docs/superpowers/plans/` before its work starts.
+
+## Where things stand
+
+- **Benchmark** has one free field, "Other server flags" (`BenchForm.tsx:277-293`), that llama-bench ignores. **Tuning**
+  shows the source profile's leftover flags read-only (`ModelCard.tsx:122-142`). Neither page has environment
+  variables: they come from the settings and the source profile.
+- **A draft model** is only a free argument (`-md`) today. Nothing recognises it in the model list or the download
+  drawer, and `-md` is not reserved.
+- **A tuning preset is an objective, not a set of flags**: target context, minimum context, preferred KV cache type,
+  `-ub` and a score function (`packages/webui-shared/src/tuning.ts:27-78`). The five presets are code behind a closed
+  id list; the estimator keys behaviour on `big` (`app/server/tuning/estimate.ts:100,130-137,387`) and the client on
+  `agent` (`app/src/lib/tuning.ts:144`). A sweep stores only its preset's id and the ranking is recomputed from it on
+  every read (`RankingTable.tsx:59-63`).
+- **Nothing exists for scripting or sharing**: no sandbox, no GitHub call, no OAuth, no token storage. The server only
+  talks to llama-server, Hugging Face and the OTLP endpoint.
+
+## Decisions (2026-11-30)
+
+- **What a preset holds**: the objective, pinned parameters, extra llama-server flags, environment variables, a
+  proposed sweep search space and a score formula. The estimator keeps computing what fits in memory.
+- **Language**: a home-made mini-language, no third-party language dependency. Declarative and total: `let`,
+  `if/then/else`, arithmetic, comparisons, list operations (`where`, `map`, `sort`, `count`, `sum`, `min`, `max`) and
+  the helpers it provides. No loop, no author-defined function, no recursion, no I/O. Types are checked before any
+  evaluation.
+- **Package**: the language lives in a new private package, `packages/webui-presets/` (`@llama-webui/presets`), not in
+  `webui-shared`. It is written with Effect.
+- **No web requests** from a preset.
+- **Editor**: one code editor with a live "On this machine" panel. A custom preset starts as the copy of a shipped one.
+- **Sharing**: a dedicated GitHub repository, `llama-webui-presets`, one file per preset, changed by pull requests. A
+  green pull request that only touches its author's folder merges by itself. The app reads an index published on that
+  repository's GitHub Pages and publishes through a prefilled github.com "new file" URL: no OAuth, no token in the app.
+- **What a community preset may emit**: the structured tuning parameters, a closed list of llama-server flags, and
+  environment variables allowed **name by name**. Every `LLAMA_ARG_*` variable is refused: almost every llama-server
+  flag has one, which would bypass the flag list. A preset the user wrote is as free as a profile.
+- **#175**: environment variables apply to both tools; llama-server flags go to server runs, sweep validation and the
+  created profile; a new free "llama-bench flags" field goes to llama-bench runs, hence to a sweep's exploration.
+- **#174**: a general "Draft model" field, not an MTP-only one, with the speculation type next to it.
+
+Calls made while designing, open to correction:
+
+- The "dynamic" badge is computed: a preset has it as soon as it reads the hardware, the model or the software.
+- An imported preset is a local copy pinned at a revision. An upstream change shows as a diff to accept.
+- The resolved preset is stored with each sweep: editing or deleting a preset never changes an old ranking.
+- Flag names and variable names are literals in the language, so what a preset can emit is known without running it.
+- The five shipped presets are rewritten in the language and serve as its examples.
+
+## L1: flags and environment variables (#175)
+
+- **Schemas** (`packages/webui-shared/src/bench.ts`, `sweep.ts`): `benchSpecBase` gains `env` and `benchArgs`. `env`
+  takes the name filter of `settings.ts:18-24`, exported and also applied to `ProfileInput.env` (checked only by the
+  client today). `benchArgs` refuses a flag a field covers and the ones the app sets (`-m -o -r -p -n --progress`).
+  Stored specs default to `{}` and `[]`.
+- **Precedence**: environment `settings < source profile < run`; a user flag wins over a preset's flag of the same
+  name. New `packages/webui-shared/src/args.ts`: `mergeFlags`, which generalises `mergeArgs`
+  (`app/src/features/tuning/actions.ts:19-34`) with the aliases of the flag catalog. A flag covered by a structured
+  field stays refused (`serverArgsField`, `bench.ts:148-165`).
+- **Server**: `app/server/bench/execute.ts:65-112,262-263` (environment of both branches, `benchArgs` appended to the
+  llama-bench command), `BenchRunner.ts:634-650` (validation runs), `toProfile.ts` (carried to the created profile).
+- **UI**: `ArgsEditor` moves to `app/src/components/`; `EnvEditor.tsx` is extracted from `ProfileForm.tsx:172-189`;
+  `BenchForm.tsx` gets both flag fields and the variables; `ModelCard.tsx` gets editable flags and the variables.
+- **Tests**: `bench.test.ts`, `execute.test.ts`, `BenchRunner.test.ts`; the contract golden regenerated.
+- **Docs**: `docs/benchmark.mdx`, `tuning.mdx`, `sweeps.mdx`, `developers/server/bench.mdx`, `developers/shared.mdx`.
+
+## L2: draft models (#174)
+
+- **Detection** follows llama.cpp (`common/download.cpp:696-702`, a substring search): `mtp-`, `dflash-`, `eagle3-`,
+  `dspark-`. The table goes in `packages/llamacpp-js`. `ModelSummary.draftType` is null for a regular model, which
+  stays pickable as a draft (`draft-simple`). `model_cache` is purged.
+- **Profile**: `draft` and `specType` (a comma-separated list). `RESERVED_FLAGS` gains `-md`, `--model-draft`,
+  `--spec-draft-model` and `--spec-type`; `app/server/supervisor/command.ts:86-94` emits them.
+- **Migration `0018_profiles_draft`**: two columns, then the last draft flag (space and `=` forms) and every
+  `--spec-type` move out of `args_json`.
+- **The mmproj plumbing to mirror**: `allowedPath.ts`, `usage.ts` (role `draft`), `hf/variants.ts` (a `drafts` list),
+  `tuning/models.ts` (`draftBytes` in the estimate), `benchSpecBase.draftPath`.
+- **UI**: `ProfileForm.tsx` (field and type), `ModelPicker.tsx`, `ModelsPage.tsx` (a Drafts tab), `RepoView.tsx` (a
+  "Draft models" section), `BenchForm.tsx`, `ModelCard.tsx`.
+- **Tests**: the migration (a profile with `-md` in its arguments), `variants`, `command`, the golden.
+- **Docs**: `profiles`, `models`, `hugging-face`, `benchmark`, `tuning`, `guides/speculative-decoding`,
+  `developers/server/{supervisor,database,hugging-face}`.
+
+## L3: the preset language and custom presets (#176)
+
+### The package `@llama-webui/presets`
+
+`packages/webui-presets/`, private, written with Effect, run by the browser and by the server.
+
+- **Dependencies**: `effect` (`catalog:`) and `@llama-webui/shared` (`workspace:*`). The direction is one way:
+  `webui-shared` never imports it (`no-restricted-imports` in `packages/webui-shared/oxlint.config.ts`).
+- **What stays in `webui-shared`**, because the API definition lives there: the data schemas of the domain
+  (`src/presets.ts`: the stored preset, a diagnostic, `ResolvedPreset`, the sweep's snapshot) and the group
+  `src/api/PresetsApi.ts`. `rankRuns` and `scoreOf` (`sweep.ts:221-264`) take the score as a function, which the caller
+  compiles from the snapshot with the package. The pure memory helpers the language exposes move from
+  `app/server/tuning/memory.ts` to `webui-shared`.
+- **Setup of a new package**: `tsconfig.json` extending `tsconfig.effect.json`, a `typecheck` script, `typescript`
+  from the catalog; `oxlint.config.ts` extending `base` and the test rules, refusing `app/` and, outside its tests and
+  its command line, `node:*`; a `presets` Vitest project in `vitest.config.ts`; its entry in the `AFFECTED` table of
+  `scripts/profiling/affected.ts`; the "Packages" section of `CLAUDE.md`, the lint table of `conventions.mdx` and a row
+  in `workflow.mdx`.
+- **Modules** (`src/`): `lexer`, `parser` (recovers line by line), `checker` (returns what the preset reads and
+  emits), `eval`, `builtins`, `diagnostics` (line and column), `format`, `context` (one Schema that also gives the
+  checker its type environment), `resolve`, `builtin-presets`, `legacy` (the frozen values old sweeps rank by),
+  `allowlist` and `cli` (L4). The Effect APIs are chosen in the lot's plan, after reading
+  `app/node_modules/effect/CLAUDE.md`.
+
+### The language
+
+```
+preset "Coding agent"
+description "Long prompts on multi-GPU"
+
+let big  = gpus where totalMib >= 16000
+let vram = sum(gpus map freeMib)
+
+ctxTarget   = if vram > 40000 then 131072 else 32768
+kvPreferred = if count(big) == count(gpus) then f16 else q8_0
+pin sm      = if count(big) > 1 then tensor else layer
+flag "--jinja"
+env "GGML_CUDA_P2P" = 1
+sweep ncmoe = around(estimate.ncmoe, 4, 8)
+
+score = 0.7 * pp + 0.3 * tg
+```
+
+- **Statements**: `preset`, `description`, `let`, the objective (`ctxTarget`, `ctxMin`, `kvPreferred`, `ub`,
+  `placement`, `ramOverflow`), `pin`, `flag`, `env`, `sweep`, `score`. `placement = wide` and `ramOverflow = allow`
+  replace what the estimator keys on `big`; `sweep ub = [512, 2048]` what the client keys on `agent`;
+  `ctxTarget = unlimited` replaces `Infinity`.
+- **Types**: number, boolean, string, symbol (a bare word checked against the target's literals: `f16`, `tensor`),
+  list, and the closed records of the context.
+- **Staged evaluation**, enforced by the checker, breaks the cycle objective → estimator → search space:
+
+| Stage | Reads                                    | Statements             |
+| ----- | ---------------------------------------- | ---------------------- |
+| 1     | `devices gpus cpu ram model software`    | the objective, `pin`   |
+| 2     | stage 1 and `estimate`                   | `flag`, `env`, `sweep` |
+| 3     | stage 2 and the run (`pp`, `tg`, `ctx`…) | `score`                |
+
+- **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, `ModelSummary`, `Estimate`). `software` holds
+  what the app reads today: llama.cpp's build and commit, the backends, the flags the binary accepts, llama-webui's
+  version.
+- **Helpers**: `budgetMib`, `kvBytes`, `computeBytes` (the memory helpers), `role` (`deviceRole`), `around` and
+  `deviceSets` (extracted from `suggestedSpace`, `app/src/lib/tuning.ts:126-146`), and `count sum min max first
+  contains any all round floor ceil clamp range gib mib has versionAtLeast`.
+- **Totality**: a `let` sees only the names before it, `range` is capped, evaluation has a step budget; a division by
+  zero is a diagnostic, never an exception.
+
+### Data model and API
+
+- `estimate()` takes the resolved objective instead of a `PresetId`. The preset's pins sit under the user's.
+- A sweep's request carries the preset's identifier; what is stored is a snapshot, the score included as a source that
+  only reads the run. `StoredSweepSpec.preset` is the union of the old literal and the snapshot; an old literal ranks
+  by the frozen `legacy` table.
+- Migration `0019_tuning_presets` (`slug`, `name`, `source`, `origin`, `upstream_*`). The shipped presets stay code,
+  their slugs reserved.
+- `PresetsApi` under `/api/tuning/presets`: list, get, create, update, remove, duplicate, export, import, `context`,
+  `evaluate`. Errors: `PresetNotFound` 404, `PresetNameTaken` 409, `PresetReadOnly` 409, `PresetInvalid` 422 with its
+  diagnostics.
+- The client parses, checks and evaluates stage 1 and the score on each keystroke; the server evaluates stage 2,
+  takes the snapshot and checks every save.
+- Server: `app/server/presets/{PresetsRepo,Presets,http}.ts`, added to `ApiRoutes`, `Services` and `ServicesTest`.
+
+### UI
+
+`PresetPicker.tsx` (the "dynamic" and "community" badges, Edit, Duplicate) and `PresetEditor.tsx` on `CodeTextarea`
+(highlighting, completion from the builtins and the context's schema, errors under the line, the "On this machine"
+panel, the list of what the preset reads). "Start from the recommendation" uses the resolved search space.
+
+### Tests
+
+- **Parity, committed before the rewrite**: the outputs of `estimate()` and `rankRuns()` frozen for the five presets
+  over the fixtures of `estimate.test.ts`, then strict equality once they are written in the language.
+- Reference programs (`testdata/*.preset`: diagnostics, reads and emits, result).
+- Properties, from a seeded generator: any text never throws; a well-typed program ends within the budget; `format`
+  then `parse` is the identity.
+- A database with `preset: 'chat'` opens; a sweep's ranking survives the deletion of its preset.
+
+### Docs
+
+`docs/tuning.mdx`, `sweeps.mdx`, a new `docs/guides/presets.mdx` (the language's reference) with its `nav.ts` entry,
+`developers/server/tuning.mdx`, `shared.mdx`, `database.mdx`, a page for the package, the Tuning screen of the landing
+page (`site/src/landing/`), the Tuning screenshots.
+
+## L4: community sharing (#176)
+
+- **Repository `llama-webui-presets`**: `presets/<login>/<slug>.preset`, `fixtures/{hardware,models}/*.json`,
+  `tools/preset-validate.mjs`.
+- **Validator**: the package's `cli.ts`, bundled by Rolldown into one file, attached to each llama-webui release with
+  its SHA-256. The presets repository carries it at a pinned hash.
+- **Its CI**:
+  - `validate.yml` (`pull_request`, read-only token, no secret): the base at the root, the pull request under `./pr`.
+    Only the base's validator runs; nothing under `./pr` is executed.
+  - `automerge.yml` (`workflow_run`, no checkout) checks again through the API that every file is added or modified,
+    neither renamed nor a symbolic link, under `presets/<the author's login>/`, then merges with the `sha` pinned.
+  - No `pull_request_target`. CODEOWNERS and a required review cover everything outside `presets/`.
+  - `publish.yml` writes `index.json` to Pages: `path`, `author`, `name`, `description`, `rev`, `sha256`, `dynamic`,
+    `reads`, `flags`, `env`, `source`.
+- **Allow-list** (`allowlist.ts`, the same in the CI and in the app): a table `{flag, type, bounds}` with no flag that
+  takes a path, a URL or a host; variables by exact name; `LLAMA_ARG_*` refused; the evaluated values validated again.
+  The table's first content is settled in the lot's review.
+- **App**: `app/server/presets/CommunityHttp.ts` on the model of `HfHttp` (`proxyEnv`, `LLAMA_WEBUI_TEST_OFFLINE`); a
+  `CommunityPresets` service (ETag, 10 s, 2 MiB, no redirect, a 10 min cache, 502 `CommunityUnreachable`).
+  `CommunityDialog.tsx`: the list, the source, the flags and variables it emits, its evaluation on this machine, edit,
+  accept or reject; the diff of an upstream change.
+- **Publish**: `https://github.com/<owner>/llama-webui-presets/new/main?filename=presets/<login>/<slug>.preset&value=…`;
+  past about 6000 characters the source goes to the clipboard instead.
+- **Docs**: a sharing guide, `docs/security.mdx`.
+- **Confirmed with the owner before it is done**: creating the public repository, turning Pages on, the auto-merge
+  settings.
+
+## Non-goals
+
+- A hosted service, accounts or votes.
+- Web requests, loops or author-defined functions in a preset.
+- A form editor for presets.
+- Modelling the memory of a draft model's own placement (`-devd`, `-ngld`).
+
+## Open technical points
+
+- Telling an `mtp-` head from a full model with NextN layers: `nextnLayers > 0` is not enough. To check on a real file
+  in L2.
+- The `--spec-draft-*` names and the draft types vary with llama.cpp's version: rely on the `--help` catalog.
+- `draftBytes` is counted on the first card: an approximation, to document.
+- A `LLAMA_ARG_*` variable in a profile's environment already bypasses `RESERVED_FLAGS`: existing behaviour, out of
+  scope, to open as an issue.
+- A non-monotonic score makes the noise band of `rankRuns` negative (`sweep.ts:252-257`): clamp it at zero.
+- Which PCIe topology fields the context exposes: chosen in L3 (the monitor is a stub in the tests).
+- The length limit of GitHub's `value` parameter and the delay of the Pages CDN: measured in L4.
+
+## Verification
+
+Before each pull request: `pnpm lint`, `pnpm check` (no `effect(` line), `pnpm test`; the contract golden regenerated
+and its diff read; `pnpm site:build` then `pnpm --dir site check-links`.
+
+End to end, on a running instance:
+
+- **L1**: a llama-bench run with `--numa distribute` and a variable; the stored command and environment show them. A
+  sweep applies them to its exploration, and the server flags to its validation.
+- **L2**: an existing profile with `-md` is migrated and llama-server starts with `-md` and `--spec-type`; the Drafts
+  tab; the drawer's section on a repository with an `mtp-*.gguf`.
+- **L3**: duplicate "Agent & RAG", make it dynamic, see the badge and the panel change; the estimate follows; run a
+  sweep, delete the preset, the ranking stays.
+- **L4**: an index served by `httpStub` in the tests; for real, import a preset, edit it, accept it, then publish.
