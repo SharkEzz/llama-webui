@@ -71,17 +71,22 @@ the free flags to the llama-bench command. The web reuses the profile editors, m
 
 ```ts
 // bench.test.ts
-const decode = Schema.decodeUnknownResult(BenchSpec, STRICT);
 const base = { kind: 'bench', modelPath: '/m/a.gguf' };
 
+/** The issues of a spec the schema refuses (the idiom of the test above, line 107), none when it decodes. */
+const issuesFor = (input: unknown) => {
+  const error = Exit.findErrorOption(Schema.decodeUnknownExit(BenchSpec, STRICT)(input));
+  return error._tag === 'Some' ? issuesOf(error.value.issue) : [];
+};
+
 test('a spec defaults its variables and its llama-bench flags (#175)', () => {
-  const spec = Result.getOrThrow(decode(base));
+  const spec = Schema.decodeUnknownSync(BenchSpec, STRICT)(base);
   expect(spec.env).toEqual({});
   expect(spec.benchArgs).toEqual([]);
 });
 
 test('benchArgs refuses what llama-webui sets, a flag with its own field and a list of values (#175)', () => {
-  const issues = (benchArgs: string[]) => issuesOf(decode({ ...base, benchArgs }));
+  const issues = (benchArgs: string[]) => issuesFor({ ...base, benchArgs });
   expect(issues(['--numa', 'distribute', '--prio', '-1'])).toEqual([]);
   expect(issues(['--output=csv'])).toEqual([
     { path: ['benchArgs', '0'], message: '--output is set by llama-webui for every llama-bench run' },
@@ -95,7 +100,7 @@ test('benchArgs refuses what llama-webui sets, a flag with its own field and a l
 });
 
 test('a variable whose name is not a shell name is refused (#175)', () => {
-  expect(issuesOf(decode({ ...base, env: { 'A-B': '1' } }))).toEqual([
+  expect(issuesFor({ ...base, env: { 'A-B': '1' } })).toEqual([
     { path: ['env', 'A-B'], message: 'invalid variable name “A-B”' },
   ]);
 });
@@ -166,7 +171,7 @@ git commit -m "feat(bench): Environment variables and free llama-bench flags in 
 it.live("a bench run's variables win over its profile's and the settings' (#175)", () =>
   fresh((model) =>
     Effect.gen(function* () {
-      yield* useFake({ port: yield* freePort, env: { FAKE_BENCH_OOM: '1' } });
+      yield* useFake({ port: yield* freePort, env: { FAKE_BENCH_OOM: '1', FAKE_BENCH_STEP_MS: '10' } });
       const profileId = yield* profileWith({ env: { FAKE_BENCH_OOM: '1' } });
       const spec = yield* specOf({ kind: 'bench', modelPath: model, profileId, r: 1, env: { FAKE_BENCH_OOM: '0' } });
       const { result } = yield* executed(spec);
@@ -302,7 +307,9 @@ git commit -m "refactor(web): Move the arguments and variables editors to compon
 
 - Consumes: `ArgsEditor`, `EnvEditor` (Task 3); `serverArgIssue`, `benchArgIssue` (Task 1).
 - Produces: `BenchForm.benchArgs: string` and `BenchForm.env: string` (both `''` in `EMPTY_FORM`); `formFromSpec`
-  accepts optional `benchArgs` and `env` (a run's spec has them, a profile's draft does not).
+  accepts optional `benchArgs` and `env` (a run's spec has them, a profile's draft does not). `specFromForm` always
+  sends both keys: the body expected by "run posts the spec and stopServer and adds the run"
+  (`bench.test.ts:101`) gains `benchArgs: []` and `env: {}`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -398,6 +405,18 @@ Tuning store: `serverArgs` stays; new state `benchArgs: ReadonlyArray<string>` (
 `setEnv(env)`. Each of the three schedules a new plan. `fromProfile(null)` also clears `benchArgs` and `env`;
 `fromProfile(id)` leaves them as typed.
 
+The store's private `specBody` (`tuning.ts:171-189`, it reads `get()`) becomes an exported pure function, so the body
+of a sweep is tested without a server:
+
+```ts
+type SweepForm = Pick<
+  TuningState,
+  'run' | 'mmprojPath' | 'profileId' | 'preset' | 'base' | 'space' | 'serverArgs' | 'benchArgs' | 'env' | 'estimate' | 'includeUnfit'
+>;
+/** The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. */
+export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpecInput;
+```
+
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
@@ -419,18 +438,24 @@ test('a flag is recognised under each name the catalog gives it (#175)', () => {
 ```
 
 ```ts
-// tuning.test.ts: the sweep's body, through the store's fake `call` this file already sets up
-test('a sweep carries the typed server flags, llama-bench flags and variables (#175)', async () => {
-  useTuning.setState({ modelPath: '/m/a.gguf' });
-  useTuning.getState().setServerArgs(['--jinja']);
-  useTuning.getState().setBenchArgs(['--numa', 'distribute']);
-  useTuning.getState().setEnv({ A: '1' });
-  await useTuning.getState().launch();
-  expect(lastPayload().spec).toMatchObject({ serverArgs: ['--jinja'], benchArgs: ['--numa', 'distribute'], env: { A: '1' } });
+// tuning.test.ts
+test('a sweep carries the typed server flags, llama-bench flags and variables (#175)', () => {
+  const state = {
+    ...useTuning.getState(),
+    run: { name: 'night', p: 512, n: 128, r: 3 },
+    serverArgs: ['--jinja'],
+    benchArgs: ['--numa', 'distribute'],
+    env: { A: '1' },
+  };
+  expect(sweepSpecOf(state, '/m/a.gguf')).toMatchObject({
+    name: 'night',
+    modelPath: '/m/a.gguf',
+    serverArgs: ['--jinja'],
+    benchArgs: ['--numa', 'distribute'],
+    env: { A: '1' },
+  });
 });
 ```
-
-If `tuning.test.ts` has no fake `call` yet, take the one of `app/src/lib/bench.test.ts:101` ("run posts the spec…").
 
 - [ ] **Step 2: Run them to see them fail**
 
