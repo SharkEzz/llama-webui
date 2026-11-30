@@ -113,6 +113,11 @@ migrator replays none of them and runs only the newer ones. After the migrations
 one back into `schema_version`, so the same data directory still opens with an earlier version.
 `app/server/lifecycle.test.ts` opens a data directory of the earlier server as it is.
 
+An earlier version does not read the columns a later one added. After migration 18, a profile's draft model and spec
+type are in `draft_path` and `spec_type`, no longer in its arguments: a version before that migration opens the
+database and starts the profile without them, with no message. Nothing is lost, the later version finds them again;
+copy the data directory before trying a newer version you may go back from.
+
 ### Write a migration
 
 1. Add an entry at the end of `MIGRATIONS`, keyed with the next number (`'0019_<name>'`) and a comment giving its
