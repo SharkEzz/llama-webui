@@ -51,7 +51,7 @@
     "remark-frontmatter": "^5.0.0",
     "remark-gfm": "catalog:",
     "shadcn": "catalog:",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "shiki": "catalog:",
     "tailwindcss": "catalog:",
     "tw-animate-css": "catalog:",
