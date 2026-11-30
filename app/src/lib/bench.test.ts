@@ -53,6 +53,8 @@ const run = (r: Partial<BenchRun> & Pick<BenchRun, 'id'>): BenchRun => ({
     p: 512,
     n: 128,
     r: 3,
+    env: {},
+    benchArgs: [],
     params: {},
     serverArgs: [],
   },
@@ -115,6 +117,8 @@ test('run posts the spec and stopServer and adds the run', async () => {
       p: 512,
       n: 128,
       r: 3,
+      env: {},
+      benchArgs: [],
     },
     stopServer: true,
   });

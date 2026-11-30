@@ -644,6 +644,8 @@ export class BenchRunner extends Context.Service<
               p,
               n,
               r,
+              env: {},
+              benchArgs: [],
             },
             label: `validation · ${run.sweepLabel ?? 'base'}`,
             fit: run.fit ?? 'fits',

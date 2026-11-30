@@ -77,6 +77,12 @@ test('ProfileInput: a reserved flag is refused where it stands, in both forms', 
   ]);
 });
 
+test('ProfileInput: a variable whose name is not a shell name is refused (#175)', () => {
+  expect(issues({ name: 'a', model: 'm', env: { 'A-B': '1' } })).toEqual([
+    { path: ['env', 'A-B'], message: 'invalid variable name “A-B”' },
+  ]);
+});
+
 test('ProfileInput: an unknown key is refused, so a stored profile is not an input', () => {
   expect(issues({ name: 'a', model: 'm', id: 1 })).toEqual([{ path: ['id'], message: 'unknown key' }]);
 });

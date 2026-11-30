@@ -145,6 +145,8 @@ export const SweepsHandlers = HttpApiBuilder.group(
                 p,
                 n,
                 r,
+                env: {},
+                benchArgs: [],
               };
               return { spec: itemSpec, label: item.label, fit: item.fit.verdict };
             }),

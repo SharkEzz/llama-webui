@@ -9,6 +9,7 @@ import {
   isOomError,
   OOM_ERROR,
   paramsFromServerArgs,
+  StoredBenchSpec,
   serverArgs,
 } from './bench.ts';
 import { STRICT } from './profile.ts';
@@ -139,4 +140,55 @@ test('the f8_e4m3 KV cache type is accepted by the schema and read from the serv
   expect(Schema.decodeExit(BenchParams, STRICT)({ ctk: 'f8_e4m3', ctv: 'f8_e4m3' })).toEqual(
     Exit.succeed({ ctk: 'f8_e4m3', ctv: 'f8_e4m3' }),
   );
+});
+
+const base = { kind: 'bench', modelPath: '/m/a.gguf' };
+
+/** The issues of a spec the schema refuses (the idiom of the test above), none when it decodes. */
+const issuesFor = (input: unknown) => {
+  const error = Exit.findErrorOption(Schema.decodeUnknownExit(BenchSpec, STRICT)(input));
+  return error._tag === 'Some' ? issuesOf(error.value.issue) : [];
+};
+
+test('a spec defaults its variables and its llama-bench flags (#175)', () => {
+  const exit = Schema.decodeUnknownExit(BenchSpec, STRICT)(base);
+  expect(Exit.isSuccess(exit) && exit.value.env).toEqual({});
+  expect(Exit.isSuccess(exit) && exit.value.benchArgs).toEqual([]);
+});
+
+test('benchArgs refuses what llama-webui sets, a flag with its own field and a list of values (#175)', () => {
+  const issues = (args: string[]) => issuesFor({ ...base, benchArgs: args });
+  expect(issues(['--numa', 'distribute', '--prio', '-1'])).toEqual([]);
+  expect(issues(['--output=csv'])).toEqual([
+    { path: ['benchArgs', '0'], message: '--output is set by llama-webui for every llama-bench run' },
+  ]);
+  expect(issues(['--poll', '50', '--threads', '8'])).toEqual([
+    { path: ['benchArgs', '2'], message: '--threads: use the -t field' },
+  ]);
+  expect(issues(['--poll', '0,50'])).toEqual([
+    { path: ['benchArgs', '1'], message: 'one value only: a list would run several tests' },
+  ]);
+});
+
+test('a variable whose name is not a shell name is refused (#175)', () => {
+  expect(issuesFor({ ...base, env: { 'A-B': '1' } })).toEqual([
+    { path: ['env', 'A-B'], message: 'invalid variable name “A-B”' },
+  ]);
+});
+
+test('a spec stored before env and benchArgs still decodes (#175)', () => {
+  const stored = {
+    kind: 'bench',
+    modelPath: '/m/a.gguf',
+    mmprojPath: null,
+    profileId: null,
+    p: 512,
+    n: 128,
+    r: 3,
+    params: {},
+    serverArgs: [],
+  };
+  const exit = Schema.decodeUnknownExit(StoredBenchSpec)(stored);
+  expect(Exit.isSuccess(exit) && exit.value.env).toEqual({});
+  expect(Exit.isSuccess(exit) && exit.value.benchArgs).toEqual([]);
 });

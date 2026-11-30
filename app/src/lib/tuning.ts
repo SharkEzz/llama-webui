@@ -184,6 +184,8 @@ export const useTuning = create<TuningState>()((set, get) => {
       p: s.run.p,
       n: s.run.n,
       r: s.run.r,
+      env: {},
+      benchArgs: [],
       includeUnfit: s.includeUnfit,
     };
   };

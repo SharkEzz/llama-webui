@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, Option, Predicate, Result, Schema, type SchemaAST, String as Str } from 'effect';
 import { describeIssue, issuesOf } from './api/errors.ts';
+import { EnvVars } from './settings.ts';
 
 /** Flags llama-webui passes itself; a profile cannot put them in `args`. */
 export const RESERVED_FLAGS = [
@@ -62,9 +63,9 @@ export const ProfileInput = Schema.Struct({
     description:
       'Extra llama-server CLI arguments, one token per item. Cannot contain reserved flags (--host, --port, --metrics, --slots, --props, -m, --model, -mm, --mmproj).',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-  env: Schema.Record(Schema.String, Schema.String)
-    .annotate({ description: 'Environment variables merged on top of llama-webui and global settings.env.' })
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  env: EnvVars.annotate({
+    description: 'Environment variables merged on top of llama-webui and global settings.env.',
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 }).annotate({
   identifier: 'ProfileInput',
   description: 'Strict input payload for creating, updating or importing a llama-server launch profile.',
