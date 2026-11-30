@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { SqliteClient } from '@effect/sql-sqlite-node';
 import { assert, layer } from '@effect/vitest';
-import { Context, Effect, FileSystem, Layer, Path } from 'effect';
+import { Array as Arr, Context, Effect, FileSystem, Layer, Path } from 'effect';
 import { SqlClient } from 'effect/sql';
 import { AppConfig } from '../config/AppConfig.ts';
 import * as Db from './Db.ts';
@@ -57,10 +57,10 @@ const insertProfile = (sql: SqlClient.SqlClient, name: string) =>
   );
 
 layer(NodeServices.layer)('Db', (it) => {
-  it.effect('a new database gets the schema of the Nitro server', () =>
+  it.effect('a new database and a database of the Nitro server brought up to date have the same schema', () =>
     Effect.gen(function* () {
       const old = yield* tempFile('legacy-v17.sqlite');
-      const legacy = yield* withRaw(old, schemaOf);
+      const legacy = yield* withDb(old, schemaOf);
       const file = yield* tempFile();
       const fresh = yield* withDb(file, schemaOf);
       assert.deepStrictEqual(fresh, legacy);
@@ -74,9 +74,14 @@ layer(NodeServices.layer)('Db', (it) => {
       const after = yield* withDb(file, (sql) =>
         Effect.all({ rows: rowsOf(sql), migrations: sql`SELECT migration_id, name FROM effect_sql_migrations` }),
       );
-      assert.strictEqual(after.migrations.length, 17);
+      assert.strictEqual(after.migrations.length, 18);
       assert.deepStrictEqual(after.migrations[16], { migration_id: 17, name: 'profiles_autoincrement' });
-      assert.deepStrictEqual(after.rows, before);
+      assert.deepStrictEqual(after.migrations[17], { migration_id: 18, name: 'profiles_draft' });
+      // Migration 18 adds two columns to each profile, NULL when its arguments hold no draft flag.
+      assert.deepStrictEqual(after.rows, {
+        ...before,
+        profiles: Arr.map(before.profiles, (profile) => ({ ...profile, draft_path: null, spec_type: null })),
+      });
       assert.strictEqual(before.profiles.length, 2);
       assert.strictEqual(before.messages.length, 2);
     }),
@@ -88,7 +93,7 @@ layer(NodeServices.layer)('Db', (it) => {
       yield* withDb(file, (sql) =>
         Effect.gen(function* () {
           const version = yield* sql`SELECT version FROM schema_version`;
-          assert.deepStrictEqual(version, [{ version: 17 }]);
+          assert.deepStrictEqual(version, [{ version: 18 }]);
           const profiles = yield* sql`SELECT id, name FROM profiles ORDER BY id`;
           assert.deepStrictEqual(profiles, [
             { id: 3, name: 'a' },
@@ -162,7 +167,40 @@ layer(NodeServices.layer)('Db', (it) => {
         path.join(dataDir, 'llama-webui.sqlite'),
         (sql) => sql`SELECT version FROM schema_version`,
       );
-      assert.deepStrictEqual(version, [{ version: 17 }]);
+      assert.deepStrictEqual(version, [{ version: 18 }]);
+    }),
+  );
+
+  it.effect("a profile's draft flags move from its arguments to its fields (#174)", () =>
+    Effect.gen(function* () {
+      const file = yield* tempFile('legacy-v17.sqlite');
+      const before = [
+        '["-c","4096","-md","a.gguf","--spec-type","draft-mtp","--model-draft=b.gguf","--spec-type=ngram-mod","-ngl","99"]',
+        '["--spec-draft-model","c.gguf"]',
+        '["-c","8192","-md"]',
+        '["--jinja"]',
+      ];
+      const ids = yield* withRaw(file, (sql) =>
+        Effect.forEach(before, (args, i) =>
+          sql<{
+            readonly id: number;
+          }>`INSERT INTO profiles(name, model_path, args_json, env_json, source, created_at, updated_at)
+            VALUES (${`draft ${i}`}, '/m/a.gguf', ${args}, '{}', 'ui', 1, 1) RETURNING id`.pipe(
+            Effect.map((rows) => rows[0]?.id ?? 0),
+          ),
+        ),
+      );
+      const after = yield* withDb(file, (sql) =>
+        Effect.forEach(ids, (id) =>
+          sql`SELECT args_json, draft_path, spec_type FROM profiles WHERE id = ${id}`.pipe(Effect.map((r) => r[0])),
+        ),
+      );
+      assert.deepStrictEqual(after, [
+        { args_json: '["-c","4096","-ngl","99"]', draft_path: 'b.gguf', spec_type: 'draft-mtp,ngram-mod' },
+        { args_json: '[]', draft_path: 'c.gguf', spec_type: null },
+        { args_json: '["-c","8192","-md"]', draft_path: null, spec_type: null },
+        { args_json: '["--jinja"]', draft_path: null, spec_type: null },
+      ]);
     }),
   );
 
@@ -172,7 +210,7 @@ layer(NodeServices.layer)('Db', (it) => {
       const first = yield* withDb(file, countsOf);
       const second = yield* withDb(file, countsOf);
       assert.deepStrictEqual(second, first);
-      assert.deepStrictEqual(first.migrations, [{ n: 17 }]);
+      assert.deepStrictEqual(first.migrations, [{ n: 18 }]);
     }),
   );
 
