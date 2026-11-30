@@ -60,6 +60,31 @@ export const useModels = makeModelsStore({ call: webCall });
 
 export const readable = (e: ModelEntry): e is { ok: true } & ModelSummary => e.ok;
 
+/** What a model picker chooses: a model, a projector or a draft model. */
+export type PickerKind = 'model' | 'mmproj' | 'draft';
+
+/** The tabs of the Models page: models, projectors, draft models, or every file. */
+export type ModelsTab = 'model' | 'mmproj' | 'draft' | 'all';
+
+/**
+ * The files a picker offers: models without a draft type, projectors, or the detected drafts then the models (any
+ * model can be a draft model, `draft-simple`; a detected one is the likely choice).
+ */
+export function pickerItems(models: ReadonlyArray<ModelEntry>, kind: PickerKind): Array<{ ok: true } & ModelSummary> {
+  const files = models.filter(readable);
+  if (kind === 'mmproj') return files.filter((m) => m.kind === 'mmproj');
+  const regular = files.filter((m) => m.kind === 'model' && m.draftType === null);
+  if (kind === 'model') return regular;
+  return [...files.filter((m) => m.kind === 'model' && m.draftType !== null), ...regular];
+}
+
+/** Whether the Models page lists `m` under `tab`; an unreadable file is under every tab. */
+export function inTab(m: ModelEntry, tab: ModelsTab): boolean {
+  if (tab === 'all' || !m.ok) return true;
+  if (m.kind === 'mmproj') return tab === 'mmproj';
+  return tab === (m.draftType === null ? 'model' : 'draft');
+}
+
 const QUANT = /^(b?f\d+|q\d\w*|iq\d\w*|mxfp\d+)$/i;
 
 /** Base name of a projector: “mmproj-Qwen3.8-27B-BF16” → “qwen3.8-27b”. */

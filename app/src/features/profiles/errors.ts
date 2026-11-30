@@ -1,7 +1,7 @@
 import { describeIssue, ProfileNameTaken, RequestInvalid } from '@llama-webui/shared';
 import { errorMessage, errorTag } from '@/lib/api';
 
-const FIELDS = ['name', 'model', 'mmproj', 'cwd', 'host', 'port', 'args', 'env'] as const;
+const FIELDS = ['name', 'model', 'mmproj', 'draft', 'specType', 'cwd', 'host', 'port', 'args', 'env'] as const;
 type Field = (typeof FIELDS)[number];
 
 export type FieldErrors = Partial<Record<Field | 'form', string>>;

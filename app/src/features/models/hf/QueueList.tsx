@@ -1,4 +1,4 @@
-import { type DownloadItem, isDownloadActive } from '@llama-webui/shared';
+import { type DownloadItem, draftTypeOf, isDownloadActive } from '@llama-webui/shared';
 import { Check, ExternalLink, RotateCcw, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -59,6 +59,7 @@ function QueueRow({
           <div className="flex items-center gap-2">
             {item.quant && <Badge variant="secondary">{item.quant}</Badge>}
             {item.kind === 'mmproj' && <Badge variant="outline">mmproj</Badge>}
+            {draftTypeOf(item.name) !== null && <Badge variant="outline">draft</Badge>}
             <span className="truncate font-mono text-xs" title={item.name}>
               {item.name}
             </span>

@@ -1,11 +1,12 @@
-import type { ModelKind } from '@llama-webui/shared';
+import type { DraftType } from '@llama-webui/shared';
 import { FolderOpen } from 'lucide-react';
 import { useState } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { InputGroupButton } from '@/components/ui/input-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatBytes } from '@/lib/format';
-import { readable, useModels } from '@/lib/models';
+import { type PickerKind, pickerItems, useModels } from '@/lib/models';
 
 /**
  * Spacing for the shadcn Command (components/ui stays stock): a taller search box separated from the results by a
@@ -18,12 +19,27 @@ const COMMAND_SPACING = [
   '[&_[cmdk-list-sizer]]:flex [&_[cmdk-list-sizer]]:flex-col [&_[cmdk-list-sizer]]:gap-1',
 ].join(' ');
 
-/** Picks a GGUF from the models folder (button to place inside an InputGroup). */
-export function ModelPicker({ kind, onSelect }: { kind: ModelKind; onSelect: (path: string) => void }) {
+const LABELS: Record<PickerKind, { button: string; search: string }> = {
+  model: { button: 'Choose a model', search: 'Search models…' },
+  mmproj: { button: 'Choose a projector', search: 'Search projectors…' },
+  draft: { button: 'Choose a draft model', search: 'Search draft models…' },
+};
+
+/**
+ * Picks a GGUF from the models folder (button to place inside an InputGroup); `onSelect` also gets the draft type its
+ * name announces.
+ */
+export function ModelPicker({
+  kind,
+  onSelect,
+}: {
+  kind: PickerKind;
+  onSelect: (path: string, draftType: DraftType | null) => void;
+}) {
   const [open, setOpen] = useState(false);
   const list = useModels((s) => s.list);
   const refresh = useModels((s) => s.refresh);
-  const items = (list?.models ?? []).filter(readable).filter((m) => m.kind === kind);
+  const items = pickerItems(list?.models ?? [], kind);
 
   return (
     <Popover
@@ -33,17 +49,13 @@ export function ModelPicker({ kind, onSelect }: { kind: ModelKind; onSelect: (pa
         if (o) void refresh();
       }}
     >
-      <PopoverTrigger
-        render={
-          <InputGroupButton size="icon-xs" aria-label={kind === 'mmproj' ? 'Choose a projector' : 'Choose a model'} />
-        }
-      >
+      <PopoverTrigger render={<InputGroupButton size="icon-xs" aria-label={LABELS[kind].button} />}>
         <FolderOpen />
       </PopoverTrigger>
       {/* Wide: GGUF paths are long; bounded by the window. */}
       <PopoverContent align="end" className="w-[36rem] max-w-[calc(100vw-2rem)] p-0">
         <Command className={COMMAND_SPACING}>
-          <CommandInput placeholder={kind === 'mmproj' ? 'Search projectors…' : 'Search models…'} />
+          <CommandInput placeholder={LABELS[kind].search} />
           <CommandList className="max-h-80 p-2">
             <CommandEmpty>{list ? `No files in ${list.setting}` : 'Loading…'}</CommandEmpty>
             {items.map((m) => (
@@ -53,12 +65,15 @@ export function ModelPicker({ kind, onSelect }: { kind: ModelKind; onSelect: (pa
                 title={m.path}
                 className="px-3 py-2"
                 onSelect={() => {
-                  onSelect(m.path);
+                  onSelect(m.path, m.draftType);
                   setOpen(false);
                 }}
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate font-mono text-xs">{m.relPath}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-mono text-xs">{m.relPath}</span>
+                    {m.draftType !== null && <Badge variant="outline">{m.draftType}</Badge>}
+                  </span>
                   <span className="truncate num text-xs text-muted-foreground">
                     {[m.quant, formatBytes(m.fileBytes), m.arch].filter(Boolean).join(' · ')}
                   </span>

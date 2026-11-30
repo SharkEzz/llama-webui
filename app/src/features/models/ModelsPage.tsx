@@ -13,12 +13,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { queueProgress, useDownloads } from '@/lib/downloads';
 import { formatBytes, formatInt, formatParams, formatPct } from '@/lib/format';
-import { useModels } from '@/lib/models';
+import { inTab, type ModelsTab, useModels } from '@/lib/models';
 import { cn } from '@/lib/utils';
 import { DownloadSheet } from './hf/DownloadSheet';
 import { ModelDetailDialog } from './ModelDetailDialog';
-
-type KindFilter = 'model' | 'mmproj' | 'all';
 
 const matches = (m: ModelEntry, q: string) =>
   !q || [m.relPath, ...(m.ok ? [m.name, m.arch, m.quant] : [])].some((s) => s.toLowerCase().includes(q));
@@ -27,7 +25,7 @@ const matches = (m: ModelEntry, q: string) =>
 export function ModelsPage() {
   const { list, error, loading, refresh } = useModels();
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<KindFilter>('model');
+  const [kind, setKind] = useState<ModelsTab>('model');
   // Detail dialog in the URL (`?open=<path>`): the “Details” action of a finished download opens it.
   const [params, setParams] = useSearchParams();
   const open = params.get('open');
@@ -37,10 +35,7 @@ export function ModelsPage() {
   useEffect(() => void refresh(), [refresh]);
 
   const q = query.trim().toLowerCase();
-  const rows = useMemo(
-    () => (list?.models ?? []).filter((m) => (kind === 'all' || !m.ok || m.kind === kind) && matches(m, q)),
-    [list, kind, q],
-  );
+  const rows = useMemo(() => (list?.models ?? []).filter((m) => inTab(m, kind) && matches(m, q)), [list, kind, q]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -100,10 +95,11 @@ export function ModelsPage() {
                   placeholder="File, name, architecture, quantization"
                 />
               </InputGroup>
-              <Tabs value={kind} onValueChange={(v: KindFilter) => setKind(v)}>
+              <Tabs value={kind} onValueChange={(v: ModelsTab) => setKind(v)}>
                 <TabsList className="h-9 p-1 *:px-3">
                   <TabsTrigger value="model">Models</TabsTrigger>
                   <TabsTrigger value="mmproj">Projectors</TabsTrigger>
+                  <TabsTrigger value="draft">Drafts</TabsTrigger>
                   <TabsTrigger value="all">All</TabsTrigger>
                 </TabsList>
               </Tabs>
@@ -132,7 +128,10 @@ export function ModelsPage() {
                       onClick={() => m.ok && setOpen(m.path)}
                     >
                       <TableCell className="max-w-md">
-                        <div className="truncate font-mono text-xs">{m.relPath}</div>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-mono text-xs">{m.relPath}</span>
+                          {m.ok && m.draftType !== null && <Badge variant="outline">{m.draftType}</Badge>}
+                        </div>
                         {m.ok && m.name && <div className="truncate text-xs text-muted-foreground">{m.name}</div>}
                       </TableCell>
                       {m.ok ? (

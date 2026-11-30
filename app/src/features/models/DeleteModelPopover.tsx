@@ -107,6 +107,7 @@ export function DeleteModelPopover({ path, onDeleted }: { path: string; onDelete
                     <li key={p.id}>
                       {p.name}
                       {p.role === 'mmproj' && <span className="text-muted-foreground"> (as its projector)</span>}
+                      {p.role === 'draft' && <span className="text-muted-foreground"> (as its draft model)</span>}
                     </li>
                   ))}
                 </ul>

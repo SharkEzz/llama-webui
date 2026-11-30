@@ -116,7 +116,8 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
           >
             <Copy /> Copy path
           </Button>
-          {detail?.kind === 'model' && (
+          {/* A model only: a projector or a detected draft model is not a profile's model. */}
+          {detail?.kind === 'model' && detail.draftType === null && (
             <Button onClick={() => void navigate(`/profiles?new=1&model=${encodeURIComponent(detail.path)}`)}>
               <Plus /> Create profile
             </Button>

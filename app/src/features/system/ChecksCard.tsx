@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { call } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { formatBps, plural } from '@/lib/format';
-import { readable, useModels } from '@/lib/models';
+import { pickerItems, useModels } from '@/lib/models';
 import { useServer } from '@/lib/server';
 import { useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
@@ -60,7 +60,7 @@ export function ChecksCard() {
 
   // Default model: the active profile's (read from the server), otherwise the first one in the folder (set by the
   // render that finds it).
-  const first = models?.models.filter(readable).find((m) => m.kind === 'model')?.path ?? null;
+  const first = pickerItems(models?.models ?? [], 'model')[0]?.path ?? null;
   if (model === null && profileId === null && first) setModel(first);
   useEffect(() => {
     if (model !== null || profileId === null) return;
@@ -86,10 +86,7 @@ export function ChecksCard() {
   const items = useMemo(
     () => [
       { value: NO_MODEL, label: 'No model' },
-      ...(models?.models ?? [])
-        .filter(readable)
-        .filter((m) => m.kind === 'model')
-        .map((m) => ({ value: m.path, label: m.relPath })),
+      ...pickerItems(models?.models ?? [], 'model').map((m) => ({ value: m.path, label: m.relPath })),
     ],
     [models],
   );
