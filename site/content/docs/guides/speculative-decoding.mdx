@@ -21,7 +21,8 @@ too few drafts are kept, drafting costs more than it saves and generation gets s
 
 ## The options in llama-server
 
-`--spec-type` turns it on, with one or more types separated by commas (default: `none`):
+`--spec-type` turns it on, with one or more types separated by commas (default: `none`). In llama-webui, it is the
+**Speculative decoding** field of a profile, and `-md` its **Draft model** field (see below):
 
 | Type                                                                       | Where the drafts come from                                | What it needs                               |
 | -------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------- |
@@ -37,7 +38,7 @@ The settings that matter most:
 
 | Flag                                               | Default            | What it sets                                                        |
 | -------------------------------------------------- | ------------------ | ------------------------------------------------------------------- |
-| `-md`, `--spec-draft-model`, `--model-draft`       | unused             | The draft model file.                                               |
+| `-md`, `--spec-draft-model`, `--model-draft`       | unused             | The draft model file (the **Draft model** field in llama-webui).    |
 | `--spec-draft-n-max`                               | `3`                | The number of tokens to draft each time.                            |
 | `--spec-draft-n-min`                               | `0`                | The minimum number of draft tokens to use.                          |
 | `--spec-draft-p-min`                               | `0.00`             | The minimum probability for a drafted token (greedy drafting).      |
@@ -60,29 +61,42 @@ suggests the flags of your own build: type `--spec` or `--draft` to see which sp
 
 ## Turn it on in a profile
 
+A profile has two fields for it, after the projector: **Draft model** (`-md`) and **Speculative decoding**
+(`--spec-type`). llama-webui writes both flags itself, so the **llama-server arguments** refuse `-md`,
+`--model-draft`, `--spec-draft-model` and `--spec-type`; a profile saved before these fields existed had them moved
+out of its arguments into the fields. The other speculative flags (`--spec-draft-n-max`, `-ngld`, `-devd`…) stay in
+the arguments.
+
 <Steps>
   <Step title="Get the model">
 
-For MTP, use a GGUF whose details show **MTP layers**. For a draft model, put a small model of the same family next to
-the main one, so that both share the same vocabulary. The n-gram types need nothing.
+For MTP, use a GGUF whose details show **MTP layers**, or the separate MTP head some repositories publish
+(`MTP/mtp-<model>.gguf`). For a draft model, put a small model of the same family next to the main one, so that both
+share the same vocabulary, or the draft trained for the model (`dflash-…`, `eagle3-…`, `dspark-…`). The n-gram types
+need nothing. On the [Models](/docs/models/#draft-models) page, files named like drafts are listed under **Drafts**;
+[Hugging Face downloads](/docs/hugging-face/) lists them under **Draft models**.
 
   </Step>
-  <Step title="Add the flags">
+  <Step title="Fill in the fields">
 
-Open the profile on the [Profiles](/docs/profiles/) page and add the flags to **llama-server arguments**. With MTP:
+Open the profile on the [Profiles](/docs/profiles/) page. With the model's own MTP layers, leave **Draft model** empty
+and type `draft-mtp` in **Speculative decoding**. With a draft model, pick it with the folder button of **Draft model**:
+llama-webui fills an empty **Speculative decoding** with the type its name calls for (`draft-mtp` for `mtp-…`,
+`draft-dflash`, `draft-eagle3`, `draft-dspark`), or `draft-simple` for a regular model. The list button of
+**Speculative decoding** ticks types from those your build lists in its `--help`, to combine them
+(`draft-mtp,ngram-mod`).
+
+With a draft model and an empty **Speculative decoding**, llama-webui passes `-md` alone and leaves the type to
+`llama-server`, which infers it from the file name for MTP and DFlash drafts only: set the type for any other draft.
+
+The rest goes in **llama-server arguments**, for example a draft model fully on the GPU:
 
 ```text title="llama-server arguments"
---spec-type draft-mtp --spec-draft-n-max 3
+--spec-draft-n-max 3 -ngld all
 ```
 
-With a draft model, fully on the GPU:
-
-```text title="llama-server arguments"
--md Qwen3-0.6B-Q8_0.gguf --spec-type draft-simple -ngld all
-```
-
-A relative path starts from the profile's **Working directory**. Arguments are passed without a shell, so `~` is not
-expanded there: write the path in full or relative to that folder.
+A relative draft model path starts from the profile's **Working directory**, and a leading `~` stands for your home
+folder, as for the model.
 
   </Step>
   <Step title="Start it and check">
@@ -91,7 +105,7 @@ Save, then start the profile, or click **Restart** on the [Server](/docs/server/
 first reply, the **Speculative acceptance** tile appears on the Dashboard (see below).
 
 A flag your build does not know makes `llama-server` stop right away, with the reason on the [Logs](/docs/logs/) page.
-With `-lv 4` in the arguments, the logs also show `adding speculative implementation` followed by the type in use.
+With `-lv 4` (which llama-webui adds unless you set a verbosity), the logs also show `adding speculative implementation` followed by the type in use.
 
   </Step>
 </Steps>
@@ -123,19 +137,22 @@ be worth trying; when only a token or so is kept, a shorter one wastes less work
 
 `llama-bench` does not run speculative decoding: on the [Benchmark](/docs/benchmark/) page, the **llama-bench** tool
 says `Raw llama.cpp measurement: no speculative decoding, no profile context.` When you start from a profile that uses
-it, the form warns **llama-bench will not reproduce the whole profile** and lists flags such as `--spec-type` with
-`speculative decoding not measured`.
+it, the **Draft model** and **Speculative decoding** fields say `Ignored by llama-bench, kept for “Create profile” and
+“Rerun”.`, and the form warns **llama-bench will not reproduce the whole profile** for the other speculative flags
+(`--spec-draft-n-max`, `-ngld`…) with `speculative decoding not measured`.
 
-Use the **Server** tool instead. It starts a real `llama-server` with the model, the fields and the **Other server
-flags**, which are passed as they are (the field's placeholder shows `--spec-type draft-mtp`). After a warm-up, it sends
+Use the **Server** tool instead. It starts a real `llama-server` with the model, the **Draft model** and
+**Speculative decoding** fields (filled from the profile you start from, and filled the same way when you pick a
+draft), the other fields and the **Other server flags**, which are passed as they are. After a warm-up, it sends
 `r` chat requests: about `p` tokens of text followed by an instruction to write a new story, and `n` generated tokens.
 Going through chat, rather than repeating a raw prompt, keeps the acceptance close to a real conversation: a model
 asked to repeat a prompt would accept almost every draft.
 
 To measure the gain:
 
-1. Run a **Server** benchmark from the profile, with the speculative flags in **Other server flags**.
-2. Run it again without them.
+1. Run a **Server** benchmark from the profile, with its draft model and speculative types.
+2. Run it again with **Draft model** and **Speculative decoding** emptied (and the other speculative flags removed
+   from **Other server flags**).
 3. Select both runs in the history and click **Compare**: generation tok/s shows the speedup, **Draft accepted** the
    acceptance.
 
@@ -144,23 +161,25 @@ speculative decoding (MTP, draft) or the profile's context.
 
 ## Tuning and sweeps
 
-[Tuning](/docs/tuning/) estimates the memory of the main model and its projector. A separate draft model loaded with
-`-md`, and its KV cache, are not part of the estimate: keep some headroom on the card that holds it, or place it with
-`-devd` and `-ngld`.
+[Tuning](/docs/tuning/) has the same **Draft model** and **Speculative decoding** fields on its **Model** card,
+filled when you start from a profile. The estimate counts the draft model's file size on the first card, as it does
+for the projector: an approximation, since the draft's KV cache and a placement of its own with `-devd` or `-ngld` are
+not modelled. Keep some headroom on the card that holds it.
 
-When you start Tuning from a profile, the **Model** card lists the profile's other flags, speculative ones included,
-under **Other profile flags (carried over to the created profile and the server validation)**, and adds
-`Ignored by llama-bench: --spec-type` (and every other `--spec-…`, `-md` or `-ngld` flag you used). **Create profile** keeps those flags in the new profile.
+The profile's other speculative flags go to **Other server flags**, with `Ignored by llama-bench:` and the flags
+(every `--spec-…`, `-ngld` or `-devd` flag you used). **Create profile** keeps the draft model, its types and those
+flags in the new profile.
 
 A [sweep](/docs/sweeps/) explores its configurations with llama-bench, so its first ranking ignores speculative
-decoding. **Validate on the server** then reruns the best configurations with a real `llama-server` and the sweep's
-other flags: the speculative flags take effect there, and once a validation succeeds, the sweep's best run is chosen
+decoding. **Validate on the server** then reruns the best configurations with a real `llama-server`, the sweep's draft model
+and speculative types, and its other flags: speculative decoding takes effect there, and once a validation succeeds, the sweep's best run is chosen
 among the validated ones.
 
 ## Where the draft model goes
 
 The draft model is loaded on the same devices as the main model unless `-devd` says otherwise. With mixed GPUs, you can
-put it on a card with room to spare, for example `-md draft.gguf --spec-type draft-simple -devd ROCm0 -ngld all`. See
+put it on a card with room to spare: with the draft model in **Draft model** and `draft-simple` in **Speculative
+decoding**, add `-devd ROCm0 -ngld all` to the arguments. See
 [Split a model across mixed GPUs](/docs/guides/mixed-gpus/) for device names.
 
 The **Model** card on the [Topology](/docs/topology/) page shows how the main model is split; the draft model's buffers

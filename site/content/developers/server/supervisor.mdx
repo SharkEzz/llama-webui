@@ -123,7 +123,9 @@ const server = [
   expandHomeIn(settings.binary, home, path),
   '-m',
   expandHomeIn(profile.model, home, path),
-  ...mmproj,
+  ...optional('-mm', profile.mmproj),
+  ...optional('-md', profile.draft),
+  ...(specType === null ? [] : ['--spec-type', specType]),
   ...profile.args,
   ...(setsVerbosity(profile.args, env) ? [] : ['-lv', DEFAULT_VERBOSITY]),
   '--host',
@@ -139,6 +141,8 @@ const server = [
 - **Binary**: the `binary` setting (`llama-server` by default), `~` expanded. Every caller that runs it or
   `llama-bench` next to it (flags, setup, tuning, benchmarks) expands it the same way.
 - **Model and projector**: `-m` and, when the profile has one, `-mm`.
+- **Speculative decoding**: `-md` with the profile's `draft` and `--spec-type` with its `specType`, each when set (a
+  draft without a type leaves the type to `llama-server`, which infers it for MTP and DFlash drafts).
 - **Profile arguments**: `profile.args`, as stored, one array element per argument. They never go through a shell.
 - **Address**: `host` is `profile.host ?? settings.host` and `port` is `profile.port ?? settings.port`.
 - **Verbosity**: `-lv 4`, the first level at which `llama-server` logs the buffer sizes the
@@ -146,7 +150,8 @@ const server = [
   `--verbosity`, `--log-verbosity`, `-v`, `--verbose`, `--log-verbose`, or `LLAMA_ARG_LOG_VERBOSITY` in the settings'
   or the profile's `env`).
 - **Flags llama-webui adds**: `--metrics`, `--slots` and `--props`, which the [monitor](/developers/server/monitor/)
-  and the Server page read. A profile cannot set these, nor `--host`, `--port`, `-m`, `--model`, `-mm` or `--mmproj`:
+  and the Server page read. A profile cannot set these, nor `--host`, `--port`, `-m`, `--model`, `-mm`, `--mmproj`,
+  `-md`, `--model-draft`, `--spec-draft-model` or `--spec-type`:
   `ProfileInput` (`packages/webui-shared/src/profile.ts`) rejects them through `RESERVED_FLAGS`.
 
 The final `argv` prefixes that list with `setpriv --pdeathsig KILL --`. `setpriv` (util-linux) sets the parent-death
@@ -160,11 +165,11 @@ is what the Server page shows as the effective command and what the launch log l
 the home folder and leaves every other path unchanged (`expandHomeIn` of `app/server/config/Home.ts`, the pure half
 of the `expandHome` the rest of the server uses).
 
-- In `argv`, the model and projector are only `~`-expanded: a relative path stays relative, and `llama-server`
+- In `argv`, the model, projector and draft model are only `~`-expanded: a relative path stays relative, and `llama-server`
   resolves it against its own working folder.
 - `cwd` is the profile's `cwd`, `~`-expanded, or llama-webui's own working folder when the profile has none.
 - `profilePaths({ profile, home, cwd, path })` returns the same files as `llama-server` will open them: `cwd`, and
-  `model` and `mmproj` made absolute against that `cwd`. The rest of the server uses it whenever it needs the real file
+  `model`, `mmproj` and `draft` made absolute against that `cwd`. The rest of the server uses it whenever it needs the real file
   (chat model path, model disk for the monitor, benchmarks, model usage).
 
 ### Environment

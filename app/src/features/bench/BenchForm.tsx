@@ -319,7 +319,7 @@ export function BenchForm() {
             onChange={(text) => setForm({ serverArgs: text })}
             rows={3}
             fixed
-            placeholder="--jinja -c 40000 --spec-type draft-mtp"
+            placeholder="--jinja -c 40000 --spec-draft-n-max 3"
             issue={serverArgIssue}
           />
           <FieldMessage

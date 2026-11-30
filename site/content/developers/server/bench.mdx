@@ -56,6 +56,8 @@ A run is described by a `BenchSpec` (`packages/webui-shared/src/bench.ts`):
 | `kind`       | `"bench"` or `"server"` |         | The tool: `llama-bench` or a temporary `llama-server`                                |
 | `modelPath`  | string                  |         | Absolute path ending in `.gguf`                                                      |
 | `mmprojPath` | string or null          | `null`  | Projector, loaded by server runs only                                                |
+| `draftPath`  | string or null          | `null`  | Draft model (`-md`), loaded by server runs only                                      |
+| `specType`   | string or null          | `null`  | Speculative types (`--spec-type`, names separated by commas), server runs only       |
 | `profileId`  | integer or null         | `null`  | Source profile: its directory and environment variables are reused                   |
 | `p`          | integer, 1 to 32,768    | `512`   | Prompt tokens                                                                        |
 | `n`          | integer, 1 to 4,096     | `128`   | Generated tokens                                                                     |
@@ -127,7 +129,7 @@ held. Other modules read it:
 - `POST /api/tuning/disk-speed` refuses with `A benchmark is running: the measurement would be skewed`;
 - the external watch (`ExternalWatch`) does nothing: the temporary `llama-server` listens on the settings port and
   would otherwise be seen as an external server;
-- `files` gives the model and projector in use, which the model deletion refuses to delete.
+- `files` gives the model, projector and draft model in use, which the model deletion refuses to delete.
 
 ## The runner
 
@@ -137,8 +139,8 @@ sweep and the fiber of the work.
 ### One-off runs
 
 `start(spec, { stopServer })` claims the runner (`409` `BenchRunning` `A benchmark is running` when it is busy),
-checks that the model and the projector exist (`404` `BenchFileMissing` `Model not found: …`, `Projector not found:
-…`), then takes the gate: a missing file is refused before anything is stopped. It reads the hardware, creates the row
+checks that the model, the projector and the draft model exist (`404` `BenchFileMissing` `Model not found: …`,
+`Projector not found: …`, `Draft model not found: …`), then takes the gate: a missing file is refused before anything is stopped. It reads the hardware, creates the row
 with status `running`, the command and the hardware frozen (`BenchRunsRepo.create`), publishes it, and returns it while
 the run continues in a fiber of the runner: the endpoint answers `202`.
 
@@ -208,8 +210,8 @@ The displayed command leaves out the `setpriv` prefix.
   </Tab>
   <Tab title="Server">
 
-A server run builds a throwaway profile named `bench` and passes it to `buildCommand()`: the model and
-projector, `serverArgs(params)` followed by `serverArgs`, host `127.0.0.1` and the port from the settings, plus the
+A server run builds a throwaway profile named `bench` and passes it to `buildCommand()`: the model,
+projector, draft model and spec type, `serverArgs(params)` followed by `serverArgs`, host `127.0.0.1` and the port from the settings, plus the
 flags the supervisor always adds (`--metrics`, `--slots`, `--props`). The working directory and environment variables
 come from the source profile, because its flags may use relative paths; without one, the folder is the model's. The
 throwaway profile's variables are the source profile's with the run's `env` over them (`runEnv()`), and
@@ -383,7 +385,7 @@ for the whole sweep.
 ### The spec and the plan
 
 A `SweepSpec` (`packages/webui-shared/src/sweep.ts`) has the run fields of a `BenchSpec` (`modelPath`,
-`mmprojPath`, `profileId`, `p`, `n`, `r`, `serverArgs`, `benchArgs`, `env`) plus:
+`mmprojPath`, `draftPath`, `specType`, `profileId`, `p`, `n`, `r`, `serverArgs`, `benchArgs`, `env`) plus:
 
 | Field          | Type            | Default | Notes                                             |
 | -------------- | --------------- | ------- | ------------------------------------------------- |

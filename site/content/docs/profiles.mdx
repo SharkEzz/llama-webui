@@ -3,8 +3,8 @@ title: Profiles
 description: Create and edit profiles, the named llama-server launch configurations, with flag autocompletion and inline help, and import or export them as JSON.
 ---
 
-A profile is a named way to launch `llama-server`: the model to load, an optional multimodal projector, the
-`llama-server` arguments and environment variables, and where to listen. You start profiles from the
+A profile is a named way to launch `llama-server`: the model to load, an optional multimodal projector, an optional
+draft model for speculative decoding, the `llama-server` arguments and environment variables, and where to listen. You start profiles from the
 [Server](/docs/server/) page; the Profiles page is where you write them.
 
 <Screenshot name="profiles" alt="The Profiles page: a list of three profiles on the left, the first marked with a green dot, and the editor on the right with Name, Working directory, Model (GGUF), Multimodal projector, Host and Port fields, and the llama-server arguments box with one flag per line and an autocomplete list open under --f." />
@@ -33,17 +33,26 @@ Other pages create profiles for you, already filled in: **Create profile** in a 
 | **Working directory**    | The folder `llama-server` runs in. Relative paths in the model and projector fields start from here.               |
 | **Model (GGUF)**         | Required. The model file; for a split model, its first part.                                                       |
 | **Multimodal projector** | Optional. The `mmproj` file that lets the model read images (and audio or video for some models).                  |
+| **Draft model**          | Optional. The model that drafts tokens for [speculative decoding](/docs/guides/speculative-decoding/) (`-md`).     |
+| **Speculative decoding** | Optional. The `--spec-type` types, separated by commas (`draft-mtp,ngram-mod`). Empty: none.                       |
 | **Host**                 | The address `llama-server` listens on. Empty: the value from [Settings](/docs/settings/) (`127.0.0.1` by default). |
 | **Port**                 | The port `llama-server` listens on, from 1 to 65535. Empty: the value from Settings (`8080` by default).           |
 
-In the working directory, model and projector fields, a leading `~` stands for your home folder. Without a working
+In the working directory, model, projector and draft model fields, a leading `~` stands for your home folder. Without a working
 directory, `llama-server` runs in llama-webui's own working directory and relative paths start from there: set one, or
 use absolute paths.
 
-The folder button at the end of the model and projector fields opens a searchable list of the files of your models
-folder: models for the first field, projectors for the second. Picking a file fills the field with a path relative to
-the working directory when the file is inside it, an absolute path otherwise. If the working directory is empty, it is
-set to your models folder.
+The folder button at the end of the model, projector and draft model fields opens a searchable list of the files of
+your models folder: models for the first field, projectors for the second, and for the draft model the files detected
+as drafts (a type badge next to them, see [Models](/docs/models/#draft-models)) followed by the other models. Picking a
+file fills the field with a path relative to the working directory when the file is inside it, an absolute path
+otherwise. If the working directory is empty, it is set to your models folder.
+
+Picking a draft model also fills an empty **Speculative decoding** field with the type the file calls for: `draft-mtp`
+for an `mtp-…` file, `draft-dflash`, `draft-eagle3` or `draft-dspark` for the others, `draft-simple` for a regular
+model. The list button at the end of **Speculative decoding** ticks types from those your `llama-server` lists in its
+`--help`; you can also type them. A text that is not a list of names separated by commas (a space, for example) is
+flagged, and saving is refused until it is fixed.
 
 ## The argument editor
 
@@ -106,13 +115,15 @@ the same name.
 llama-webui builds the command line from the profile fields, then adds the flags it needs to monitor the server:
 
 ```text title="Effective command"
-llama-server -m <model> [-mm <projector>] <your arguments> [-lv 4] --host <host> --port <port> --metrics --slots --props
+llama-server -m <model> [-mm <projector>] [-md <draft model>] [--spec-type <types>] <your arguments> [-lv 4] --host <host> --port <port> --metrics --slots --props
 ```
 
 | Flag                              | Why                                                                                                                                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-m`, `--model`                   | From **Model (GGUF)**.                                                                                                                                                                            |
 | `-mm`, `--mmproj`                 | From **Multimodal projector**, when set.                                                                                                                                                          |
+| `-md`, `--model-draft`            | From **Draft model**, when set (`--spec-draft-model` is refused too).                                                                                                                             |
+| `--spec-type`                     | From **Speculative decoding**, when set.                                                                                                                                                          |
 | `--host`, `--port`                | From **Host** and **Port**, or Settings.                                                                                                                                                          |
 | `--metrics`, `--slots`, `--props` | Turn on the endpoints the [Dashboard](/docs/dashboard/), the [Server](/docs/server/) page and [Chat](/docs/chat/) read.                                                                           |
 | `-lv 4`                           | Logs the buffer sizes the [Topology](/docs/topology/) page reads. Only added when your arguments set no verbosity (`-lv`, `-v`) and the environment has no `LLAMA_ARG_LOG_VERBOSITY`: yours wins. |
@@ -152,6 +163,8 @@ a `profiles` list:
       "name": "Qwen3.8 27B · chat",
       "model": "Qwen3.8-27B-IQ3_S.gguf",
       "mmproj": "mmproj-Qwen3.8-27B-BF16.gguf",
+      "draft": "MTP/mtp-Qwen3.8-27B-Q4_0.gguf",
+      "specType": "draft-mtp",
       "cwd": "~/models",
       "port": 8091,
       "args": ["-c", "32768", "-ngl", "99", "-fa", "on"],
@@ -161,7 +174,8 @@ a `profiles` list:
 }
 ```
 
-Only `name` and `model` are required; `mmproj`, `cwd`, `host`, `port`, `args` and `env` are optional.
+Only `name` and `model` are required; `mmproj`, `draft`, `specType`, `cwd`, `host`, `port`, `args` and `env` are
+optional. A profile whose `args` hold `-md` or `--spec-type` is refused: they go in `draft` and `specType`.
 
 **Import** accepts a file in that format (other top-level keys are ignored), a plain array of profiles, or a single
 profile. Each profile is checked on its own:

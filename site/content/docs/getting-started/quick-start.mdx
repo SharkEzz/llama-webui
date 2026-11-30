@@ -50,8 +50,9 @@ Without `-c`, `llama-server` uses the context length stored in the model, which 
 **Create profile** on the **Recommendation (estimate)** card. The profile gets the recommended flags and a name made
 of the model and the preset, and opens on the Profiles page.
 
-Leave out `--host`, `--port`, `-m`, `-mm`, `--metrics`, `--slots` and `--props`: llama-webui sets them itself, and the
-editor flags them if you type them.
+Leave out `--host`, `--port`, `-m`, `-mm`, `-md`, `--spec-type`, `--metrics`, `--slots` and `--props`: llama-webui
+sets them itself (the model, projector, draft model and speculative types have their own fields), and the editor flags
+them if you type them.
 
   </Step>
   <Step title="Start llama-server">

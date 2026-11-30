@@ -146,8 +146,8 @@ server runs. Pick how many configurations to check (**Top 1** to **Top 5**, **To
 on the server**.
 
 Each of the best exploration configurations runs again as a server [benchmark](/docs/benchmark/#what-a-server-run-does),
-with the sweep's `p`, `n` and `r`, its **Other server flags** (`-c`, speculative decoding…) and its environment
-variables. These runs appear in
+with the sweep's `p`, `n` and `r`, its draft model and speculative types, its **Other server flags** (`-c`…) and its
+environment variables. These runs appear in
 **Validation (server)**, and in the Benchmark history with a label that starts with `validation ·`. Validation needs at
 least one successful exploration run, and asks to stop the running model again if there is one.
 
@@ -160,7 +160,7 @@ the sweep's runs use it, so `llama-server` does not allocate the model's full co
 The **…** menu of a result row has:
 
 - **Create profile**: saves the configuration as a new [profile](/docs/profiles/) and opens it. The profile gets the
-  configuration's flags in `llama-server` syntax, the sweep's other server flags, and the environment variables of the
+  configuration's flags in `llama-server` syntax, the sweep's draft model and speculative types, its other server flags, and the environment variables of the
   profile you started from with the sweep's over them. Only
   successful runs can be saved.
 - **Copy command**: copies the exact command of the run.

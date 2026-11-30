@@ -36,7 +36,8 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `_placeholder/` the page shown for an unknown path
     - `lib/` the typed API client, WebSocket client, one zustand store per domain, formatting
     - `components/` components shared by several pages
-      - `args/` the arguments and variables editors (`ArgsEditor`, `EnvEditor`), their parsing and their highlighting
+      - `args/` the arguments and variables editors (`ArgsEditor`, `EnvEditor`, `SpecTypeField` for `--spec-type`),
+        their parsing and their highlighting
       - `glass/` the glass look: `GLASS`, `GlassCard`, `StatTile`, `Gauge`, `AuroraBackground`, tones
       - `charts/` `TimeSeriesChart` (uPlot) and its theme
       - `ui/` shadcn components, generated: do not edit
@@ -47,6 +48,11 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
 A page's code lives in `features/<page>/`, named after its route. What several pages share goes to `lib/` (data and
 logic) or `components/` (UI). Pure logic that the server also needs goes to the
 [shared package](/developers/shared/).
+
+The model pickers of the Profiles, Benchmark and Tuning pages, and the System checks, list `pickerItems(entries, kind)` of
+`lib/models.ts`: `model` gives the regular models (no projector, no detected draft), `mmproj` the projectors, and
+`draft` the detected drafts first, then the regular models (a small model of the same family is a draft too). The
+Models page filters its tabs with `inTab()`.
 
 ### Generated shadcn components
 

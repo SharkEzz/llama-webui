@@ -63,8 +63,8 @@ supported: reach it over SSH forwarding or a VPN instead (see [Use an SSH tunnel
 
 A few other rules limit what a request can do:
 
-- A profile's arguments cannot contain `--host`, `--port`, `-m`, `--model`, `-mm`, `--mmproj`, `--metrics`, `--slots`
-  or `--props`: llama-webui sets them itself, from the profile's fields.
+- A profile's arguments cannot contain `--host`, `--port`, `-m`, `--model`, `-mm`, `--mmproj`, `-md`, `--model-draft`,
+  `--spec-draft-model`, `--spec-type`, `--metrics`, `--slots` or `--props`: llama-webui sets them itself, from the profile's fields.
 - A Hugging Face download only writes inside `<models folder>/<org>/<name>/`; a file path that would leave this folder
   is refused.
 - Your Hugging Face token is never stored by llama-webui (see
