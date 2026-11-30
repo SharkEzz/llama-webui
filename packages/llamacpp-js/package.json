@@ -10,6 +10,7 @@
     ".": "./src/index.ts",
     "./bench": "./src/bench.ts",
     "./client": "./src/client.ts",
+    "./drafts": "./src/drafts.ts",
     "./errors": "./src/errors.ts",
     "./flags": "./src/flags.ts",
     "./metrics": "./src/metrics.ts",
