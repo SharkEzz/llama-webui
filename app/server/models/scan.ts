@@ -1,5 +1,5 @@
 import { parseGgufShardFilename } from '@huggingface/gguf';
-import type { ModelEntry, ModelSummary } from '@llama-webui/shared';
+import { draftTypeOf, type ModelEntry, type ModelSummary } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Metric, Number as Num, Option, Order, Path, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { cacheLoad, cacheLookup, ModelMetrics } from '../runtime/Metrics.ts';
@@ -51,7 +51,10 @@ export const groupGgufFiles = (relPaths: ReadonlyArray<string>): Array<GgufGroup
   return Arr.sort(out, byMain);
 };
 
-/** The summary of a model read whole, under its path relative to the models folder. */
+/**
+ * The summary of a model read whole, under its path relative to the models folder. Its draft type comes from its name
+ * (a projector has none): a draft's header says the same as a full model's.
+ */
 export const toSummary: {
   (relPath: string): (info: ModelInfo) => ModelSummary;
   (info: ModelInfo, relPath: string): ModelSummary;
@@ -61,6 +64,7 @@ export const toSummary: {
   files: info.files,
   fileBytes: info.fileBytes,
   kind: info.kind,
+  draftType: info.kind === 'mmproj' ? null : draftTypeOf(relPath),
   arch: info.arch,
   name: info.name,
   quant: info.quant,

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, describe, it } from '@effect/vitest';
 import { Array as Arr, Context, Effect, FileSystem, Layer, Metric, Option, Path, Ref, type Scope } from 'effect';
+import { SqlClient } from 'effect/sql';
 import * as Db from '../db/Db.ts';
 import { CacheMetrics, ModelMetrics } from '../runtime/Metrics.ts';
 import { type FakeTensor, type KvValue, writeGguf } from '../testing/gguf.ts';
@@ -35,7 +36,14 @@ const Fresh = Layer.mergeAll(Counted, ModelCacheRepo.layer).pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 
-type Services = GgufReader | ModelCacheRepo | Reads | FileSystem.FileSystem | Path.Path | Scope.Scope;
+type Services =
+  | GgufReader
+  | ModelCacheRepo
+  | Reads
+  | SqlClient.SqlClient
+  | FileSystem.FileSystem
+  | Path.Path
+  | Scope.Scope;
 
 /** `test` on its own database and reader, in a scope closed at its end (its folders removed). */
 const fresh = <A, E>(test: Effect.Effect<A, E, Services>) =>
@@ -227,6 +235,55 @@ describe('scan', () => {
         assert.deepStrictEqual(
           Arr.map(entries, (e) => e.relPath),
           ['ok.gguf'],
+        );
+      }),
+    ),
+  );
+
+  it.effect('a draft is listed with its type (#174)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const { root, write } = yield* workspace;
+        yield* write('m/Model-Q4_K_M.gguf');
+        yield* write('m/MTP/mtp-Model-Q4_0.gguf');
+        const entries = yield* scanModels(root);
+        assert.deepStrictEqual(
+          Arr.map(entries, (e) => [e.relPath, e.ok ? e.draftType : undefined]),
+          [
+            ['m/MTP/mtp-Model-Q4_0.gguf', 'mtp'],
+            ['m/Model-Q4_K_M.gguf', null],
+          ],
+        );
+      }),
+    ),
+  );
+
+  it.effect('a summary cached before draft types is read again (#174)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const { root, write, takeReads } = yield* workspace;
+        const file = yield* write('mtp-Model.gguf');
+        yield* scanModels(root);
+        yield* takeReads;
+        // The row as a build without draft types wrote it: the same stamp, a summary without `draftType`.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE model_cache SET summary_json = json_remove(summary_json, '$.draftType') WHERE path = ${file}`;
+        const before = yield* sql<{ has: number }>`SELECT json_type(summary_json, '$.draftType') IS NOT NULL AS has
+          FROM model_cache WHERE path = ${file}`;
+        assert.deepStrictEqual(before, [{ has: 0 }]);
+
+        const entries = yield* scanModels(root);
+        const reads = yield* takeReads;
+        assert.strictEqual(reads, 1);
+        assert.deepStrictEqual(
+          Arr.map(entries, (e) => (e.ok ? e.draftType : undefined)),
+          ['mtp'],
+        );
+        const repo = yield* ModelCacheRepo;
+        const row = yield* repo.get(file);
+        assert.deepStrictEqual(
+          Option.map(row, (r) => r.summary.draftType),
+          Option.some<string | null>('mtp'),
         );
       }),
     ),

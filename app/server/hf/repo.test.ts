@@ -12,12 +12,13 @@ class Home extends Context.Service<Home, string>()('@llama-webui/app/server/hf/r
 /** The fake Hub of the test. */
 class Hub extends Context.Service<Hub, FakeHub>()('@llama-webui/app/server/hf/repo.test/Hub') {}
 
-/** `org/repo`: a model in one file, one split in two, a projector. */
+/** `org/repo`: a model in one file, one split in two, a projector, a draft model. */
 const FILES = {
   'Model-Q4_K_M.gguf': Str.repeat(30)('q'),
   'Q8_0/Model-Q8_0-00001-of-00002.gguf': Str.repeat(40)('1'),
   'Q8_0/Model-Q8_0-00002-of-00002.gguf': Str.repeat(40)('2'),
   'mmproj-F16.gguf': Str.repeat(5)('m'),
+  'MTP/mtp-Model-Q4_0.gguf': Str.repeat(3)('d'),
 };
 
 /** The services of the app with `HOME` a temporary folder, the fake Hub, no token. */
@@ -91,6 +92,22 @@ layer(Tested, { excludeTestServices: true, buildPerTest: true })('downloadInputs
           (r) => r.url,
         ),
         [`/api/models/org/repo/revision/${sha}?blobs=true`],
+      );
+    }),
+  );
+
+  it.effect('a draft of the repository can be queued (#174)', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const revision = hub.shaOf('org/repo');
+      const missing = yield* Effect.flip(
+        downloadInputs({ repo: 'org/repo', revision, keys: ['MTP/mtp-Model-F32.gguf'] }),
+      );
+      assert.deepStrictEqual(missing, HfNotFound.make({ message: 'No GGUF “MTP/mtp-Model-F32.gguf” in org/repo' }));
+      const inputs = yield* downloadInputs({ repo: 'org/repo', revision, keys: ['MTP/mtp-Model-Q4_0.gguf'] });
+      assert.deepStrictEqual(
+        Arr.map(inputs, (input) => [input.key, Arr.map(input.files, (file) => [file.path, file.size])]),
+        [['MTP/mtp-Model-Q4_0.gguf', [['MTP/mtp-Model-Q4_0.gguf', 3]]]],
       );
     }),
   );

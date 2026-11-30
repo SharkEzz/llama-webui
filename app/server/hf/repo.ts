@@ -57,8 +57,8 @@ const withPresence = (dir: string, variants: ReadonlyArray<RepoVariant>) =>
   );
 
 /**
- * A repository as the download sheet shows it, at `revision` (a branch, a tag or a commit): its GGUF variants and
- * projectors, what of each is on disk, its page, its folder, and the commit its downloads are pinned to. Whether a
+ * A repository as the download sheet shows it, at `revision` (a branch, a tag or a commit): its GGUF variants,
+ * projectors and draft models, what of each is on disk, its page, its folder, and the commit its downloads are pinned to. Whether a
  * variant is queued is the queue's to tell (the web reads it from the queue it shows).
  */
 export const describeRepo = Effect.fn('repo.describeRepo')(function* (
@@ -69,7 +69,7 @@ export const describeRepo = Effect.fn('repo.describeRepo')(function* (
   const info = yield* client.repoFiles(id, revision);
   const { dir: modelsDir } = yield* modelsRoot;
   const dir = yield* repoDir(modelsDir, info.id);
-  const { variants, projectors } = groupRepoFiles(info.files);
+  const { variants, projectors, drafts } = groupRepoFiles(info.files);
   const endpoint = yield* hfEndpoint;
   return {
     id: info.id,
@@ -79,12 +79,13 @@ export const describeRepo = Effect.fn('repo.describeRepo')(function* (
     dir,
     variants: yield* withPresence(dir, variants),
     projectors: yield* withPresence(dir, projectors),
+    drafts: yield* withPresence(dir, drafts),
   };
 });
 
 /**
  * What to queue for `request`: the repository read again at the pinned commit (sizes and sha256 from the Hub), each key
- * found among its variants and projectors (`No GGUF “<key>” in <repo>`), a key given twice refused, every path checked
+ * found among its variants, projectors and draft models (`No GGUF “<key>” in <repo>`), a key given twice refused, every path checked
  * to stay in the repository's folder. The files already on disk at their size are left out, and a variant with nothing
  * left to write is skipped.
  */
@@ -99,8 +100,8 @@ export const downloadInputs = Effect.fn('repo.downloadInputs')(function* (
   const info = yield* client.repoFiles(request.repo, request.revision);
   const { dir: modelsDir } = yield* modelsRoot;
   const dir = yield* repoDir(modelsDir, info.id);
-  const { variants, projectors } = groupRepoFiles(info.files);
-  const all = Arr.appendAll(variants, projectors);
+  const { variants, projectors, drafts } = groupRepoFiles(info.files);
+  const all = Arr.flatten([variants, projectors, drafts]);
   const chosen = yield* Effect.forEach(request.keys, (key) =>
     Effect.gen(function* () {
       const variant = Arr.findFirst(all, (v) => v.key === key);
