@@ -16,6 +16,11 @@ step-by-step walkthrough, see [Find the best flags with a sweep](/docs/guides/fi
 Pick a model and a preset at the top of the Tuning page first: the **Search space** card stays empty until a model is
 set, and the preset decides how results are ranked.
 
+The sweep also takes the three fields of the **Model** card (see [Pick a model](/docs/tuning/#pick-a-model)): the
+**Other server flags** go to the server validation, the **llama-bench flags** are added to every exploration run's
+command, and the **Environment variables** are given to every run, over those of Settings and of the profile you
+started from.
+
 ### The base
 
 Every configuration starts from the **Base** flags. **Start from the recommendation** copies the recommended flags into
@@ -72,7 +77,7 @@ first 100 configurations are listed.
 Duplicates are removed. A `-ts` value is dropped from combinations whose `-dev` set has a different number of cards, and
 the plan says how many were affected.
 
-The verdict uses the sweep's context: the `-c` among your profile's other flags, otherwise the preset's minimum context
+The verdict uses the sweep's context: the `-c` among the **Other server flags**, otherwise the preset's minimum context
 (16,384 for **Agent & RAG**, 8,192 for the others). Since llama-bench does not allocate that context, the estimator is
 what keeps configurations that would not fit in daily use out of the sweep.
 
@@ -140,7 +145,8 @@ server runs. Pick how many configurations to check (**Top 1** to **Top 5**, **To
 on the server**.
 
 Each of the best exploration configurations runs again as a server [benchmark](/docs/benchmark/#what-a-server-run-does),
-with the sweep's `p`, `n` and `r` and your profile's other flags (`-c`, speculative decoding…). These runs appear in
+with the sweep's `p`, `n` and `r`, its **Other server flags** (`-c`, speculative decoding…) and its environment
+variables. These runs appear in
 **Validation (server)**, and in the Benchmark history with a label that starts with `validation ·`. Validation needs at
 least one successful exploration run, and asks to stop the running model again if there is one.
 
@@ -153,7 +159,8 @@ the sweep's runs use it, so `llama-server` does not allocate the model's full co
 The **…** menu of a result row has:
 
 - **Create profile**: saves the configuration as a new [profile](/docs/profiles/) and opens it. The profile gets the
-  configuration's flags in `llama-server` syntax, your profile's other flags and its environment variables. Only
+  configuration's flags in `llama-server` syntax, the sweep's other server flags, and the environment variables of the
+  profile you started from with the sweep's over them. Only
   successful runs can be saved.
 - **Copy command**: copies the exact command of the run.
 - **View in Benchmark**: opens the Benchmark page with this run selected in the history.

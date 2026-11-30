@@ -1,6 +1,19 @@
-import { serverArgs as argsOf, ignoredByBench, type ModelDetail, shellQuote, withCtx } from '@llama-webui/shared';
+import {
+  serverArgs as argsOf,
+  benchArgIssue,
+  ignoredByBench,
+  mergeFlags,
+  type ModelDetail,
+  serverArgIssue,
+  shellQuote,
+  withCtx,
+} from '@llama-webui/shared';
+import { Option } from 'effect';
 import { Box, Lock } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ArgsEditor } from '@/components/args/ArgsEditor';
+import { formatEnv, parseArgs, parseEnv } from '@/components/args/argsText';
+import { EnvEditor } from '@/components/args/EnvEditor';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { Button } from '@/components/ui/button';
@@ -9,12 +22,58 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ModelPicker } from '@/features/models/ModelPicker';
 import { call, errorMessage } from '@/lib/api';
+import { useFlags } from '@/lib/flags';
 import { formatBytes, formatInt, formatParams } from '@/lib/format';
 import { useProfiles } from '@/lib/profiles';
 import { replacedProfileParams, useTuning } from '@/lib/tuning';
 import { useDraft } from '@/lib/useDraft';
+import { flagNames } from './actions';
 
 const NO_PROFILE = '__none';
+
+/**
+ * A text draft of `value`, committed each time it parses (`parse` gives undefined otherwise) to something else. A new
+ * `value` from elsewhere (a profile picked) replaces the text, in the render that sees it; the one the draft just
+ * committed leaves it as typed.
+ */
+function useCommittedText<T>(
+  value: T,
+  codec: { format: (value: T) => string; parse: (text: string) => T | undefined },
+  commit: (value: T) => void,
+): [string, (text: string) => void] {
+  const { format, parse } = codec;
+  const [text, setText] = useState(() => format(value));
+  const [seen, setSeen] = useState(value);
+  if (!Object.is(value, seen)) {
+    setSeen(value);
+    const typed = parse(text);
+    if (typed === undefined || format(typed) !== format(value)) setText(format(value));
+  }
+  const onChange = (next: string) => {
+    setText(next);
+    const typed = parse(next);
+    if (typed !== undefined && format(typed) !== format(value)) commit(typed);
+  };
+  return [text, onChange];
+}
+
+/** Flags that parse and that `issue` refuses none of. */
+const argsCodec = (issue: (arg: string) => Option.Option<string>) => ({
+  format: (args: ReadonlyArray<string>) => shellQuote(args),
+  parse: (text: string): ReadonlyArray<string> | undefined => {
+    const args = parseArgs(text);
+    return Array.isArray(args) && !args.some((arg) => Option.isSome(issue(arg))) ? args : undefined;
+  },
+});
+const SERVER_ARGS = argsCodec(serverArgIssue);
+const BENCH_ARGS = argsCodec(benchArgIssue);
+const ENV = {
+  format: (env: Readonly<Record<string, string>>) => formatEnv(env),
+  parse: (text: string): Readonly<Record<string, string>> | undefined => {
+    const env = parseEnv(text);
+    return 'error' in env ? undefined : env;
+  },
+};
 
 /** Model to tune: from a profile (model, projector, other flags) or picked directly. */
 export function ModelCard() {
@@ -22,7 +81,18 @@ export function ModelCard() {
   const mmprojPath = useTuning((s) => s.mmprojPath);
   const profileId = useTuning((s) => s.profileId);
   const profileArgs = useTuning((s) => s.serverArgs);
+  const benchArgs = useTuning((s) => s.benchArgs);
+  const env = useTuning((s) => s.env);
   const estimateCtx = useTuning((s) => s.estimate?.ctx);
+  const estimateArgs = useTuning((s) => s.estimate?.serverArgs);
+  const { catalog } = useFlags();
+  const [serverText, setServerText] = useCommittedText(profileArgs, SERVER_ARGS, (args) =>
+    useTuning.getState().setServerArgs(args),
+  );
+  const [benchText, setBenchText] = useCommittedText(benchArgs, BENCH_ARGS, (args) =>
+    useTuning.getState().setBenchArgs(args),
+  );
+  const [envText, setEnvText] = useCommittedText(env, ENV, (vars) => useTuning.getState().setEnv(vars));
   // What the sweep carries: the profile's flags, plus the recommendation's -c when they set no context (#24).
   const serverArgs = withCtx(profileArgs, estimateCtx);
   const addedCtx = serverArgs !== profileArgs;
@@ -62,6 +132,8 @@ export function ModelCard() {
     ...profiles.map((p) => ({ value: String(p.id), label: p.name })),
   ];
   const ignored = ignoredByBench(serverArgs);
+  // The typed flags the created profile takes from the recommendation instead
+  const dropped = estimateArgs ? mergeFlags(estimateArgs, profileArgs, flagNames(catalog)).dropped : [];
 
   return (
     <GlassCard title="Model" icon={Box}>
@@ -119,27 +191,60 @@ export function ModelCard() {
           </dl>
         )}
 
-        {serverArgs.length > 0 && (
-          <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tuning-serverArgs">Other server flags</Label>
+          <ArgsEditor
+            id="tuning-serverArgs"
+            value={serverText}
+            onChange={setServerText}
+            rows={2}
+            placeholder="--jinja --spec-type draft-mtp"
+            issue={serverArgIssue}
+          />
+          <span className="text-xs text-muted-foreground">
+            Carried over to the server validation and the created profile.
+          </span>
+          {addedCtx && (
             <span className="text-xs text-muted-foreground">
-              Other profile flags (carried over to the created profile and the server validation)
+              -c from the recommendation: the profile sets no context, and llama-server would allocate the model&apos;s
+              full one.
             </span>
-            <code className="rounded-md bg-well px-2.5 py-1.5 font-mono text-xs break-all inset-shadow-well">
-              {shellQuote(serverArgs)}
-            </code>
-            {addedCtx && (
-              <span className="text-xs text-muted-foreground">
-                -c from the recommendation: the profile sets no context, and llama-server would allocate the
-                model&apos;s full one.
-              </span>
-            )}
-            {ignored.length > 0 && (
-              <span className="text-xs text-muted-foreground">
-                Ignored by llama-bench: {ignored.map((i) => i.flag).join(', ')}
-              </span>
-            )}
-          </div>
-        )}
+          )}
+          {ignored.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              Ignored by llama-bench: {ignored.map((i) => i.flag).join(', ')}
+            </span>
+          )}
+          {dropped.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              Replaced by the recommendation in the created profile: {dropped.join(', ')}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tuning-benchArgs">llama-bench flags</Label>
+          <ArgsEditor
+            id="tuning-benchArgs"
+            value={benchText}
+            onChange={setBenchText}
+            rows={2}
+            placeholder="--numa distribute --prio 2"
+            issue={benchArgIssue}
+            catalog={false}
+          />
+          <span className="text-xs text-muted-foreground">Passed to every llama-bench run of the sweep.</span>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tuning-env">Environment variables</Label>
+          <EnvEditor
+            id="tuning-env"
+            value={envText}
+            onChange={setEnvText}
+            hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
+          />
+        </div>
 
         {replacedArgs.length > 0 && (
           <div className="flex flex-col gap-1">

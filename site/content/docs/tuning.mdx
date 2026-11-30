@@ -40,9 +40,26 @@ page.
 In the **Model** card, either pick a profile in **Start from a profile**, or type the path of a model in **Model** (the
 folder button lists your models) and, optionally, a **Projector**.
 
-Starting from a profile fills in the model and the projector and keeps the profile's other flags, those the estimator
-does not set itself (`-c`, `--spec-type`…). They appear under **Other profile flags (carried over to the created
-profile and the server validation)**, with the ones llama-bench ignores listed below.
+Starting from a profile fills in the model and the projector and puts the profile's other flags, those the estimator
+does not set itself (`-c`, `--spec-type`…), in **Other server flags**. Three fields follow, always shown and editable,
+with or without a profile:
+
+| Field                     | What it holds                                                                                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Other server flags**    | `llama-server` flags, with completion and help as in a profile. Carried over to the server validation and the created profile.                             |
+| **llama-bench flags**     | Free `llama-bench` flags, for example `--numa distribute`, passed to every llama-bench run of the sweep.                                                   |
+| **Environment variables** | One `KEY=value` per line, given to every run of the sweep and to the created profile. They win over those of Settings and of the profile you started from. |
+
+The two flag fields refuse what the [Benchmark](/docs/benchmark/#run-a-benchmark) form refuses: a flag llama-webui
+sets itself, a flag that has its own field in the recommendation and the search space (`--threads: use the -t field`),
+and, for llama-bench, a list of values. A field keeps its last valid value while what you type does not parse or
+holds a refused flag.
+
+Under **Other server flags**, notes list the flags llama-bench ignores, the `-c` added from the recommendation (see
+[Sweeps](/docs/sweeps/#validate-on-the-server)), and the typed flags the recommendation also sets (`-c`, `--numa`…):
+**Replaced by the recommendation in the created profile**, followed by those flags. Picking **None: model only** in
+**Start from a profile** empties the three fields; picking another profile replaces the server flags and keeps the
+llama-bench flags and the variables you typed.
 
 The flags the estimator sets itself (`-ngl`, `-dev`, `-ts`, `-fa`, `-ctk`, `-ctv`, `-t`, `-b`, `-ub`…) are replaced by
 the recommendation. They appear under **Profile flags replaced by the recommendation (pin them to keep them)**: **Pin**
@@ -169,11 +186,13 @@ model only adds a warning: it has no effect there.
 ## Use the recommendation
 
 - **Create profile** saves the recommendation as a [profile](/docs/profiles/) named `<model> — <preset>` (with a number
-  added if the name is taken) and opens it. The profile gets the recommended flags, the other flags of the profile you
-  started from (minus those the recommendation already sets, such as `-c`), and that profile's environment variables.
+  added if the name is taken) and opens it. The profile gets the recommended flags, the **Other server flags** (minus
+  those the recommendation already sets, such as `-c`), and the environment variables of the profile you started from
+  with those of the **Environment variables** field over them.
 - **Run a benchmark** fills in the [Benchmark](/docs/benchmark/) form with the recommended flags, tool set to
-  llama-bench, and opens the page. The context and your profile's other flags go into **Other server flags**: switch
-  the tool to **Server** to measure with them. The run does not start until you click **Run**.
+  llama-bench, and opens the page. The context and the **Other server flags** go into the form's **Other server
+  flags** (switch the tool to **Server** to measure with them), and the llama-bench flags and the variables into their
+  fields. The run does not start until you click **Run**.
 - **Start from the recommendation**, in the **Search space** card below, uses it as the base of a
   [sweep](/docs/sweeps/).
 

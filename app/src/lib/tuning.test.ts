@@ -1,6 +1,6 @@
 import type { BenchDevice } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
-import { otSuggestions, replacedProfileParams } from './tuning';
+import { otSuggestions, replacedProfileParams, sweepSpecOf, useTuning } from './tuning';
 
 const dev = (id: string, name: string, totalMib: number): BenchDevice => ({
   id,
@@ -32,4 +32,21 @@ test('the profile flags replaced by the recommendation leave out those pinned to
     dev: ['CUDA0', 'CUDA1'],
   });
   expect(replacedProfileParams(profile, profile)).toEqual({});
+});
+
+test('a sweep carries the typed server flags, llama-bench flags and variables (#175)', () => {
+  const state = {
+    ...useTuning.getState(),
+    run: { name: 'night', p: 512, n: 128, r: 3 },
+    serverArgs: ['--jinja'],
+    benchArgs: ['--numa', 'distribute'],
+    env: { A: '1' },
+  };
+  expect(sweepSpecOf(state, '/m/a.gguf')).toMatchObject({
+    name: 'night',
+    modelPath: '/m/a.gguf',
+    serverArgs: ['--jinja'],
+    benchArgs: ['--numa', 'distribute'],
+    env: { A: '1' },
+  });
 });

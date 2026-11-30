@@ -105,6 +105,7 @@ export {
   ProjectorNotFound,
   TuningApi,
 } from './api/TuningApi.ts';
+export * from './args.ts';
 export * from './bench.ts';
 export * from './chat.ts';
 export * from './dispose.ts';
