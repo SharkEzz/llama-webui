@@ -35,7 +35,7 @@ export const profileName = (options: {
 /**
  * The profile a run becomes: the model (and projector) relative to the models folder when they are in it, the folder
  * as the setting types it; the flags of the fields, then the other flags, with the sweep's context when the run is a
- * sweep item whose flags set none (#24); the variables of the source profile.
+ * sweep item whose flags set none (#24); the variables of the source profile, then the run's over them.
  */
 export const profileInputOf = (options: {
   readonly run: BenchRun;
@@ -59,7 +59,10 @@ export const profileInputOf = (options: {
     ...Option.match(mmproj, { onNone: () => ({}), onSome: (file) => ({ mmproj: file }) }),
     ...(placed.cwd === undefined || placed.cwd === '' ? {} : { cwd: placed.cwd }),
     args: [...serverArgs(spec.params), ...withCtx(spec.serverArgs, Option.getOrNull(ctx))],
-    env: Option.match(options.source, { onNone: () => ({}), onSome: (profile) => ({ ...profile.env }) }),
+    env: {
+      ...Option.match(options.source, { onNone: () => ({}), onSome: (profile) => profile.env }),
+      ...spec.env,
+    },
   };
 };
 

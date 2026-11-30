@@ -42,7 +42,7 @@ import { FAKE, freePort, httpStub, pidAlive } from '../testing/llama.ts';
 import { ServicesWithoutBench } from '../testing/services.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { BenchHardware } from './BenchHardware.ts';
-import { BenchRunner, makeThrottle } from './BenchRunner.ts';
+import { BenchRunner, makeThrottle, sweepRunSpec } from './BenchRunner.ts';
 import { BenchRunsRepo } from './BenchRunsRepo.ts';
 import type { Gate } from './gate.ts';
 import { SweepsRepo } from './SweepsRepo.ts';
@@ -255,8 +255,11 @@ const sweepOfId = Effect.fn(function* (id: number) {
   return yield* Effect.fromOption(found).pipe(Effect.orDie);
 });
 
-/** A llama-bench sweep on the model, one item per -ncmoe value, started as E8's create will start it. */
-const startSweepOf = Effect.fn(function* (values: ReadonlyArray<number>) {
+/**
+ * A llama-bench sweep on the model, one item per -ncmoe value, started as `POST /api/sweeps` starts it; `fields` over
+ * the sweep's spec.
+ */
+const startSweepOf = Effect.fn(function* (values: ReadonlyArray<number>, fields: Partial<SweepSpecInput> = {}) {
   const runner = yield* BenchRunner;
   const runs = yield* BenchRunsRepo;
   const sweeps = yield* SweepsRepo;
@@ -267,8 +270,8 @@ const startSweepOf = Effect.fn(function* (values: ReadonlyArray<number>) {
     preset: 'chat',
     r: 1,
     space: { ncmoe: [...values] },
+    ...fields,
   });
-  const spec = yield* specOf({ kind: 'bench', modelPath: model, r: 1 });
   return yield* runner.startSweep({
     files: { modelPath: model, mmprojPath: null },
     stopServer: true,
@@ -277,7 +280,7 @@ const startSweepOf = Effect.fn(function* (values: ReadonlyArray<number>) {
       yield* runs.enqueue(
         sweep.id,
         Arr.map(values, (v) => ({
-          spec: { ...spec, params: { ncmoe: v } },
+          spec: sweepRunSpec({ sweep: sweepSpec, kind: 'bench', params: { ncmoe: v } }),
           label: `-ncmoe ${v}`,
           fit: 'fits' as const,
         })),
@@ -576,6 +579,50 @@ describe('BenchRunner', () => {
         Option.match(validation, { onNone: () => undefined, onSome: (r) => ctxFromArgs(r.spec.serverArgs) }),
         sweepCtx(sweep.spec),
       );
+    }).pipe(withRunner(), fresh),
+  );
+
+  it.live("a sweep's items carry its variables and llama-bench flags (#175)", () =>
+    Effect.gen(function* () {
+      yield* useFake({ FAKE_BENCH_STEP_MS: '5' });
+      const sweep = yield* startSweepOf([1, 2], { benchArgs: ['--poll', '0'], env: { X: '1' } });
+      yield* sweepEnded;
+      const items = yield* itemsOf(sweep.id);
+      assert.strictEqual(items.length, 2);
+      for (const item of items) {
+        assert.deepStrictEqual(item.spec.benchArgs, ['--poll', '0']);
+        assert.deepStrictEqual(item.spec.env, { X: '1' });
+        assert.isTrue(Str.endsWith('--poll 0')(item.command));
+      }
+    }).pipe(withRunner(), fresh),
+  );
+
+  it.live("validation runs carry the sweep's server flags, llama-bench flags and variables (#175)", () =>
+    Effect.gen(function* () {
+      const runner = yield* BenchRunner;
+      yield* useFake({ FAKE_BENCH_STEP_MS: '5', FAKE_LOAD_MS: '50' });
+      const sweep = yield* startSweepOf([1, 2], {
+        serverArgs: ['--jinja'],
+        benchArgs: ['--poll', '0'],
+        env: { X: '1' },
+      });
+      yield* sweepEnded;
+      const before = (yield* sweepProgress).length;
+      yield* runner.validate(sweep.id, { n: 1, stopServer: true });
+      yield* until(
+        Effect.map(
+          sweepProgress,
+          (lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null)),
+        ),
+      );
+      const items = yield* itemsOf(sweep.id);
+      const validations = Arr.filter(items, (r) => r.kind === 'server');
+      assert.strictEqual(validations.length, 1);
+      for (const run of validations) {
+        assert.deepStrictEqual(run.spec.serverArgs, ['--jinja', '-c', `${sweepCtx(sweep.spec)}`]);
+        assert.deepStrictEqual(run.spec.benchArgs, ['--poll', '0']);
+        assert.deepStrictEqual(run.spec.env, { X: '1' });
+      }
     }).pipe(withRunner(), fresh),
   );
 

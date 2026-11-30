@@ -9,26 +9,26 @@ runs sweeps: lists of `llama-bench` runs planned by the estimator, optionally va
 and its API groups in `packages/webui-shared/src/api/BenchApi.ts` and `SweepsApi.ts`. For what users see, read [Benchmark](/docs/benchmark/) and
 [Sweeps](/docs/sweeps/).
 
-| File                                                 | Role                                                                                                              |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `app/server/bench/BenchRunner.ts`                    | `BenchRunner`: one-off runs and sweeps, the rows, the live state, the shutdown step                               |
-| `app/server/bench/gate.ts`                           | The gate: stops the managed server once and restarts it once                                                      |
-| `app/server/bench/execute.ts`                        | `commandOf()` and `execute()`: the command, the tool, the VRAM and disk peaks, the result                         |
-| `app/server/bench/trial.ts`                          | `runTrial()`: a temporary `llama-server` measured through chat requests                                           |
-| `app/server/bench/measure.ts`                        | `measure()` and `draftAcceptPct()`                                                                                |
-| `app/server/bench/parse.ts`                          | `benchFailure()`: why a run failed, from the tool's last lines                                                    |
-| `app/server/bench/prompt.ts`                         | `promptOf()`, `WARMUP_PROMPT`: the fixed texts of a server run                                                    |
-| `app/server/bench/vram.ts`                           | `startVramProbe()`: VRAM sampled every 100 ms                                                                     |
-| `app/server/bench/BenchHardware.ts`                  | `BenchHardware`: the build, the hardware frozen with each run, the `--list-devices` cache                         |
-| `app/server/bench/which.ts`                          | `which()`: a binary looked up in the `PATH`                                                                       |
-| `app/server/bench/toProfile.ts`                      | `toProfile()` and `fromProfile()`: a run to a profile, a profile to a run's draft                                 |
-| `app/server/bench/BenchRunsRepo.ts`, `SweepsRepo.ts` | The `bench_runs` table (one-off runs and sweep items) and the `sweeps` table                                      |
-| `app/server/bench/http.ts`                           | `BenchHandlers` and `SweepsHandlers`                                                                              |
-| `app/server/tuning/space.ts`                         | `planSweep()`: a sweep's items, each with the estimator's verdict                                                 |
-| `llamacpp-js/bench`                                  | `llama-bench` JSON, `--progress` lines, `--list-devices`, failure lines ([llamacpp-js](/developers/llamacpp-js/)) |
-| `llamacpp-js/node`                                   | `benchBinary()`: `llama-bench` next to `llama-server`                                                             |
-| `packages/webui-shared/src/bench.ts`                 | `BenchSpec`, `BenchParams`, `BenchRun`, `BenchLive`, flag translation for both tools                              |
-| `packages/webui-shared/src/sweep.ts`                 | `SweepSpec`, `Sweep`, `SweepLive`, `expandSpace()`, `rankRuns()`, `sweepCtx()`                                    |
+| File                                                 | Role                                                                                                                                        |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/server/bench/BenchRunner.ts`                    | `BenchRunner`: one-off runs and sweeps, the rows, the live state, the shutdown step                                                         |
+| `app/server/bench/gate.ts`                           | The gate: stops the managed server once and restarts it once                                                                                |
+| `app/server/bench/execute.ts`                        | `commandOf()` and `execute()`: the command, the tool, the VRAM and disk peaks, the result                                                   |
+| `app/server/bench/trial.ts`                          | `runTrial()`: a temporary `llama-server` measured through chat requests                                                                     |
+| `app/server/bench/measure.ts`                        | `measure()` and `draftAcceptPct()`                                                                                                          |
+| `app/server/bench/parse.ts`                          | `benchFailure()`: why a run failed, from the tool's last lines                                                                              |
+| `app/server/bench/prompt.ts`                         | `promptOf()`, `WARMUP_PROMPT`: the fixed texts of a server run                                                                              |
+| `app/server/bench/vram.ts`                           | `startVramProbe()`: VRAM sampled every 100 ms                                                                                               |
+| `app/server/bench/BenchHardware.ts`                  | `BenchHardware`: the build, the hardware frozen with each run, the `--list-devices` cache                                                   |
+| `app/server/bench/which.ts`                          | `which()`: a binary looked up in the `PATH`                                                                                                 |
+| `app/server/bench/toProfile.ts`                      | `toProfile()` and `fromProfile()`: a run to a profile (the source profile's variables with the run's over them), a profile to a run's draft |
+| `app/server/bench/BenchRunsRepo.ts`, `SweepsRepo.ts` | The `bench_runs` table (one-off runs and sweep items) and the `sweeps` table                                                                |
+| `app/server/bench/http.ts`                           | `BenchHandlers` and `SweepsHandlers`                                                                                                        |
+| `app/server/tuning/space.ts`                         | `planSweep()`: a sweep's items, each with the estimator's verdict                                                                           |
+| `llamacpp-js/bench`                                  | `llama-bench` JSON, `--progress` lines, `--list-devices`, failure lines ([llamacpp-js](/developers/llamacpp-js/))                           |
+| `llamacpp-js/node`                                   | `benchBinary()`: `llama-bench` next to `llama-server`                                                                                       |
+| `packages/webui-shared/src/bench.ts`                 | `BenchSpec`, `BenchParams`, `BenchRun`, `BenchLive`, flag translation for both tools                                                        |
+| `packages/webui-shared/src/sweep.ts`                 | `SweepSpec`, `Sweep`, `SweepLive`, `expandSpace()`, `rankRuns()`, `sweepCtx()`                                                              |
 
 The endpoints are documented in the [HTTP reference](/developers/api/reference/) (`Benchmarks` and `Sweeps` groups).
 
@@ -62,6 +62,13 @@ A run is described by a `BenchSpec` (`packages/webui-shared/src/bench.ts`):
 | `r`          | integer, 1 to 20        | `3`     | Repetitions                                                                          |
 | `params`     | `BenchParams`           | `{}`    | The flags both tools understand                                                      |
 | `serverArgs` | string[]                | `[]`    | Other `llama-server` flags; reserved flags and flags covered by a field are rejected |
+| `benchArgs`  | string[]                | `[]`    | Other `llama-bench` flags; see below for what is rejected                            |
+| `env`        | `KEY: value` record     | `{}`    | The run's environment variables, over the source profile's; names are shell names    |
+
+`benchArgs` rejects the flags llama-webui sets on every `llama-bench` run (`BENCH_MANAGED_FLAGS`: `-m`, `-o`, `-r`,
+`-p`, `-n`, `--progress`, their long forms, the Hugging Face flags and the flags that print and exit), the flags a field
+covers (`--threads: use the -t field`), and any argument with a `,`: `llama-bench` runs one test per value of a list,
+where llama-webui reads one result. A run stored before `benchArgs` and `env` existed reads them as empty.
 
 `BenchParams` holds the flags that both tools accept, in a fixed order (`FIELD_ORDER`): `ngl`, `ot`, `ncmoe`, `dev`,
 `ts`, `sm`, `fa`, `ctk`, `ctv`, `t`, `b`, `ub`. A missing key means the tool's default. Two functions write them out,
@@ -170,7 +177,7 @@ without saving it.
 same folder, with `llama-server` replaced by `llama-bench` in the file name; a bare name stays bare and is looked up
 in the `PATH`). The child runs under `setpriv --pdeathsig KILL`, so it dies with llama-webui, and gets llama-webui's
 environment, then the `env` setting, then the source profile's environment (the same `CUDA_VISIBLE_DEVICES`, for
-example).
+example), then the run's `env`. The run's `benchArgs` come last on the command line.
 
 ```ts title="app/server/bench/execute.ts"
 const bench = [
@@ -187,6 +194,7 @@ const bench = [
   '-n',
   `${spec.n}`,
   ...benchArgs(spec.params),
+  ...spec.benchArgs,
 ];
 const command: RunCommand = {
   argv: ['setpriv', '--pdeathsig', 'KILL', '--', ...bench],
@@ -203,8 +211,9 @@ The displayed command leaves out the `setpriv` prefix.
 A server run builds a throwaway profile named `bench` and passes it to `buildCommand()`: the model and
 projector, `serverArgs(params)` followed by `serverArgs`, host `127.0.0.1` and the port from the settings, plus the
 flags the supervisor always adds (`--metrics`, `--slots`, `--props`). The working directory and environment variables
-come from the source profile, because its flags may use relative paths; without one, the folder is the model's.
-`buildCommand()` adds the `env` setting under the profile's variables, as for any launch.
+come from the source profile, because its flags may use relative paths; without one, the folder is the model's. The
+throwaway profile's variables are the source profile's with the run's `env` over them (`runEnv()`), and
+`buildCommand()` adds the `env` setting under them, as for any launch. `benchArgs` is not used.
 
   </Tab>
 </Tabs>
@@ -374,7 +383,7 @@ for the whole sweep.
 ### The spec and the plan
 
 A `SweepSpec` (`packages/webui-shared/src/sweep.ts`) has the run fields of a `BenchSpec` (`modelPath`,
-`mmprojPath`, `profileId`, `p`, `n`, `r`, `serverArgs`) plus:
+`mmprojPath`, `profileId`, `p`, `n`, `r`, `serverArgs`, `benchArgs`, `env`) plus:
 
 | Field          | Type            | Default | Notes                                             |
 | -------------- | --------------- | ------- | ------------------------------------------------- |
@@ -404,7 +413,8 @@ empty plan with `409` `NothingToRun` `No configuration to run: N excluded by the
 ### Exploration
 
 `POST /api/sweeps` calls `startSweep({ files, stopServer, check, prepare })`. `prepare` writes the `sweeps` row and
-enqueues one `bench_runs` row per item (`kind: "bench"`, status `queued`, its label and verdict). The runner runs it
+enqueues one `bench_runs` row per item (`kind: "bench"`, status `queued`, its label and verdict; `sweepRunSpec()`
+gives each item the sweep's model, profile, `serverArgs`, `benchArgs`, `env`, `p`, `n` and `r`). The runner runs it
 only once the gate is taken, so a `409` refusal writes nothing; a failure of `prepare` releases the gate.
 
 The sweep loop then repeats until the queue is empty or the sweep is cancelled:
@@ -434,7 +444,8 @@ exploration runs. The two kinds are never ranked together: `llama-bench` and `ll
 ### Validation
 
 `POST /api/sweeps/:id/validate` takes the `n` best ranked exploration runs (1 to 5, 3 by default) and enqueues one
-server run for each: `kind: "server"`, the run's `params`, the sweep's `serverArgs`, `p`, `n` and `r`, the label
+server run for each: `kind: "server"`, the run's `params`, the sweep's `serverArgs` (with the sweep's context when they
+set none), `benchArgs`, `env`, `p`, `n` and `r`, the label
 `validation · <label>`, and the exploration run's verdict. It also puts the sweep's interrupted items back in the
 queue, since nothing else could finish them, then starts the sweep again. It is refused when no
 exploration run succeeded (`409` `NothingToValidate` `No successful run to validate`). See
