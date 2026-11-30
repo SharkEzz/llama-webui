@@ -1,4 +1,4 @@
-import { Api, type BenchLive, type BenchRun } from '@llama-webui/shared';
+import { Api, type BenchLive, type BenchRun, BenchSpec } from '@llama-webui/shared';
 import { Schema } from 'effect';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -24,6 +24,28 @@ test('a -ts without -dev survives the form', () => {
   });
   const built = specFromForm(form);
   expect('spec' in built && built.spec.params).toEqual({ ts: [57, 50] });
+});
+
+test('the llama-bench flags and the variables go to the spec and come back from a run (#175)', () => {
+  const form = { ...EMPTY_FORM, modelPath: '/m/a.gguf', benchArgs: '--numa distribute\n--prio 2', env: 'A=1\nB=x=y' };
+  const built = specFromForm(form);
+  if (!('spec' in built)) throw new Error('expected a spec');
+  expect(built.spec.benchArgs).toEqual(['--numa', 'distribute', '--prio', '2']);
+  expect(built.spec.env).toEqual({ A: '1', B: 'x=y' });
+  const spec = Schema.decodeUnknownSync(BenchSpec)(built.spec);
+  expect(formFromSpec(spec)).toMatchObject({ benchArgs: '--numa distribute --prio 2', env: 'A=1\nB=x=y' });
+});
+
+test('a variable without = or with a bad name is an error on its field and no spec (#175)', () => {
+  expect(specFromForm({ ...EMPTY_FORM, env: 'NOPE' })).toEqual({ field: 'env', error: 'line 1: expected KEY=value' });
+  expect(specFromForm({ ...EMPTY_FORM, env: 'A-B=1' })).toEqual({
+    field: 'env',
+    error: 'line 1: invalid variable name “A-B”',
+  });
+});
+
+test('unbalanced quotes in the llama-bench flags are an error on their field (#175)', () => {
+  expect(specFromForm({ ...EMPTY_FORM, benchArgs: '--numa "x' })).toMatchObject({ field: 'benchArgs' });
 });
 
 test("a llama-bench run keeps the profile's projector", () => {

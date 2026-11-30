@@ -1,13 +1,19 @@
 import {
+  benchArgIssue,
   CACHE_TYPES,
   DEVICE_ROLE_BADGE,
   deviceRole,
   FLASH_ATTN,
   ignoredByBench,
   SPLIT_MODES,
+  serverArgIssue,
 } from '@llama-webui/shared';
+import { Option } from 'effect';
 import { Play, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { ArgsEditor } from '@/components/args/ArgsEditor';
+import { parseEnv } from '@/components/args/argsText';
+import { EnvEditor } from '@/components/args/EnvEditor';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -37,6 +43,12 @@ import { useServer } from '@/lib/server';
 
 const DEFAULT = '__default';
 const NO_PROFILE = '__none';
+
+/** The editor already says what is wrong with these flags: they do not parse, or one is refused. */
+const editorShowsProblem = (text: string, issue: (arg: string) => Option.Option<string>) => {
+  const args = splitArgs(text);
+  return !Array.isArray(args) || args.some((arg) => Option.isSome(issue(arg)));
+};
 
 /** A field of the form typed as text. */
 type TextKey = { [K in FormField]: Form[K] extends string ? K : never }[FormField];
@@ -276,20 +288,54 @@ export function BenchForm() {
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="bench-serverArgs">Other server flags</Label>
-          <Textarea
-            {...field('serverArgs')}
+          <ArgsEditor
+            id="bench-serverArgs"
+            value={form.serverArgs}
+            onChange={(text) => setForm({ serverArgs: text })}
             rows={2}
-            className="font-mono text-xs"
             placeholder="--jinja -c 40000 --spec-type draft-mtp"
+            issue={serverArgIssue}
           />
           <FieldMessage
-            error={errors.serverArgs}
+            error={editorShowsProblem(form.serverArgs, serverArgIssue) ? undefined : errors.serverArgs}
             hint={
               form.kind === 'bench'
                 ? 'Ignored by llama-bench (kept for a server run or a profile).'
                 : 'Passed as-is to llama-server.'
             }
           />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="bench-benchArgs">llama-bench flags</Label>
+          <ArgsEditor
+            id="bench-benchArgs"
+            value={form.benchArgs}
+            onChange={(text) => setForm({ benchArgs: text })}
+            rows={2}
+            placeholder="--numa distribute --prio 2"
+            issue={benchArgIssue}
+            catalog={false}
+          />
+          <FieldMessage
+            error={editorShowsProblem(form.benchArgs, benchArgIssue) ? undefined : errors.benchArgs}
+            hint={
+              form.kind === 'bench'
+                ? 'Passed as-is to llama-bench.'
+                : 'Ignored by a server run (kept for a llama-bench run).'
+            }
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="bench-env">Environment variables</Label>
+          <EnvEditor
+            id="bench-env"
+            value={form.env}
+            onChange={(text) => setForm({ env: text })}
+            hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
+          />
+          {errors.env && !('error' in parseEnv(form.env)) && <p className="text-xs text-destructive">{errors.env}</p>}
         </div>
 
         {form.kind === 'bench' && ignored.length > 0 && (
