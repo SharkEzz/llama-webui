@@ -63,7 +63,10 @@ test('a BenchRun with a Nitro-written spec and empty hardware decodes', () => {
     fit: 'tight',
     createdAt: 1_700_000_000_000,
   };
-  expect(Schema.decodeUnknownExit(BenchRun)(run)).toEqual(Exit.succeed(run));
+  // The keys added since (#175) take their defaults.
+  expect(Schema.decodeUnknownExit(BenchRun)(run)).toEqual(
+    Exit.succeed({ ...run, spec: { ...run.spec, env: {}, benchArgs: [] } }),
+  );
   // The same params as a person writes them: the input rules refuse them.
   expect(refused(Schema.decodeExit(BenchParams, STRICT)(run.spec.params))).toEqual(
     Option.some([{ path: ['ngl'], message: 'a number, “all” or “auto”' }]),

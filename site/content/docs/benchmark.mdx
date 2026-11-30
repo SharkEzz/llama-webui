@@ -48,24 +48,26 @@ without speculative decoding.
 
 Fill in the **New benchmark** form, then click **Run**.
 
-| Field                    | What it does                                                                                                                                                                   | Default                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
-| **Start from a profile** | Prefills the model, the projector and the flags from a profile. The profile is not modified.                                                                                   | **None: model and flags** |
-| **Tool**                 | **llama-bench** or **Server**.                                                                                                                                                 | **llama-bench**           |
-| **Model**                | Absolute path to the `.gguf` file. The folder button at the end of the field lists your models.                                                                                | Empty                     |
-| **Projector (optional)** | A multimodal projector. llama-bench ignores it, but it is kept for **Create profile** and **Rerun**.                                                                           | Empty                     |
-| `-ngl`                   | Layers on the GPUs: a number, `all` or `auto`.                                                                                                                                 | Tool default              |
-| `-ncmoe`                 | Keeps the MoE experts of the first N layers in RAM.                                                                                                                            | Tool default              |
-| `-t`, `-b`, `-ub`        | Threads, batch size, micro-batch size.                                                                                                                                         | Tool default              |
-| `-sm`                    | Split mode: `none`, `layer`, `row` or `tensor`.                                                                                                                                | Tool default              |
-| `-fa`                    | Flash attention: `on`, `off` or `auto`.                                                                                                                                        | Tool default              |
-| `-ctk`, `-ctv`           | KV cache types: `f32`, `f16`, `bf16`, `f8_e4m3`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, `q5_1`. `f8_e4m3` needs a recent llama.cpp build and runs on CUDA and the CPU only. | Tool default              |
-| **-dev and -ts**         | One checkbox per device, then a proportion box next to each checked device. With nothing checked, one `-ts` field (for example `3,1`) applies in the tool's device order.      | Automatic                 |
-| `-ot`                    | Tensor overrides, one `pattern=buffer` rule per line, for example `exps=CPU`.                                                                                                  | None                      |
-| `-p`                     | Prompt tokens, 1 to 32,768.                                                                                                                                                    | 512                       |
-| `-n`                     | Generated tokens, 1 to 4,096.                                                                                                                                                  | 128                       |
-| `-r`                     | Repetitions, 1 to 20.                                                                                                                                                          | 3                         |
-| **Other server flags**   | Any other `llama-server` flag, passed as is to a server run. llama-bench ignores them, but they are kept for a server run or a profile.                                        | Empty                     |
+| Field                     | What it does                                                                                                                                                                   | Default                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| **Start from a profile**  | Prefills the model, the projector and the flags from a profile. The profile is not modified.                                                                                   | **None: model and flags** |
+| **Tool**                  | **llama-bench** or **Server**.                                                                                                                                                 | **llama-bench**           |
+| **Model**                 | Absolute path to the `.gguf` file. The folder button at the end of the field lists your models.                                                                                | Empty                     |
+| **Projector (optional)**  | A multimodal projector. llama-bench ignores it, but it is kept for **Create profile** and **Rerun**.                                                                           | Empty                     |
+| `-ngl`                    | Layers on the GPUs: a number, `all` or `auto`.                                                                                                                                 | Tool default              |
+| `-ncmoe`                  | Keeps the MoE experts of the first N layers in RAM.                                                                                                                            | Tool default              |
+| `-t`, `-b`, `-ub`         | Threads, batch size, micro-batch size.                                                                                                                                         | Tool default              |
+| `-sm`                     | Split mode: `none`, `layer`, `row` or `tensor`.                                                                                                                                | Tool default              |
+| `-fa`                     | Flash attention: `on`, `off` or `auto`.                                                                                                                                        | Tool default              |
+| `-ctk`, `-ctv`            | KV cache types: `f32`, `f16`, `bf16`, `f8_e4m3`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, `q5_1`. `f8_e4m3` needs a recent llama.cpp build and runs on CUDA and the CPU only. | Tool default              |
+| **-dev and -ts**          | One checkbox per device, then a proportion box next to each checked device. With nothing checked, one `-ts` field (for example `3,1`) applies in the tool's device order.      | Automatic                 |
+| `-ot`                     | Tensor overrides, one `pattern=buffer` rule per line, for example `exps=CPU`.                                                                                                  | None                      |
+| `-p`                      | Prompt tokens, 1 to 32,768.                                                                                                                                                    | 512                       |
+| `-n`                      | Generated tokens, 1 to 4,096.                                                                                                                                                  | 128                       |
+| `-r`                      | Repetitions, 1 to 20.                                                                                                                                                          | 3                         |
+| **Other server flags**    | Any other `llama-server` flag, passed as is to a server run. llama-bench ignores them, but they are kept for a server run or a profile.                                        | Empty                     |
+| **llama-bench flags**     | Any other `llama-bench` flag, for example `--numa distribute --prio 2`, passed as is to a llama-bench run. A server run ignores them, but they are kept for a llama-bench run. | Empty                     |
+| **Environment variables** | One `KEY=value` per line, for example `CUDA_VISIBLE_DEVICES=0,1`, given to both tools.                                                                                         | Empty                     |
 
 An empty field leaves the flag out, so the tool uses its own default. The device list comes from
 `llama-bench --list-devices`; when it cannot be read, the form says so and the choice stays automatic. As on the
@@ -75,10 +77,25 @@ An empty field leaves the flag out, so the tool uses its own default. The device
 **Other server flags** cannot contain the flags llama-webui manages itself (`--host`, `--port`, `-m`, `--mmproj`,
 `--metrics`, `--slots`, `--props`), nor a flag that has its own field: the form asks you to use the field instead.
 
+**llama-bench flags** cannot contain:
+
+- the flags llama-webui sets on every llama-bench run: `-m`, `-o`, `-oe`, `-r`, `-p`, `-n`, `-pg`, `--progress` and
+  their long forms, the Hugging Face flags (`-hf`, `-hfr`, `-hff`, `-hft`), and the flags that print something and
+  exit (`-h`, `--list-devices`, `--version`): the form says `<flag> is set by llama-webui for every llama-bench run`;
+- a flag that has its own field (`--threads: use the -t field`);
+- a list of values (`--poll 0,50`): llama-bench would run one test per value, where llama-webui reads one result. The
+  form says `one value only: a list would run several tests`.
+
+Unlike the server flags, this field has no completion nor flag help: llama-webui has no list of llama-bench's flags.
+
+**Environment variables** accept only shell names (letters, digits and `_`, not starting with a digit): a line without
+`=` or with another name is an error on the field, and nothing is sent.
+
 Both tools get the environment variables of [Settings](/docs/settings/#environment-variables). When you start from
 a profile, a server run uses the profile's working directory, and both tools also get the profile's environment
 variables (for example `CUDA_VISIBLE_DEVICES`), which win over the global ones, so the run sees the same cards as the
-profile.
+profile. The run's own **Environment variables** come last and win over both: Settings, then the profile, then the
+run.
 
 ### What llama-bench leaves out
 
@@ -172,7 +189,8 @@ color in both.
 
 ## Rerun a benchmark
 
-**Rerun** copies the run's tool, model, projector, flags and `-p`, `-n`, `-r` back into the form and scrolls up to it.
+**Rerun** copies the run's tool, model, projector, flags, llama-bench flags, environment variables and `-p`, `-n`,
+`-r` back into the form and scrolls up to it.
 Nothing starts: change what you want to test, then click **Run**. To measure a llama-bench result in real conditions,
 rerun it and switch the tool to **Server**.
 
@@ -183,7 +201,8 @@ named after the model and the run (`<model> — bench #12`, with a number added 
 
 - the model and the projector;
 - the run's flags in `llama-server` syntax, followed by its other server flags;
-- the environment variables of Settings, then those of the profile the run started from, if any.
+- the environment variables of the profile the run started from, if any, then the run's own, which win (those of
+  Settings still apply under them when the profile starts).
 
 The menu item is disabled while the run is in progress.
 

@@ -3,14 +3,21 @@ import type { ReactNode } from 'react';
 
 const isFlag = (t: string) => t.length > 1 && t.startsWith('-') && !/^-\d/.test(t);
 
-/** Arguments: known flags in blue, reserved in rose, unknown in underlined amber; quoted values in green. */
-export function highlightArgs(text: string, catalog: FlagCatalog | null): ReactNode {
+/**
+ * Arguments: known flags in blue, refused (`refused`, a reserved flag by default) in rose, unknown to `catalog` in
+ * underlined amber; quoted values in green.
+ */
+export function highlightArgs(
+  text: string,
+  options: { catalog: FlagCatalog | null; refused?: (arg: string) => boolean },
+): ReactNode {
+  const { catalog, refused = (arg: string) => Boolean(reservedFlag(arg)) } = options;
   return text.split(/(\s+)/).map((tok, i) => {
     if (!tok || /^\s+$/.test(tok)) return tok;
     if (isFlag(tok)) {
       const name = tok.split('=')[0]!;
       const rest = tok.slice(name.length);
-      const cls = reservedFlag(tok)
+      const cls = refused(tok)
         ? 'text-tone-rose underline decoration-wavy decoration-tone-rose/70'
         : catalog && !flagOf(catalog, tok)
           ? 'text-tone-amber underline decoration-dotted decoration-tone-amber/70'

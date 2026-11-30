@@ -18,6 +18,7 @@ import {
 import { Result, Schema } from 'effect';
 import { toast } from 'sonner';
 import { create } from 'zustand';
+import { formatEnv, parseEnv } from '@/components/args/argsText';
 import { errorMessage, errorTag, call as webCall } from './api';
 import { debugStore } from './debug/stores';
 import { plural } from './format';
@@ -49,6 +50,10 @@ export interface BenchForm {
   n: string;
   r: string;
   serverArgs: string;
+  /** The free llama-bench flags, in shell syntax. */
+  benchArgs: string;
+  /** `KEY=value` per line. */
+  env: string;
 }
 
 export type FormField = keyof BenchForm;
@@ -75,14 +80,16 @@ export const EMPTY_FORM: BenchForm = {
   n: '128',
   r: '3',
   serverArgs: '',
+  benchArgs: '',
+  env: '',
 };
 
 const str = (v: number | string | undefined) => (v === undefined ? '' : String(v));
 
-/** The fields of a BenchSpec (or of a draft derived from a profile). */
+/** The fields of a BenchSpec (or of a draft derived from a profile, which has no llama-bench flags nor variables). */
 export function formFromSpec(
   s: Pick<BenchSpec, 'modelPath' | 'mmprojPath' | 'profileId' | 'params' | 'serverArgs'> &
-    Partial<Pick<BenchSpec, 'kind' | 'p' | 'n' | 'r'>>,
+    Partial<Pick<BenchSpec, 'kind' | 'p' | 'n' | 'r' | 'benchArgs' | 'env'>>,
   base: BenchForm = EMPTY_FORM,
 ): BenchForm {
   const p = s.params;
@@ -110,6 +117,8 @@ export function formFromSpec(
     n: s.n !== undefined ? String(s.n) : base.n,
     r: s.r !== undefined ? String(s.r) : base.r,
     serverArgs: shellQuote(s.serverArgs),
+    benchArgs: s.benchArgs !== undefined ? shellQuote(s.benchArgs) : base.benchArgs,
+    env: s.env !== undefined ? formatEnv(s.env) : base.env,
   };
 }
 
@@ -123,10 +132,14 @@ const num = (v: string): number | string | undefined => {
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : t;
 };
 
-/** The `spec` body of POST /api/bench/run; unparsable `serverArgs` → local error. */
+/** The `spec` body of POST /api/bench/run; unparsable flags or variables → local error on their field. */
 export function specFromForm(f: BenchForm): { spec: Record<string, unknown> } | { field: FormField; error: string } {
   const split = splitArgs(f.serverArgs);
   if (!Array.isArray(split)) return { field: 'serverArgs', error: split.error };
+  const benchArgs = splitArgs(f.benchArgs);
+  if (!Array.isArray(benchArgs)) return { field: 'benchArgs', error: benchArgs.error };
+  const env = parseEnv(f.env);
+  if ('error' in env) return { field: 'env', error: env.error };
   const params: Record<string, unknown> = {};
   const set = (k: keyof BenchParams, v: unknown) => {
     if (v !== undefined && v !== '') params[k] = v;
@@ -171,6 +184,8 @@ export function specFromForm(f: BenchForm): { spec: Record<string, unknown> } | 
       profileId: f.profileId,
       params,
       serverArgs: split,
+      benchArgs,
+      env,
       p: num(f.p),
       n: num(f.n),
       r: num(f.r),

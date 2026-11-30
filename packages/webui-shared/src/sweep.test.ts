@@ -4,7 +4,7 @@ import { issuesOf } from './api/errors.ts';
 import type { BenchRun, Measure } from './bench.ts';
 import { withCtx } from './bench.ts';
 import { STRICT } from './profile.ts';
-import { expandSpace, itemLabel, rankRuns, SweepSpec, sweepCtx } from './sweep.ts';
+import { expandSpace, itemLabel, rankRuns, StoredSweepSpec, SweepSpec, sweepCtx } from './sweep.ts';
 import { presetOf } from './tuning.ts';
 
 test('expandSpace crosses the dimensions in field order and applies -ts only where it fits', () => {
@@ -80,4 +80,30 @@ test('withCtx adds -c only when the flags set no context (#24)', () => {
   expect(withCtx(['--jinja'], 32768)).toEqual(['--jinja', '-c', '32768']);
   expect(withCtx(['-c', '4096'], 32768)).toEqual(['-c', '4096']);
   expect(withCtx(['--jinja'], undefined)).toEqual(['--jinja']);
+});
+
+test('a sweep spec defaults its variables and its llama-bench flags (#175)', () => {
+  const exit = Schema.decodeExit(SweepSpec, STRICT)({ name: 's', modelPath: '/m/a.gguf', preset: 'chat' });
+  expect(Exit.isSuccess(exit) && exit.value.env).toEqual({});
+  expect(Exit.isSuccess(exit) && exit.value.benchArgs).toEqual([]);
+});
+
+test('a sweep spec stored before env and benchArgs still decodes (#175)', () => {
+  const stored = {
+    name: 's',
+    modelPath: '/m/a.gguf',
+    mmprojPath: null,
+    profileId: null,
+    p: 512,
+    n: 128,
+    r: 3,
+    preset: 'chat',
+    base: {},
+    space: {},
+    serverArgs: [],
+    includeUnfit: false,
+  };
+  const exit = Schema.decodeUnknownExit(StoredSweepSpec)(stored);
+  expect(Exit.isSuccess(exit) && exit.value.env).toEqual({});
+  expect(Exit.isSuccess(exit) && exit.value.benchArgs).toEqual([]);
 });

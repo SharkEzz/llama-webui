@@ -1,4 +1,5 @@
 import {
+  benchArgIssue,
   type BenchDevice,
   type BenchLive,
   type BenchParams,
@@ -12,14 +13,19 @@ import {
   type PresetId,
   type Profile,
   presetOf,
+  serverArgIssue,
+  shellQuote,
   type Sweep,
   type SweepLive,
   type SweepSpace,
+  type SweepSpec,
   type TuningHardware,
   withCtx,
 } from '@llama-webui/shared';
+import { Option } from 'effect';
 import { toast } from 'sonner';
 import { create } from 'zustand';
+import { parseArgs, parseEnv } from '@/components/args/argsText';
 import { call, errorMessage, errorTag } from './api';
 import { debugStore } from './debug/stores';
 import { formatShortDate } from './format';
@@ -32,6 +38,15 @@ interface TuningState {
   profileId: number | null;
   /** Profile server flags outside the measurable fields (-c, --spec-type…): carried over to the sweep and the created profile. */
   serverArgs: ReadonlyArray<string>;
+  /** Free llama-bench flags, passed to every llama-bench run of the sweep. */
+  benchArgs: ReadonlyArray<string>;
+  /** The sweep's variables, over those of Settings and of the source profile. */
+  env: Readonly<Record<string, string>>;
+  /**
+   * The three fields above as they are typed. A text that does not parse or holds a refused flag leaves its field at
+   * its last valid value, and no sweep starts until it is fixed (`invalidTexts`).
+   */
+  texts: Readonly<Record<TextField, string>>;
   /** Profile flags the estimator sets itself (-ngl, -ctk…): replaced by the recommendation unless pinned. */
   profileParams: BenchParams;
   preset: PresetId;
@@ -61,6 +76,7 @@ interface TuningState {
   loadHardware: () => Promise<void>;
   setModel: (path: string | null, mmproj?: string | null) => void;
   fromProfile: (id: number | null) => Promise<void>;
+  setText: (field: TextField, text: string) => void;
   setPreset: (id: PresetId) => void;
   pin: (patch: Partial<BenchParams>) => void;
   unpin: (key: keyof BenchParams) => void;
@@ -145,6 +161,65 @@ export function suggestedSpace(e: Estimate, hw: TuningHardware, preset: PresetId
   return space;
 }
 
+/** The fields of the Model card typed as text: the other server flags, the llama-bench flags, the variables. */
+export type TextField = 'serverArgs' | 'benchArgs' | 'env';
+const TEXT_FIELDS = ['serverArgs', 'benchArgs', 'env'] as const;
+
+/** What `text` gives its field; undefined when it does not parse or holds a flag its field refuses. */
+function fromText(field: TextField, text: string): Partial<Pick<TuningState, TextField>> | undefined {
+  if (field === 'env') {
+    const env = parseEnv(text);
+    return 'error' in env ? undefined : { env };
+  }
+  const args = parseArgs(text);
+  const issue = field === 'serverArgs' ? serverArgIssue : benchArgIssue;
+  if (!Array.isArray(args) || args.some((arg) => Option.isSome(issue(arg)))) return undefined;
+  return field === 'serverArgs' ? { serverArgs: args } : { benchArgs: args };
+}
+
+/** The fields whose text is not what the sweep would run with: the editor under each says why. */
+export function invalidTexts(texts: TuningState['texts']): TextField[] {
+  return TEXT_FIELDS.filter((field) => fromText(field, texts[field]) === undefined);
+}
+
+type SweepForm = Pick<
+  TuningState,
+  | 'run'
+  | 'mmprojPath'
+  | 'profileId'
+  | 'preset'
+  | 'base'
+  | 'space'
+  | 'serverArgs'
+  | 'benchArgs'
+  | 'env'
+  | 'estimate'
+  | 'includeUnfit'
+>;
+
+/** The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. */
+export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
+  return {
+    name:
+      state.run.name.trim() ||
+      `${modelName(modelPath)} · ${presetOf(state.preset).label} · ${formatShortDate(new Date())}`,
+    modelPath,
+    mmprojPath: state.mmprojPath,
+    profileId: state.profileId,
+    preset: state.preset,
+    base: state.base,
+    space: state.space,
+    // The recommendation's context when the profile sets none: the validation would get the model's full one (#24).
+    serverArgs: withCtx(state.serverArgs, state.estimate?.ctx),
+    benchArgs: state.benchArgs,
+    env: state.env,
+    p: state.run.p,
+    n: state.run.n,
+    r: state.run.r,
+    includeUnfit: state.includeUnfit,
+  };
+}
+
 export const useTuning = create<TuningState>()((set, get) => {
   const scheduleEstimate = () => {
     if (estimateTimer) clearTimeout(estimateTimer);
@@ -168,25 +243,6 @@ export const useTuning = create<TuningState>()((set, get) => {
       if (seq === estimateSeq) set({ estimate: null, estimateError: errorMessage(e) });
     }
   };
-  const specBody = (modelPath: string) => {
-    const s = get();
-    return {
-      name:
-        s.run.name.trim() || `${modelName(modelPath)} · ${presetOf(s.preset).label} · ${formatShortDate(new Date())}`,
-      modelPath,
-      mmprojPath: s.mmprojPath,
-      profileId: s.profileId,
-      preset: s.preset,
-      base: s.base,
-      space: s.space,
-      // The recommendation's context when the profile sets none: the validation would get the model's full one (#24).
-      serverArgs: withCtx(s.serverArgs, s.estimate?.ctx),
-      p: s.run.p,
-      n: s.run.n,
-      r: s.run.r,
-      includeUnfit: s.includeUnfit,
-    };
-  };
   const schedulePlan = () => {
     if (planTimer) clearTimeout(planTimer);
     planTimer = setTimeout(() => void runPlan(), DEBOUNCE_MS);
@@ -203,7 +259,7 @@ export const useTuning = create<TuningState>()((set, get) => {
       if (seq === planSeq) set({ planning: false });
     });
     try {
-      const plan = await call((api) => api.tuning.plan({ payload: { spec: specBody(modelPath) } }));
+      const plan = await call((api) => api.tuning.plan({ payload: { spec: sweepSpecOf(get(), modelPath) } }));
       if (seq === planSeq) set({ plan, planError: null });
     } catch (e) {
       if (seq === planSeq) set({ plan: null, planError: errorMessage(e) });
@@ -220,6 +276,9 @@ export const useTuning = create<TuningState>()((set, get) => {
     mmprojPath: null,
     profileId: null,
     serverArgs: [],
+    benchArgs: [],
+    env: {},
+    texts: { serverArgs: '', benchArgs: '', env: '' },
     profileParams: {},
     preset: 'chat',
     pinned: {},
@@ -260,7 +319,14 @@ export const useTuning = create<TuningState>()((set, get) => {
 
     async fromProfile(id) {
       if (id === null) {
-        set({ profileId: null, serverArgs: [], profileParams: {} });
+        set({
+          profileId: null,
+          serverArgs: [],
+          benchArgs: [],
+          env: {},
+          texts: { serverArgs: '', benchArgs: '', env: '' },
+          profileParams: {},
+        });
         return;
       }
       try {
@@ -270,6 +336,7 @@ export const useTuning = create<TuningState>()((set, get) => {
           modelPath: d.modelPath,
           mmprojPath: d.mmprojPath,
           serverArgs: d.serverArgs,
+          texts: { ...get().texts, serverArgs: shellQuote(d.serverArgs) },
           profileParams: d.params,
           estimate: null,
           plan: null,
@@ -278,6 +345,13 @@ export const useTuning = create<TuningState>()((set, get) => {
       } catch (e) {
         fail(e);
       }
+    },
+
+    setText(field, text) {
+      const typed = fromText(field, text);
+      const before = JSON.stringify(get()[field]);
+      set({ texts: { ...get().texts, [field]: text }, ...typed });
+      if (typed !== undefined && JSON.stringify(get()[field]) !== before) schedulePlan();
     },
 
     setPreset(preset) {
@@ -331,10 +405,13 @@ export const useTuning = create<TuningState>()((set, get) => {
     async launch(stopServer = false) {
       set({ launching: true });
       using _launching = defer(() => set({ launching: false }));
-      const { modelPath } = get();
-      if (!modelPath) return 'error';
+      const { modelPath, texts } = get();
+      // A field in error would run the sweep with its last valid value, not with what is typed
+      if (!modelPath || invalidTexts(texts).length > 0) return 'error';
       return await guarded(async () => {
-        const r = await call((api) => api.sweeps.create({ payload: { spec: specBody(modelPath), stopServer } }));
+        const r = await call((api) =>
+          api.sweeps.create({ payload: { spec: sweepSpecOf(get(), modelPath), stopServer } }),
+        );
         set({ run: { ...get().run, name: '' } });
         await get().open(r.sweep.id);
       });

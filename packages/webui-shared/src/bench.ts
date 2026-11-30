@@ -3,6 +3,7 @@ import { dual } from 'effect/Function';
 import type { BenchMeasure, BenchDevice as LlamaBenchDevice } from 'llamacpp-js/bench';
 import { reservedFlag, reservedFlagMessage } from './profile.ts';
 import { LoadProgress } from './server.ts';
+import { EnvVars } from './settings.ts';
 import type { FitVerdict } from './tuning.ts';
 
 export const CACHE_TYPES = ['f32', 'f16', 'bf16', 'f8_e4m3', 'q8_0', 'q4_0', 'q4_1', 'iq4_nl', 'q5_0', 'q5_1'] as const;
@@ -145,24 +146,78 @@ export const BenchStatus = Schema.Literals(['queued', 'running', 'ok', 'failed',
 });
 export type BenchStatus = typeof BenchStatus.Type;
 
-/** Why an argument of “Other server flags” is refused: a reserved flag, or a flag one of the fields covers. */
-const serverArgIssue = (arg: string): Option.Option<string> => {
-  const reserved = reservedFlag(arg);
-  if (reserved !== undefined) return Option.some(reservedFlagMessage(reserved));
+/** The flag of an argument (the part before `=`) when one of the fields covers it, with the field to use. */
+const fieldIssue = (arg: string): Option.Option<string> => {
   const flag = Arr.headNonEmpty(Str.split(arg, '='));
   return Option.map(Option.fromUndefinedOr(BY_FLAG.get(flag)), (field) => `${flag}: use the ${field.short} field`);
 };
 
-/** “Other server flags”: rejects reserved flags and those covered by a field, at the offending index. */
-export const serverArgsField = Schema.Array(Schema.String)
-  .check(
-    Schema.makeFilter((args) =>
-      Arr.flatMap(args, (arg, index) =>
-        Option.match(serverArgIssue(arg), { onNone: () => [], onSome: (issue) => [{ path: [index], issue }] }),
+/** Why an argument of “Other server flags” is refused: a reserved flag, or a flag one of the fields covers. */
+export const serverArgIssue = (arg: string): Option.Option<string> => {
+  const reserved = reservedFlag(arg);
+  if (reserved !== undefined) return Option.some(reservedFlagMessage(reserved));
+  return fieldIssue(arg);
+};
+
+/** The llama-bench flags llama-webui sets on every run (model, output, repetitions, test sizes) or that print and exit. */
+export const BENCH_MANAGED_FLAGS: ReadonlyArray<string> = [
+  '-m',
+  '--model',
+  '-hf',
+  '-hfr',
+  '--hf-repo',
+  '-hff',
+  '--hf-file',
+  '-hft',
+  '--hf-token',
+  '-o',
+  '--output',
+  '-oe',
+  '--output-err',
+  '-r',
+  '--repetitions',
+  '-p',
+  '--n-prompt',
+  '-n',
+  '--n-gen',
+  '-pg',
+  '--progress',
+  '--list-devices',
+  '-h',
+  '--help',
+  '--version',
+];
+const BENCH_MANAGED = new Set(BENCH_MANAGED_FLAGS);
+
+/**
+ * Why an argument of “llama-bench flags” is refused: a flag llama-webui sets, a flag one of the fields covers, or a
+ * list of values (llama-bench would run one test per value where the app reads one result).
+ */
+export const benchArgIssue = (arg: string): Option.Option<string> => {
+  const flag = Arr.headNonEmpty(Str.split(arg, '='));
+  if (BENCH_MANAGED.has(flag)) return Option.some(`${flag} is set by llama-webui for every llama-bench run`);
+  const field = fieldIssue(arg);
+  if (Option.isSome(field)) return field;
+  return Str.includes(',')(arg) ? Option.some('one value only: a list would run several tests') : Option.none();
+};
+
+/** An array of arguments refused at the index of each argument `issue` names. */
+const argsField = (issue: (arg: string) => Option.Option<string>) =>
+  Schema.Array(Schema.String)
+    .check(
+      Schema.makeFilter((args) =>
+        Arr.flatMap(args, (arg, index) =>
+          Option.match(issue(arg), { onNone: () => [], onSome: (message) => [{ path: [index], issue: message }] }),
+        ),
       ),
-    ),
-  )
-  .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));
+    )
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));
+
+/** “Other server flags”: rejects reserved flags and those covered by a field, at the offending index. */
+export const serverArgsField = argsField(serverArgIssue);
+
+/** “llama-bench flags”: rejects the flags llama-webui sets, those covered by a field and lists, at the offending index. */
+export const benchArgsField = argsField(benchArgIssue);
 
 const ModelPath = Schema.String.annotate({ message: 'required' })
   .check(
@@ -179,6 +234,8 @@ export const benchSpecBase = {
   p: int(1, 32_768).pipe(Schema.withDecodingDefaultKey(Effect.succeed(512))),
   n: int(1, 4096).pipe(Schema.withDecodingDefaultKey(Effect.succeed(128))),
   r: int(1, 20).pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
+  env: EnvVars.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  benchArgs: benchArgsField,
 };
 
 /** The same fields as they are stored, without their rules. */
@@ -189,6 +246,8 @@ export const storedSpecBase = {
   p: Schema.Finite,
   n: Schema.Finite,
   r: Schema.Finite,
+  env: Schema.Record(Schema.String, Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  benchArgs: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 };
 
 /** A run as a person asks for it (strict), its defaults applied. */
@@ -215,7 +274,7 @@ export const StoredBenchSpec = Schema.Struct({
 }).annotate({
   identifier: 'StoredBenchSpec',
   description: 'Stored specification recorded with a benchmark run.',
-}) satisfies Schema.Codec<BenchSpec>;
+}) satisfies Schema.Decoder<BenchSpec>;
 
 /** A pp or tg measure of a run. */
 export const Measure = Schema.Struct({

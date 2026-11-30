@@ -1,6 +1,8 @@
 import {
   BenchFileMissing,
+  type BenchKind,
   type BenchLive,
+  type BenchParams,
   type BenchRun,
   BenchRunning,
   type BenchSpec,
@@ -15,6 +17,7 @@ import {
   type Sweep,
   type SweepLive,
   SweepNotFound,
+  type SweepSpec,
   SweepNotRunning,
   SweepStillRunning,
   sweepCtx,
@@ -60,6 +63,32 @@ const INTERRUPTED = 'interrupted (llama-webui stopped)';
 
 /** The model and the projector a run or a sweep reads. */
 export type RunFiles = Pick<BenchSpec, 'modelPath' | 'mmprojPath'>;
+
+/**
+ * A run of `sweep` (an item, or a validation run with its own `serverArgs`): the sweep's model, projector, profile,
+ * flags, llama-bench flags, variables and sizes, with `params`.
+ */
+export const sweepRunSpec = (options: {
+  readonly sweep: SweepSpec;
+  readonly kind: BenchKind;
+  readonly params: BenchParams;
+  readonly serverArgs?: ReadonlyArray<string>;
+}): BenchSpec => {
+  const { modelPath, mmprojPath, profileId, serverArgs, p, n, r, env, benchArgs } = options.sweep;
+  return {
+    kind: options.kind,
+    modelPath,
+    mmprojPath,
+    profileId,
+    params: options.params,
+    serverArgs: options.serverArgs ?? serverArgs,
+    p,
+    n,
+    r,
+    env,
+    benchArgs,
+  };
+};
 
 /** What refuses a start: the runner busy, a file missing, or the gate. */
 export type StartError = BenchRunning | BenchFileMissing | ServerStopTooSlow | ExternalServerRunning | ServerRunning;
@@ -631,20 +660,14 @@ export class BenchRunner extends Context.Service<
           );
           if (!Arr.isReadonlyArrayNonEmpty(best))
             return yield* NothingToValidate.make({ message: 'No successful run to validate' });
-          const { modelPath, mmprojPath, profileId, serverArgs, p, n, r } = sweep.spec;
           const queued = Arr.map(best, ({ run }): QueuedItem => ({
-            spec: {
+            spec: sweepRunSpec({
+              sweep: sweep.spec,
               kind: 'server',
-              modelPath,
-              mmprojPath,
-              profileId,
               params: run.spec.params,
               // The context the sweep was planned at, not the model's full one (#24).
-              serverArgs: withCtx(serverArgs, sweepCtx(sweep.spec)),
-              p,
-              n,
-              r,
-            },
+              serverArgs: withCtx(sweep.spec.serverArgs, sweepCtx(sweep.spec)),
+            }),
             label: `validation · ${run.sweepLabel ?? 'base'}`,
             fit: run.fit ?? 'fits',
           }));

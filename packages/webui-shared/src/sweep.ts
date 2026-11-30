@@ -99,7 +99,7 @@ export const StoredSweepSpec = Schema.Struct({
 }).annotate({
   identifier: 'StoredSweepSpec',
   description: 'Stored sweep specification associated with a Sweep record.',
-}) satisfies Schema.Codec<SweepSpec>;
+}) satisfies Schema.Decoder<SweepSpec>;
 
 export const SweepStatus = Schema.Literals(['running', 'done', 'cancelled', 'interrupted']).annotate({
   identifier: 'SweepStatus',

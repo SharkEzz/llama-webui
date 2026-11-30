@@ -10,10 +10,12 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useFlags } from '@/lib/flags';
 import { formatBps, formatBytes } from '@/lib/format';
 import { useTuning } from '@/lib/tuning';
 import {
   benchFromEstimate,
+  flagNames,
   PIN_LABEL,
   PIN_OF_ROW,
   type PinKey,
@@ -38,6 +40,7 @@ export function RecommendationCard() {
   const hw = useTuning((s) => s.hardware);
   const diskSpeed = useTuning((s) => s.diskSpeed);
   const navigate = useNavigate();
+  const { catalog } = useFlags();
   const names = Object.fromEntries((hw?.devices ?? []).map((d) => [d.id, d.name]));
   // Every key of `pinned` is a flag: the guard only gives it its type
   const pins = Object.entries(pinned).flatMap(([k, v]) => (isParam(k) ? [{ k, v }] : []));
@@ -53,7 +56,7 @@ export function RecommendationCard() {
               variant="outline"
               size="sm"
               onClick={() => {
-                benchFromEstimate(estimate);
+                benchFromEstimate(estimate, flagNames(catalog));
                 void navigate('/bench');
               }}
             >
@@ -62,7 +65,7 @@ export function RecommendationCard() {
             <Button
               size="sm"
               onClick={() =>
-                void profileFromEstimate(estimate).then((p) => {
+                void profileFromEstimate(estimate, flagNames(catalog)).then((p) => {
                   if (p) void navigate(`/profiles?id=${p.id}`);
                 })
               }

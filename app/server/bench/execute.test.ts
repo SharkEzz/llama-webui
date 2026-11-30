@@ -134,6 +134,49 @@ describe('execute', () => {
     ),
   );
 
+  it.live("a bench run's variables win over its profile's and the settings' (#175)", () =>
+    fresh((model) =>
+      Effect.gen(function* () {
+        yield* useFake({ port: yield* freePort, env: { FAKE_BENCH_OOM: '1', FAKE_BENCH_STEP_MS: '10' } });
+        const profileId = yield* profileWith({ env: { FAKE_BENCH_OOM: '1' } });
+        const spec = yield* specOf({ kind: 'bench', modelPath: model, profileId, r: 1, env: { FAKE_BENCH_OOM: '0' } });
+        const { result } = yield* executed(spec);
+        assert.strictEqual(result.status, 'ok');
+      }),
+    ),
+  );
+
+  it.effect('a bench command ends with the free llama-bench flags (#175)', () =>
+    fresh((model) =>
+      Effect.gen(function* () {
+        yield* useFake({ port: yield* freePort });
+        const spec = yield* specOf({
+          kind: 'bench',
+          modelPath: model,
+          params: { t: 8 },
+          benchArgs: ['--numa', 'distribute'],
+        });
+        const command = yield* commandOf(spec);
+        assert.isTrue(Str.endsWith('-t 8 --numa distribute')(command.display));
+      }),
+    ),
+  );
+
+  it.effect("a server command gets the run's variables over its profile's (#175)", () =>
+    fresh((model) =>
+      Effect.gen(function* () {
+        yield* useFake({ port: yield* freePort, env: { A: 'settings', B: 'settings' } });
+        const profileId = yield* profileWith({ env: { A: 'profile', C: 'profile' } });
+        const spec = yield* specOf({ kind: 'server', modelPath: model, profileId, env: { C: 'run' } });
+        const command = yield* commandOf(spec);
+        assert.deepStrictEqual(
+          Option.map(command.server, (cmd) => cmd.env),
+          Option.some({ A: 'profile', B: 'settings', C: 'run' }),
+        );
+      }),
+    ),
+  );
+
   it.live('a server that dies of OOM is reported as OOM even when a long backtrace follows the allocation error', () =>
     fresh((model) =>
       Effect.gen(function* () {

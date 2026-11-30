@@ -3,6 +3,9 @@ import {
   CACHE_TYPES,
   type CacheType,
   type Estimate,
+  type FlagCatalog,
+  flagOf,
+  mergeFlags,
   type Profile,
   presetOf,
   profileModelPath,
@@ -15,27 +18,23 @@ import { createProfile, useProfiles } from '@/lib/profiles';
 import { stem } from '@/lib/stem';
 import { useTuning } from '@/lib/tuning';
 
-/** The profile's other flags minus those the estimate already sets (-c, --fit, --load-mode, --numa…), values included. */
-export function mergeArgs(estimateArgs: ReadonlyArray<string>, rest: ReadonlyArray<string>): string[] {
-  const fixed = new Set(estimateArgs.filter((a) => a.startsWith('-')));
-  if (fixed.has('-c')) fixed.add('--ctx-size');
-  const out: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
-    const flag = a.split('=')[0]!;
-    if (!fixed.has(flag)) {
-      out.push(a);
-      continue;
-    }
-    const next = rest[i + 1];
-    if (!a.includes('=') && next !== undefined && !/^--?[a-z]/i.test(next)) i++;
-  }
-  return [...estimateArgs, ...out];
+/**
+ * Every name of a flag, from the catalog of `llama-server --help` (`-fa` and `--flash-attn`); without a catalog,
+ * `mergeFlags` knows only `-c` and `--ctx-size` as the same flag.
+ */
+export function flagNames(catalog: FlagCatalog | null): ((flag: string) => ReadonlyArray<string>) | undefined {
+  return catalog ? (flag) => flagOf(catalog, flag)?.names ?? [flag] : undefined;
 }
 
-/** Profile built from the estimate (the estimate's flags + the source profile's other flags and its environment). */
-export async function profileFromEstimate(e: Estimate): Promise<Profile | null> {
-  const { modelPath, mmprojPath, profileId, serverArgs } = useTuning.getState();
+/**
+ * Profile built from the estimate: the estimate's flags, then the other server flags it does not set; the source
+ * profile's variables, then those typed on the page.
+ */
+export async function profileFromEstimate(
+  e: Estimate,
+  namesOf?: (flag: string) => ReadonlyArray<string>,
+): Promise<Profile | null> {
+  const { modelPath, mmprojPath, profileId, serverArgs, env } = useTuning.getState();
   const list = useModels.getState().list;
   if (!modelPath) return null;
   const opts = { modelsDir: list?.setting ?? '~/models', home: list?.home ?? '' };
@@ -50,8 +49,8 @@ export async function profileFromEstimate(e: Estimate): Promise<Profile | null> 
         model: placed.model,
         ...(mmproj ? { mmproj } : {}),
         ...(placed.cwd ? { cwd: placed.cwd } : {}),
-        args: mergeArgs(e.serverArgs, serverArgs),
-        env: origin?.env ?? {},
+        args: mergeFlags(e.serverArgs, serverArgs, namesOf).args,
+        env: { ...origin?.env, ...env },
       });
       toast.success(`Profile “${p.name}” created`);
       void useProfiles.getState().reload();
@@ -65,13 +64,19 @@ export async function profileFromEstimate(e: Estimate): Promise<Profile | null> 
   return null;
 }
 
-/** Prefills the Benchmark form with the estimate (llama-bench; “Server” keeps the -c and the other flags). */
-export function benchFromEstimate(e: Estimate): void {
-  const { modelPath, mmprojPath, profileId, serverArgs } = useTuning.getState();
+/**
+ * Prefills the Benchmark form with the estimate (llama-bench; “Server” keeps the -c and the other flags), the
+ * llama-bench flags and the variables typed on the page.
+ */
+export function benchFromEstimate(e: Estimate, namesOf?: (flag: string) => ReadonlyArray<string>): void {
+  const { modelPath, mmprojPath, profileId, serverArgs, benchArgs, env } = useTuning.getState();
   if (!modelPath) return;
-  const rest = mergeArgs(['-c', String(e.ctx)], serverArgs);
+  const rest = mergeFlags(['-c', String(e.ctx)], serverArgs, namesOf).args;
   useBench.setState({
-    form: formFromSpec({ modelPath, mmprojPath, profileId, params: e.params, serverArgs: rest }, EMPTY_FORM),
+    form: formFromSpec(
+      { modelPath, mmprojPath, profileId, params: e.params, serverArgs: rest, benchArgs, env },
+      EMPTY_FORM,
+    ),
     errors: {},
   });
 }

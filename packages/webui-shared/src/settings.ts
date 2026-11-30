@@ -15,7 +15,7 @@ const IntBetween = (minimum: number, maximum: number, message: string) =>
   );
 
 /** Variables added to the environment of what llama-webui starts; each name is a shell name. */
-const Env = Schema.Record(Schema.String, Schema.String).check(
+export const EnvVars = Schema.Record(Schema.String, Schema.String).check(
   Schema.makeFilter((env) =>
     Arr.flatMap(Rec.keys(env), (name) =>
       ENV_NAME.test(name) ? [] : [{ path: [name], issue: `invalid variable name “${name}”` }],
@@ -94,7 +94,7 @@ export const Settings = Schema.Struct({
   theme: Theme.annotate({ description: 'UI color scheme: system, light or dark.' }).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.theme)),
   ),
-  env: Env.annotate({
+  env: EnvVars.annotate({
     description: 'Global environment variables passed to every launched llama-server and llama-bench process.',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.env))),
 }).annotate({

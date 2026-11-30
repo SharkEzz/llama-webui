@@ -168,8 +168,8 @@ profile. Each profile is checked on its own:
 
 - Valid profiles are added.
 - A profile whose name already exists is skipped: an import never overwrites a profile.
-- A profile with a missing or invalid field, an unknown field, or a flag llama-webui sets itself is skipped, with the
-  reason.
+- A profile with a missing or invalid field, an unknown field, a flag llama-webui sets itself or an environment variable
+  whose name is not a shell name is skipped, with the reason.
 
 A notification sums up the result, for example `2 profiles imported, 1 skipped`, and lists the skipped profiles with
 their reasons.

@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatBytes, formatDuration, plural } from '@/lib/format';
 import { useServer } from '@/lib/server';
-import { useTuning } from '@/lib/tuning';
+import { invalidTexts, useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
 import { StopServerDialog } from './StopServerDialog';
 
@@ -41,6 +41,7 @@ export function PlanTable() {
   const launching = useTuning((s) => s.launching);
   const busy = useTuning((s) => s.sweepLive !== null || s.sweeps.some((w) => w.status === 'running'));
   const external = useServer((s) => s.view?.state.kind === 'external');
+  const invalid = useTuning((s) => invalidTexts(s.texts).length > 0);
   const [confirm, setConfirm] = useState(false);
 
   const launch = async (stopServer = false) => {
@@ -54,11 +55,13 @@ export function PlanTable() {
   const why =
     n === 0
       ? 'no configuration to run'
-      : busy
-        ? 'a sweep is running'
-        : external
-          ? 'an external server is using the GPUs'
-          : null;
+      : invalid
+        ? 'a field of the Model card has an error'
+        : busy
+          ? 'a sweep is running'
+          : external
+            ? 'an external server is using the GPUs'
+            : null;
   return (
     <div className="flex flex-col gap-3 border-t pt-4" aria-busy={planning}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

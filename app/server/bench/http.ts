@@ -1,6 +1,5 @@
 import {
   Api,
-  type BenchSpec,
   NothingToRun,
   RunNotFound,
   RunStillRunning,
@@ -22,7 +21,7 @@ import { planSweep } from '../tuning/space.ts';
 import { TuningHardware } from '../tuning/TuningHardware.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { BenchHardware } from './BenchHardware.ts';
-import { BenchRunner } from './BenchRunner.ts';
+import { BenchRunner, sweepRunSpec } from './BenchRunner.ts';
 import { BenchRunsRepo, runFilters } from './BenchRunsRepo.ts';
 import { SweepsRepo } from './SweepsRepo.ts';
 import { fromProfile, toProfile } from './toProfile.ts';
@@ -120,7 +119,6 @@ export const SweepsHandlers = HttpApiBuilder.group(
         Effect.provideContext(files),
       );
       const plan = planSweep({ model, hw, spec, mmprojBytes: mmproj });
-      const { modelPath, mmprojPath, profileId, serverArgs, p, n, r } = spec;
       const sweep = yield* runner.startSweep({
         files: spec,
         stopServer,
@@ -134,20 +132,11 @@ export const SweepsHandlers = HttpApiBuilder.group(
           const created = yield* sweeps.create(spec);
           yield* runs.enqueue(
             created.id,
-            Arr.map(plan.items, (item) => {
-              const itemSpec: BenchSpec = {
-                kind: 'bench',
-                modelPath,
-                mmprojPath,
-                profileId,
-                params: item.params,
-                serverArgs,
-                p,
-                n,
-                r,
-              };
-              return { spec: itemSpec, label: item.label, fit: item.fit.verdict };
-            }),
+            Arr.map(plan.items, (item) => ({
+              spec: sweepRunSpec({ sweep: spec, kind: 'bench', params: item.params }),
+              label: item.label,
+              fit: item.fit.verdict,
+            })),
           );
           return created.id;
         }).pipe(sql.withTransaction, Effect.orDie),

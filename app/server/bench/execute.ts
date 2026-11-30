@@ -57,6 +57,12 @@ const sourceOf = Effect.fn('execute.sourceOf')(function* (spec: BenchSpec) {
   return yield* profiles.get(spec.profileId).pipe(Effect.option);
 });
 
+/** The variables of a run: its source profile's, then its own over them (the settings' go under both). */
+const runEnv = (source: Option.Option<Profile>, spec: BenchSpec): Record<string, string> => ({
+  ...Option.match(source, { onNone: () => ({}), onSome: (s) => s.env }),
+  ...spec.env,
+});
+
 /**
  * A run's command. Server: the model, the projector, the flags of the fields then the other flags, on 127.0.0.1 and
  * the settings' port, in the directory and with the variables of the source profile (its flags may name relative
@@ -77,7 +83,7 @@ export const commandOf = Effect.fn('execute.commandOf')(function* (spec: BenchSp
       ),
       host: '127.0.0.1',
       args: [...serverArgs(spec.params), ...spec.serverArgs],
-      env: Option.match(source, { onNone: () => ({}), onSome: (s) => s.env }),
+      env: runEnv(source, spec),
       source: 'ui',
       createdAt: 0,
       updatedAt: 0,
@@ -102,6 +108,7 @@ export const commandOf = Effect.fn('execute.commandOf')(function* (spec: BenchSp
     '-n',
     `${spec.n}`,
     ...benchArgs(spec.params),
+    ...spec.benchArgs,
   ];
   const command: RunCommand = {
     argv: ['setpriv', '--pdeathsig', 'KILL', '--', ...bench],
@@ -259,8 +266,9 @@ export const execute = Effect.fn('execute.execute')(function* (options: {
     const [binary = '', ...args] = argv;
     const program = yield* followProgram({
       command: ChildProcess.make(binary, args, {
-        // The settings' variables then the source profile's (CUDA_VISIBLE_DEVICES…: the same cards as the server).
-        env: { ...settings.env, ...Option.match(source, { onNone: () => ({}), onSome: (s) => s.env }) },
+        // The settings' variables, the source profile's (CUDA_VISIBLE_DEVICES…: the same cards as the server), then the
+        // run's.
+        env: { ...settings.env, ...runEnv(source, spec) },
         extendEnv: true,
         stdin: 'ignore',
         killSignal: 'SIGKILL',

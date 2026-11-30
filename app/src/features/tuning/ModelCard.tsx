@@ -1,6 +1,17 @@
-import { serverArgs as argsOf, ignoredByBench, type ModelDetail, shellQuote, withCtx } from '@llama-webui/shared';
+import {
+  serverArgs as argsOf,
+  benchArgIssue,
+  ignoredByBench,
+  mergeFlags,
+  type ModelDetail,
+  serverArgIssue,
+  shellQuote,
+  withCtx,
+} from '@llama-webui/shared';
 import { Box, Lock } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ArgsEditor } from '@/components/args/ArgsEditor';
+import { EnvEditor } from '@/components/args/EnvEditor';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { Button } from '@/components/ui/button';
@@ -9,10 +20,12 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ModelPicker } from '@/features/models/ModelPicker';
 import { call, errorMessage } from '@/lib/api';
+import { useFlags } from '@/lib/flags';
 import { formatBytes, formatInt, formatParams } from '@/lib/format';
 import { useProfiles } from '@/lib/profiles';
 import { replacedProfileParams, useTuning } from '@/lib/tuning';
 import { useDraft } from '@/lib/useDraft';
+import { flagNames } from './actions';
 
 const NO_PROFILE = '__none';
 
@@ -22,7 +35,11 @@ export function ModelCard() {
   const mmprojPath = useTuning((s) => s.mmprojPath);
   const profileId = useTuning((s) => s.profileId);
   const profileArgs = useTuning((s) => s.serverArgs);
+  const texts = useTuning((s) => s.texts);
   const estimateCtx = useTuning((s) => s.estimate?.ctx);
+  const estimateArgs = useTuning((s) => s.estimate?.serverArgs);
+  const { catalog } = useFlags();
+  const setText = useTuning((s) => s.setText);
   // What the sweep carries: the profile's flags, plus the recommendation's -c when they set no context (#24).
   const serverArgs = withCtx(profileArgs, estimateCtx);
   const addedCtx = serverArgs !== profileArgs;
@@ -62,6 +79,8 @@ export function ModelCard() {
     ...profiles.map((p) => ({ value: String(p.id), label: p.name })),
   ];
   const ignored = ignoredByBench(serverArgs);
+  // The typed flags the created profile takes from the recommendation instead
+  const dropped = estimateArgs ? mergeFlags(estimateArgs, profileArgs, flagNames(catalog)).dropped : [];
 
   return (
     <GlassCard title="Model" icon={Box}>
@@ -119,27 +138,63 @@ export function ModelCard() {
           </dl>
         )}
 
-        {serverArgs.length > 0 && (
-          <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tuning-serverArgs">Other server flags</Label>
+          <ArgsEditor
+            id="tuning-serverArgs"
+            value={texts.serverArgs}
+            onChange={(text) => setText('serverArgs', text)}
+            rows={3}
+            fixed
+            placeholder="--jinja --spec-type draft-mtp"
+            issue={serverArgIssue}
+          />
+          <span className="text-xs text-muted-foreground">
+            Carried over to the server validation and the created profile.
+          </span>
+          {addedCtx && (
             <span className="text-xs text-muted-foreground">
-              Other profile flags (carried over to the created profile and the server validation)
+              -c from the recommendation: the profile sets no context, and llama-server would allocate the model&apos;s
+              full one.
             </span>
-            <code className="rounded-md bg-well px-2.5 py-1.5 font-mono text-xs break-all inset-shadow-well">
-              {shellQuote(serverArgs)}
-            </code>
-            {addedCtx && (
-              <span className="text-xs text-muted-foreground">
-                -c from the recommendation: the profile sets no context, and llama-server would allocate the
-                model&apos;s full one.
-              </span>
-            )}
-            {ignored.length > 0 && (
-              <span className="text-xs text-muted-foreground">
-                Ignored by llama-bench: {ignored.map((i) => i.flag).join(', ')}
-              </span>
-            )}
-          </div>
-        )}
+          )}
+          {ignored.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              Ignored by llama-bench: {ignored.map((i) => i.flag).join(', ')}
+            </span>
+          )}
+          {dropped.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              Replaced by the recommendation in the created profile: {dropped.join(', ')}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tuning-benchArgs">llama-bench flags</Label>
+          <ArgsEditor
+            id="tuning-benchArgs"
+            value={texts.benchArgs}
+            onChange={(text) => setText('benchArgs', text)}
+            rows={3}
+            fixed
+            placeholder="--numa distribute --prio 2"
+            issue={benchArgIssue}
+            catalog={false}
+          />
+          <span className="text-xs text-muted-foreground">Passed to every llama-bench run of the sweep.</span>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tuning-env">Environment variables</Label>
+          <EnvEditor
+            id="tuning-env"
+            value={texts.env}
+            onChange={(text) => setText('env', text)}
+            hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
+            rows={3}
+          />
+        </div>
 
         {replacedArgs.length > 0 && (
           <div className="flex flex-col gap-1">
