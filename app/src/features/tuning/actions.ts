@@ -34,12 +34,13 @@ export async function profileFromEstimate(
   e: Estimate,
   namesOf?: (flag: string) => ReadonlyArray<string>,
 ): Promise<Profile | null> {
-  const { modelPath, mmprojPath, profileId, serverArgs, env } = useTuning.getState();
+  const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, env } = useTuning.getState();
   const list = useModels.getState().list;
   if (!modelPath) return null;
   const opts = { modelsDir: list?.setting ?? '~/models', home: list?.home ?? '' };
   const placed = profileModelPath(modelPath, opts);
   const mmproj = mmprojPath ? profileModelPath(mmprojPath, { ...opts, cwd: placed.cwd }).model : undefined;
+  const draft = draftPath ? profileModelPath(draftPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const origin = profileId !== null ? useProfiles.getState().profiles.find((p) => p.id === profileId) : undefined;
   const base = `${stem(modelPath)} — ${presetOf(e.preset).label}`;
   for (let n = 1; n < 50; n++) {
@@ -48,6 +49,8 @@ export async function profileFromEstimate(
         name: n === 1 ? base : `${base} (${n})`,
         model: placed.model,
         ...(mmproj ? { mmproj } : {}),
+        ...(draft ? { draft } : {}),
+        ...(specType ? { specType } : {}),
         ...(placed.cwd ? { cwd: placed.cwd } : {}),
         args: mergeFlags(e.serverArgs, serverArgs, namesOf).args,
         env: { ...origin?.env, ...env },
@@ -69,12 +72,12 @@ export async function profileFromEstimate(
  * llama-bench flags and the variables typed on the page.
  */
 export function benchFromEstimate(e: Estimate, namesOf?: (flag: string) => ReadonlyArray<string>): void {
-  const { modelPath, mmprojPath, profileId, serverArgs, benchArgs, env } = useTuning.getState();
+  const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, benchArgs, env } = useTuning.getState();
   if (!modelPath) return;
   const rest = mergeFlags(['-c', String(e.ctx)], serverArgs, namesOf).args;
   useBench.setState({
     form: formFromSpec(
-      { modelPath, mmprojPath, profileId, params: e.params, serverArgs: rest, benchArgs, env },
+      { modelPath, mmprojPath, draftPath, specType, profileId, params: e.params, serverArgs: rest, benchArgs, env },
       EMPTY_FORM,
     ),
     errors: {},

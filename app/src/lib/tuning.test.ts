@@ -74,12 +74,13 @@ test('a field keeps its last valid value while its text does not parse or holds 
     serverArgs: '--jinja "x',
     benchArgs: '--numa distribute --threads 8',
     env: 'A=1\nNOPE',
+    specType: '',
   });
   expect(invalidTexts(state.texts)).toEqual(['serverArgs', 'benchArgs', 'env']);
 });
 
 test('a text that parses is not invalid, as typed (a trailing space, an empty line) (#175)', () => {
-  expect(invalidTexts({ serverArgs: '--jinja ', benchArgs: '', env: 'A=1\n' })).toEqual([]);
+  expect(invalidTexts({ serverArgs: '--jinja ', benchArgs: '', env: 'A=1\n', specType: '' })).toEqual([]);
 });
 
 test('no sweep is launched while a field of the Model card has an error (#175)', async () => {
@@ -90,8 +91,65 @@ test('no sweep is launched while a field of the Model card has an error (#175)',
   useTuning.setState({
     modelPath: '/m/a.gguf',
     env: { A: '1' },
-    texts: { serverArgs: '', benchArgs: '', env: 'A=1\nCUDA_VISIBLE_DEVICES' },
+    texts: { serverArgs: '', benchArgs: '', env: 'A=1\nCUDA_VISIBLE_DEVICES', specType: '' },
   });
+  await expect(useTuning.getState().launch()).resolves.toBe('error');
+  expect(fetched).not.toHaveBeenCalled();
+});
+
+/** The requests the store makes on a fake server answering 500, with their bodies. */
+function recordRequests() {
+  // The browser resolves the client's relative URLs against the page; Vitest's node environment has no page.
+  vi.stubGlobal('location', new URL('http://llama-webui.test/'));
+  const seen: Array<{ path: string; body: unknown }> = [];
+  const fetched = vi.fn<typeof fetch>(async (input, init) => {
+    const body = init?.body ? await new Response(init.body).text() : '';
+    seen.push({
+      path: new URL(input instanceof Request ? input.url : input).pathname,
+      body: body ? JSON.parse(body) : null,
+    });
+    return new Response('{}', { status: 500 });
+  });
+  vi.stubGlobal('fetch', fetched);
+  return { seen, fetched };
+}
+
+test('a sweep and its estimate carry the draft model (#174)', async () => {
+  const state = { ...useTuning.getState(), draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' };
+  expect(sweepSpecOf(state, '/m/a.gguf')).toMatchObject({ draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' });
+  // The estimate and the plan are requested on a timer
+  vi.useFakeTimers();
+  const { seen } = recordRequests();
+  useTuning.setState({ modelPath: '/m/a.gguf' });
+  useTuning.getState().setDraft('/m/mtp-a.gguf', 'mtp');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(seen.find((r) => r.path === '/api/tuning/estimate')?.body).toMatchObject({ draftPath: '/m/mtp-a.gguf' });
+  expect(seen.find((r) => r.path === '/api/tuning/plan')?.body).toMatchObject({
+    spec: { draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' },
+  });
+});
+
+test('picking a draft fills an empty spec type (#174)', () => {
+  vi.useFakeTimers();
+  recordRequests();
+  useTuning.getState().setDraft('/m/mtp-a.gguf', 'mtp');
+  expect(useTuning.getState()).toMatchObject({ draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' });
+  expect(useTuning.getState().texts.specType).toBe('draft-mtp');
+  // A typed one is kept.
+  useTuning.getState().setText('specType', 'ngram-mod');
+  useTuning.getState().setDraft('/m/dflash-a.gguf', 'dflash');
+  expect(useTuning.getState()).toMatchObject({ draftPath: '/m/dflash-a.gguf', specType: 'ngram-mod' });
+});
+
+test('no sweep is launched while the spec type has an error (#174)', async () => {
+  vi.useFakeTimers();
+  const { fetched } = recordRequests();
+  useTuning.setState({ modelPath: '/m/a.gguf' });
+  useTuning.getState().setText('specType', 'draft-mtp');
+  useTuning.getState().setText('specType', 'draft-mtp, ngram-mod');
+  expect(useTuning.getState().specType).toBe('draft-mtp');
+  expect(invalidTexts(useTuning.getState().texts)).toEqual(['specType']);
+  fetched.mockClear();
   await expect(useTuning.getState().launch()).resolves.toBe('error');
   expect(fetched).not.toHaveBeenCalled();
 });

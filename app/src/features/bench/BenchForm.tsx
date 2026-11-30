@@ -3,10 +3,12 @@ import {
   CACHE_TYPES,
   DEVICE_ROLE_BADGE,
   deviceRole,
+  type DraftType,
   FLASH_ATTN,
   ignoredByBench,
   SPLIT_MODES,
   serverArgIssue,
+  specTypeFor,
 } from '@llama-webui/shared';
 import { Option } from 'effect';
 import { Play, TriangleAlert } from 'lucide-react';
@@ -14,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
 import { parseEnv } from '@/components/args/argsText';
 import { EnvEditor } from '@/components/args/EnvEditor';
+import { SpecTypeField } from '@/components/args/SpecTypeField';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -38,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ModelPicker } from '@/features/models/ModelPicker';
 import { type BenchForm as Form, type FormField, splitArgs, useBench } from '@/lib/bench';
 import { fmt } from '@/lib/format';
+import type { PickerKind } from '@/lib/models';
 import { useProfiles } from '@/lib/profiles';
 import { useServer } from '@/lib/server';
 
@@ -165,10 +169,31 @@ export function BenchForm() {
           label="Projector (optional)"
           kind="mmproj"
           error={errors.mmprojPath}
-          hint={form.kind === 'bench' ? 'Ignored by llama-bench, kept for “Create profile” and “Rerun”.' : undefined}
+          hint={form.kind === 'bench' ? IGNORED_BY_BENCH : undefined}
           {...field('mmprojPath')}
           onPick={(p) => setForm({ mmprojPath: p })}
         />
+        <PathField
+          label="Draft model (optional)"
+          kind="draft"
+          error={errors.draftPath}
+          hint={form.kind === 'bench' ? IGNORED_BY_BENCH : undefined}
+          {...field('draftPath')}
+          // An empty spec type gets the one the draft calls for.
+          onPick={(p, draftType) =>
+            setForm({ draftPath: p, ...(form.specType.trim() === '' ? { specType: specTypeFor(draftType) } : {}) })
+          }
+        />
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="bench-specType">Speculative decoding (optional)</Label>
+          <SpecTypeField
+            id="bench-specType"
+            value={form.specType}
+            onChange={(text) => setForm({ specType: text })}
+            error={errors.specType}
+          />
+          {form.kind === 'bench' && <FieldMessage hint={IGNORED_BY_BENCH} />}
+        </div>
 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
           <TextField label="-ngl" hint="number, all or auto" error={errors.ngl} {...field('ngl')} />
@@ -394,6 +419,9 @@ export function BenchForm() {
   );
 }
 
+/** The hint of a field llama-bench does not read. */
+const IGNORED_BY_BENCH = 'Ignored by llama-bench, kept for “Create profile” and “Rerun”.';
+
 function FieldMessage({ error, hint }: { error?: string | undefined; hint?: string | undefined }) {
   if (error) return <p className="text-xs text-destructive">{error}</p>;
   return hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null;
@@ -436,7 +464,7 @@ function PathField({
   value,
   onChange,
   onPick,
-}: TextFieldProps & { kind: 'model' | 'mmproj'; onPick: (p: string) => void }) {
+}: TextFieldProps & { kind: PickerKind; onPick: (p: string, draftType: DraftType | null) => void }) {
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
