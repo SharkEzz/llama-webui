@@ -327,6 +327,22 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/tuning ov
     }),
   );
 
+  it.effect('an estimate with a missing draft is a 404 (#174)', () =>
+    Effect.gen(function* () {
+      yield* noBinary;
+      const home = yield* Home;
+      const good = yield* model('a.gguf');
+      const files = { modelPath: good, draftPath: `${home}/models/MTP/gone-mtp.gguf` };
+      const estimate = yield* failure('POST', '/api/tuning/estimate', { ...files, preset: 'fit' });
+      assert.deepInclude(estimate, { status: 404, _tag: 'DraftNotFound', message: 'Draft model not found' });
+      const plan = yield* failure('POST', '/api/tuning/plan', { spec: sweepSpec(files) });
+      assert.deepInclude(plan, { status: 404, _tag: 'DraftNotFound', message: 'Draft model not found' });
+      const outside = { modelPath: good, draftPath: `${home}/elsewhere/mtp-b.gguf` };
+      const refused = yield* failure('POST', '/api/tuning/estimate', { ...outside, preset: 'fit' });
+      assert.deepInclude(refused, { status: 403, _tag: 'ModelPathRefused' });
+    }),
+  );
+
   it.effect('the checks leave out a model that cannot be read, and take an empty model as none', () =>
     Effect.gen(function* () {
       yield* noBinary;

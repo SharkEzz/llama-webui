@@ -17,13 +17,14 @@ export interface PlanInput {
   readonly hw: TuningHardware;
   readonly spec: SweepSpec;
   readonly mmprojBytes: number;
+  readonly draftBytes: number;
 }
 
 /**
  * The items of a sweep, each with the estimator's verdict; those that don't fit are dropped unless `includeUnfit`.
  * Each item is measured with the cache types llama.cpp gives it: `-ctv` defaults to f16, not to `-ctk`.
  */
-export const planSweep = ({ model, hw, spec, mmprojBytes }: PlanInput): PlanResult => {
+export const planSweep = ({ model, hw, spec, mmprojBytes, draftBytes }: PlanInput): PlanResult => {
   const ctx = sweepCtx(spec);
   const { items: all, droppedTs } = expandSpace(spec.base, spec.space);
   const items: Array<PlanItem> = [];
@@ -37,6 +38,7 @@ export const planSweep = ({ model, hw, spec, mmprojBytes }: PlanInput): PlanResu
       kv: cacheOf(params),
       ub: params.ub ?? 512,
       mmprojBytes,
+      draftBytes,
       ramAvailableBytes: hw.ramAvailableBytes,
     });
     if (fit.verdict === 'no' && !spec.includeUnfit) {

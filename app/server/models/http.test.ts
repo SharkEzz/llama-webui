@@ -559,7 +559,7 @@ describe('ModelsApi', () => {
         });
         const item = yield* Schema.decodeEffect(BenchSpec)({ kind: 'bench', modelPath: first, r: 1 });
         const sweep = yield* runner.startSweep({
-          files: { modelPath: first, mmprojPath: null },
+          files: { modelPath: first, mmprojPath: null, draftPath: null },
           stopServer: false,
           prepare: Effect.gen(function* () {
             const created = yield* sweeps.create(sweepSpec);

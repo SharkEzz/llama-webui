@@ -273,7 +273,7 @@ const startSweepOf = Effect.fn(function* (values: ReadonlyArray<number>, fields:
     ...fields,
   });
   return yield* runner.startSweep({
-    files: { modelPath: model, mmprojPath: null },
+    files: { modelPath: model, mmprojPath: null, draftPath: null },
     stopServer: true,
     prepare: Effect.gen(function* () {
       const sweep = yield* sweeps.create(sweepSpec);
@@ -857,7 +857,7 @@ describe('BenchRunner', () => {
       const release = yield* Deferred.make<void>();
       const request = yield* Effect.forkChild(
         runner.startSweep({
-          files: { modelPath: model, mmprojPath: null },
+          files: { modelPath: model, mmprojPath: null, draftPath: null },
           stopServer: true,
           check: Deferred.succeed(checked, undefined).pipe(Effect.andThen(Deferred.await(release))),
           prepare: Effect.die('not reached'),
@@ -887,7 +887,7 @@ describe('BenchRunner', () => {
       const prepared = yield* Deferred.make<void>();
       const writing = yield* Effect.forkChild(
         runner.startSweep({
-          files: { modelPath: model, mmprojPath: null },
+          files: { modelPath: model, mmprojPath: null, draftPath: null },
           stopServer: true,
           prepare: Deferred.succeed(prepared, undefined).pipe(
             Effect.andThen(Effect.never),
@@ -940,6 +940,42 @@ describe('BenchRunner', () => {
       const state = yield* (yield* Supervisor).state;
       assert.strictEqual(state.kind, 'ready');
     }).pipe(withRunner(), fresh),
+  );
+
+  it.live('a run without its draft model is refused (#174)', () =>
+    Effect.gen(function* () {
+      const runner = yield* BenchRunner;
+      const model = yield* Model;
+      yield* useFake();
+      yield* startA;
+      const spec = yield* specOf({ kind: 'server', modelPath: model, draftPath: '/nulle/mtp-a.gguf', r: 1 });
+      const refused = yield* Effect.flip(runner.start(spec, { stopServer: true }));
+      assert.deepStrictEqual(
+        [refused._tag, refused.message],
+        ['BenchFileMissing', 'Draft model not found: /nulle/mtp-a.gguf'],
+      );
+      yield* gateWas([]);
+      const state = yield* (yield* Supervisor).state;
+      assert.strictEqual(state.kind, 'ready');
+    }).pipe(withRunner(), fresh),
+  );
+
+  it.effect('a sweep gives its draft model to every run (#174)', () =>
+    Effect.gen(function* () {
+      const sweep = yield* sweepSpecOf({
+        name: 's',
+        modelPath: '/m/a.gguf',
+        draftPath: '/m/mtp-a.gguf',
+        specType: 'draft-mtp',
+        preset: 'chat',
+        space: { ncmoe: [1, 2] },
+      });
+      const item = sweepRunSpec({ sweep, kind: 'bench', params: { ncmoe: 1 } });
+      const validation = sweepRunSpec({ sweep, kind: 'server', params: { ncmoe: 1 }, serverArgs: ['-c', '4096'] });
+      for (const spec of [item, validation]) {
+        assert.deepStrictEqual([spec.draftPath, spec.specType], ['/m/mtp-a.gguf', 'draft-mtp']);
+      }
+    }),
   );
 
   it.live('validating a sweep without a successful run is a 409 and stops nothing', () =>

@@ -85,6 +85,7 @@ const spilling = (): Estimate =>
     hw: hw3(),
     preset: 'chat',
     mmprojBytes: 0,
+    draftBytes: 0,
     pinned: { dev: ['CUDA0'] },
   });
 
@@ -273,6 +274,7 @@ describe('runChecks', () => {
       hw: { ...hw3(), cpu },
       preset: 'chat',
       mmprojBytes: 0,
+      draftBytes: 0,
     });
     assert.strictEqual(stateOf(ctx({ cpu, estimate: e }), 'cpu.numa'), 'ok');
   });

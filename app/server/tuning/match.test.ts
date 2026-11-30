@@ -65,7 +65,13 @@ describe('withLiveMemory', () => {
     // 8.7 GiB dense model: fits on one 16 GiB card, not next to 8 GiB of another process.
     const model = fakeModel({ layers: 36, otherBytesPerLayer: 250 * MiB });
     const run = (g: Array<GpuSample>) =>
-      estimate({ model, hw: { ...hw3(), devices: withLiveMemory(hw3().devices, g) }, preset: 'chat', mmprojBytes: 0 });
+      estimate({
+        model,
+        hw: { ...hw3(), devices: withLiveMemory(hw3().devices, g) },
+        preset: 'chat',
+        mmprojBytes: 0,
+        draftBytes: 0,
+      });
 
     assert.deepStrictEqual(run(gpus()).params.dev, ['CUDA0']);
     // 8 GiB taken on CUDA0 by something else: the model moves off it.

@@ -15,6 +15,7 @@ const input = (o: Partial<PlacementInput>): PlacementInput => ({
   kv: { k: 'f16', v: 'f16' },
   ub: 512,
   mmprojBytes: 0,
+  draftBytes: 0,
   ramAvailableBytes: 55 * GiB,
   ...o,
 });

@@ -162,6 +162,26 @@ describe('execute', () => {
     ),
   );
 
+  it.effect('a server run launches its draft model (#174)', () =>
+    fresh((model) =>
+      Effect.gen(function* () {
+        yield* useFake({ port: yield* freePort });
+        const server = yield* specOf({
+          kind: 'server',
+          modelPath: model,
+          draftPath: '/m/mtp-a.gguf',
+          specType: 'draft-mtp',
+        });
+        const launched = yield* commandOf(server);
+        assert.include(launched.display, '-md /m/mtp-a.gguf --spec-type draft-mtp');
+        // llama-bench has no draft flag.
+        const bench = yield* commandOf({ ...server, kind: 'bench' });
+        assert.notInclude(bench.argv, '-md');
+        assert.notInclude(bench.argv, '--spec-type');
+      }),
+    ),
+  );
+
   it.effect("a server command gets the run's variables over its profile's (#175)", () =>
     fresh((model) =>
       Effect.gen(function* () {

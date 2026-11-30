@@ -61,11 +61,12 @@ import { SweepsRepo } from './SweepsRepo.ts';
 /** The error of a run left running when llama-webui stopped. */
 const INTERRUPTED = 'interrupted (llama-webui stopped)';
 
-/** The model and the projector a run or a sweep reads. */
-export type RunFiles = Pick<BenchSpec, 'modelPath' | 'mmprojPath'>;
+/** The model, the projector and the draft model a run or a sweep reads. */
+export type RunFiles = Pick<BenchSpec, 'modelPath' | 'mmprojPath' | 'draftPath'>;
 
 /**
- * A run of `sweep` (an item, or a validation run with its own `serverArgs`): the sweep's model, projector, profile,
+ * A run of `sweep` (an item, or a validation run with its own `serverArgs`): the sweep's model, projector, draft model
+ * and spec type, profile,
  * flags, llama-bench flags, variables and sizes, with `params`.
  */
 export const sweepRunSpec = (options: {
@@ -74,11 +75,13 @@ export const sweepRunSpec = (options: {
   readonly params: BenchParams;
   readonly serverArgs?: ReadonlyArray<string>;
 }): BenchSpec => {
-  const { modelPath, mmprojPath, profileId, serverArgs, p, n, r, env, benchArgs } = options.sweep;
+  const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, p, n, r, env, benchArgs } = options.sweep;
   return {
     kind: options.kind,
     modelPath,
     mmprojPath,
+    draftPath,
+    specType,
     profileId,
     params: options.params,
     serverArgs: options.serverArgs ?? serverArgs,
@@ -134,7 +137,10 @@ const IDLE: State = {
 };
 
 const filesOf = (files: RunFiles): ReadonlyArray<string> =>
-  files.mmprojPath === null || files.mmprojPath === '' ? [files.modelPath] : [files.modelPath, files.mmprojPath];
+  Arr.filter(
+    [files.modelPath, files.mmprojPath, files.draftPath],
+    (file): file is string => file !== null && file !== '',
+  );
 
 /**
  * A throttle on the clock: `run(lines, publish)` publishes at once when `lines` is false (a phase, a step, a cancel),
@@ -314,6 +320,8 @@ export class BenchRunner extends Context.Service<
             return yield* BenchFileMissing.make({ message: `Model not found: ${files.modelPath}` });
           if (files.mmprojPath !== null && files.mmprojPath !== '' && !(yield* exists(files.mmprojPath)))
             return yield* BenchFileMissing.make({ message: `Projector not found: ${files.mmprojPath}` });
+          if (files.draftPath !== null && files.draftPath !== '' && !(yield* exists(files.draftPath)))
+            return yield* BenchFileMissing.make({ message: `Draft model not found: ${files.draftPath}` });
         });
 
         /**

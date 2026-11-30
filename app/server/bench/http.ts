@@ -114,11 +114,11 @@ export const SweepsHandlers = HttpApiBuilder.group(
      * that keeps no item is a 409, else the sweep and its items are written in one transaction.
      */
     const create = Effect.fn('SweepsHandlers.create')(function* (spec: SweepSpec, stopServer: boolean) {
-      const { model, mmproj, hw } = yield* loadTuningInputs(spec).pipe(
+      const { model, mmproj, draft, hw } = yield* loadTuningInputs(spec).pipe(
         Effect.provideService(TuningHardware, hardware),
         Effect.provideContext(files),
       );
-      const plan = planSweep({ model, hw, spec, mmprojBytes: mmproj });
+      const plan = planSweep({ model, hw, spec, mmprojBytes: mmproj, draftBytes: draft });
       const sweep = yield* runner.startSweep({
         files: spec,
         stopServer,

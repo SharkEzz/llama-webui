@@ -106,9 +106,12 @@ export const TuningHandlers = HttpApiBuilder.group(
       return speed;
     });
 
-    /** The model, its projector's size and the hardware, read together, once the paths are allowed. */
-    const inputs = (files: { readonly modelPath: string; readonly mmprojPath?: string | null | undefined }) =>
-      loadTuningInputs(files).pipe(Effect.provideService(TuningHardware, hardware));
+    /** The model, the sizes of its projector and its draft model, and the hardware, read together, once the paths are allowed. */
+    const inputs = (files: {
+      readonly modelPath: string;
+      readonly mmprojPath?: string | null | undefined;
+      readonly draftPath?: string | null | undefined;
+    }) => loadTuningInputs(files).pipe(Effect.provideService(TuningHardware, hardware));
 
     return handlers
       .handle('checks', ({ query }) => checks(query.model).pipe(Effect.provideContext(services)))
@@ -116,12 +119,13 @@ export const TuningHandlers = HttpApiBuilder.group(
       .handle('diskSpeed', ({ payload }) => diskSpeed(payload.modelPath).pipe(Effect.provideContext(services)))
       .handle('estimate', ({ payload }) =>
         Effect.gen(function* () {
-          const { model, mmproj, hw } = yield* inputs(payload);
+          const { model, mmproj, draft, hw } = yield* inputs(payload);
           const result = estimate({
             model,
             hw,
             preset: payload.preset,
             mmprojBytes: mmproj,
+            draftBytes: draft,
             pinned: payload.pinned,
             ctx: payload.ctx,
           });
@@ -132,8 +136,8 @@ export const TuningHandlers = HttpApiBuilder.group(
       )
       .handle('plan', ({ payload }) =>
         Effect.gen(function* () {
-          const { model, mmproj, hw } = yield* inputs(payload.spec);
-          return planSweep({ model, hw, spec: payload.spec, mmprojBytes: mmproj });
+          const { model, mmproj, draft, hw } = yield* inputs(payload.spec);
+          return planSweep({ model, hw, spec: payload.spec, mmprojBytes: mmproj, draftBytes: draft });
         }).pipe(Effect.provideContext(services), Effect.withSpan('TuningHandlers.plan')),
       );
   }),
