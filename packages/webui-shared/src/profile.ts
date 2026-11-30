@@ -13,6 +13,10 @@ export const RESERVED_FLAGS = [
   '--model',
   '-mm',
   '--mmproj',
+  '-md',
+  '--model-draft',
+  '--spec-draft-model',
+  '--spec-type',
 ] as const;
 
 /** The reserved flag `arg` passes (`--host=…` counts as `--host`), if any. */
@@ -37,6 +41,21 @@ const Port = Schema.Number.annotate({ message: 'expected a number' }).check(
   Schema.isBetween({ minimum: 1, maximum: 65535 }, { message: 'port between 1 and 65535' }),
 );
 
+const specTypeMessage = 'expected types separated by commas (draft-mtp,ngram-mod)';
+const SPEC_TYPES = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:,[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+
+/**
+ * The speculative decoding types of `--spec-type`: names separated by commas, no space. The names are not checked
+ * against a list: each llama.cpp build lists its own (`specTypeChoices` of its `--help`).
+ */
+export const SpecType = Schema.String.annotate({ message: specTypeMessage }).check(
+  Schema.isPattern(SPEC_TYPES, { message: specTypeMessage }),
+);
+
+/** Why a text is not a spec type, if it is not one (the message of `SpecType`). */
+export const specTypeIssue = (text: string): Option.Option<string> =>
+  SPEC_TYPES.test(text) ? Option.none() : Option.some(specTypeMessage);
+
 /** The arguments of llama-server: a reserved flag is an issue where it stands, one per offending argument. */
 const Args = Schema.Array(Schema.String).check(
   Schema.makeFilter((args) =>
@@ -52,6 +71,12 @@ export const ProfileInput = Schema.Struct({
   name: Required.annotate({ description: 'Unique profile name (case-sensitive).' }),
   model: Required.annotate({ description: 'GGUF model path (-m): absolute, ~/…, or relative to cwd.' }),
   mmproj: Schema.optionalKey(Schema.String.annotate({ description: 'Optional multimodal projector path (-mm).' })),
+  draft: Schema.optionalKey(
+    Schema.String.annotate({ description: 'Optional draft model path for speculative decoding (-md).' }),
+  ),
+  specType: Schema.optionalKey(
+    SpecType.annotate({ description: 'Speculative decoding types (--spec-type), separated by commas.' }),
+  ),
   cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working directory for llama-server (~ expanded).' })),
   host: Schema.optionalKey(
     Schema.String.annotate({ description: 'Listen address (--host); falls back to settings.host.' }),
@@ -61,7 +86,7 @@ export const ProfileInput = Schema.Struct({
   ),
   args: Args.annotate({
     description:
-      'Extra llama-server CLI arguments, one token per item. Cannot contain reserved flags (--host, --port, --metrics, --slots, --props, -m, --model, -mm, --mmproj).',
+      'Extra llama-server CLI arguments, one token per item. Cannot contain reserved flags (--host, --port, --metrics, --slots, --props, -m, --model, -mm, --mmproj, -md, --model-draft, --spec-draft-model, --spec-type).',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   env: EnvVars.annotate({
     description: 'Environment variables merged on top of llama-webui and global settings.env.',
@@ -93,6 +118,8 @@ const storedFields = {
   name: Schema.String,
   model: Schema.String,
   mmproj: Schema.optionalKey(Schema.String),
+  draft: Schema.optionalKey(Schema.String),
+  specType: Schema.optionalKey(Schema.String),
   cwd: Schema.optionalKey(Schema.String),
   host: Schema.optionalKey(Schema.String),
   port: Schema.optionalKey(Schema.Int),

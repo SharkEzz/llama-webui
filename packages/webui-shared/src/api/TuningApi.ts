@@ -33,6 +33,13 @@ export class ProjectorNotFound extends Schema.TaggedError<
   { httpApiStatus: 404, description: 'ProjectorNotFound: The specified multimodal projector file does not exist.' },
 ) {}
 
+/** The draft model of a request is not a file: `Draft model not found`. */
+export class DraftNotFound extends Schema.TaggedError<DraftNotFound, { readonly DraftNotFound: unique symbol }>()(
+  'DraftNotFound',
+  { message: Schema.String },
+  { httpApiStatus: 404, description: 'DraftNotFound: The specified draft model file does not exist.' },
+) {}
+
 /** Fewer than 64 MiB to read from the model: `File too small to measure (<n> MiB)`. */
 export class FileTooSmall extends Schema.TaggedError<FileTooSmall, { readonly FileTooSmall: unique symbol }>()(
   'FileTooSmall',
@@ -40,13 +47,17 @@ export class FileTooSmall extends Schema.TaggedError<FileTooSmall, { readonly Fi
   { httpApiStatus: 400, description: 'FileTooSmall: The GGUF file is smaller than the 64 MiB minimum sample size.' },
 ) {}
 
-/** What loading the model of a tuning request refuses: the path (its form, then where it is), the file, the GGUF, the projector. */
+/**
+ * What loading the model of a tuning request refuses: the path (its form, then where it is), the file, the GGUF, the
+ * projector, the draft model.
+ */
 export const ModelLoadErrors = [
   ModelPathInvalid,
   ModelPathRefused,
   ModelNotFound,
   ModelUnreadable,
   ProjectorNotFound,
+  DraftNotFound,
 ] as const;
 
 /** A plan asked for: the sweep's spec, nothing stored. */
