@@ -78,15 +78,23 @@ Calls made while designing, open to correction:
 
 ## L2: draft models (#174)
 
-- **Detection** follows llama.cpp (`common/download.cpp:696-702`, a substring search): `mtp-`, `dflash-`, `eagle3-`,
-  `dspark-`. The table goes in `packages/llamacpp-js`. `ModelSummary.draftType` is null for a regular model, which
-  stays pickable as a draft (`draft-simple`). `model_cache` is purged.
-- **Profile**: `draft` and `specType` (a comma-separated list). `RESERVED_FLAGS` gains `-md`, `--model-draft`,
-  `--spec-draft-model` and `--spec-type`; `app/server/supervisor/command.ts:86-94` emits them.
+- **Detection** follows llama.cpp (`common/download.cpp:696-702`): `mtp-`, `dflash-`, `eagle3-`, `dspark-`, read on
+  the file's base name, at its start or after a separator, whatever the case (llama.cpp searches the whole path: a
+  folder name would turn every file under it into a draft). The header cannot tell a head from a full model (checked
+  on two real `mtp-` files: same `general.type`, architecture, `block_count` and `nextn_predict_layers` as the model
+  next to them). The table goes in `packages/llamacpp-js`. `ModelSummary.draftType` is null for a regular model, which
+  stays pickable as a draft (`draft-simple`); a detected draft leaves the Models tab and the model picker. No purge of
+  `model_cache`: a summary without `draftType` no longer decodes, so it is read again.
+- **Profile**: `draft` and `specType` (a comma-separated list of names, whatever the build lists). `RESERVED_FLAGS`
+  gains `-md`, `--model-draft`, `--spec-draft-model` and `--spec-type`; `app/server/supervisor/command.ts:86-94` emits
+  `-md` and `--spec-type`. The types offered come from the `--help` catalog. Picking a draft fills an empty type
+  (`draft-<type>`, `draft-simple` for a regular model). A profile file with `-md` in its arguments is refused at
+  import like any reserved flag: only the migration moves stored flags.
 - **Migration `0018_profiles_draft`**: two columns, then the last draft flag (space and `=` forms) and every
   `--spec-type` move out of `args_json`.
 - **The mmproj plumbing to mirror**: `allowedPath.ts`, `usage.ts` (role `draft`), `hf/variants.ts` (a `drafts` list),
-  `tuning/models.ts` (`draftBytes` in the estimate), `benchSpecBase.draftPath`.
+  `tuning/models.ts` (`draftBytes` in the estimate), `benchSpecBase.draftPath` and `benchSpecBase.specType` (the
+  flag is reserved, so a server run needs the field).
 - **UI**: `ProfileForm.tsx` (field and type), `ModelPicker.tsx`, `ModelsPage.tsx` (a Drafts tab), `RepoView.tsx` (a
   "Draft models" section), `BenchForm.tsx`, `ModelCard.tsx`.
 - **Tests**: the migration (a profile with `-md` in its arguments), `variants`, `command`, the golden.
@@ -234,10 +242,10 @@ page (`site/src/landing/`), the Tuning screenshots.
 
 ## Open technical points
 
-- Telling an `mtp-` head from a full model with NextN layers: `nextnLayers > 0` is not enough. To check on a real file
-  in L2.
-- The `--spec-draft-*` names and the draft types vary with llama.cpp's version: rely on the `--help` catalog.
-- `draftBytes` is counted on the first card: an approximation, to document.
+- `draftBytes` is counted on the first card: an approximation, to document. The draft's own KV cache and devices
+  (`-devd`, `-ngld`) are not modelled.
+- The database's `schema_version` becomes 18 with L2's migration, the first since the Nitro server: an earlier version
+  still opens the file and ignores the two columns.
 - A `LLAMA_ARG_*` variable in a profile's environment already bypasses `RESERVED_FLAGS`: existing behaviour, out of
   scope, to open as an issue.
 - A profile imported from a file keeps any flag and any variable, with no review step (`POST /api/profiles/import`):
