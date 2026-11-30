@@ -36,8 +36,8 @@ const flagName = (arg: string): string => Arr.headNonEmpty(Str.split(arg, '='));
 const setsVerbosity = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>): boolean =>
   Arr.some(args, (arg) => Arr.contains(VERBOSITY_FLAGS, flagName(arg))) || Record.has(env, 'LLAMA_ARG_LOG_VERBOSITY');
 
-/** The value of an optional path field, none when it is absent or empty. */
-const pathOf = (file: string | undefined): string | null =>
+/** The value of an optional text field of a profile, none when it is absent or empty. */
+const given = (file: string | undefined): string | null =>
   Predicate.isUndefined(file) || Str.isEmpty(file) ? null : file;
 
 /**
@@ -62,8 +62,8 @@ export const profilePaths = (options: {
       : expandHomeIn(profile.cwd, home, path);
   const resolved = (file: string) => path.resolve(cwd, expandHomeIn(file, home, path));
   const optional = (file: string | undefined) => {
-    const given = pathOf(file);
-    return given === null ? null : resolved(given);
+    const value = given(file);
+    return value === null ? null : resolved(value);
   };
   return {
     cwd,
@@ -101,10 +101,10 @@ export const commandOf = (options: {
   // The settings' variables, then the profile's: a profile variable with the same name wins.
   const env = { ...settings.env, ...profile.env };
   const optional = (flag: string, file: string | undefined) => {
-    const given = pathOf(file);
-    return given === null ? [] : [flag, expandHomeIn(given, home, path)];
+    const value = given(file);
+    return value === null ? [] : [flag, expandHomeIn(value, home, path)];
   };
-  const specType = pathOf(profile.specType);
+  const specType = given(profile.specType);
   const server = [
     expandHomeIn(settings.binary, home, path),
     '-m',

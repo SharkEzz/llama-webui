@@ -66,8 +66,7 @@ export type RunFiles = Pick<BenchSpec, 'modelPath' | 'mmprojPath' | 'draftPath'>
 
 /**
  * A run of `sweep` (an item, or a validation run with its own `serverArgs`): the sweep's model, projector, draft model
- * and spec type, profile,
- * flags, llama-bench flags, variables and sizes, with `params`.
+ * and spec type, profile, flags, llama-bench flags, variables and sizes, with `params`.
  */
 export const sweepRunSpec = (options: {
   readonly sweep: SweepSpec;

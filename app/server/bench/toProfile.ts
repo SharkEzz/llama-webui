@@ -34,9 +34,9 @@ export const profileName = (options: {
 
 /**
  * The profile a run becomes: the model (and projector and draft model) relative to the models folder when they are in
- * it, its spec type, the folder
- * as the setting types it; the flags of the fields, then the other flags, with the sweep's context when the run is a
- * sweep item whose flags set none (#24); the variables of the source profile, then the run's over them.
+ * it, its spec type, the folder as the setting types it; the flags of the fields, then the other flags, with the
+ * sweep's context when the run is a sweep item whose flags set none (#24); the variables of the source profile, then
+ * the run's over them.
  */
 export const profileInputOf = (options: {
   readonly run: BenchRun;
@@ -99,9 +99,9 @@ export const toProfile = Effect.fn('bench.toProfile')(function* (id: number) {
 });
 
 /**
- * The draft of a run from a profile (`GET /api/bench/from-profile/:id`, the form's state, not a draft model): its model,
- * projector and draft model resolved against its folder (`~` expanded), its spec type, its flags split into the fields
- * and the other flags.
+ * The draft of a run from a profile (`GET /api/bench/from-profile/:id`; the form's state, not a draft model): its
+ * model, projector and draft model resolved against its folder (`~` expanded), its spec type, its flags split into the
+ * fields and the other flags.
  */
 export const fromProfile = Effect.fn('bench.fromProfile')(function* (id: number) {
   const profiles = yield* ProfilesRepo;

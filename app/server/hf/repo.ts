@@ -58,8 +58,8 @@ const withPresence = (dir: string, variants: ReadonlyArray<RepoVariant>) =>
 
 /**
  * A repository as the download sheet shows it, at `revision` (a branch, a tag or a commit): its GGUF variants,
- * projectors and draft models, what of each is on disk, its page, its folder, and the commit its downloads are pinned to. Whether a
- * variant is queued is the queue's to tell (the web reads it from the queue it shows).
+ * projectors and draft models, what of each is on disk, its page, its folder, and the commit its downloads are pinned
+ * to. Whether a variant is queued is the queue's to tell (the web reads it from the queue it shows).
  */
 export const describeRepo = Effect.fn('repo.describeRepo')(function* (
   id: string,
@@ -85,9 +85,9 @@ export const describeRepo = Effect.fn('repo.describeRepo')(function* (
 
 /**
  * What to queue for `request`: the repository read again at the pinned commit (sizes and sha256 from the Hub), each key
- * found among its variants, projectors and draft models (`No GGUF “<key>” in <repo>`), a key given twice refused, every path checked
- * to stay in the repository's folder. The files already on disk at their size are left out, and a variant with nothing
- * left to write is skipped.
+ * found among its variants, projectors and draft models (`No GGUF “<key>” in <repo>`), a key given twice refused, every
+ * path checked to stay in the repository's folder. The files already on disk at their size are left out, and a variant
+ * with nothing left to write is skipped.
  */
 export const downloadInputs = Effect.fn('repo.downloadInputs')(function* (
   request: DownloadRequest,

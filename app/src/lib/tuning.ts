@@ -43,15 +43,15 @@ interface TuningState {
   draftPath: string | null;
   specType: string | null;
   profileId: number | null;
-  /** Profile server flags outside the measurable fields (-c, --jinja…): carried over to the sweep and the created profile. */
+  /** Profile server flags outside the measurable fields (-c, --jinja…): kept in the sweep and the created profile. */
   serverArgs: ReadonlyArray<string>;
   /** Free llama-bench flags, passed to every llama-bench run of the sweep. */
   benchArgs: ReadonlyArray<string>;
   /** The sweep's variables, over those of Settings and of the source profile. */
   env: Readonly<Record<string, string>>;
   /**
-   * The three fields above and the spec type as they are typed. A text that does not parse or holds a refused flag leaves its field at
-   * its last valid value, and no sweep starts until it is fixed (`invalidTexts`).
+   * The three fields above and the spec type as they are typed. A text that does not parse or holds a refused flag
+   * leaves its field at its last valid value, and no sweep starts until it is fixed (`invalidTexts`).
    */
   texts: Readonly<Record<TextField, string>>;
   /** Profile flags the estimator sets itself (-ngl, -ctk…): replaced by the recommendation unless pinned. */

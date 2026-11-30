@@ -3,7 +3,7 @@ import { checkModelPaths } from '../models/allowedPath.ts';
 import { checkPathForm, draftBytes, loadModel, mmprojBytes } from './models.ts';
 import { TuningHardware } from './TuningHardware.ts';
 
-/** The model, the sizes of its projector and its draft model, and the hardware, read together once the paths are allowed. */
+/** The model, the sizes of its projector and draft model, the hardware: read together once the paths are allowed. */
 export const loadTuningInputs = Effect.fn('tuning.loadTuningInputs')(function* (files: {
   readonly modelPath: string;
   readonly mmprojPath?: string | null | undefined;

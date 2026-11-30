@@ -87,7 +87,8 @@ llama-webui fills an empty **Speculative decoding** with the type its name calls
 (`draft-mtp,ngram-mod`).
 
 With a draft model and an empty **Speculative decoding**, llama-webui passes `-md` alone and leaves the type to
-`llama-server`, which infers it from the file name for MTP and DFlash drafts only: set the type for any other draft.
+`llama-server`, which infers it from the file's contents for MTP and DFlash drafts only: set the type for any other
+draft.
 
 The rest goes in **llama-server arguments**, for example a draft model fully on the GPU:
 

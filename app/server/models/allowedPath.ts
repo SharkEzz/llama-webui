@@ -10,9 +10,10 @@ const refused = () => ModelPathRefused.make({ message: 'Outside the models folde
 /**
  * Whether a request may open the model, projector or draft model at `path`: a path under the models folder (as
  * written, `..` resolved, or once its links are followed: the folder itself may be a link), or the model, projector or
- * draft model of a profile, as written or once both are followed. A link the user put under the models folder is under it, wherever it leads:
- * the scan lists it. A path that does not exist is judged as written, before the caller's 404: the answer tells
- * nothing of a file outside. A profile opens its paths to every request, as it opens them to llama-server.
+ * draft model of a profile, as written or once both are followed. A link the user put under the models folder is under
+ * it, wherever it leads: the scan lists it. A path that does not exist is judged as written, before the caller's 404:
+ * the answer tells nothing of a file outside. A profile opens its paths to every request, as it opens them to
+ * llama-server.
  */
 export const checkModelPath = Effect.fn('models.checkModelPath')(function* (
   path: string,

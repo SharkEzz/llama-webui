@@ -106,7 +106,7 @@ export const TuningHandlers = HttpApiBuilder.group(
       return speed;
     });
 
-    /** The model, the sizes of its projector and its draft model, and the hardware, read together, once the paths are allowed. */
+    /** The model, the sizes of its projector and draft model, the hardware: read once the paths are allowed. */
     const inputs = (files: {
       readonly modelPath: string;
       readonly mmprojPath?: string | null | undefined;

@@ -64,10 +64,10 @@ const runEnv = (source: Option.Option<Profile>, spec: BenchSpec): Record<string,
 });
 
 /**
- * A run's command. Server: the model, the projector, the draft model and its spec type, the flags of the fields then the other flags, on 127.0.0.1 and
- * the settings' port, in the directory and with the variables of the source profile (its flags may name relative
- * paths); through `buildCommand`. Bench: `llama-bench` next to the `binary` setting (`~` expanded), without the draft
- * model: llama-bench has no draft flag.
+ * A run's command. Server: the model, the projector, the draft model and its spec type, the flags of the fields then
+ * the other flags, on 127.0.0.1 and the settings' port, in the directory and with the variables of the source profile
+ * (its flags may name relative paths); through `buildCommand`. Bench: `llama-bench` next to the `binary` setting (`~`
+ * expanded), without the draft model: llama-bench has no draft flag.
  */
 export const commandOf = Effect.fn('execute.commandOf')(function* (spec: BenchSpec) {
   const settings = yield* (yield* SettingsRepo).get;

@@ -45,8 +45,9 @@ const destOf = (paths: Path.Path, dir: string, file: string) => fileDest(paths.r
 
 /**
  * What deleting the model would remove (its files, the profiles that open it, as their model checked first, then as
- * their projector, then as their draft model) and why it is refused now (`blocked`), in this order: the server llama-webui runs opens it, a
- * benchmark in progress (a run or a running sweep) opens it, or a download in progress writes one of its files.
+ * their projector, then as their draft model) and why it is refused now (`blocked`), in this order: the server
+ * llama-webui runs opens it, a benchmark in progress (a run or a running sweep) opens it, or a download in progress
+ * writes one of its files.
  */
 export const modelUsage = Effect.fn('models.modelUsage')(function* (
   entry: ModelEntry,
