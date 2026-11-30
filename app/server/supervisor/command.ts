@@ -36,31 +36,47 @@ const flagName = (arg: string): string => Arr.headNonEmpty(Str.split(arg, '='));
 const setsVerbosity = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>): boolean =>
   Arr.some(args, (arg) => Arr.contains(VERBOSITY_FLAGS, flagName(arg))) || Record.has(env, 'LLAMA_ARG_LOG_VERBOSITY');
 
+/** The value of an optional path field, none when it is absent or empty. */
+const pathOf = (file: string | undefined): string | null =>
+  Predicate.isUndefined(file) || Str.isEmpty(file) ? null : file;
+
 /**
- * The files a profile opens, as llama-server will see them: `~` expanded everywhere, the model and the projector
- * resolved from the profile's folder, which defaults to `cwd` (llama-webui's own).
+ * The files a profile opens, as llama-server will see them: `~` expanded everywhere, the model, the projector and the
+ * draft model resolved from the profile's folder, which defaults to `cwd` (llama-webui's own).
  */
 export const profilePaths = (options: {
-  readonly profile: Pick<Profile, 'model' | 'mmproj' | 'cwd'>;
+  readonly profile: Pick<Profile, 'model' | 'mmproj' | 'draft' | 'cwd'>;
   readonly home: string;
   readonly cwd: string;
   readonly path: Path.Path;
-}): { readonly cwd: string; readonly model: string; readonly mmproj: string | null } => {
+}): {
+  readonly cwd: string;
+  readonly model: string;
+  readonly mmproj: string | null;
+  readonly draft: string | null;
+} => {
   const { profile, home, path } = options;
   const cwd =
     Predicate.isUndefined(profile.cwd) || Str.isEmpty(profile.cwd)
       ? options.cwd
       : expandHomeIn(profile.cwd, home, path);
   const resolved = (file: string) => path.resolve(cwd, expandHomeIn(file, home, path));
+  const optional = (file: string | undefined) => {
+    const given = pathOf(file);
+    return given === null ? null : resolved(given);
+  };
   return {
     cwd,
     model: resolved(profile.model),
-    mmproj: Predicate.isUndefined(profile.mmproj) || Str.isEmpty(profile.mmproj) ? null : resolved(profile.mmproj),
+    mmproj: optional(profile.mmproj),
+    draft: optional(profile.draft),
   };
 };
 
 /** Effectful `profilePaths`: resolves `homeDir` and `Path.Path` once for `profile`. */
-export const resolveProfilePaths = Effect.fnUntraced(function* (profile: Pick<Profile, 'model' | 'mmproj' | 'cwd'>) {
+export const resolveProfilePaths = Effect.fnUntraced(function* (
+  profile: Pick<Profile, 'model' | 'mmproj' | 'draft' | 'cwd'>,
+) {
   const path = yield* Path.Path;
   const home = yield* homeDir;
   return profilePaths({ profile, home, cwd: path.resolve('.'), path });
@@ -68,7 +84,8 @@ export const resolveProfilePaths = Effect.fnUntraced(function* (profile: Pick<Pr
 
 /**
  * The command of a profile under these settings. llama-server runs without a shell: `~` is expanded here (in the
- * binary, the model and the projector), relative paths stay relative to its folder.
+ * binary, the model, the projector and the draft model), relative paths stay relative to its folder. The draft model
+ * (`-md`) and the speculative decoding types (`--spec-type`) follow the projector.
  */
 export const commandOf = (options: {
   readonly profile: Profile;
@@ -83,15 +100,18 @@ export const commandOf = (options: {
   const port = profile.port ?? settings.port;
   // The settings' variables, then the profile's: a profile variable with the same name wins.
   const env = { ...settings.env, ...profile.env };
-  const mmproj =
-    Predicate.isUndefined(profile.mmproj) || Str.isEmpty(profile.mmproj)
-      ? []
-      : ['-mm', expandHomeIn(profile.mmproj, home, path)];
+  const optional = (flag: string, file: string | undefined) => {
+    const given = pathOf(file);
+    return given === null ? [] : [flag, expandHomeIn(given, home, path)];
+  };
+  const specType = pathOf(profile.specType);
   const server = [
     expandHomeIn(settings.binary, home, path),
     '-m',
     expandHomeIn(profile.model, home, path),
-    ...mmproj,
+    ...optional('-mm', profile.mmproj),
+    ...optional('-md', profile.draft),
+    ...(specType === null ? [] : ['--spec-type', specType]),
     ...profile.args,
     ...(setsVerbosity(profile.args, env) ? [] : ['-lv', DEFAULT_VERBOSITY]),
     '--host',

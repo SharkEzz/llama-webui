@@ -206,7 +206,10 @@ const profileIds = Effect.gen(function* () {
 });
 
 /** The smallest profile input. */
-const profile = (name: string, more: { cwd?: string; model?: string; mmproj?: string; port?: number } = {}) => ({
+const profile = (
+  name: string,
+  more: { cwd?: string; model?: string; mmproj?: string; draft?: string; port?: number } = {},
+) => ({
   name,
   model: 'm.gguf',
   args: [],
@@ -480,6 +483,37 @@ describe('ModelsApi', () => {
       }),
     );
 
+    it.effect('a profile that opens a file as its draft is listed with that role (#174)', () =>
+      Effect.gen(function* () {
+        const { fs, models, at, write, seed } = yield* workspace;
+        yield* seed;
+        const draft = yield* write('MTP/mtp-small.gguf');
+        const repo = yield* ProfilesRepo;
+        const settings = yield* SettingsRepo;
+        const supervisor = yield* Supervisor;
+        yield* settings.patch({ binary: FAKE });
+        const port = yield* freePort;
+        const a = yield* repo.create(
+          profile('A', { cwd: models, model: 'small.gguf', draft: 'MTP/mtp-small.gguf', port }),
+        );
+        const idle = (yield* usageOf(draft)).json as ModelUsage;
+        assert.deepStrictEqual(idle.profiles, [{ id: a.id, name: 'A', role: 'draft' }]);
+        assert.isNull(idle.blocked);
+
+        const started = yield* send('POST', '/api/server/start', `{"profileId":${a.id}}`);
+        assert.strictEqual(started.status, 202);
+        const ready = yield* stateWhen(supervisor, 'ready');
+        const running = 'The running server uses it (profile “A”): stop it first';
+        assert.strictEqual(((yield* usageOf(draft)).json as ModelUsage).blocked, running);
+        const refused = yield* remove(at('MTP/mtp-small.gguf'), true);
+        assert.deepStrictEqual(refused, { status: 409, json: { _tag: 'ModelInUse', message: running } });
+        const kept = yield* fs.exists(draft);
+        assert.isTrue(kept);
+        assert.strictEqual((yield* send('POST', '/api/server/stop')).status, 200);
+        assert.isFalse(ready.kind === 'ready' && pidAlive(ready.pid));
+      }),
+    );
+
     it.effect('a model a benchmark or a running sweep opens is blocked, and its deletion a 409', () =>
       Effect.gen(function* () {
         const { fs, seed } = yield* workspace;
@@ -624,6 +658,17 @@ describe('ModelsApi', () => {
           yield* fs.symlink(projector, `${home}/elsewhere/via-link.gguf`);
           assert.strictEqual((yield* infoOf(`${home}/elsewhere/via-link.gguf`)).status, 200);
         }),
+    );
+
+    it.effect('a draft named by a profile is an allowed path (#174)', () =>
+      Effect.gen(function* () {
+        const { home, models, writeAt } = yield* workspace;
+        const draft = yield* writeAt(`${home}/elsewhere/mtp-tiny.gguf`);
+        assert.strictEqual((yield* infoOf(draft)).status, 403);
+        const repo = yield* ProfilesRepo;
+        yield* repo.create(profile('P', { cwd: models, model: 'm.gguf', draft }));
+        assert.strictEqual((yield* infoOf(draft)).status, 200);
+      }),
     );
 
     it.effect('info refuses a relative path or another extension with a 400 RequestInvalid', () =>

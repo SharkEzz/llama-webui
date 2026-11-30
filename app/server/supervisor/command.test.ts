@@ -88,11 +88,13 @@ layer(Path.layer)('command', (it) => {
         cwd: '/home/x/Models',
         model: '/home/x/Models/m.gguf',
         mmproj: '/home/x/Models/sub/p.gguf',
+        draft: null,
       });
       assert.deepStrictEqual(paths({ model: '~/Models/m.gguf' }), {
         cwd: CWD,
         model: '/home/x/Models/m.gguf',
         mmproj: null,
+        draft: null,
       });
       assert.strictEqual(paths({ model: '/abs/m.gguf', cwd: '/elsewhere' }).model, '/abs/m.gguf');
     }),
@@ -202,6 +204,39 @@ layer(Path.layer)('command', (it) => {
       // `ProfileInput` refuses `--port` on a write; a row read back has no input rule.
       const cmd = yield* commandWith(p({ name: 'q', model: 'm.gguf', args: ['--port', '9000', '-c', '512'] }));
       assert.include(Arr.join(cmd.argv, ' '), '-m m.gguf --port 9000 -c 512 -lv 4 --host 0.0.0.0 --port 8080');
+    }),
+  );
+
+  it.effect("a profile's draft model and spec type are in the command (#174)", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const build = (profile: Profile) =>
+        commandOf({ profile, settings, home: '/home/u', cwd: CWD, p2pInEnvironment: false, path });
+      const cmd = build(
+        p({
+          name: 'q',
+          model: 'm.gguf',
+          mmproj: 'p.gguf',
+          draft: '~/d/mtp-m.gguf',
+          specType: 'draft-mtp,ngram-mod',
+          args: ['-c', '4096'],
+        }),
+      );
+      assert.include(
+        cmd.display,
+        '-m m.gguf -mm p.gguf -md /home/u/d/mtp-m.gguf --spec-type draft-mtp,ngram-mod -c 4096',
+      );
+      const plain = build(p({ name: 'q', model: 'm.gguf', args: ['-c', '4096'] }));
+      assert.notInclude(plain.argv, '-md');
+      assert.notInclude(plain.argv, '--spec-type');
+      const paths = profilePaths({
+        profile: { model: 'm.gguf', draft: 'MTP/mtp-m.gguf', cwd: '~/Models' },
+        home: HOME,
+        cwd: CWD,
+        path,
+      });
+      assert.strictEqual(paths.draft, '/home/x/Models/MTP/mtp-m.gguf');
+      assert.isNull(profilePaths({ profile: { model: 'm.gguf' }, home: HOME, cwd: CWD, path }).draft);
     }),
   );
 });
