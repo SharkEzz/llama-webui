@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
+import { formatEnv, parseEnv } from '@/components/args/argsText';
+import { highlightEnv } from '@/components/args/highlight';
 import { CodeTextarea } from '@/components/CodeTextarea';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { formatEnv, parseEnv } from '@/features/profiles/argsText';
-import { highlightEnv } from '@/features/profiles/highlight';
 import { formatBytes } from '@/lib/format';
 import { useDraft } from '@/lib/useDraft';
 

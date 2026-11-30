@@ -6,6 +6,7 @@ import {
   reservedFlagMessage,
   unknownFlags,
 } from '@llama-webui/shared';
+import { Option } from 'effect';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CodeTextarea } from '@/components/CodeTextarea';
 import { Command, CommandItem, CommandList } from '@/components/ui/command';
@@ -28,15 +29,37 @@ function copyListIds(field: HTMLElement, list: HTMLElement | null) {
   }
 }
 
+/** A reserved flag: what a profile may not set. */
+const reservedIssue = (arg: string): Option.Option<string> =>
+  Option.map(Option.fromUndefinedOr(reservedFlag(arg)), reservedFlagMessage);
+
 interface ArgsEditorProps {
   id?: string;
   value: string;
   onChange: (text: string) => void;
+  /** Default 6. */
+  rows?: number;
+  /** Default: the profile's three-line example. */
+  placeholder?: string;
+  /** Why an argument is refused. Default: a reserved flag (`reservedFlagMessage`). */
+  issue?: (arg: string) => Option.Option<string>;
+  /** `false`: no completion, no help, no unknown-flag warning (llama-bench has no catalog). Default `true`. */
+  catalog?: boolean;
 }
 
 /** Arguments in shell syntax, with flag autocompletion, help for the flag under the cursor, and warnings. */
-export function ArgsEditor({ id, value, onChange }: ArgsEditorProps) {
-  const { catalog, error: catalogError } = useFlags();
+export function ArgsEditor({
+  id,
+  value,
+  onChange,
+  rows = 6,
+  placeholder = '-c 32768\n-ngl 99\n-fa on',
+  issue = reservedIssue,
+  catalog: withCatalog = true,
+}: ArgsEditorProps) {
+  const flags = useFlags();
+  const catalog = withCatalog ? flags.catalog : null;
+  const catalogError = withCatalog ? flags.error : null;
   const ref = useRef<HTMLTextAreaElement>(null);
   const [cursor, setCursor] = useState(0);
   const [active, setActive] = useState(0);
@@ -53,11 +76,13 @@ export function ArgsEditor({ id, value, onChange }: ArgsEditorProps) {
     : undefined;
 
   const problems = useMemo(() => {
-    if (!Array.isArray(parsed)) return { reserved: [], unknown: [] };
-    const reserved = [...new Set(parsed.map(reservedFlag).filter((f): f is string => Boolean(f)))];
-    const unknown = catalog ? [...new Set(unknownFlags(catalog, parsed))].filter((f) => !reserved.includes(f)) : [];
-    return { reserved, unknown };
-  }, [parsed, catalog]);
+    if (!Array.isArray(parsed)) return { refused: [], unknown: [] };
+    const refusedArgs = parsed.filter((arg) => Option.isSome(issue(arg)));
+    const refused = [...new Set(refusedArgs.flatMap((arg) => Option.toArray(issue(arg))))];
+    const refusedFlags = new Set(refusedArgs.map((arg) => arg.split('=')[0]));
+    const unknown = catalog ? [...new Set(unknownFlags(catalog, parsed))].filter((f) => !refusedFlags.has(f)) : [];
+    return { refused, unknown };
+  }, [parsed, catalog, issue]);
 
   const accept = (name: string) => {
     const next = `${value.slice(0, at.start)}${name} ${value.slice(at.end).replace(/^ /, '')}`;
@@ -103,10 +128,10 @@ export function ArgsEditor({ id, value, onChange }: ArgsEditorProps) {
           id={id}
           ref={ref}
           value={value}
-          highlight={(t) => highlightArgs(t, catalog)}
-          rows={6}
-          placeholder={'-c 32768\n-ngl 99\n-fa on'}
-          aria-invalid={!Array.isArray(parsed) || problems.reserved.length > 0}
+          highlight={(t) => highlightArgs(t, { catalog, refused: (arg) => Option.isSome(issue(arg)) })}
+          rows={rows}
+          placeholder={placeholder}
+          aria-invalid={!Array.isArray(parsed) || problems.refused.length > 0}
           // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- aria-controls is written by the layout effect above, from the id cmdk gives its list
           role="combobox"
           aria-autocomplete="list"
@@ -181,9 +206,9 @@ export function ArgsEditor({ id, value, onChange }: ArgsEditorProps) {
       </div>
 
       {!Array.isArray(parsed) && <p className="text-sm text-destructive">Could not parse: {parsed.error}</p>}
-      {problems.reserved.map((f) => (
-        <p key={f} className="text-sm text-destructive">
-          {reservedFlagMessage(f)}
+      {problems.refused.map((message) => (
+        <p key={message} className="text-sm text-destructive">
+          {message}
         </p>
       ))}
       {problems.unknown.length > 0 && (
@@ -195,9 +220,9 @@ export function ArgsEditor({ id, value, onChange }: ArgsEditorProps) {
         </p>
       ) : catalogError ? (
         <p className="text-xs text-muted-foreground">Flag help unavailable: {catalogError}</p>
-      ) : (
+      ) : withCatalog ? (
         <p className="text-xs text-muted-foreground">Type “-” to see flags; Tab completes, ↑ ↓ then Enter picks.</p>
-      )}
+      ) : null}
     </div>
   );
 }

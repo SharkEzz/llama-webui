@@ -1,5 +1,5 @@
 import type { Profile } from '@llama-webui/shared';
-import { formatArgs, formatEnv } from './argsText';
+import { formatArgs, formatEnv } from '@/components/args/argsText';
 
 /** The profile form's fields, as typed. */
 export interface Draft {

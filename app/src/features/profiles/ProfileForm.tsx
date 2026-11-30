@@ -10,7 +10,9 @@ import {
 import { Copy, Download, Play, Save, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { CodeTextarea } from '@/components/CodeTextarea';
+import { ArgsEditor } from '@/components/args/ArgsEditor';
+import { parseArgs, parseEnv } from '@/components/args/argsText';
+import { EnvEditor } from '@/components/args/EnvEditor';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,11 +23,8 @@ import { errorMessage } from '@/lib/api';
 import { useModels } from '@/lib/models';
 import { createProfile, deleteProfile, duplicateProfile, type NewProfile, updateProfile } from '@/lib/profiles';
 import { isRunning, restartServer, startProfile, useServer } from '@/lib/server';
-import { ArgsEditor } from './ArgsEditor';
-import { parseArgs, parseEnv } from './argsText';
 import { commandChanged, type Draft, draftOf } from './draft';
 import { type FieldErrors, fieldErrors } from './errors';
-import { highlightEnv } from './highlight';
 
 interface ProfileFormProps {
   profile: Profile | null;
@@ -171,21 +170,12 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="pf-env">Environment variables</Label>
-        <CodeTextarea
+        <EnvEditor
           id="pf-env"
           value={draft.env}
           onChange={(text) => setDraft((d) => ({ ...d, env: text }))}
-          highlight={highlightEnv}
-          placeholder="CUDA_VISIBLE_DEVICES=0,1"
-          aria-invalid={'error' in env}
+          hint="One variable per line, KEY=value. Added to the variables of Settings, which they override."
         />
-        {'error' in env ? (
-          <p className="text-sm text-destructive">{env.error}</p>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            One variable per line, KEY=value. Added to the variables of Settings, which they override.
-          </p>
-        )}
       </div>
 
       <ConfirmDialog

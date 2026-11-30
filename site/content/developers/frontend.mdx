@@ -36,6 +36,7 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `_placeholder/` the page shown for an unknown path
     - `lib/` the typed API client, WebSocket client, one zustand store per domain, formatting
     - `components/` components shared by several pages
+      - `args/` the arguments and variables editors (`ArgsEditor`, `EnvEditor`), their parsing and their highlighting
       - `glass/` the glass look: `GLASS`, `GlassCard`, `StatTile`, `Gauge`, `AuroraBackground`, tones
       - `charts/` `TimeSeriesChart` (uPlot) and its theme
       - `ui/` shadcn components, generated: do not edit
@@ -471,6 +472,11 @@ is shown as text. Code blocks go through `highlight()` in `app/src/lib/highlight
   `--shiki-dark` from the `dark` class, so switching theme does not highlight again.
 
 `features/chat/CodeBlock.tsx` shows the plain text first and highlights it after 120 ms without changes, since a
-streamed block changes on every frame. The profile argument editor does not use Shiki: `features/profiles/highlight.tsx`
-colors the arguments itself, using the flag catalogue read from `llama-server --help` (known, reserved and unknown
+streamed block changes on every frame. The argument editor does not use Shiki: `components/args/highlight.tsx`
+colors the arguments itself, using the flag catalogue read from `llama-server --help` (known, refused and unknown
 flags, quoted values), drawn under a transparent textarea by `components/CodeTextarea.tsx`.
+
+`ArgsEditor` serves the profile's arguments and the Benchmark and Tuning flags. Its `issue` prop says why an argument
+is refused (a reserved flag by default; `serverArgIssue` or `benchArgIssue` for a run), and `catalog={false}` turns off
+completion, help and the unknown-flag warning for `llama-bench`, which has no catalogue. `EnvEditor` is the
+`KEY=value` field of a profile, a run and a sweep, with its parse error or its hint.
