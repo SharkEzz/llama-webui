@@ -144,7 +144,8 @@ export function ModelCard() {
             id="tuning-serverArgs"
             value={texts.serverArgs}
             onChange={(text) => setText('serverArgs', text)}
-            rows={2}
+            rows={3}
+            fixed
             placeholder="--jinja --spec-type draft-mtp"
             issue={serverArgIssue}
           />
@@ -175,7 +176,8 @@ export function ModelCard() {
             id="tuning-benchArgs"
             value={texts.benchArgs}
             onChange={(text) => setText('benchArgs', text)}
-            rows={2}
+            rows={3}
+            fixed
             placeholder="--numa distribute --prio 2"
             issue={benchArgIssue}
             catalog={false}
@@ -190,6 +192,7 @@ export function ModelCard() {
             value={texts.env}
             onChange={(text) => setText('env', text)}
             hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
+            rows={3}
           />
         </div>
 

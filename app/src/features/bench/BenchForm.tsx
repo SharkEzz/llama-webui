@@ -292,7 +292,8 @@ export function BenchForm() {
             id="bench-serverArgs"
             value={form.serverArgs}
             onChange={(text) => setForm({ serverArgs: text })}
-            rows={2}
+            rows={3}
+            fixed
             placeholder="--jinja -c 40000 --spec-type draft-mtp"
             issue={serverArgIssue}
           />
@@ -312,7 +313,8 @@ export function BenchForm() {
             id="bench-benchArgs"
             value={form.benchArgs}
             onChange={(text) => setForm({ benchArgs: text })}
-            rows={2}
+            rows={3}
+            fixed
             placeholder="--numa distribute --prio 2"
             issue={benchArgIssue}
             catalog={false}
@@ -334,6 +336,7 @@ export function BenchForm() {
             value={form.env}
             onChange={(text) => setForm({ env: text })}
             hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
+            rows={3}
           />
           {errors.env && !('error' in parseEnv(form.env)) && <p className="text-xs text-destructive">{errors.env}</p>}
         </div>

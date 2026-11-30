@@ -39,6 +39,8 @@ interface ArgsEditorProps {
   onChange: (text: string) => void;
   /** Default 6. */
   rows?: number;
+  /** The field keeps `rows` lines and scrolls beyond (a card that must not grow); without it, it grows with its text. */
+  fixed?: boolean;
   /** Default: the profile's three-line example. */
   placeholder?: string;
   /** Why an argument is refused. Default: a reserved flag (`reservedFlagMessage`). */
@@ -53,6 +55,7 @@ export function ArgsEditor({
   value,
   onChange,
   rows = 6,
+  fixed = false,
   placeholder = '-c 32768\n-ngl 99\n-fa on',
   issue = reservedIssue,
   catalog: withCatalog = true,
@@ -130,6 +133,7 @@ export function ArgsEditor({
           value={value}
           highlight={(t) => highlightArgs(t, { catalog, refused: (arg) => Option.isSome(issue(arg)) })}
           rows={rows}
+          fixed={fixed}
           placeholder={placeholder}
           aria-invalid={!Array.isArray(parsed) || problems.refused.length > 0}
           // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- aria-controls is written by the layout effect above, from the id cmdk gives its list
