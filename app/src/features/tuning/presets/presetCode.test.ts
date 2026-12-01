@@ -1,5 +1,13 @@
+/// <reference types="vite/types/importMeta.d.ts" />
+import { compile, marks } from '@llama-webui/presets';
 import { assert, describe, it } from 'vitest';
-import { presetToCode } from './presetCode';
+import { formatEdit, presetCompletion, presetRanges, presetToCode } from './presetCode';
+
+const PROGRAMS = import.meta.glob<string>('../../../../../packages/webui-presets/src/testdata/syntax/*.preset', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
 describe('presetToCode', () => {
   it('a preset diagnostic covers at least one character', () => {
@@ -10,5 +18,51 @@ describe('presetToCode', () => {
   it("after a BOM and \\r\\n the offset is the parser's", () => {
     const [d] = presetToCode('﻿a = 1\r\nub = x', [{ line: 2, column: 6, length: 1, severity: 'error', message: 'm' }]);
     assert.deepInclude(d, { from: 13, to: 14 });
+  });
+});
+
+describe('presetRanges', () => {
+  it('every mark is a range of its kind, on every syntax program (#176)', () => {
+    assert.isAbove(Object.keys(PROGRAMS).length, 5);
+    for (const source of [...Object.values(PROGRAMS), '﻿preset "x" # c\r\nub = if then']) {
+      const ranges = presetRanges(source);
+      assert.deepStrictEqual(
+        ranges,
+        marks(source).map((m) => ({ from: m.from, to: m.to, tone: m.kind })),
+      );
+      for (const [i, r] of ranges.entries()) if (i > 0) assert.isAtLeast(r.from, ranges[i - 1]!.to);
+    }
+  });
+});
+
+describe('presetCompletion', () => {
+  it('the list opens on a typed word or after a dot, not on the only matching word (#176)', () => {
+    assert.include(presetCompletion('le', 2)?.options.map((o) => o.label) ?? [], 'let');
+    assert.isNotNull(presetCompletion('let a = model.', 14));
+    assert.isNull(presetCompletion('ub = 1 ', 7));
+    assert.isNull(presetCompletion('let', 3));
+  });
+});
+
+describe('formatEdit', () => {
+  it("formatting is one change and keeps the cursor's line (#176)", () => {
+    assert.deepStrictEqual(formatEdit('ub=1\n\n\nscore=tg', 10), {
+      changes: { from: 0, to: 15, insert: 'ub = 1\n\nscore = tg\n' },
+      cursor: 8,
+    });
+    assert.isNull(formatEdit('ub = 1\n', 0));
+  });
+
+  it('a cursor on a blank line goes to the next statement, or the end (#176)', () => {
+    assert.strictEqual(formatEdit('ub=1\n\n\nscore=tg', 5)?.cursor, 8);
+    assert.strictEqual(formatEdit('ub=1\n\n', 6)?.cursor, 7);
+  });
+});
+
+describe('presetToCode on a compiled source', () => {
+  it('an underline after a BOM and \\r\\n sits on the faulty word (#176)', () => {
+    const src = '﻿ub = 1\r\nscore = foo\r\n';
+    const d = presetToCode(src, compile(src).diagnostics).find((c) => c.message.includes('foo'));
+    assert.strictEqual(src.slice(d?.from, d?.to), 'foo');
   });
 });

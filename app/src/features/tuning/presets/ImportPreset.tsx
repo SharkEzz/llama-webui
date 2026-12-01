@@ -23,10 +23,13 @@ import { errorMessage } from '@/lib/api';
 import { importPreset } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
 import { FetchPreset } from './FetchPreset';
-import { highlightPreset } from './highlight';
 import { type Review, reviewOf, sourceOf } from './importFile';
+import { PresetCode } from './PresetCode';
 
 /** The section of the guide on sharing a preset, with the allow-list. */
+/** The preview is read-only: nothing to take from it. */
+const ignore = () => {};
+
 const GUIDE = 'https://sharkezz.github.io/llama-webui/docs/guides/presets/#share-a-preset';
 
 /** A preset under review: where it comes from (a file's name, a link), its source and what the review shows of it. */
@@ -183,12 +186,14 @@ export function ImportPreset() {
               )}
             </Part>
             <Part title="Source">
-              <pre
+              <PresetCode
+                value={pending.source}
+                onChange={ignore}
+                diagnostics={errors}
+                readOnly
+                rows={14}
                 aria-label="Source"
-                className="max-h-72 overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs leading-5 whitespace-pre"
-              >
-                {highlightPreset(pending.source, errors)}
-              </pre>
+              />
             </Part>
 
             {errors.length > 0 && (

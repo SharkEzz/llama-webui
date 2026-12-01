@@ -1,4 +1,4 @@
-import { compile } from '@llama-webui/presets';
+import { compile, formatSource } from '@llama-webui/presets';
 import {
   type Diagnostic,
   type Preset,
@@ -10,6 +10,7 @@ import {
 import { CircleAlert, CircleX } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import type { CodeEditorHandle } from '@/components/code/CodeEditor';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -21,6 +22,7 @@ import { offsetOf, SAVED_TOAST, saveBlock, shownDiagnostics } from './editor';
 import { MachinePanel } from './MachinePanel';
 import { PresetBadges } from './PresetBadges';
 import { PresetCode } from './PresetCode';
+import { formatPreset } from './presetLanguage';
 import { useEvaluation } from './useEvaluation';
 
 const SAVE_TITLE = {
@@ -59,7 +61,7 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const code = useRef<HTMLTextAreaElement | null>(null);
+  const code = useRef<CodeEditorHandle>(null);
   const listId = useId();
 
   const diagnostics = useMemo(() => {
@@ -80,8 +82,7 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
 
   const goTo = (d: Diagnostic) => {
     const at = offsetOf(draft, d);
-    code.current?.focus();
-    code.current?.setSelectionRange(at, at + Math.max(d.length, 0));
+    code.current?.select(at, at + Math.max(d.length, 0));
   };
 
   const save = async () => {
@@ -140,8 +141,26 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
                 }}
                 diagnostics={diagnostics}
                 readOnly={shipped}
+                aria-label="Preset source"
                 aria-describedby={listId}
               />
+              {!shipped && (
+                <div className="flex justify-end">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    title="Format (Shift+Alt+F)"
+                    disabled={formatSource(draft) === draft}
+                    onClick={() => {
+                      const view = code.current?.view();
+                      if (view) formatPreset(view);
+                      code.current?.focus();
+                    }}
+                  >
+                    Format
+                  </Button>
+                </div>
+              )}
               <ul id={listId} aria-label="Diagnostics" className="flex flex-col gap-0.5">
                 {diagnostics.length === 0 ? (
                   <li className="text-xs text-muted-foreground">No problem found.</li>

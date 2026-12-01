@@ -36,8 +36,9 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `tuning/` the Tuning page: `PresetPicker.tsx` (the goal: every preset, its badges and its menu), `RecommendationCard.tsx`, `PresetChanges.tsx` (the dialog of a preset's flags and variables), the sweeps
         - `presets/` the presets made here
           - `PresetEditor.tsx` the editor, a panel over the page: the source, then **On this machine**
-          - `PresetCode.tsx` the code field: its colors, its diagnostics underlined, its completion list
-          - `highlight.tsx` `highlightPreset()`: the source in its tones, from `marks()` of the language
+          - `PresetCode.tsx` the code field on `CodeEditor`, also the read-only preview of an import
+          - `presetCode.ts` its pure part: colours, completion, diagnostics at their offsets, Format;
+            `presetLanguage.ts` its CodeMirror extension
           - `editor.ts` the diagnostics shown, why Save is refused, a completion accepted
           - `useEvaluation.ts` the source evaluated by the server 300 ms after its last change
           - `MachinePanel.tsx` what the preset gives here, part by part; `ContextTree.tsx` "What a preset reads here"
@@ -53,7 +54,7 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `code/` `CodeEditor`, the code fields' editor on CodeMirror 6: its theme, colours (`tones.ts`), completion keys
         (`keys.ts`), diagnostics (`lint.ts`) and value sync (`sync.ts`)
       - `ui/` shadcn components, generated: do not edit
-      - `CodeTextarea.tsx`, `ConfirmDialog.tsx`, `Select.tsx`
+      - `ConfirmDialog.tsx`, `Select.tsx`
 
 </FileTree>
 
@@ -502,13 +503,18 @@ streamed block changes on every frame. The argument editor does not use Shiki: `
 catalogue read from `llama-server --help` (known, refused and unknown flags, quoted values).
 
 The preset editor (`features/tuning/presets/PresetCode.tsx`) does not use Shiki either. It compiles the source with
-`compile()` of [`@llama-webui/presets`](/developers/presets/) on each keystroke, in the browser; `highlightPreset()`
-(`highlight.tsx`) colors it with the language's own `marks()` (keywords, the field an
-objective statement, a `pin` or a `sweep` sets, strings, numbers, builtins, roots, comments) and underlines each diagnostic's span, an error in the destructive color, a warning in amber, under the
-same transparent textarea. `complete()` of the package gives what may be typed at the cursor (a statement at the
-start of a line, a field after `pin` or `sweep`, a field of a root after its dot, a `let` above, a root, a builtin,
-and `where`, `map` or `sort` inside a list operation; nothing in a string or a comment), shown in a list under the cursor's line: Tab,
-or the arrows then Enter, picks; Escape closes. The server evaluates the source on this machine and the page's model
+`compile()` of [`@llama-webui/presets`](/developers/presets/) on each keystroke, in the browser, on the code editor
+(see Code fields below) with a gutter. `presetRanges()` (`presetCode.ts`) colors it with the language's own `marks()`
+(keywords, the field an objective statement, a `pin` or a `sweep` sets, strings, numbers, builtins, roots, comments);
+each diagnostic is underlined in place (`presetToCode()`, at the parser's offset after a byte order mark and `\r\n`),
+an error in the destructive color, a warning in amber, with a marker in the margin. `complete()` of the package gives
+what may be typed at the cursor (a statement at the start of a line, a field after `pin` or `sweep`, a field of a root
+after its dot, a `let` above, a root, a builtin, and `where`, `map` or `sort` inside a list operation; nothing in a
+string or a comment), opened while a word is typed or after a dot (`presetCompletion()`); a pick goes through
+`accept()` of `editor.ts`, text and cursor in one transaction. **Format** and Shift+Alt+F apply `formatEdit()`: the
+source rewritten by `formatSource()` (comments kept) as one undoable change, the cursor on the same statement. The
+diagnostics list under the field selects a problem in the editor. The read-only preview of **Import…** is the same
+field without completion or Format. The server evaluates the source on this machine and the page's model
 300 ms after the last change (`useEvaluation.ts`, `POST /api/tuning/preset-evaluation`), a request that a newer one
 replaced aborted; **On this machine** shows each part it resolved and the diagnostics it adds.
 

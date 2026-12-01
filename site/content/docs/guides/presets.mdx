@@ -26,9 +26,18 @@ A shipped preset can be read (**View source**) but not changed: **Duplicate to e
   </Step>
   <Step title="Edit it next to what it gives">
 
-The editor opens as a panel over the Tuning page. The code is on the left: it is coloured as you type, completes
-names (the statements, the fields of the machine, the builtins; arrows and **Tab** to choose), underlines each error
-where it is, and lists the errors and warnings under the code with their line and column (click one to go there).
+The editor opens as a panel over the Tuning page. The code is on the left, with line numbers: it is coloured as you
+type, completes names in a list at the cursor while you type a word or after a dot (the statements, the fields of the
+machine, the builtins): **Tab** takes the highlighted name or the first one, the arrows then **Enter** pick another,
+**Escape** closes the list. Each error is underlined where it is, in red, and each warning in amber, with a dot in the
+margin of its line; its message shows when you hover the word or the dot, and above the cursor once you move it into
+the problem. The errors and warnings are also listed under the code with their line and column (click one to select
+it in the code).
+
+**Format** (or <Kbd>Shift</Kbd> + <Kbd>Alt</Kbd> + <Kbd>F</Kbd> in the code) rewrites the preset in the language's style: one space around each
+operator and after each comma, at most one blank line in a row, one at the end. It keeps your comments and leaves a
+line it cannot read as you wrote it; <Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd> (<Kbd>⌘</Kbd> + <Kbd>Z</Kbd> on macOS) undoes it. The button is disabled when there is
+nothing to change.
 
 The **On this machine** panel, on the right, shows what the preset gives with the model and the hardware the Tuning
 page has selected, refreshed shortly after you stop typing: what it **Reads**, the **Objective**, its **Pins**, the
@@ -302,7 +311,8 @@ a sweep that already ran. A score that can only be kept as a list is an error: r
   proxy of its environment, follows at most 3 redirects to such links, and gives up after 10 seconds or past 256 KiB.
 
 Either way, nothing is saved before you review it. The review shows the preset's name and description, where it comes
-from, what it sets (its pins, flags, variables and swept fields), what it reads, and its source with its errors. **Import** stays
+from, what it sets (its pins, flags, variables and swept fields), what it reads, and its source, read-only, with each error
+underlined in place and listed under it. **Import** stays
 disabled while the source has an error or a flag or a variable outside the allow-list. An imported preset whose name is
 taken gets ` (copy)`. It carries the **imported** badge and is a copy of its own: a later change of the file or the
 link does not reach it.
