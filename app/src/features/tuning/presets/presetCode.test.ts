@@ -1,7 +1,7 @@
 /// <reference types="vite/types/importMeta.d.ts" />
 import { compile, marks } from '@llama-webui/presets';
 import { assert, describe, it } from 'vitest';
-import { formatEdit, presetCompletion, presetRanges, presetToCode } from './presetCode';
+import { acceptEdit, formatEdit, presetCompletion, presetRanges, presetToCode } from './presetCode';
 
 const PROGRAMS = import.meta.glob<string>('../../../../../packages/webui-presets/src/testdata/syntax/*.preset', {
   query: '?raw',
@@ -41,6 +41,16 @@ describe('presetCompletion', () => {
     assert.isNotNull(presetCompletion('let a = model.', 14));
     assert.isNull(presetCompletion('ub = 1 ', 7));
     assert.isNull(presetCompletion('let', 3));
+  });
+});
+
+describe('acceptEdit', () => {
+  it('a pick is one change of the whole word, and the cursor after the name (#189)', () => {
+    const source = 'ub = coXunt + 1';
+    const edit = acceptEdit(source, 5, 7, 'count');
+    assert.deepStrictEqual(edit, { changes: { from: 5, to: 11, insert: 'count' }, cursor: 10 });
+    const { from, to, insert } = edit.changes;
+    assert.strictEqual(source.slice(0, from) + insert + source.slice(to), 'ub = count + 1');
   });
 });
 

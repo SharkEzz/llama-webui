@@ -4,8 +4,7 @@ import type { Extension } from '@codemirror/state';
 import { type EditorView, keymap } from '@codemirror/view';
 import { completion } from '@/components/code/keys';
 import { toneField } from '@/components/code/tones';
-import { accept } from './editor';
-import { formatEdit, presetCompletion, presetRanges } from './presetCode';
+import { acceptEdit, formatEdit, presetCompletion, presetRanges } from './presetCode';
 
 /** What may be typed at the cursor; a pick replaces the whole word and moves the cursor in one change (#189). */
 const presetSource: CompletionSource = (ctx) => {
@@ -19,13 +18,10 @@ const presetSource: CompletionSource = (ctx) => {
       label: o.label,
       detail: o.detail,
       apply: (view, picked, from, to) => {
-        const source = view.state.doc.toString();
-        const next = accept({ source, completion: { from, to, items: [] }, label: o.label });
-        // `accept` replaced the word from `from` (its rest after the cursor included) with the label
-        const replaced = source.length - next.source.length + o.label.length;
+        const { changes, cursor } = acceptEdit(view.state.doc.toString(), from, to, o.label);
         view.dispatch({
-          changes: { from, to: from + replaced, insert: o.label },
-          selection: { anchor: next.cursor },
+          changes,
+          selection: { anchor: cursor },
           scrollIntoView: true,
           annotations: pickedCompletion.of(picked),
           userEvent: 'input.complete',

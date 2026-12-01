@@ -2,7 +2,7 @@
 import { complete, formatSource, marks } from '@llama-webui/presets';
 import type { Diagnostic } from '@llama-webui/shared';
 import type { CodeDiagnostic, ToneRange } from '@/components/code/ranges';
-import { offsetOf } from './editor';
+import { accept, offsetOf } from './editor';
 
 /** The language's diagnostics at their offsets, each over one character at least (an empty span is a place). */
 export const presetToCode = (source: string, diagnostics: ReadonlyArray<Diagnostic>): CodeDiagnostic[] =>
@@ -37,6 +37,23 @@ export const presetCompletion = (
     from: completion.from,
     to: completion.to,
     options: completion.items.map((i) => ({ label: i.label, detail: i.detail })),
+  };
+};
+
+/**
+ * A pick of `label` for the word typed in `[from, to)`, as one change (the rest of the word after the cursor replaced
+ * too, as `accept` does) and where the cursor goes: text and cursor in one transaction (#189).
+ */
+export const acceptEdit = (
+  source: string,
+  from: number,
+  to: number,
+  label: string,
+): { changes: { from: number; to: number; insert: string }; cursor: number } => {
+  const next = accept({ source, completion: { from, to, items: [] }, label });
+  return {
+    changes: { from, to: from + source.length - next.source.length + label.length, insert: label },
+    cursor: next.cursor,
   };
 };
 
