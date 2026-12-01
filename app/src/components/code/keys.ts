@@ -38,8 +38,6 @@ const pick: Command = (view) => {
  * source on macOS, ibus or fcitx on Linux), and CodeMirror binds Alt+I on macOS only.
  */
 export const OPEN_COMPLETION_KEYS: ReadonlyArray<KeyBinding> = [{ key: 'Alt-i', run: startCompletion }];
-/** The keys that open the list, as a field's hint names them. */
-export const COMPLETION_KEYS_HINT = 'Ctrl+Space or Alt+I';
 
 const KEYS = Prec.highest(
   keymap.of([

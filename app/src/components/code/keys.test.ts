@@ -1,7 +1,8 @@
 import { pickedCompletion, startCompletion } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { assert, describe, it } from 'vitest';
-import { COMPLETION_KEYS_HINT, EDITING_KEYS, isFormatKey, OPEN_COMPLETION_KEYS, pickSpec } from './keys';
+import { COMPLETION_KEYS_HINT } from './hint';
+import { EDITING_KEYS, isFormatKey, OPEN_COMPLETION_KEYS, pickSpec } from './keys';
 
 const keys = { altKey: true, shiftKey: true, ctrlKey: false, metaKey: false };
 

@@ -10,7 +10,7 @@ import {
 import { ExternalLink } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { COMPLETION_KEYS_HINT } from '@/components/code/keys';
+import { COMPLETION_KEYS_HINT } from '@/components/code/hint';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
