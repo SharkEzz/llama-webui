@@ -210,6 +210,24 @@ describe('compile', () => {
     );
   });
 
+  it('a field read inside an operation inside another on the same fields is a warning, once (#176)', () => {
+    const told = (source: string) => messages(`preset "x"\n${source}`);
+    // Meant as "the largest card": both sides read the inner card
+    assert.deepStrictEqual(told('ub = 1 + count(gpus where count(gpus where totalMib > it.totalMib) == 0)'), [
+      'totalMib is the field of the innermost item here: an operation inside another cannot read the outer item',
+    ]);
+    assert.deepStrictEqual(told('ub = 1 + count(gpus where count(devices where id == "x" and id != "y") > 0)'), [
+      'id is the field of the innermost item here: an operation inside another cannot read the outer item',
+    ]);
+    // A field the outer item alone has cannot be read either: an error that says why
+    assert.deepStrictEqual(told('ub = 1 + count(gpus where count(range(1, 3) where it > totalMib) > 0)'), [
+      'totalMib is a field of the outer item: an operation inside another cannot read the outer item',
+    ]);
+    // A chain, and an inner body that reads it alone: nothing to tell
+    assert.deepStrictEqual(told('ub = 1 + count(gpus where totalMib > 0 where freeMib > 0 map totalMib)'), []);
+    assert.deepStrictEqual(told('ub = 1 + count(gpus where count(gpus where it.totalMib > 16000) > 1)'), []);
+  });
+
   it('a preset tells what it reads and emits, and whether it is dynamic (#176)', () => {
     const p = compile(PINS);
     assert.deepStrictEqual(p.reads, ['gpus', 'cpu', 'model', 'software', 'estimate']);

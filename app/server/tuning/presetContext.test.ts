@@ -33,14 +33,14 @@ describe('presetContext', () => {
 
   it('a device the monitor does not read has an unknown link and peer-to-peer (#176)', () => {
     const [a, b] = hw3().devices;
-    const read = { pcieGen: 1, pcieWidth: 8, pcieGenMax: 5, pcieWidthMax: 16, p2p: true };
+    const read = { pcieGen: 1, pcieWidth: 8, pcieGenMax: 5, p2p: true };
     const devices = [{ ...(a as BenchDevice), ...read }, b as BenchDevice];
     const c = presetContext({ hw: { ...hw3(), devices }, model: fakeModel(), software: NO_SOFTWARE });
     assert.deepStrictEqual(
-      Arr.map(c.devices, (d) => [d.pcieGen, d.pcieWidth, d.pcieGenMax, d.pcieWidthMax, d.p2p]),
+      Arr.map(c.devices, (d) => [d.pcieGen, d.pcieWidth, d.pcieGenMax, d.p2p]),
       [
-        [1, 8, 5, 16, true],
-        [null, null, null, null, null],
+        [1, 8, 5, true],
+        [null, null, null, null],
       ],
     );
   });

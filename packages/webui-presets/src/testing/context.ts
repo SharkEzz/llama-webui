@@ -5,8 +5,8 @@ import type { PresetContext } from '../context.ts';
 const GiB = 1024 ** 3;
 
 type Device = PresetContext['devices'][number];
-type Link = Pick<Device, 'pcieGen' | 'pcieWidth' | 'pcieGenMax' | 'pcieWidthMax' | 'p2p'>;
-const UNREAD: Link = { pcieGen: null, pcieWidth: null, pcieGenMax: null, pcieWidthMax: null, p2p: null };
+type Link = Pick<Device, 'pcieGen' | 'pcieWidth' | 'pcieGenMax' | 'p2p'>;
+const UNREAD: Link = { pcieGen: null, pcieWidth: null, pcieGenMax: null, p2p: null };
 
 const device = (id: string, name: string, totalMib: number, role: Device['role'], link = UNREAD): Device => ({
   id,
@@ -22,21 +22,9 @@ const device = (id: string, name: string, totalMib: number, role: Device['role']
 
 /** The cards of `hw3()` (two CUDA cards, their Vulkan copies, the iGPU, an AMD card, the host): NVML reads the CUDA cards. */
 const DEVICES: ReadonlyArray<Device> = [
-  device('CUDA0', 'NVIDIA GeForce RTX 5070 Ti', 15933, 'gpu', {
-    pcieGen: 5,
-    pcieWidth: 16,
-    pcieGenMax: 5,
-    pcieWidthMax: 16,
-    p2p: true,
-  }),
-  // An idle card in a slot of 8 lanes: its link runs below what the card allows
-  device('CUDA1', 'NVIDIA GeForce RTX 5060 Ti', 15941, 'gpu', {
-    pcieGen: 4,
-    pcieWidth: 8,
-    pcieGenMax: 5,
-    pcieWidthMax: 16,
-    p2p: true,
-  }),
+  device('CUDA0', 'NVIDIA GeForce RTX 5070 Ti', 15933, 'gpu', { pcieGen: 5, pcieWidth: 16, pcieGenMax: 5, p2p: true }),
+  // A card whose link runs below the generation it reaches
+  device('CUDA1', 'NVIDIA GeForce RTX 5060 Ti', 15941, 'gpu', { pcieGen: 4, pcieWidth: 8, pcieGenMax: 5, p2p: true }),
   device('Vulkan0', 'AMD Ryzen 5 9600X 6-Core Processor (RADV RAPHAEL_MENDOCINO)', 32103, 'integrated'),
   device('Vulkan1', 'NVIDIA GeForce RTX 5070 Ti', 16303, 'duplicate'),
   device('Vulkan2', 'NVIDIA GeForce RTX 5060 Ti', 16311, 'duplicate'),

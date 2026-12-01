@@ -104,6 +104,7 @@ describe('withLive', () => {
         pcieGen: 1,
         pcieWidth: 8,
         pcieGenMax: 5,
+        // The card's own width, 16 lanes in a slot of 8: not kept
         pcieWidthMax: 16,
         p2p: [{ busId: '0000:02:00.0', status: 'ok' }],
       },
@@ -111,10 +112,11 @@ describe('withLive', () => {
     ]);
     // CUDA0, CUDA1, and Vulkan0, the iGPU the monitor does not read
     const [x, y, z] = live;
-    const link = (d: BenchDevice | undefined) => [d?.pcieGen, d?.pcieWidth, d?.pcieGenMax, d?.pcieWidthMax, d?.p2p];
-    assert.deepStrictEqual(link(x), [1, 8, 5, 16, true]);
-    assert.deepStrictEqual(link(y), [undefined, undefined, undefined, undefined, false]);
-    assert.deepStrictEqual(link(z), [undefined, undefined, undefined, undefined, undefined]);
+    const link = (d: BenchDevice | undefined) => [d?.pcieGen, d?.pcieWidth, d?.pcieGenMax, d?.p2p];
+    assert.deepStrictEqual(link(x), [1, 8, 5, true]);
+    assert.isFalse('pcieWidthMax' in (x ?? {}));
+    assert.deepStrictEqual(link(y), [undefined, undefined, undefined, false]);
+    assert.deepStrictEqual(link(z), [undefined, undefined, undefined, undefined]);
     // A card without peers (a single card) leaves p2p out
     const [single] = withLive(hw3().devices, [{ ...(a as GpuSample), pcieGen: 5 }]);
     assert.deepStrictEqual([single?.pcieGen, 'p2p' in (single ?? {})], [5, false]);

@@ -76,7 +76,7 @@ export const retainedBusIds = ({ devices, gpus, dev }: RetainedOptions): Array<s
 /**
  * The devices with what the monitor reads live of their card: `freeMib` (the list's is a snapshot of its first read)
  * and `otherUsedMib`, the VRAM used by other processes than the managed llama-server (whose own share is given back
- * to the estimator: it would be freed by a restart); its PCIe link as it runs (`pcieGen`, `pcieWidth`) and at most (`pcieGenMax`, `pcieWidthMax`), each when read, and `p2p`
+ * to the estimator: it would be freed by a restart); its PCIe link as it runs (`pcieGen`, `pcieWidth`) and its highest generation (`pcieGenMax`), each when read, and `p2p`
  * when it has peers (true when the driver allows every one). Unmatched devices keep the list's values.
  */
 export const withLive: {
@@ -96,7 +96,6 @@ export const withLive: {
       ...(typeof g.pcieGen === 'number' ? { pcieGen: g.pcieGen } : {}),
       ...(typeof g.pcieWidth === 'number' ? { pcieWidth: g.pcieWidth } : {}),
       ...(typeof g.pcieGenMax === 'number' ? { pcieGenMax: g.pcieGenMax } : {}),
-      ...(typeof g.pcieWidthMax === 'number' ? { pcieWidthMax: g.pcieWidthMax } : {}),
       ...(Arr.isReadonlyArrayNonEmpty(peers) ? { p2p: Arr.every(peers, (p) => p.status === 'ok') } : {}),
     };
   });

@@ -114,6 +114,8 @@ interface State {
   /** The statement being checked already has its diagnostic: one per statement, like one per line of the parser. */
   failed: boolean;
   item: Option.Option<Type>;
+  /** The items of the operations around the innermost one, outermost first: the innermost hides their fields. */
+  readonly outer: Array<Type>;
   /** The names a field hid in the statement being checked, warned once per statement. */
   readonly hidden: Set<string>;
   /** The roots the statements read (a `let` counts through what reads it). */
@@ -180,6 +182,13 @@ export const shadowing = ({ field, line }: { readonly field: string; readonly li
   });
 
 /**
+ * The warning of a field read by its bare name in an operation inside another whose item has that field too: nothing
+ * reads the outer item there (`gpus where count(gpus where totalMib > it.totalMib) == 0` compares a card with itself).
+ */
+export const nesting = (field: string): string =>
+  `${field} is the field of the innermost item here: an operation inside another cannot read the outer item`;
+
+/**
  * `e` checked against `expected` (any of its types): the mismatch is reported with `message`, a value that may be
  * unknown where its known type would do with `mayBeUnknown`.
  */
@@ -204,6 +213,12 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
       if (local !== undefined) local.read = true;
       warn(s, shadowing({ field: e.name, line: Option.map(Option.fromNullishOr(local), (l) => l.line) }), e.span);
     }
+    // Once per statement and name, like a hidden `let` (the key cannot be a name)
+    const key = `outer ${e.name}`;
+    if (!s.hidden.has(key) && Arr.some(s.outer, (t) => t._tag === 'Record' && Rec.has(t.fields, e.name))) {
+      s.hidden.add(key);
+      warn(s, nesting(e.name), e.span);
+    }
     return { type: field, reads: [], item: true };
   }
   if (local !== undefined) {
@@ -226,8 +241,14 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
         return under._tag === 'Symbols' && Arr.contains(under.names, e.name);
       }),
   });
-  return wanted || s.known.has(e.name)
-    ? annotate(symbols([e.name]), [])
+  if (wanted || s.known.has(e.name)) return annotate(symbols([e.name]), []);
+  // A field of an outer item only: say why it cannot be read, rather than that it is unknown
+  return Arr.some(s.outer, (t) => t._tag === 'Record' && Rec.has(t.fields, e.name))
+    ? report(
+        s,
+        `${e.name} is a field of the outer item: an operation inside another cannot read the outer item`,
+        e.span,
+      )
     : report(s, `unknown name or value “${e.name}”`, e.span);
 };
 
@@ -325,6 +346,7 @@ const pipe = (s: State, e: Pipe): Annotation | null => {
   if (items.type._tag === 'Optional' && isList(items.type.of)) return report(s, mayBeUnknown(e.list), e.list.span);
   if (!isList(items.type)) return report(s, `${PIPE_WORDS[e.op]}: expected a list`, e.list.span);
   const outer = s.item;
+  if (Option.isSome(outer)) s.outer.push(outer.value);
   s.item = Option.some(items.type._tag === 'List' ? items.type.of : { _tag: 'Record', fields: {} });
   const body =
     e.op === 'where'
@@ -333,6 +355,7 @@ const pipe = (s: State, e: Pipe): Annotation | null => {
         ? check(s, e.body, [NUMBER, STRING])
         : infer(s, e.body);
   s.item = outer;
+  if (Option.isSome(outer)) s.outer.pop();
   if (body === null) return null;
   const type = items.type._tag === 'Empty' ? EMPTY : e.op === 'map' ? listOf(body.type) : items.type;
   // The body's item is this operation's: the operation reads an item only through its list
@@ -695,6 +718,7 @@ const initial = (withContext: boolean): State => {
     diagnostics: [],
     failed: false,
     item: Option.none(),
+    outer: [],
     hidden: new Set(),
     reads: new Set(),
     dynamic: false,

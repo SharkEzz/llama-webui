@@ -10,6 +10,12 @@
     [10, 26, "name is the item's field here, not the let of line 9", "warning"],
     [11, 24, "it has no field nope"],
     [12, 31, "it has no field x"],
+    [
+      13,
+      60,
+      "totalMib is the field of the innermost item here: an operation inside another cannot read the outer item",
+      "warning"
+    ],
     [14, 27, "expected a boolean"],
     [16, 13, "expected a list"]
   ]

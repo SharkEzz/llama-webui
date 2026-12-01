@@ -29,7 +29,6 @@ export const presetContext = (o: {
     pcieGen: d.pcieGen ?? null,
     pcieWidth: d.pcieWidth ?? null,
     pcieGenMax: d.pcieGenMax ?? null,
-    pcieWidthMax: d.pcieWidthMax ?? null,
     p2p: d.p2p ?? null,
   }));
   return {

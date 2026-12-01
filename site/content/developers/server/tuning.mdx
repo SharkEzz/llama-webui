@@ -121,9 +121,10 @@ same card as its native device. Hidden cards are left out. For a matched card, `
 - `freeMib`: the card's free VRAM now (total − used, from NVML or sysfs);
 - `otherUsedMib`: what other processes than the managed llama-server hold, `totalMib − free − procVramBytes`. The
   managed server's own VRAM (`procVramBytes`) is given back: a restart with the new flags would free it;
-- `pcieGen` and `pcieWidth`: the card's PCIe link as it runs now, when the Monitor reads it (an idle card lowers
-  its generation to save power: a 5070 Ti reads Gen1 at rest), and `pcieGenMax` and `pcieWidthMax`: the most the card
-  and its slot allow;
+- `pcieGen` and `pcieWidth`: the card's PCIe link as it runs now, when the Monitor reads it, and `pcieGenMax`: the
+  highest generation it reaches. An idle card lowers its generation to save power (a 5070 Ti reads Gen1 at rest),
+  not its width. The Monitor's `pcieWidthMax` is not kept: NVML reports the card's own width (16 lanes for a card in
+  a slot of 8);
 - `p2p`: when the card has peers, true when the driver allows peer-to-peer with every one of them.
 
 An unmatched device (iGPU, unknown vendor, no Monitor sample) keeps the list's values: no `otherUsedMib`, and its

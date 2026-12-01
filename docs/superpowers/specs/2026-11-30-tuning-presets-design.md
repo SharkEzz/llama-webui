@@ -187,8 +187,8 @@ score = 0.7 * pp + 0.3 * tg
   with a warning. From loosest to tightest: `if`; the list operations; `??`; `or`; `and`; `not`; comparisons; `+ -`;
   `* / %`; unary `-`; `.field` and calls.
 - **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, the GGUF reader's model with its own field
-  names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` (the link as it runs: an idle card
-  lowers its generation), `pcieGenMax`, `pcieWidthMax` (the most the card and its slot allow) and `p2p`
+  names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` (the link as it runs),
+  `pcieGenMax` (its highest generation: an idle card lowers its generation, not its width) and `p2p`
   (true when the driver reports `ok` towards every other card). `software` holds what the app reads today: llama.cpp's
   build and commit, the backends, the flags the binary accepts, llama-webui's version (the root, `has` and
   `versionAtLeast` come with L3b).
@@ -202,7 +202,9 @@ score = 0.7 * pp + 0.3 * tg
   resolution and per scored run); a division by zero is a diagnostic, never an exception. A `let` is evaluated when
   it is read: one that fails behind a branch not taken fails nothing.
 - **Diagnostics** have a severity. A warning never stops a preset: a `let` nothing reads, `??` or `known` on a value
-  that is never unknown, a field that hides a `let`.
+  that is never unknown, a field that hides a `let`, a field read inside an operation inside another when the outer
+  item has it too (an inner operation cannot read the outer item: naming the outer item, `gpus as g where …`, is an
+  extension to decide with the owner before L4).
 - **What a preset reads and emits** is computed by the checker: the roots it reads, the parameters it pins, the flags
   and variables it emits, the fields it sweeps. A preset is "dynamic" when its objective, a pin, a flag or a variable
   reads the context (a sweep always reads the estimate, so it does not count).
@@ -294,8 +296,8 @@ page (`site/src/landing/`), the Tuning screenshots.
   the same exposure as a preset file, existing behaviour, out of scope, to open as an issue.
 - A non-monotonic score makes the noise band of `rankRuns` negative (`sweep.ts:252-257`): clamp it at zero.
 - The PCIe topology fields of the context: `pcieGen`, `pcieWidth` and `p2p` per card, unknown when the monitor does
-  not read the card (decided 2026-12-01); `pcieGenMax` and `pcieWidthMax` added at the review of L3b part 1, the
-  current generation of an idle NVIDIA card being 1.
+  not read the card (decided 2026-12-01); `pcieGenMax` added at the review of L3b part 1, the current
+  generation of an idle NVIDIA card being 1; no `pcieWidthMax`, NVML's being the card's own width, not the slot's.
 - The length limit of GitHub's `value` parameter and the delay of the Pages CDN: measured in L4.
 
 ## Verification
