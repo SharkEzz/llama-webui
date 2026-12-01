@@ -23,7 +23,7 @@ import { PRESET_GUIDE } from './guide';
 import { MachinePanel } from './MachinePanel';
 import { PresetBadges } from './PresetBadges';
 import { PresetCode, type PresetCodeHandle } from './PresetCode';
-import type { PresetValues } from './presetCode';
+import { presetValues } from './presetCode';
 import { useEvaluation } from './useEvaluation';
 
 const SAVE_TITLE = {
@@ -55,10 +55,7 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
   const { evaluation, evaluating, error, source: evaluated } = useEvaluation({ source: draft, held });
   // The hover's values: the machine of the last evaluation, its estimate only while the draft is the one evaluated
   const values = useMemo(
-    (): PresetValues | null =>
-      evaluation === null
-        ? null
-        : { machine: evaluation.machine, estimate: evaluated === draft ? evaluation.around : null, evaluating },
+    () => presetValues({ evaluation, source: evaluated, evaluating }, draft),
     [evaluation, evaluated, draft, evaluating],
   );
   const hasModel = useTuning((s) => s.modelPath !== null);

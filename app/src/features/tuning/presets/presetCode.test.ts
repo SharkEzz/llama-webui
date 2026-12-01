@@ -1,5 +1,6 @@
 /// <reference types="vite/types/importMeta.d.ts" />
 import { compile, marks } from '@llama-webui/presets';
+import type { PresetEvaluation } from '@llama-webui/shared';
 import { assert, describe, it } from 'vitest';
 import { CONTEXT } from '../../../../../packages/webui-presets/src/testing/context.ts';
 import {
@@ -10,6 +11,7 @@ import {
   type PresetValues,
   presetRanges,
   presetToCode,
+  presetValues,
 } from './presetCode';
 
 const PROGRAMS = import.meta.glob<string>('../../../../../packages/webui-presets/src/testdata/syntax/*.preset', {
@@ -175,5 +177,37 @@ describe('presetHover values', () => {
       kind: 'failed',
       message: 'division by zero',
     });
+  });
+});
+
+describe('presetValues', () => {
+  const { estimate, ...machine } = CONTEXT;
+  const SOURCE = 'preset "x"\nflag "-np" = estimate.ctx';
+  const evaluation = (around: PresetEvaluation['around']): PresetEvaluation => ({
+    diagnostics: [],
+    refusals: [],
+    objective: null,
+    pins: null,
+    estimate: null,
+    score: null,
+    machine,
+    around,
+  });
+  const evaluated = { evaluation: evaluation(estimate), source: SOURCE, evaluating: false };
+
+  it('the estimate of the evaluation while the draft is its source, the machine always (#193)', () => {
+    assert.deepStrictEqual(presetValues(evaluated, SOURCE), { machine, estimate, evaluating: false });
+    assert.deepStrictEqual(presetValues({ ...evaluated, evaluating: true }, `${SOURCE}\n`), {
+      machine,
+      estimate: null,
+      evaluating: true,
+    });
+    // An undo back to the source evaluated: its estimate again
+    assert.deepStrictEqual(presetValues(evaluated, SOURCE)?.estimate, estimate);
+  });
+
+  it('no evaluation, no values; a draft with errors, no estimate (#193)', () => {
+    assert.isNull(presetValues({ evaluation: null, source: null, evaluating: true }, SOURCE));
+    assert.deepStrictEqual(presetValues({ ...evaluated, evaluation: evaluation(null) }, SOURCE)?.estimate, null);
   });
 });

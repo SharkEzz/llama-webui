@@ -9,7 +9,7 @@ import {
   marks,
   valueAt,
 } from '@llama-webui/presets';
-import type { Diagnostic, EstimateView, PresetMachine } from '@llama-webui/shared';
+import type { Diagnostic, EstimateView, PresetEvaluation, PresetMachine } from '@llama-webui/shared';
 import { Option } from 'effect';
 import type { CodeDiagnostic, ToneRange } from '@/components/code/ranges';
 import { accept, offsetOf } from './editor';
@@ -118,6 +118,26 @@ export interface PresetValues {
   /** An evaluation is in flight: a value that waits for the estimate says so. */
   evaluating: boolean;
 }
+
+/**
+ * What the hover reads of the last evaluation: its machine, its estimate only while `draft` is the source it evaluated
+ * (an estimate of another draft would show a value the draft does not have); null before any evaluation.
+ */
+export const presetValues = (
+  evaluated: {
+    readonly evaluation: PresetEvaluation | null;
+    readonly source: string | null;
+    readonly evaluating: boolean;
+  },
+  draft: string,
+): PresetValues | null =>
+  evaluated.evaluation === null
+    ? null
+    : {
+        machine: evaluated.evaluation.machine,
+        estimate: evaluated.source === draft ? evaluated.evaluation.around : null,
+        evaluating: evaluated.evaluating,
+      };
 
 /** The value a hover shows under its title: the place's on this machine, why it fails, or that it waits for the estimate. */
 export type HoverValue =
