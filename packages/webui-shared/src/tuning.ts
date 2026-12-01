@@ -319,6 +319,47 @@ export const DEVICE_ROLE_BADGE = { gpu: null, duplicate: 'duplicate', integrated
 export const gpuDevices = (all: ReadonlyArray<BenchDevice>): Array<BenchDevice> =>
   Arr.filter(all, (d) => deviceRole(d, all) === 'gpu');
 
+/**
+ * `n - span`… `n + span` by `step`: negatives dropped, duplicates removed. Nothing when `step` is not above 0; the
+ * caller bounds the count (`2 * span / step + 1` values).
+ */
+export const around = (o: { readonly n: number; readonly step: number; readonly span: number }): Array<number> => {
+  if (!(o.step > 0) || !(o.span >= 0)) return [];
+  const count = Math.floor((2 * o.span) / o.step) + 1;
+  return Arr.dedupe(
+    Arr.filter(
+      Arr.makeBy(count, (i) => o.n - o.span + i * o.step),
+      (x) => x >= 0,
+    ),
+  );
+};
+
+/**
+ * The card sets worth comparing: `current`, every dedicated card, the CUDA ones, the largest alone (an empty set and
+ * `none` left out, each set once); none when fewer than two differ.
+ */
+export const deviceSets = (o: {
+  readonly current: ReadonlyArray<string>;
+  readonly gpus: ReadonlyArray<Pick<BenchDevice, 'id' | 'backend' | 'totalMib'>>;
+}): Array<Array<string>> => {
+  type Gpu = (typeof o.gpus)[number];
+  const ids = (ds: ReadonlyArray<Gpu>): Array<string> => Arr.map(ds, (d) => d.id);
+  const biggest = Arr.head(Arr.sort(o.gpus, Order.flip(Order.mapInput(Order.Number, (d: Gpu) => d.totalMib))));
+  const sets = Arr.dedupeWith(
+    Arr.filter(
+      [
+        [...o.current],
+        ids(o.gpus),
+        ids(Arr.filter(o.gpus, (d) => d.backend === 'CUDA')),
+        Option.match(biggest, { onNone: () => [], onSome: (b) => [b.id] }),
+      ],
+      (set) => set.length > 0 && set[0] !== 'none',
+    ),
+    (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => Arr.join(a, ',') === Arr.join(b, ','),
+  );
+  return sets.length > 1 ? sets : [];
+};
+
 /** Space suggested around the recommendation: neighboring -ncmoe (MoE), GPU sets, -ub for the agent preset. */
 export const suggestedSpace: {
   (hw: TuningHardware, preset: PresetId): (e: Estimate) => SweepSpace;
@@ -326,27 +367,9 @@ export const suggestedSpace: {
 } = dual(3, (e: Estimate, hw: TuningHardware, preset: PresetId): SweepSpace => {
   const space: { -readonly [K in keyof SweepSpace]: SweepSpace[K] } = {};
   const n = e.params.ncmoe;
-  if (n !== undefined && n > 0) space.ncmoe = Arr.dedupe(Arr.filter([n - 8, n - 4, n, n + 4, n + 8], (x) => x >= 0));
-  const gpus = gpuDevices(hw.devices);
-  const biggest = Arr.head(Arr.sort(gpus, Order.flip(Order.mapInput(Order.Number, (d: BenchDevice) => d.totalMib))));
-  const ids = (ds: ReadonlyArray<BenchDevice>): ReadonlyArray<string> => Arr.map(ds, (d) => d.id);
-  const sets: ReadonlyArray<ReadonlyArray<string> | undefined> = [
-    e.params.dev,
-    ids(gpus),
-    ids(Arr.filter(gpus, (d) => d.backend === 'CUDA')),
-    Option.match(biggest, { onNone: () => [], onSome: (b) => [b.id] }),
-  ];
-  const seen = new Set<string>();
-  const dev = Arr.filter(
-    sets,
-    (s): s is ReadonlyArray<string> =>
-      s !== undefined &&
-      s.length > 0 &&
-      s[0] !== 'none' &&
-      !seen.has(Arr.join(s, ',')) &&
-      Boolean(seen.add(Arr.join(s, ','))),
-  );
-  if (dev.length > 1) space.dev = dev;
+  if (n !== undefined && n > 0) space.ncmoe = around({ n, step: 4, span: 8 });
+  const dev = deviceSets({ current: e.params.dev ?? [], gpus: gpuDevices(hw.devices) });
+  if (dev.length > 0) space.dev = dev;
   if (preset === 'agent') space.ub = [512, 2048];
   return space;
 });

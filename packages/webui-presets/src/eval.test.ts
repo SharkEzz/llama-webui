@@ -1,0 +1,111 @@
+import type { Diagnostic } from '@llama-webui/shared';
+import { Result } from 'effect';
+import { assert, describe, it } from 'vitest';
+import { compileChecked } from './checker.ts';
+import type { PresetContext } from './context.ts';
+import { evaluate, type RunView } from './eval.ts';
+import { CONTEXT, HOST_ONLY, NO_GPU } from './testing/context.ts';
+import type { Value } from './values.ts';
+
+/** `source` as the value of a `let`, evaluated on `context` (and the run). */
+const result = (source: string, context: Partial<PresetContext> = CONTEXT, run?: RunView) => {
+  const c = compileChecked(`preset "x"\nlet v = ${source}`);
+  assert.deepStrictEqual(c.diagnostics, [], source);
+  const st = c.program.statements[1];
+  if (st?._tag !== 'Let') throw new Error('expected the let');
+  return evaluate({ expr: st.expr, scope: { context, lets: new Map(), ...(run === undefined ? {} : { run }) } });
+};
+
+const value = (source: string, context?: Partial<PresetContext>, run?: RunView): Value => {
+  const r = result(source, context, run);
+  if (Result.isFailure(r)) throw new Error(r.failure.message);
+  return r.success;
+};
+
+const failure = (source: string): Diagnostic => {
+  const r = result(source);
+  if (Result.isSuccess(r)) throw new Error(`${source} gave a value`);
+  return r.failure;
+};
+
+describe('evaluate', () => {
+  it.each([
+    ['1 + 2 * 3', 7],
+    ['(1 + 2) * 3', 9],
+    ['7 % 4', 3],
+    ['-2 - -3', 1],
+    ['0.6 * 1000 + 0.4 * 50', 0.6 * 1000 + 0.4 * 50],
+    ['if 1 < 2 and not (2 < 1) then 1 else 2', 1],
+    ['count([1, 2, 3])', 3],
+    ['contains(["a", "b"], "b")', true],
+    ['min(2, 3) + max(2, 3)', 5],
+    ['clamp(9, 1, 4)', 4],
+    ['gib(1) / mib(1)', 1024],
+    ['round(2.5)', 3],
+    ['floor(-0.5)', -1],
+    ['ceil(0.5)', 1],
+    ['1 <= 1 and 2 >= 3 or 1 != 2', true],
+    ['"a" == "a" and true != false', true],
+    ['around(4, 4, 8)', [0, 4, 8, 12]],
+    ['[[1], []]', [[1], []]],
+  ])('%s gives %s', (source, expected) => {
+    assert.deepStrictEqual(value(source), expected);
+  });
+
+  it('reads the context', () => {
+    assert.strictEqual(value('count(gpus)'), 3);
+    assert.strictEqual(value('count(devices)'), 7);
+    assert.strictEqual(value('cpu.physicalCores'), 6);
+    assert.strictEqual(value('contains(cpu.flags, "avx512f")'), true);
+    assert.strictEqual(value('ram.availableBytes > gib(48)'), true);
+    assert.strictEqual(value('model.moe'), true);
+    assert.deepStrictEqual(value('deviceSets(["CUDA0"])'), [
+      ['CUDA0'],
+      ['CUDA0', 'CUDA1', 'Vulkan3'],
+      ['CUDA0', 'CUDA1'],
+      ['Vulkan3'],
+    ]);
+    assert.deepStrictEqual(value('deviceSets(estimate.dev)', NO_GPU), []);
+    assert.deepStrictEqual(value('deviceSets(["BLAS"])', HOST_ONLY), []);
+  });
+
+  it('a symbol is a value of its own, equal to the field that holds its name', () => {
+    assert.deepStrictEqual(value('if true then f16 else q8_0'), { _tag: 'Symbol', name: 'f16' });
+    assert.strictEqual(value('estimate.kv == q8_0'), true);
+    assert.strictEqual(value('f16 == estimate.kv'), false);
+    assert.strictEqual(value('estimate.verdict != fits'), false);
+  });
+
+  it('reads the run, and the lets of its scope', () => {
+    assert.strictEqual(value('0.5 * pp + tg', CONTEXT, { pp: 1000, tg: 50, ctx: 8192 }), 550);
+    const c = compileChecked('preset "x"\nlet n = 2\nlet v = n * ctx');
+    const st = c.program.statements[2];
+    if (st?._tag !== 'Let') throw new Error('expected the let');
+    const r = evaluate({
+      expr: st.expr,
+      scope: { context: {}, run: { pp: 0, tg: 0, ctx: 4 }, lets: new Map([['n', 2]]) },
+    });
+    assert.deepStrictEqual(r, Result.succeed(8));
+  });
+
+  it('a root the scope does not hold is a diagnostic, not a throw', () => {
+    assert.strictEqual(failure('tg + 1').message, 'tg is not known yet');
+    const c = compileChecked('preset "x"\nlet v = count(gpus)');
+    const st = c.program.statements[1];
+    if (st?._tag !== 'Let') throw new Error('expected the let');
+    const r = evaluate({ expr: st.expr, scope: { context: {}, lets: new Map() } });
+    assert.deepStrictEqual(Result.isFailure(r) ? r.failure.message : '', 'gpus is not known yet');
+  });
+
+  it.each([
+    ['1 / 0', 'division by zero', [2, 11]],
+    ['5 % 0', 'division by zero', [2, 11]],
+    ['1e308 * 10', 'the result is not a finite number', [2, 15]],
+    ['around(0, 0.001, 1000000000)', 'around gives more than 1024 values', [2, 9]],
+    ['around(4, 0, 8)', 'the step of around must be above 0', [2, 9]],
+    ['gib(1e300)', 'the result is not a finite number', [2, 9]],
+  ])('%s is a diagnostic: %s (#176)', (source, message, [line, column]) => {
+    const d = failure(source);
+    assert.deepStrictEqual([d.message, d.line, d.column], [message, line, column]);
+  });
+});

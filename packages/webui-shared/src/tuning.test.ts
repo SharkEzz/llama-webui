@@ -5,8 +5,9 @@ import { issuesOf } from './api/errors.ts';
 import { SetupApi } from './api/SetupApi.ts';
 import { SweepRequest } from './api/SweepsApi.ts';
 import { PlanRequest, TuningApi } from './api/TuningApi.ts';
+import type { BenchDevice } from './bench.ts';
 import { STRICT } from './profile.ts';
-import { DiskSpeedRequest, EstimateRequest } from './tuning.ts';
+import { around, deviceSets, DiskSpeedRequest, EstimateRequest, gpuDevices } from './tuning.ts';
 
 const refusedBy = (schema: Schema.Decoder<unknown>) => (input: unknown) =>
   Option.map(Exit.findErrorOption(Schema.decodeUnknownExit(schema, STRICT)(input)), (error) => issuesOf(error.issue));
@@ -65,4 +66,42 @@ test('the tuning and setup endpoints', () => {
     'POST /api/tuning/plan',
     'GET /api/setup',
   ]);
+});
+
+/** The devices of the development machine (`hw3()` of the server's tests): two CUDA cards, their Vulkan copies, the iGPU, an AMD card and the host. */
+const devices = (): ReadonlyArray<BenchDevice> => {
+  const dev = (id: string, name: string, totalMib: number): BenchDevice => ({
+    id,
+    name,
+    totalMib,
+    freeMib: totalMib,
+    backend: id.replace(/\d+$/, ''),
+  });
+  return [
+    dev('CUDA0', 'NVIDIA GeForce RTX 5070 Ti', 15933),
+    dev('CUDA1', 'NVIDIA GeForce RTX 5060 Ti', 15941),
+    dev('Vulkan0', 'AMD Ryzen 5 9600X 6-Core Processor (RADV RAPHAEL_MENDOCINO)', 32103),
+    dev('Vulkan1', 'NVIDIA GeForce RTX 5070 Ti', 16303),
+    dev('Vulkan2', 'NVIDIA GeForce RTX 5060 Ti', 16311),
+    dev('Vulkan3', 'AMD Radeon RX 9070 XT (RADV GFX1201)', 16304),
+    dev('BLAS', 'OpenBLAS', 0),
+  ];
+};
+
+test('around keeps the neighbours that are not negative', () => {
+  expect(around({ n: 4, step: 4, span: 8 })).toEqual([0, 4, 8, 12]);
+  expect(around({ n: 16, step: 4, span: 8 })).toEqual([8, 12, 16, 20, 24]);
+  expect(around({ n: 3, step: 2, span: 3 })).toEqual([0, 2, 4, 6]);
+  expect(around({ n: 4, step: 0, span: 8 })).toEqual([]);
+});
+
+test('deviceSets lists the current set first and nothing when only one set exists', () => {
+  expect(deviceSets({ current: ['CUDA0'], gpus: gpuDevices(devices()) })).toEqual([
+    ['CUDA0'],
+    ['CUDA0', 'CUDA1', 'Vulkan3'],
+    ['CUDA0', 'CUDA1'],
+    ['Vulkan3'],
+  ]);
+  expect(deviceSets({ current: ['none'], gpus: [] })).toEqual([]);
+  expect(deviceSets({ current: [], gpus: gpuDevices(devices()).slice(0, 1) })).toEqual([]);
 });

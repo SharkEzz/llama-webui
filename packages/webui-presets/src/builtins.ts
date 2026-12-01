@@ -1,0 +1,64 @@
+import { around, type Diagnostic, deviceSets } from '@llama-webui/shared';
+import { Array as Arr, Result } from 'effect';
+import type { Span } from './ast.ts';
+import type { PresetContext } from './context.ts';
+import { LIMITS } from './limits.ts';
+import { equals, isList, type Value } from './values.ts';
+
+const GiB = 1024 ** 3;
+const MiB = 1024 ** 2;
+
+/** What a builtin is given: its values (checked by the checker), the context, and the place of the call. */
+export interface CallSite {
+  readonly args: ReadonlyArray<Value>;
+  readonly context: Partial<PresetContext>;
+  readonly span: Span;
+}
+
+type Builtin = (call: CallSite) => Result.Result<Value, Diagnostic>;
+
+const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> => Result.fail({ message, ...span });
+
+const num = (v: Value | undefined): number => (typeof v === 'number' ? v : Number.NaN);
+const list = (v: Value | undefined): ReadonlyArray<Value> => (isList(v) ? v : []);
+const strings = (v: Value | undefined): ReadonlyArray<string> =>
+  Arr.filter(list(v), (x): x is string => typeof x === 'string');
+
+/** A number result, or a diagnostic at the call when it is not finite. */
+const finite =
+  (f: (args: ReadonlyArray<number>) => number): Builtin =>
+  ({ args, span }) => {
+    const n = f(Arr.map(args, num));
+    return Number.isFinite(n) ? Result.succeed(n) : failAt(span, 'the result is not a finite number');
+  };
+
+/** The builtins, by name (their types and stages: `signatures.ts`). */
+export const BUILTINS: Readonly<Record<string, Builtin>> = {
+  count: ({ args }) => Result.succeed(list(args[0]).length),
+  contains: ({ args }) => {
+    const item = args[1];
+    return Result.succeed(item !== undefined && Arr.some(list(args[0]), (x) => equals(x, item)));
+  },
+  min: finite(([a = 0, b = 0]) => Math.min(a, b)),
+  max: finite(([a = 0, b = 0]) => Math.max(a, b)),
+  round: finite(([a = 0]) => Math.round(a)),
+  floor: finite(([a = 0]) => Math.floor(a)),
+  ceil: finite(([a = 0]) => Math.ceil(a)),
+  clamp: finite(([x = 0, low = 0, high = 0]) => Math.min(Math.max(x, low), high)),
+  gib: finite(([n = 0]) => n * GiB),
+  mib: finite(([n = 0]) => n * MiB),
+  around: ({ args, span }) => {
+    const [n, step, spread] = Arr.map(args, num);
+    if (n === undefined || step === undefined || spread === undefined) return failAt(span, 'around takes 3 values');
+    if (!(step > 0)) return failAt(span, 'the step of around must be above 0');
+    // Counted before it is built: a step of 0.001 over a billion would not fit in memory
+    if ((2 * spread) / step + 1 > LIMITS.listLength) {
+      return failAt(span, `around gives more than ${LIMITS.listLength} values`);
+    }
+    return Result.succeed(around({ n, step, span: spread }));
+  },
+  deviceSets: ({ args, context, span }) =>
+    context.gpus === undefined
+      ? failAt(span, 'gpus is not known yet')
+      : Result.succeed(deviceSets({ current: strings(args[0]), gpus: context.gpus })),
+};
