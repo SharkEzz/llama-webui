@@ -144,6 +144,14 @@ describe('PresetsApi', () => {
       }),
     );
 
+    it.effect('evaluate answers the machine of a source that does not compile (#193)', () =>
+      Effect.gen(function* () {
+        const e = yield* evaluate({ source: 'preset "x"\nub = nope(1)' });
+        assert.strictEqual(e.machine.model.name, 'a.gguf');
+        assert.isNull(e.around);
+      }),
+    );
+
     it.effect('evaluate holds a preset to the list when asked (#176)', () =>
       Effect.gen(function* () {
         const source = 'preset "x"\nflag "--threads-batch" = 5000';

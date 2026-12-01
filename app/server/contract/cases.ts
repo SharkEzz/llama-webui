@@ -565,6 +565,8 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
       '/api/tuning/preset-evaluation',
       JSON.stringify({ modelPath: ctx.model, source: 'preset "x"\nub = nope(1)' }),
     ),
+    // The machine it read, also for a source that does not compile
+    { machine: true },
   );
   add('read', 'GET /api/setup', bare('GET', '/api/setup'), { machine: true });
 

@@ -2167,8 +2167,10 @@
       "content-type": "application/json"
     },
     "fields": [
+      "around",
       "diagnostics",
       "estimate",
+      "machine",
       "objective",
       "pins",
       "refusals",
@@ -2180,22 +2182,16 @@
     "headers": {
       "content-type": "application/json"
     },
-    "body": {
-      "diagnostics": [
-        {
-          "message": "unknown function “nope”",
-          "severity": "error",
-          "line": 2,
-          "column": 6,
-          "length": 7
-        }
-      ],
-      "refusals": [],
-      "objective": null,
-      "pins": null,
-      "estimate": null,
-      "score": null
-    }
+    "fields": [
+      "around",
+      "diagnostics",
+      "estimate",
+      "machine",
+      "objective",
+      "pins",
+      "refusals",
+      "score"
+    ]
   },
   "GET /api/setup": {
     "status": 200,

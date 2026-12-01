@@ -53,6 +53,8 @@ export const PresetsHandlers = HttpApiBuilder.group(
               pins: null,
               estimate: null,
               score: null,
+              machine: presetContext({ hw, model, software }),
+              around: null,
             };
             return failed;
           }

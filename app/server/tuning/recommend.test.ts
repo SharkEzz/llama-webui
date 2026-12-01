@@ -118,6 +118,21 @@ describe('recommend', () => {
     );
   });
 
+  it('the evaluation keeps the machine and the estimate the flags failed around (#193)', () => {
+    const machine = presetContext({ hw: input.hw, model: input.model, software: NO_SOFTWARE });
+    const e = evaluatePreset({
+      ...input,
+      software: NO_SOFTWARE,
+      preset: use('ub = 1024\nflag "--alias" = 1 / (estimate.ctx - estimate.ctx)'),
+    });
+    assert.isNull(e.estimate);
+    assert.isNumber(e.around?.ctx);
+    assert.deepStrictEqual(e.machine, machine);
+    const pins = evaluatePreset({ ...input, software: NO_SOFTWARE, preset: use('pin t = count(gpus) - 99') });
+    assert.isNull(pins.around);
+    assert.deepStrictEqual(pins.machine, machine);
+  });
+
   it('an imported preset that sets a flag or a variable the list does not name is refused when it is evaluated (#176)', () => {
     for (const body of ['flag "--temp" = 0.5', 'env "CUDA_VISIBLE_DEVICES" = "0"']) {
       const held = evaluatePreset({ ...input, software: NO_SOFTWARE, preset: use(body, true) });

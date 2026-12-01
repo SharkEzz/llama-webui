@@ -12,6 +12,7 @@ import {
 import type {
   Diagnostic,
   Estimate,
+  EstimateView,
   PresetEvaluation,
   PresetId,
   PresetRefusal,
@@ -57,6 +58,8 @@ export const evaluatePreset = (input: RecommendInput): PresetEvaluation => {
   const pins = resolvePins({ preset, context });
   const score = snapshot({ id: input.preset.id, preset, context });
   let estimated: Estimate | null = null;
+  // What the flags, the variables and the search space read of the estimate, kept when they fail (the editor's hover)
+  let around: EstimateView | null = null;
   // An imported preset's flags and variables the list does not name (any more): refused before their values are read
   let refusals: ReadonlyArray<PresetRefusal> = input.preset.held ? refusedNames(preset.emits) : [];
   const stage2: Array<Diagnostic> = [];
@@ -67,9 +70,9 @@ export const evaluatePreset = (input: RecommendInput): PresetEvaluation => {
       objective: objective.success,
       pinned: { ...pins.success, ...input.pinned },
     });
-    const around = { ...context, estimate: estimateView(e) };
-    const emits = resolveEmits({ preset, context: around });
-    const space = resolveSpace({ preset, context: around });
+    around = estimateView(e);
+    const emits = resolveEmits({ preset, context: { ...context, estimate: around } });
+    const space = resolveSpace({ preset, context: { ...context, estimate: around } });
     stage2.push(...errorsOf(emits), ...errorsOf(space));
     if (Result.isSuccess(emits) && input.preset.held) refusals = [...refusals, ...refusedValues(emits.success)];
     if (Result.isSuccess(emits) && Result.isSuccess(space) && refusals.length === 0) {
@@ -95,6 +98,8 @@ export const evaluatePreset = (input: RecommendInput): PresetEvaluation => {
     pins: Result.getOrNull(pins),
     estimate: estimated,
     score: Result.isSuccess(score) ? score.success.score : null,
+    machine: context,
+    around,
   };
 };
 

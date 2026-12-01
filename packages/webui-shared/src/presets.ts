@@ -102,25 +102,6 @@ export const PresetInput = Schema.Struct({
 });
 export type PresetInput = typeof PresetInput.Type;
 
-/** A preset resolved on a machine and a model: each part null when it failed, its errors in `diagnostics`. */
-export const PresetEvaluation = Schema.Struct({
-  /** The compiler's diagnostics, then the errors of each resolution, in source order, none twice. */
-  diagnostics: Schema.Array(Diagnostic),
-  /** Only for a preset held to the allow-list. */
-  refusals: Schema.Array(PresetRefusal),
-  objective: Schema.NullOr(Objective),
-  pins: Schema.NullOr(BenchParams),
-  /** Null unless the objective, the pins, the flags, the variables and the search space all resolved. */
-  estimate: Schema.NullOr(Estimate),
-  /** The score a sweep would keep. */
-  score: Schema.NullOr(Schema.String),
-}).annotate({
-  identifier: 'PresetEvaluation',
-  description:
-    'A preset resolved on this machine and a model: its diagnostics and refusals, then what resolved (the objective, the pins, the estimate with what the preset sets, the score a sweep would keep), each null when it failed.',
-});
-export type PresetEvaluation = typeof PresetEvaluation.Type;
-
 /** What a device is to the estimator: a card of its own, the same card seen by a second backend, an iGPU, the host. */
 export const DEVICE_ROLES = ['gpu', 'duplicate', 'integrated', 'host'] as const;
 
@@ -148,7 +129,7 @@ const Device = Schema.Struct({
 });
 
 /** What the estimate chose, each field as it sets a flag: 0 (and `dev` `[]`) when the flags do not set it. */
-const EstimateView = Schema.Struct({
+export const EstimateView = Schema.Struct({
   ok: Schema.Boolean,
   ctx: Schema.Finite,
   ncmoe: Schema.Finite,
@@ -160,6 +141,7 @@ const EstimateView = Schema.Struct({
   dev: Schema.Array(Schema.String),
   verdict: FitVerdict,
 });
+export type EstimateView = typeof EstimateView.Type;
 
 /**
  * What a preset reads: the machine (`devices`, `gpus`, `cpu`, `ram`), the model and the estimate. The checker's types
@@ -228,6 +210,32 @@ export const PresetMachine = PresetContext.mapFields(Struct.omit(['estimate'])).
     'What a preset reads before the estimate, on this machine and a model: the devices, the cards, the CPU, the RAM, the model and the configured llama.cpp and llama-webui.',
 });
 export type PresetMachine = typeof PresetMachine.Type;
+
+/** A preset resolved on a machine and a model: each part null when it failed, its errors in `diagnostics`. */
+export const PresetEvaluation = Schema.Struct({
+  /** The compiler's diagnostics, then the errors of each resolution, in source order, none twice. */
+  diagnostics: Schema.Array(Diagnostic),
+  /** Only for a preset held to the allow-list. */
+  refusals: Schema.Array(PresetRefusal),
+  objective: Schema.NullOr(Objective),
+  pins: Schema.NullOr(BenchParams),
+  /** Null unless the objective, the pins, the flags, the variables and the search space all resolved. */
+  estimate: Schema.NullOr(Estimate),
+  /** The score a sweep would keep. */
+  score: Schema.NullOr(Schema.String),
+  machine: PresetMachine.annotate({
+    description: 'The machine and the model this evaluation read, also when the source does not compile.',
+  }),
+  around: Schema.NullOr(EstimateView).annotate({
+    description:
+      'What the estimate chose, as a preset reads it, around which the flags, the variables and the search space were evaluated: kept when they fail, null when the objective or the pins do not resolve.',
+  }),
+}).annotate({
+  identifier: 'PresetEvaluation',
+  description:
+    'A preset resolved on this machine and a model: its diagnostics and refusals, then what resolved (the objective, the pins, the estimate with what the preset sets, the score a sweep would keep), each null when it failed, and the machine and the estimate it read.',
+});
+export type PresetEvaluation = typeof PresetEvaluation.Type;
 
 /** A source to evaluate on this machine and a model, nothing written. */
 export const PresetEvaluateRequest = Schema.Struct({
