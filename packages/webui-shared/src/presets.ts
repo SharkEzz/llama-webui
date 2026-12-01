@@ -1,6 +1,8 @@
 // The schemas the preset language (`@llama-webui/presets`) shares with the API: its diagnostics, what a preset asks
 // of the estimator and what a sweep keeps of its preset.
 import { pipe, Schema, String as Str } from 'effect';
+import { BenchParams } from './bench.ts';
+import { Estimate } from './tuning.ts';
 
 /** The longest source of a preset, in characters. */
 export const PRESET_SOURCE_MAX = 65_536;
@@ -99,6 +101,25 @@ export const PresetInput = Schema.Struct({
   messageUnexpectedKey: 'unknown key',
 });
 export type PresetInput = typeof PresetInput.Type;
+
+/** A preset resolved on a machine and a model: each part null when it failed, its errors in `diagnostics`. */
+export const PresetEvaluation = Schema.Struct({
+  /** The compiler's diagnostics, then the errors of each resolution, in source order, none twice. */
+  diagnostics: Schema.Array(Diagnostic),
+  /** Only for a preset held to the allow-list. */
+  refusals: Schema.Array(PresetRefusal),
+  objective: Schema.NullOr(Objective),
+  pins: Schema.NullOr(BenchParams),
+  /** Null unless the objective, the pins, the flags, the variables and the search space all resolved. */
+  estimate: Schema.NullOr(Estimate),
+  /** The score a sweep would keep. */
+  score: Schema.NullOr(Schema.String),
+}).annotate({
+  identifier: 'PresetEvaluation',
+  description:
+    'A preset resolved on this machine and a model: its diagnostics and refusals, then what resolved (the objective, the pins, the estimate with what the preset sets, the score a sweep would keep), each null when it failed.',
+});
+export type PresetEvaluation = typeof PresetEvaluation.Type;
 
 const SLUG_MAX = 48;
 

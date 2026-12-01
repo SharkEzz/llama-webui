@@ -10,6 +10,7 @@ import { LogRing } from '../logs/LogRing.ts';
 import { checkModelPath } from '../models/allowedPath.ts';
 import type { GgufReader } from '../models/GgufReader.ts';
 import { Monitor } from '../monitor/Monitor.ts';
+import { Presets, unresolved } from '../presets/Presets.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { runChecks, summarize } from './checks.ts';
@@ -17,7 +18,7 @@ import { measureDiskSpeed } from './disk.ts';
 import { loadTuningInputs } from './inputs.ts';
 import { retainedBusIds } from './match.ts';
 import { checkPathForm, loadModel } from './models.ts';
-import { recommend, shippedSnapshot } from './recommend.ts';
+import { presetSnapshot, recommend } from './recommend.ts';
 import { planSweep } from './space.ts';
 import { readSys } from './sysinfo.ts';
 import { TuningHardware } from './TuningHardware.ts';
@@ -48,6 +49,7 @@ export const TuningHandlers = HttpApiBuilder.group(
     const logs = yield* LogRing;
     const settings = yield* SettingsRepo;
     const runner = yield* BenchRunner;
+    const presets = yield* Presets;
     // Taken when the routes are built: a handler then needs nothing from the request.
     const services = yield* Effect.context<Taken>();
 
@@ -123,17 +125,19 @@ export const TuningHandlers = HttpApiBuilder.group(
       .handle('diskSpeed', ({ payload }) => diskSpeed(payload.modelPath).pipe(Effect.provideContext(services)))
       .handle('estimate', ({ payload }) =>
         Effect.gen(function* () {
+          const preset = yield* presets.use(payload.preset);
           const { model, mmproj, draft, hw, software } = yield* inputs(payload);
-          const result = recommend({
+          const recommended = recommend({
             model,
             hw,
             software,
-            preset: payload.preset,
+            preset,
             mmprojBytes: mmproj,
             draftBytes: draft,
             pinned: payload.pinned,
             ctx: payload.ctx,
           });
+          const result = yield* Effect.fromResult(recommended).pipe(Effect.mapError(unresolved));
           // Kept even when it does not fit: the checks read the cards it would run on.
           yield* memo.estimates.set(payload.modelPath, result);
           return result;
@@ -141,8 +145,12 @@ export const TuningHandlers = HttpApiBuilder.group(
       )
       .handle('plan', ({ payload }) =>
         Effect.gen(function* () {
+          const preset = yield* presets.use(payload.spec.preset);
           const { model, mmproj, draft, hw, software } = yield* inputs(payload.spec);
-          const { ctxMin } = shippedSnapshot({ preset: payload.spec.preset, hw, model, software });
+          const snapshot = presetSnapshot({ preset, hw, model, software });
+          const { ctxMin } = yield* Effect.fromResult(snapshot).pipe(
+            Effect.mapError((diagnostics) => unresolved({ diagnostics, refusals: [] })),
+          );
           return planSweep({ model, hw, spec: payload.spec, ctxMin, mmprojBytes: mmproj, draftBytes: draft });
         }).pipe(Effect.provideContext(services), Effect.withSpan('TuningHandlers.plan')),
       );

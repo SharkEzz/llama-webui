@@ -29,7 +29,11 @@ test('EstimateRequest takes a model, a preset, pinned flags and a context betwee
   expect(refused({ modelPath: '/m/a.gguf', preset: 'chat', other: 1 })).toEqual(
     Option.some([{ path: ['other'], message: 'unknown key' }]),
   );
-  expect(Option.isSome(refused({ modelPath: '/m/a.gguf', preset: 'fast' }))).toBe(true);
+  // Any slug is a preset to look up (an unknown one is the server's 404); what is no slug is refused here
+  expect(refused({ modelPath: '/m/a.gguf', preset: 'fast' })).toEqual(Option.none());
+  expect(refused({ modelPath: '/m/a.gguf', preset: 'No Pe' })).toEqual(
+    Option.some([{ path: ['preset'], message: 'unknown preset' }]),
+  );
 });
 
 test('DiskSpeedRequest takes a non-empty model path and nothing else', () => {

@@ -178,6 +178,7 @@ const ESTIMATE: Estimate = {
   diskReadBytesPerToken: 0,
   warnings: [],
   space: { ncmoe: [0, 4, 8, 12, 16] },
+  emits: { pins: {}, flags: [], env: {} },
 };
 const HW: TuningHardware = {
   devices: [dev('CUDA0', 'NVIDIA GeForce RTX 4090', 24000)],

@@ -7,6 +7,7 @@ import {
   type FlagCatalog,
   flagOf,
   mergeFlags,
+  PRESET_IDS,
   type Profile,
   profileModelPath,
 } from '@llama-webui/shared';
@@ -42,7 +43,8 @@ export async function profileFromEstimate(
   const mmproj = mmprojPath ? profileModelPath(mmprojPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const draft = draftPath ? profileModelPath(draftPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const origin = profileId !== null ? useProfiles.getState().profiles.find((p) => p.id === profileId) : undefined;
-  const base = `${stem(modelPath)} — ${builtinPreset(e.preset).name}`;
+  const shipped = PRESET_IDS.find((id) => id === e.preset);
+  const base = `${stem(modelPath)} — ${shipped === undefined ? e.preset : builtinPreset(shipped).name}`;
   for (let n = 1; n < 50; n++) {
     try {
       const p = await createProfile({

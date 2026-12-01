@@ -646,7 +646,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1] },
       });
-      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS.chat);
       const spec = yield* specOf({ kind: 'bench', modelPath: '/nulle/part.gguf', r: 1 });
       yield* runs.enqueue(sweep.id, [{ spec, label: 'x', fit: 'fits' }]);
       yield* sweeps.setStatus(sweep.id, 'interrupted');
@@ -719,7 +719,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1] },
       });
-      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS.chat);
       const spec = yield* specOf({ kind: 'bench', modelPath: model, r: 1 });
       const [queued] = yield* runs.enqueue(sweep.id, [{ spec, label: '-ncmoe 1', fit: 'fits' }]);
       if (queued !== undefined) yield* runs.finish(queued.id, { status: 'ok' });
@@ -837,7 +837,7 @@ describe('BenchRunner', () => {
       const spec = yield* specOf({ kind: 'bench', modelPath: model });
       const run = yield* runs.create({ spec, command: 'x', hardware: HARDWARE, status: 'running' });
       const sweepSpec = yield* sweepSpecOf({ name: 's', modelPath: model, preset: 'chat', space: { ncmoe: [1] } });
-      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS.chat);
       assert.strictEqual(sweep.status, 'running');
       const built = Effect.gen(function* () {
         const after = yield* Effect.flatMap(runs.get(run.id), Effect.fromOption).pipe(Effect.orDie);
@@ -930,7 +930,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1, 2] },
       });
-      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS.chat);
       const [first] = yield* runs.enqueue(sweep.id, [
         { spec, label: '-ncmoe 1', fit: 'fits' },
         { spec, label: '-ncmoe 2', fit: 'fits' },
@@ -999,7 +999,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1] },
       });
-      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS.chat);
       const spec = yield* specOf({ kind: 'bench', modelPath: model, r: 1 });
       const [item] = yield* runs.enqueue(sweep.id, [{ spec, label: '-ncmoe 1', fit: 'fits' }]);
       if (item !== undefined) yield* runs.finish(item.id, { status: 'failed', error: 'Out of memory' });

@@ -5,14 +5,18 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, layer } from '@effect/vitest';
 import { LEGACY_SNAPSHOTS, scoreFn } from '@llama-webui/presets';
 import { type BenchRun, PRESET_IDS, type PresetId, rankRuns } from '@llama-webui/shared';
-import { Array as Arr, Config, Effect, FileSystem, Path, Record as Rec, Schema } from 'effect';
+import { Array as Arr, Config, Effect, FileSystem, Path, Record as Rec, Result, Schema } from 'effect';
 import { NO_SOFTWARE } from '../testing/tuning.ts';
 import { RANKING_RUNS, TUNING_CASES } from '../testing/tuningCases.ts';
 import type { EstimateInput } from './estimate.ts';
-import { recommend } from './recommend.ts';
+import { recommend, shippedUse } from './recommend.ts';
 
 const recommendation = (input: Omit<EstimateInput, 'preset' | 'objective'>, preset: PresetId) => {
-  const { space, ...estimate } = recommend({ ...input, preset, software: NO_SOFTWARE });
+  const { space, emits, ...estimate } = Result.getOrThrow(
+    recommend({ ...input, preset: shippedUse(preset), software: NO_SOFTWARE }),
+  );
+  // A shipped preset sets nothing beside its objective: the golden predates `emits`
+  assert.deepStrictEqual(emits, { pins: {}, flags: [], env: {} });
   return { estimate, space };
 };
 const ranking = (runs: ReadonlyArray<BenchRun>, preset: PresetId, ctx: number) =>

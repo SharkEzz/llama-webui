@@ -378,7 +378,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/tuning ov
         ['ctx 10,000,001', { ctx: 10_000_001 }, 'ctx'],
         ['ctx 1.5', { ctx: 1024.5 }, 'ctx'],
         ['an unknown key', { extra: 1 }, 'extra'],
-        ['an unknown preset', { preset: 'huge' }, 'preset'],
+        ['a preset that is no slug', { preset: 'No Pe' }, 'preset'],
       ];
       for (const [name, more, path_] of bodies) {
         const refused = yield* failure('POST', '/api/tuning/estimate', { modelPath: path, preset: 'fit', ...more });
@@ -408,6 +408,41 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/tuning ov
         Arr.map(plan.items, (item) => item.params.t),
         [1, 2],
       );
+    }),
+  );
+
+  /** A preset named `name` made here from `body`; its slug. */
+  const created = Effect.fnUntraced(function* (name: string, body: string) {
+    const res = yield* send('POST', '/api/tuning/presets', { source: `preset "${name}"\n${body}` });
+    assert.strictEqual(res.status, 201);
+    const { slug } = yield* Schema.decodeUnknownEffect(Schema.Struct({ slug: Schema.String }))(res.json);
+    return slug;
+  });
+
+  it.effect('an estimate takes any preset, and answers why one does not resolve (#176)', () =>
+    Effect.gen(function* () {
+      yield* noBinary;
+      const path = yield* model('a.gguf');
+      const unknown = yield* failure('POST', '/api/tuning/estimate', { modelPath: path, preset: 'nope' });
+      assert.deepInclude(unknown, { status: 404, _tag: 'PresetNotFound', message: 'No preset “nope”' });
+      const notSlug = yield* failure('POST', '/api/tuning/estimate', { modelPath: path, preset: 'No Pe' });
+      assert.deepInclude(notSlug, { status: 400, _tag: 'RequestInvalid' });
+      assert.match(notSlug.message, /unknown preset/);
+      const failing = yield* created('Failing', 'ub = 512 / count(gpus where backend == "Nope")');
+      const res = yield* send('POST', '/api/tuning/estimate', { modelPath: path, preset: failing });
+      assert.strictEqual(res.status, 422);
+      const invalid = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ _tag: Schema.String, diagnostics: Schema.Array(Schema.Struct({ line: Schema.Int })) }),
+      )(res.json);
+      assert.strictEqual(invalid._tag, 'PresetInvalid');
+      assert.deepStrictEqual(
+        Arr.map(invalid.diagnostics, (d) => d.line),
+        [2],
+      );
+      const pinning = yield* created('Pinning', 'pin t = 4');
+      const estimate = yield* ok(Estimate, 'POST', '/api/tuning/estimate', { modelPath: path, preset: pinning });
+      assert.deepStrictEqual(estimate.emits.pins, { t: 4 });
+      assert.strictEqual(estimate.preset, pinning);
     }),
   );
 });

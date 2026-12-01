@@ -15,10 +15,11 @@ import { expandHome } from '../config/Home.ts';
 import type { Flags } from '../flags/Flags.ts';
 import { checkModelPaths } from '../models/allowedPath.ts';
 import type { GgufReader } from '../models/GgufReader.ts';
+import { Presets, unresolved } from '../presets/Presets.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { loadTuningInputs } from '../tuning/inputs.ts';
-import { shippedSnapshot } from '../tuning/recommend.ts';
+import { presetSnapshot } from '../tuning/recommend.ts';
 import { planSweep } from '../tuning/space.ts';
 import { TuningHardware } from '../tuning/TuningHardware.ts';
 import { WsHub } from '../ws/WsHub.ts';
@@ -109,6 +110,7 @@ export const SweepsHandlers = HttpApiBuilder.group(
     const hub = yield* WsHub;
     const hardware = yield* TuningHardware;
     const sql = yield* SqlClient.SqlClient;
+    const presets = yield* Presets;
     const files = yield* Effect.context<
       FileSystem.FileSystem | GgufReader | Path.Path | ProfilesRepo | SettingsRepo | BenchHardware | Flags
     >();
@@ -118,11 +120,15 @@ export const SweepsHandlers = HttpApiBuilder.group(
      * that keeps no item is a 409, else the sweep and its items are written in one transaction.
      */
     const create = Effect.fn('SweepsHandlers.create')(function* (spec: SweepSpec, stopServer: boolean) {
+      const use = yield* presets.use(spec.preset);
       const { model, mmproj, draft, hw, software } = yield* loadTuningInputs(spec).pipe(
         Effect.provideService(TuningHardware, hardware),
         Effect.provideContext(files),
       );
-      const preset = shippedSnapshot({ preset: spec.preset, hw, model, software });
+      const snapshot = presetSnapshot({ preset: use, hw, model, software });
+      const preset = yield* Effect.fromResult(snapshot).pipe(
+        Effect.mapError((diagnostics) => unresolved({ diagnostics, refusals: [] })),
+      );
       const plan = planSweep({ model, hw, spec, ctxMin: preset.ctxMin, mmprojBytes: mmproj, draftBytes: draft });
       const sweep = yield* runner.startSweep({
         files: spec,

@@ -4,6 +4,7 @@ import { BenchRun } from '../bench.ts';
 import { Sweep, SweepLive, SweepSpec } from '../sweep.ts';
 import { BenchStartErrors } from './BenchApi.ts';
 import { IdParam } from './params.ts';
+import { PresetErrors } from './PresetsApi.ts';
 import { ModelLoadErrors } from './TuningApi.ts';
 
 /** No sweep has this id: `Sweep not found`. */
@@ -101,12 +102,12 @@ export class SweepsApi extends HttpApiGroup.make('sweeps')
     HttpApiEndpoint.post('create', '/api/sweeps', {
       payload: SweepRequest,
       success: Schema.Struct({ sweep: Sweep, items: Schema.Int, excluded: Schema.Int }).pipe(HttpApiSchema.status(202)),
-      error: [...ModelLoadErrors, ...BenchStartErrors, NothingToRun],
+      error: [...ModelLoadErrors, ...BenchStartErrors, NothingToRun, ...PresetErrors],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Create and start a sweep',
         description:
-          'Expands and filters combinations with the memory estimator, acquires the server gate, persists the sweep and its queued items, and starts exploration (`202 Accepted`). Nothing is saved if refused.',
+          'Expands and filters combinations with the memory estimator, acquires the server gate, persists the sweep and its queued items with the snapshot of its preset (name, minimum context, score), and starts exploration (`202 Accepted`). Nothing is saved if refused, a preset that does not resolve here included.',
       }),
     ),
     HttpApiEndpoint.get('get', '/api/sweeps/:id', {

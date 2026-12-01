@@ -1,9 +1,14 @@
 import { assert, describe, it } from '@effect/vitest';
-import { LEGACY_SNAPSHOTS } from '@llama-webui/presets';
-import type { BenchSpec } from '@llama-webui/shared';
-import { Array as Arr, Effect, Option } from 'effect';
+import { LEGACY_SNAPSHOTS, scoreFn } from '@llama-webui/presets';
+import { type BenchSpec, type PresetSnapshot, rankRuns, sweepCtx } from '@llama-webui/shared';
+import { Array as Arr, Context, Effect, Layer, Option, Result } from 'effect';
 import { SqlClient } from 'effect/sql';
+import { Presets } from '../presets/Presets.ts';
+import { PresetsRepo } from '../presets/PresetsRepo.ts';
 import { benchSpec, CHAT, fresh, NO_HARDWARE, sweepSpec } from '../testing/bench.ts';
+import { fakeModel, hw3, NO_SOFTWARE } from '../testing/tuning.ts';
+import { RANKING_RUNS } from '../testing/tuningCases.ts';
+import { presetSnapshot } from '../tuning/recommend.ts';
 import { BenchRunsRepo, runFilters } from './BenchRunsRepo.ts';
 import { SweepsRepo } from './SweepsRepo.ts';
 
@@ -185,6 +190,38 @@ describe('SweepsRepo', () => {
           Option.some(snap),
         );
       }),
+    ),
+  );
+
+  it.effect("a sweep's ranking survives the deletion of its preset (#176)", () =>
+    fresh(
+      Effect.gen(function* () {
+        const built = yield* Layer.build(Presets.layer.pipe(Layer.provide(PresetsRepo.layer)));
+        const presets = Context.get(built, Presets);
+        const sweeps = yield* SweepsRepo;
+        const made = yield* presets.create('preset "Ranked"\nscore = tg * 2 + pp / 100');
+        const use = yield* presets.use(made.slug);
+        const snap = Result.getOrThrow(
+          presetSnapshot({ preset: use, hw: hw3(), model: fakeModel(), software: NO_SOFTWARE }),
+        );
+        const s = yield* sweeps.create(sweepSpec({ preset: made.slug }), snap);
+        const order = (preset: PresetSnapshot) =>
+          Arr.map(
+            rankRuns(RANKING_RUNS, { score: scoreFn(preset.score), ctx: sweepCtx({ ...s.spec, preset }) }),
+            (r) => r.run.id,
+          );
+        const before = order(s.spec.preset);
+        yield* presets.remove(made.slug);
+        const read = yield* sweeps.get(s.id);
+        assert.deepStrictEqual(
+          Option.map(read, (sweep) => sweep.spec.preset),
+          Option.some(snap),
+        );
+        assert.deepStrictEqual(
+          Option.map(read, (sweep) => order(sweep.spec.preset)),
+          Option.some(before),
+        );
+      }).pipe(Effect.scoped),
     ),
   );
 });

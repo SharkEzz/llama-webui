@@ -73,10 +73,29 @@ export const Recommendation = Schema.Struct({ flag: Schema.String, value: Schema
 );
 export type Recommendation = typeof Recommendation.Type;
 
+/** A flag a preset sets: its name as written, its value or null for a switch. */
+export const PresetFlag = Schema.Struct({ flag: Schema.String, value: Schema.NullOr(Schema.String) }).annotate({
+  identifier: 'PresetFlag',
+  description: 'A llama-server flag a preset sets: its name as written, and its value (null for a switch).',
+});
+export type PresetFlag = typeof PresetFlag.Type;
+
+/** What a preset sets beside its objective: the parameters it pins, its flags in source order, its variables. */
+export const PresetEmits = Schema.Struct({
+  pins: BenchParams,
+  flags: Schema.Array(PresetFlag),
+  env: Schema.Record(Schema.String, Schema.String),
+}).annotate({
+  identifier: 'PresetEmits',
+  description:
+    'What a preset sets beside its objective on this machine and model: the parameters it pins (as the preset sets them, a pin of the request taking over), its llama-server flags in source order and its environment variables.',
+});
+export type PresetEmits = typeof PresetEmits.Type;
+
 export const Estimate = Schema.Struct({
   ok: Schema.Boolean,
   reason: Schema.NullOr(Schema.String),
-  preset: PresetId,
+  preset: PresetRef,
   params: BenchParams,
   ctx: Schema.Int,
   /** K cache type of the configuration (pinned `ctk` included). */
@@ -91,6 +110,7 @@ export const Estimate = Schema.Struct({
   diskReadBytesPerToken: Schema.Finite,
   warnings: Schema.Array(Schema.String),
   space: SweepSpace.annotateKey({ description: "The preset's search space around the recommendation." }),
+  emits: PresetEmits,
 }).annotate({
   identifier: 'Estimate',
   description: 'Recommended llama-server configuration, memory fit breakdown and RAM overflow projection.',
@@ -194,7 +214,7 @@ export const EstimateRequest = Schema.Struct({
   modelPath: ModelPath,
   mmprojPath: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   draftPath: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
-  preset: PresetId,
+  preset: PresetRef,
   pinned: Schema.optionalKey(BenchParams),
   ctx: Schema.optionalKey(
     Schema.Int.check(

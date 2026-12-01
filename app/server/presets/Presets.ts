@@ -42,6 +42,13 @@ const invalid = (diagnostics: ReadonlyArray<Diagnostic>) => {
 const notAllowed = (refusals: Arr.NonEmptyReadonlyArray<PresetRefusal>) =>
   PresetNotAllowed.make({ message: Arr.headNonEmpty(refusals).message, refusals });
 
+/** Why a preset does not resolve on a machine and a model, as the API answers it: a refusal first, else its errors. */
+export const unresolved = (o: {
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
+  readonly refusals: ReadonlyArray<PresetRefusal>;
+}): PresetInvalid | PresetNotAllowed =>
+  Arr.isReadonlyArrayNonEmpty(o.refusals) ? notAllowed(o.refusals) : invalid(o.diagnostics);
+
 /** The name of the `n`th copy of `name`: `<name> (copy)`, then `<name> (copy 2)`… */
 const copyName = (name: string, n: number) => (n === 1 ? `${name} (copy)` : `${name} (copy ${n})`);
 

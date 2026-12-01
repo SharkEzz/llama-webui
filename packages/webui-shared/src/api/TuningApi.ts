@@ -12,6 +12,7 @@ import {
 } from '../tuning.ts';
 import { BenchRunning } from './BenchApi.ts';
 import { ModelFileNotFound, ModelNotFound, ModelPathRefused, ModelUnreadable } from './ModelsApi.ts';
+import { PresetErrors } from './PresetsApi.ts';
 
 /** A model path that is not absolute or not a `.gguf`: `Expected an absolute path to a .gguf file`. */
 export class ModelPathInvalid extends Schema.TaggedError<
@@ -113,18 +114,18 @@ export class TuningApi extends HttpApiGroup.make('tuning')
     HttpApiEndpoint.post('estimate', '/api/tuning/estimate', {
       payload: EstimateRequest,
       success: Estimate,
-      error: ModelLoadErrors,
+      error: [...ModelLoadErrors, ...PresetErrors],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Estimate optimal flags and memory fit',
         description:
-          'Computes recommended `llama-server` flags, per-GPU VRAM budgets, host RAM usage and disk read overhead for a model and preset (`chat`, `agent`, `context`, `fit`, `big`).',
+          'Computes recommended `llama-server` flags, per-GPU VRAM budgets, host RAM usage and disk read overhead for a model under a preset, shipped (`chat`, `agent`, `context`, `fit`, `big`) or made here, resolved on this machine and model; `emits` gives what the preset pins and the flags and variables it sets. A preset that does not resolve here is a `PresetInvalid` (its errors with their lines), or a `PresetNotAllowed` for an imported one whose value leaves the allow-list.',
       }),
     ),
     HttpApiEndpoint.post('plan', '/api/tuning/plan', {
       payload: PlanRequest,
       success: PlanResult,
-      error: ModelLoadErrors,
+      error: [...ModelLoadErrors, ...PresetErrors],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Plan a sweep without running it',

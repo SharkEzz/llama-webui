@@ -266,7 +266,7 @@ export const snapshot = (o: {
   );
 
 /** The `estimate` root of the context, from an estimate: 0 (and `dev` `[]`) for a field the flags do not set. */
-export const estimateView = (e: Omit<Estimate, 'space'>): EstimateView => ({
+export const estimateView = (e: Omit<Estimate, 'space' | 'emits'>): EstimateView => ({
   ok: e.ok,
   ctx: e.ctx,
   ncmoe: e.params.ncmoe ?? 0,

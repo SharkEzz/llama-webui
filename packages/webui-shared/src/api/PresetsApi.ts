@@ -55,6 +55,9 @@ export class PresetNotAllowed extends Schema.TaggedError<
   },
 ) {}
 
+/** What an estimate, a plan or a sweep answers when its preset does not resolve. */
+export const PresetErrors = [PresetNotFound, PresetInvalid, PresetNotAllowed] as const;
+
 const Created = Preset.pipe(HttpApiSchema.status(201));
 const params = { slug: PresetRef };
 

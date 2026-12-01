@@ -11,7 +11,7 @@ import {
   type KvTypes,
   MiB,
   type Objective,
-  type PresetId,
+  type PresetRef,
   type Recommendation,
   serverArgs,
   type TuningHardware,
@@ -25,7 +25,8 @@ import { fitOf, measurePlacement, type PlacementInput, type PlacementMeasure } f
 export interface EstimateInput {
   readonly model: ModelInfo;
   readonly hw: TuningHardware;
-  readonly preset: PresetId;
+  /** The slug of the preset, as the estimate gives it back. */
+  readonly preset: PresetRef;
   /** What the preset asks for (`recommend` resolves it). */
   readonly objective: Objective;
   readonly mmprojBytes: number;
@@ -97,7 +98,7 @@ const idsOf = (cards: ReadonlyArray<BenchDevice>): string =>
  * `wide` placement puts the experts in RAM right away across all cards; `ramOverflow = allow` accepts a RAM overflow
  * (mmap: re-reads from NVMe).
  */
-export const estimate = (input: EstimateInput): Omit<Estimate, 'space'> => {
+export const estimate = (input: EstimateInput): Omit<Estimate, 'space' | 'emits'> => {
   const { model, hw, mmprojBytes, draftBytes } = input;
   const pinned: BenchParams = input.pinned ?? {};
   const pinnedCtx = positive(input.ctx) ? Option.some(input.ctx) : Option.none<number>();

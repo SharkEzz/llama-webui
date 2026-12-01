@@ -395,7 +395,7 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   // The tuning and the first run, llama-bench beside the binary that is not there: no device, the estimates plan on
   // the machine's CPU and RAM (its fields only). The folder's model is too small to measure the disk on.
   const files = (path: string) => JSON.stringify({ modelPath: path });
-  const sweep = (path: string) =>
+  const sweep = (path: string, preset = 'chat') =>
     JSON.stringify({
       spec: {
         name: 's',
@@ -405,7 +405,7 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
         p: 512,
         n: 128,
         r: 3,
-        preset: 'chat',
+        preset,
         base: {},
         space: { t: [1, 2] },
         serverArgs: [],
@@ -505,6 +505,27 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
     bare('GET', '/api/tuning/presets/agent-rag-copy/export'),
   );
   add('write', 'DELETE /api/tuning/presets/agent-rag-copy', bare('DELETE', '/api/tuning/presets/agent-rag-copy'));
+  add(
+    'refusal',
+    'POST /api/tuning/estimate (an unknown preset)',
+    json('POST', '/api/tuning/estimate', JSON.stringify({ modelPath: ctx.model, preset: 'nope' })),
+  );
+  // A preset that divides by the cards of a backend no machine has: it does not resolve here
+  add(
+    'write',
+    'POST /api/tuning/presets (fails on this machine)',
+    json('POST', '/api/tuning/presets', preset('preset "Failing"\nub = 512 / count(gpus where backend == "Nope")\n')),
+  );
+  add(
+    'refusal',
+    'POST /api/tuning/estimate (a preset that fails here)',
+    json('POST', '/api/tuning/estimate', JSON.stringify({ modelPath: ctx.model, preset: 'failing' })),
+  );
+  add(
+    'refusal',
+    'POST /api/sweeps (a preset that fails here)',
+    json('POST', '/api/sweeps', sweep(ctx.model, 'failing')),
+  );
   add('read', 'GET /api/setup', bare('GET', '/api/setup'), { machine: true });
 
   // The Hub: no token, offline (every call to the Hub fails before it leaves: `fetch failed`).

@@ -1481,6 +1481,7 @@
     "fields": [
       "ctx",
       "diskReadBytesPerToken",
+      "emits",
       "fit",
       "kv",
       "ok",
@@ -2008,6 +2009,79 @@
   "DELETE /api/tuning/presets/agent-rag-copy": {
     "status": 204,
     "headers": {}
+  },
+  "POST /api/tuning/estimate (an unknown preset)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “nope”"
+    }
+  },
+  "POST /api/tuning/presets (fails on this machine)": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "slug": "failing",
+      "name": "Failing",
+      "description": "",
+      "source": "preset \"Failing\"\nub = 512 / count(gpus where backend == \"Nope\")\n",
+      "origin": "local",
+      "dynamic": true,
+      "reads": [
+        "gpus"
+      ],
+      "emits": {
+        "pins": [],
+        "flags": [],
+        "env": [],
+        "sweeps": []
+      },
+      "diagnostics": [],
+      "updatedAt": "<time>"
+    }
+  },
+  "POST /api/tuning/estimate (a preset that fails here)": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetInvalid",
+      "message": "The preset has an error on line 2: division by zero",
+      "diagnostics": [
+        {
+          "message": "division by zero",
+          "severity": "error",
+          "line": 2,
+          "column": 10,
+          "length": 1
+        }
+      ]
+    }
+  },
+  "POST /api/sweeps (a preset that fails here)": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetInvalid",
+      "message": "The preset has an error on line 2: division by zero",
+      "diagnostics": [
+        {
+          "message": "division by zero",
+          "severity": "error",
+          "line": 2,
+          "column": 10,
+          "length": 1
+        }
+      ]
+    }
   },
   "GET /api/setup": {
     "status": 200,

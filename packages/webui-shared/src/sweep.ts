@@ -14,7 +14,7 @@ import {
 } from './bench.ts';
 import { PresetSnapshot } from './presets.ts';
 import { SweepSpace } from './space.ts';
-import { NOISE, PRESET_IDS } from './tuning.ts';
+import { NOISE, PresetRef } from './tuning.ts';
 
 const stored = <S extends Schema.Top>(field: S) => field.pipe(Schema.Array, Schema.optionalKey);
 const storedFields = StoredBenchParams.fields;
@@ -39,7 +39,6 @@ export const StoredSweepSpace = Schema.Struct({
 }) satisfies Schema.Codec<SweepSpace>;
 
 const nameMessage = '80 characters at most';
-const Preset = Schema.Literals(PRESET_IDS);
 
 /** A sweep as a person asks for it (strict), its defaults applied. */
 export const SweepSpec = Schema.Struct({
@@ -47,7 +46,7 @@ export const SweepSpec = Schema.Struct({
     .check(Schema.isMinLength(1, { message: 'required' }), Schema.isMaxLength(80, { message: nameMessage }))
     .annotateKey({ messageMissingKey: 'required' }),
   ...benchSpecBase,
-  preset: Preset.annotate({ message: 'unknown preset' }),
+  preset: PresetRef,
   base: BenchParams.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   space: SweepSpace.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   serverArgs: serverArgsField,
