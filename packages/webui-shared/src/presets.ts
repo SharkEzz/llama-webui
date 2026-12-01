@@ -2,16 +2,17 @@
 // of the estimator and what a sweep keeps of its preset.
 import { Schema } from 'effect';
 
-/** A problem in a preset's source, at a place of it. */
+/** A problem in a preset's source, at a place of it: an error stops the preset, a warning never does. */
 export const Diagnostic = Schema.Struct({
   message: Schema.String,
+  severity: Schema.Literals(['error', 'warning']),
   line: Schema.Int,
   column: Schema.Int,
   length: Schema.Int,
 }).annotate({
   identifier: 'Diagnostic',
   description:
-    "A problem in a preset's source: its message, its 1-based line and column, and the length of the text it covers.",
+    "A problem in a preset's source: its message, its severity (an error stops the preset, a warning never does), its 1-based line and column, and the length of the text it covers.",
 });
 export type Diagnostic = typeof Diagnostic.Type;
 

@@ -21,7 +21,8 @@ export interface Scope {
 
 type Evaluated = Result.Result<Value, Diagnostic>;
 
-const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> => Result.fail({ message, ...span });
+const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> =>
+  Result.fail({ message, severity: 'error', ...span });
 
 const RUN_ROOTS: ReadonlyArray<string> = ['pp', 'tg', 'ctx'];
 const CONTEXT_ROOTS: ReadonlyArray<string> = ['devices', 'gpus', 'cpu', 'ram', 'model', 'estimate'];

@@ -14,7 +14,8 @@ export interface CallSite {
 
 type Builtin = (call: CallSite) => Result.Result<Value, Diagnostic>;
 
-const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> => Result.fail({ message, ...span });
+const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> =>
+  Result.fail({ message, severity: 'error', ...span });
 
 const num = (v: Value | undefined): number => (typeof v === 'number' ? v : Number.NaN);
 const list = (v: Value | undefined): ReadonlyArray<Value> => (isList(v) ? v : []);

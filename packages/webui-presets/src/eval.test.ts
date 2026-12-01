@@ -1,5 +1,5 @@
 import type { Diagnostic } from '@llama-webui/shared';
-import { Result } from 'effect';
+import { Array as Arr, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { compile } from './checker.ts';
 import type { PresetContext } from './context.ts';
@@ -10,7 +10,12 @@ import type { Value } from './values.ts';
 /** `source` as the value of a `let`, evaluated on `context` (and the run). */
 const result = (source: string, context: Partial<PresetContext> = CONTEXT, run?: RunView) => {
   const c = compile(`preset "x"\nlet v = ${source}`);
-  assert.deepStrictEqual(c.diagnostics, [], source);
+  // `v is never read`, a warning, is the one diagnostic of a source that checks
+  assert.deepStrictEqual(
+    Arr.filter(c.diagnostics, (d) => d.severity === 'error'),
+    [],
+    source,
+  );
   const st = c.program.statements[1];
   if (st?._tag !== 'Let') throw new Error('expected the let');
   return evaluate({ expr: st.expr, scope: { context, lets: new Map(), ...(run === undefined ? {} : { run }) } });

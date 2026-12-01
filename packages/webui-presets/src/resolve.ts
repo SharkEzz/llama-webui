@@ -16,10 +16,13 @@ import { scoreSource } from './score.ts';
 import { SIGNATURES } from './signatures.ts';
 import { isList, isRecord, isSym, type Value } from './values.ts';
 
-/** Every diagnostic of a stage that fails, in source order. */
+/** Every error of a stage that fails, in source order. */
 type Failure = ReadonlyArray<Diagnostic>;
 
-const at = (span: Span, message: string): Diagnostic => ({ message, ...span });
+/** The errors of a compiled preset, without its warnings. */
+const errorsOf = (preset: Compiled): Failure => Arr.filter(preset.diagnostics, (d) => d.severity === 'error');
+
+const at = (span: Span, message: string): Diagnostic => ({ message, severity: 'error', ...span });
 
 const bySpan = Order.combine(
   Order.mapInput(Order.Number, (d: Diagnostic) => d.line),
@@ -177,7 +180,7 @@ export const resolveObjective = (o: {
   readonly preset: Compiled;
   readonly context: Stage1Context;
 }): Result.Result<Objective, Failure> => {
-  if (!o.preset.ok) return Result.fail(o.preset.diagnostics);
+  if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
   const { diagnostics, value } = evaluator(o.preset.program, o.context, 1);
   const draft: Draft = { ...DEFAULTS };
   const spans = new Map<ObjectiveName, Span>();
@@ -210,7 +213,7 @@ export const resolveSpace = (o: {
   readonly preset: Compiled;
   readonly context: PresetContext;
 }): Result.Result<SweepSpace, Failure> => {
-  if (!o.preset.ok) return Result.fail(o.preset.diagnostics);
+  if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
   const { diagnostics, value } = evaluator(o.preset.program, o.context, 2);
   const space: Record<string, unknown> = {};
   for (const st of o.preset.program.statements) {

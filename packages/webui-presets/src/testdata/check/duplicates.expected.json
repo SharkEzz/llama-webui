@@ -2,6 +2,7 @@
   "diagnostics": [
     [3, 1, "preset is already set on line 2"],
     [5, 1, "description is already set on line 4"],
+    [6, 5, "a is never read", "warning"],
     [7, 5, "a is already defined on line 6"],
     [8, 5, "ram is already defined"],
     [9, 5, "count is already defined"],

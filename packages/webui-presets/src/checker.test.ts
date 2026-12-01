@@ -1,7 +1,9 @@
-import { Array as Arr, Option, Record as Rec } from 'effect';
+import { Array as Arr, Option, Record as Rec, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { compile } from './checker.ts';
-import { CHECK, CHECK_EXPECTED, EXAMPLE } from './testing/sources.ts';
+import { resolveObjective } from './resolve.ts';
+import { CONTEXT } from './testing/context.ts';
+import { CHECK, CHECK_EXPECTED, EXAMPLE, expectedOf } from './testing/sources.ts';
 
 const messages = (source: string) => Arr.map(compile(source).diagnostics, (d) => d.message);
 
@@ -50,13 +52,26 @@ describe('compile', () => {
     );
   });
 
+  it('a let nothing reads is a warning, and the preset still resolves (#176)', () => {
+    const p = compile('preset "x"\nlet a = 1\nlet b = 2\nub = b');
+    assert.deepStrictEqual(p.diagnostics, [
+      { message: 'a is never read', severity: 'warning', line: 2, column: 5, length: 1 },
+    ]);
+    assert.isTrue(p.ok);
+    assert.isTrue(Result.isSuccess(resolveObjective({ preset: p, context: CONTEXT })));
+  });
+
+  it('an error carries its severity (#176)', () => {
+    assert.strictEqual(compile('preset "x"\nub = "a"').diagnostics[0]?.severity, 'error');
+  });
+
   it('each reference program gives its diagnostics, at their place', () => {
     assert.isAbove(Rec.size(CHECK), 9);
     Arr.forEach(Rec.toEntries(CHECK), ([name, source]) => {
       const expected = Rec.get(CHECK_EXPECTED, name);
       assert.isTrue(Option.isSome(expected), `${name}.expected.json`);
       assert.deepStrictEqual(
-        Arr.map(compile(source).diagnostics, (d) => [d.line, d.column, d.message]),
+        Arr.map(compile(source).diagnostics, expectedOf),
         Option.getOrThrow(expected).diagnostics,
         name,
       );

@@ -1,13 +1,20 @@
 {
   "diagnostics": [
+    [4, 5, "b is never read", "warning"],
+    [5, 5, "c is never read", "warning"],
+    [6, 5, "d is never read", "warning"],
     [7, 13, "expected a number"],
     [8, 13, "expected a boolean"],
     [9, 9, "expected a boolean"],
+    [10, 5, "h is never read", "warning"],
+    [11, 5, "i is never read", "warning"],
     [12, 24, "expected f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1, iq4_nl, q5_0 or q5_1"],
     [13, 16, "expected a string"],
     [14, 13, "== compares two numbers, booleans, strings or symbols"],
     [15, 10, "expected a number"],
     [16, 9, "ram has no field free"],
-    [17, 9, "gpus has no field role"]
+    [17, 9, "gpus has no field role"],
+    [18, 5, "p is never read", "warning"],
+    [19, 5, "q is never read", "warning"]
   ]
 }

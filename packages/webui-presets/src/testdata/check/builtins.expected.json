@@ -1,9 +1,13 @@
 {
   "diagnostics": [
+    [3, 5, "a is never read", "warning"],
     [4, 15, "count: expected a list"],
     [5, 9, "count takes 1 value"],
+    [6, 5, "d is never read", "warning"],
     [7, 25, "contains: expected a string"],
     [8, 18, "contains: expected a list"],
+    [9, 5, "g is never read", "warning"],
+    [10, 5, "h is never read", "warning"],
     [11, 9, "min takes 2 values"],
     [12, 13, "max: expected a number"],
     [13, 9, "round takes 1 value"],
@@ -12,8 +16,10 @@
     [16, 9, "clamp takes 3 values"],
     [17, 13, "gib: expected a number"],
     [18, 9, "mib takes 1 value"],
+    [19, 5, "q is never read", "warning"],
     [20, 9, "around takes 3 values"],
     [21, 22, "around: expected a number"],
+    [22, 5, "t is never read", "warning"],
     [23, 20, "deviceSets: expected a list of strings"],
     [24, 9, "deviceSets takes 1 value"],
     [25, 9, "unknown function “nope”"]

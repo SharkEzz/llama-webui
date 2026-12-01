@@ -2,6 +2,7 @@
   "diagnostics": [
     [7, 12, "expected a boolean"],
     [8, 9, "the branches of if have one type, not a number and a string"],
+    [10, 5, "e is never read", "warning"],
     [11, 9, "the branches of if have one type, not a list of numbers and a list of strings"]
   ]
 }

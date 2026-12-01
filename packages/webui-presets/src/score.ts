@@ -7,7 +7,7 @@ import { formatExpr } from './format.ts';
 import { LIMITS } from './limits.ts';
 import { parseExpr } from './parser.ts';
 
-const at = (span: Span, message: string): Diagnostic => ({ message, ...span });
+const at = (span: Span, message: string): Diagnostic => ({ message, severity: 'error', ...span });
 
 const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
   Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');

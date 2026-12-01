@@ -1,6 +1,7 @@
 /// <reference types="vite/types/importMeta.d.ts" />
 // The reference programs of `testdata/`, read by Vite's `import.meta.glob` (the tests run in Vitest): no Node API in
 // a package that runs in the browser.
+import type { Diagnostic } from '@llama-webui/shared';
 
 /** `name` (the file name without its folder and extensions) → content. */
 const byName = <A>(files: Record<string, A>): Record<string, A> =>
@@ -36,15 +37,21 @@ export const withoutSpans = (value: unknown): unknown => {
   );
 };
 
+/** A diagnostic as an expected file writes it: an error `[line, column, message]`, a warning with `"warning"` after. */
+export type Expected = readonly [number, number, string] | readonly [number, number, string, 'warning'];
+
+export const expectedOf = (d: Diagnostic): Expected =>
+  d.severity === 'warning' ? [d.line, d.column, d.message, 'warning'] : [d.line, d.column, d.message];
+
 /** The programs of `testdata/check/`, each with the diagnostics it gives (`<name>.expected.json`). */
 export const CHECK = byName(
   import.meta.glob<string>('../testdata/check/*.preset', { query: '?raw', import: 'default', eager: true }),
 );
 export const CHECK_EXPECTED = byName(
-  import.meta.glob<{ readonly diagnostics: ReadonlyArray<readonly [number, number, string]> }>(
-    '../testdata/check/*.expected.json',
-    { import: 'default', eager: true },
-  ),
+  import.meta.glob<{ readonly diagnostics: ReadonlyArray<Expected> }>('../testdata/check/*.expected.json', {
+    import: 'default',
+    eager: true,
+  }),
 );
 
 /** The programs of `testdata/resolve/`, and what each resolves to on `CONTEXT` (`<name>.expected.json`): the

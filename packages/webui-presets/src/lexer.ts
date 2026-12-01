@@ -15,7 +15,7 @@ const DIGIT = /[0-9]/;
 const WORD_START = /[A-Za-z_]/;
 
 const at = (line: number, column: number, length: number): Span => ({ line, column, length });
-const diagnostic = (message: string, span: Span): Diagnostic => ({ message, ...span });
+const diagnostic = (message: string, span: Span): Diagnostic => ({ message, severity: 'error', ...span });
 
 /** The character at `i`, a whole code point (a character beyond the BMP is two code units). */
 const charAt = (text: string, i: number): string =>

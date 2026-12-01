@@ -1,6 +1,9 @@
 {
   "diagnostics": [
+    [3, 5, "a is never read", "warning"],
+    [4, 5, "b is never read", "warning"],
     [5, 13, "the values of a list have one type, not a number and a string"],
+    [6, 5, "d is never read", "warning"],
     [9, 19, "expected f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1, iq4_nl, q5_0 or q5_1"],
     [10, 15, "sweep takes a list"],
     [11, 12, "expected a number"],

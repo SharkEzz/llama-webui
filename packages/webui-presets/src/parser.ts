@@ -39,7 +39,7 @@ const shown = (t: Token | undefined): string => (t === undefined ? 'the end of t
 
 /** Records the line's first problem (at the next token, or at the end of the line) and gives nothing. */
 const fail = (s: State, message: string, span?: Span): null => {
-  s.failure ??= { message, ...(span ?? peek(s)?.span ?? s.end) };
+  s.failure ??= { message, severity: 'error', ...(span ?? peek(s)?.span ?? s.end) };
   return null;
 };
 
@@ -308,6 +308,7 @@ const prepared = (source: string): Result.Result<string, Diagnostic> => {
   return text.length > LIMITS.sourceChars
     ? Result.fail({
         message: `the source is longer than ${LIMITS.sourceChars} characters`,
+        severity: 'error',
         line: 1,
         column: 1,
         length: 0,

@@ -40,7 +40,7 @@ export interface Compiled {
   readonly program: Program;
   /** Every diagnostic of the lexer, the parser and the checker, in source order. */
   readonly diagnostics: ReadonlyArray<Diagnostic>;
-  /** No diagnostic. */
+  /** No diagnostic of severity `error`. */
   readonly ok: boolean;
   readonly name: string;
   readonly description: string;
@@ -62,20 +62,33 @@ const symbolsOf = (t: Type): ReadonlyArray<string> => {
   }
 };
 
+/** A `let` as the checker knows it: where it is, what it is, and whether a statement or a later `let` reads it. */
+interface LetEntry {
+  readonly line: number;
+  readonly nameSpan: Span;
+  readonly annotation: Annotation | null;
+  read: boolean;
+}
+
 /** Where a program is checked: the types of the roots, the symbols anything accepts, the `let`s so far. */
 interface State {
   readonly roots: Readonly<Record<string, Type>>;
   readonly known: ReadonlySet<string>;
-  readonly lets: Map<string, { readonly line: number; readonly annotation: Annotation | null }>;
+  readonly lets: Map<string, LetEntry>;
   readonly diagnostics: Array<Diagnostic>;
   /** The statement being checked already has its diagnostic: one per statement, like one per line of the parser. */
   failed: boolean;
 }
 
 const report = (s: State, message: string, span: Span): null => {
-  if (!s.failed) s.diagnostics.push({ message, ...span });
+  if (!s.failed) s.diagnostics.push({ message, severity: 'error', ...span });
   s.failed = true;
   return null;
+};
+
+/** A warning: it never stops the preset, and the statement may still have its error. */
+const warn = (s: State, message: string, span: Span): void => {
+  s.diagnostics.push({ message, severity: 'warning', ...span });
 };
 
 /** For each stage, the first read of the annotations, in order. */
@@ -105,6 +118,7 @@ const infer = (s: State, e: Expr): Annotation | null => synth(s, e, Option.none(
 const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Option<Target>): Annotation | null => {
   const local = s.lets.get(e.name);
   if (local !== undefined) {
+    local.read = true;
     if (local.annotation === null) return null;
     const reads = Arr.map(local.annotation.reads, (r) => ({ ...r, span: e.span, via: Option.some(e.name) }));
     return annotate(local.annotation.type, [{ type: local.annotation.type, reads }]);
@@ -301,7 +315,7 @@ const statement = (s: State, seen: Seen, st: Statement): void => {
         report(s, `${st.name} is already defined`, st.nameSpan);
         return;
       }
-      s.lets.set(st.name, { line: st.span.line, annotation: infer(s, st.expr) });
+      s.lets.set(st.name, { line: st.span.line, nameSpan: st.nameSpan, annotation: infer(s, st.expr), read: false });
       return;
     }
     case 'Objective': {
@@ -378,6 +392,10 @@ export const compile = (source: string): Compiled => {
     s.failed = false;
     statement(s, seen, st);
   }
+  // A `let` that checks and that nothing reads: its error, if it has one, says enough
+  for (const [letName, local] of s.lets) {
+    if (!local.read && local.annotation !== null) warn(s, `${letName} is never read`, local.nameSpan);
+  }
   const preset = Arr.findFirst(program.statements, (st) => st._tag === 'Preset');
   if (Option.isNone(preset)) {
     s.failed = false;
@@ -389,7 +407,7 @@ export const compile = (source: string): Compiled => {
     source,
     program,
     diagnostics,
-    ok: diagnostics.length === 0,
+    ok: !Arr.some(diagnostics, (d) => d.severity === 'error'),
     name: Option.match(preset, { onNone: () => '', onSome: (p) => p.name }),
     description: Option.match(description, { onNone: () => '', onSome: (d) => d.text }),
   };
