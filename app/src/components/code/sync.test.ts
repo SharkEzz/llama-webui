@@ -32,4 +32,10 @@ describe('externalUpdate', () => {
     const state = stateOf('abcdef', 6);
     assert.strictEqual(state.update(externalUpdate(state, 'ab')!).newSelection.main.head, 2);
   });
+
+  it('a value the editor reported before its last edit is the caller lagging, not a change (#189)', () => {
+    const state = stateOf('ub = 12', 7);
+    assert.isNull(externalUpdate(state, 'ub = 1', ['ub = 1', 'ub = 12']));
+    assert.isNotNull(externalUpdate(state, 'ub = 9', ['ub = 1', 'ub = 12']));
+  });
 });

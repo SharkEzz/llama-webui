@@ -1,9 +1,9 @@
 // The arguments field's language for the code editor: colours, flag completion, help on hover, Shift+Alt+F.
 import { type Completion, type CompletionSource, pickedCompletion } from '@codemirror/autocomplete';
 import type { Extension } from '@codemirror/state';
-import { hoverTooltip, keymap } from '@codemirror/view';
+import { hoverTooltip } from '@codemirror/view';
 import type { FlagCatalog } from '@llama-webui/shared';
-import { completion } from '@/components/code/keys';
+import { completion, formatKey } from '@/components/code/keys';
 import { toneField } from '@/components/code/tones';
 import { acceptFlag, argsCompletion, argsRanges, flagHelpAt } from './argsCode';
 import { formatArgs, parseArgs } from './argsText';
@@ -56,20 +56,13 @@ const flagHelp = (catalog: FlagCatalog) =>
   });
 
 /** Shift+Alt+F: one flag per line with its values, when the text parses. */
-const FORMAT = keymap.of([
-  {
-    key: 'Shift-Alt-f',
-    run: (view) => {
-      const text = view.state.doc.toString();
-      const parsed = parseArgs(text);
-      if (!Array.isArray(parsed)) return false;
-      const next = formatArgs(parsed);
-      if (next !== text)
-        view.dispatch({ changes: { from: 0, to: text.length, insert: next }, userEvent: 'input.format' });
-      return true;
-    },
-  },
-]);
+const FORMAT = formatKey((view) => {
+  const text = view.state.doc.toString();
+  const parsed = parseArgs(text);
+  if (!Array.isArray(parsed)) return;
+  const next = formatArgs(parsed);
+  if (next !== text) view.dispatch({ changes: { from: 0, to: text.length, insert: next }, userEvent: 'input.format' });
+});
 
 /** The arguments field's extension; without a catalogue, colours and Format only. */
 export const argsLanguage = (catalog: FlagCatalog | null, refused: (arg: string) => boolean): Extension => [

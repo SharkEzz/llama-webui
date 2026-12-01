@@ -7,12 +7,18 @@ export const LINE_SEPARATOR = EditorState.lineSeparator.of('\n');
 export const External = Annotation.define<boolean>();
 
 /**
- * The transaction that makes the document `value`, or null when it already is: the smallest change (the common start
- * and end kept), so the selection maps through it; out of the undo history.
+ * The transaction that makes the document `value`, or null when it already is, or when `value` is among the texts the
+ * editor `reported` that the caller has not given back yet (the caller lagging behind the typing, not a change: bringing
+ * it in would erase the last keys, #189): the smallest change (the common start and end kept), so the selection maps
+ * through it; out of the undo history.
  */
-export const externalUpdate = (state: EditorState, value: string): TransactionSpec | null => {
+export const externalUpdate = (
+  state: EditorState,
+  value: string,
+  reported: ReadonlyArray<string> = [],
+): TransactionSpec | null => {
   const doc = state.doc.toString();
-  if (doc === value) return null;
+  if (doc === value || reported.includes(value)) return null;
   const most = Math.min(doc.length, value.length);
   let start = 0;
   while (start < most && doc.charCodeAt(start) === value.charCodeAt(start)) start++;

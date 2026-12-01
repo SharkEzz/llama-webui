@@ -1,8 +1,8 @@
 // The preset language for the code editor: colours, completion, Shift+Alt+F.
 import { type Completion, type CompletionSource, pickedCompletion } from '@codemirror/autocomplete';
 import type { Extension } from '@codemirror/state';
-import { type EditorView, keymap } from '@codemirror/view';
-import { completion } from '@/components/code/keys';
+import type { EditorView } from '@codemirror/view';
+import { completion, formatKey } from '@/components/code/keys';
 import { toneField } from '@/components/code/tones';
 import { acceptEdit, formatEdit, presetCompletion, presetRanges } from './presetCode';
 
@@ -45,16 +45,7 @@ export const formatPreset = (view: EditorView): boolean => {
   return true;
 };
 
-// Shift+Alt+F is taken even when the source is already formatted, so that the browser does nothing with it
-const FORMAT = keymap.of([
-  {
-    key: 'Shift-Alt-f',
-    run: (view) => {
-      formatPreset(view);
-      return true;
-    },
-  },
-]);
+const FORMAT = formatKey(formatPreset);
 
 const COLOURS = toneField(presetRanges);
 

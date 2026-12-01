@@ -7,6 +7,7 @@ import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from
 import { cn } from '@/lib/utils';
 import { cursorDiagnostics, toCmDiagnostics } from './lint';
 import type { CodeDiagnostic } from './ranges';
+import { readOnlyOf } from './readOnly';
 import { External, externalUpdate, LINE_SEPARATOR } from './sync';
 import { codeTheme } from './theme';
 
@@ -51,10 +52,6 @@ const ATTRIBUTES = new Compartment();
 const PLACEHOLDER = new Compartment();
 const GUTTER = new Compartment();
 
-const readOnlyOf = (readOnly: boolean): Extension => [
-  EditorState.readOnly.of(readOnly),
-  EditorView.editable.of(!readOnly),
-];
 const gutterOf = (gutter: boolean): Extension => (gutter ? [lineNumbers(), lintGutter()] : []);
 
 /**
@@ -85,7 +82,13 @@ export function CodeEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
 
-  const changed = useEffectEvent((text: string) => onChange(text));
+  // The texts reported to `onChange` that `value` has not brought back yet
+  const reported = useRef<string[]>([]);
+
+  const changed = useEffectEvent((text: string) => {
+    reported.current.push(text);
+    onChange(text);
+  });
   const moved = useEffectEvent((head: number) => onCursor?.(head));
   const focused = useEffectEvent(() => onFocus?.());
   const blurred = useEffectEvent(() => onBlur?.());
@@ -130,8 +133,15 @@ export function CodeEditor({
   // In this order: the document first, then what is computed from it
   useEffect(() => {
     const editor = view.current;
-    const spec = editor && externalUpdate(editor.state, value);
-    if (editor && spec) editor.dispatch(spec);
+    if (!editor) return;
+    if (editor.state.doc.toString() === value) {
+      reported.current = [];
+      return;
+    }
+    const spec = externalUpdate(editor.state, value, reported.current);
+    if (!spec) return;
+    reported.current = [];
+    editor.dispatch(spec);
   }, [value]);
 
   useEffect(() => {
