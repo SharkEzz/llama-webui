@@ -223,7 +223,7 @@ export const SHOTS: Shot[] = [
     path: '/tuning',
     readyText: 'Recommendation',
     prepare: async (page) => {
-      await selectOption(page, '[aria-label="Starting profile"]', 'Qwen3.8 Flash-Next · 70 GB MoE');
+      await selectOption(page, '[aria-label="Starting profile"]', 'Qwen3.8 Flash-Next · 64 GB MoE');
       // Loading the profile resets the preset: wait for its recommendation before picking one.
       await page.waitForSelector(byText('CUDA0,CUDA1,ROCm0'), { timeout: 30_000 });
       await page.waitForFunction(
@@ -236,6 +236,28 @@ export const SHOTS: Shot[] = [
         { polling: 500, timeout: 15_000 },
       );
       await scrollTo(page, 'Recommendation');
+    },
+    delayMs: 2500,
+  },
+  // The editor of the demo's custom preset (demo-seed setup), evaluated on the 64 GB MoE of the tuning shot.
+  {
+    name: 'tuning-preset-editor',
+    path: '/tuning',
+    readyText: 'Agent on many cards',
+    prepare: async (page) => {
+      await selectOption(page, '[aria-label="Starting profile"]', 'Qwen3.8 Flash-Next · 64 GB MoE');
+      await page.waitForSelector(byText('CUDA0,CUDA1,ROCm0'), { timeout: 30_000 });
+      // A menu opens on real pointer events, not on element.click()
+      await page.click('[aria-label="Actions for Agent on many cards"]');
+      const edit = await page.waitForSelector('[role="menuitem"]::-p-text(Edit)', { visible: true, timeout: 15_000 });
+      await edit?.click();
+      await page.waitForFunction(
+        () => {
+          const panel = document.querySelector('[aria-label="On this machine"]');
+          return panel?.textContent.includes('Objective') && panel.textContent.includes('Search space');
+        },
+        { polling: 500, timeout: 30_000 },
+      );
     },
     delayMs: 2500,
   },

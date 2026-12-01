@@ -5,7 +5,7 @@
  *   pnpm demo-seed <step…> [--base http://192.168.0.20:7861]
  *
  * Steps, in the usual order:
- *   setup     settings (onboarding done, llama-server on :8091, iGPU hidden) and the demo profiles
+ *   setup     settings (onboarding done, llama-server on :8091, iGPU hidden), the demo profiles and a custom preset
  *   bench     llama-bench and server runs on the 27B profile (stops the server while running)
  *   sweep     a small sweep on the 27B model, then validates its 2 best candidates on a real server
  *   start     starts the chat profile and waits until it is ready
@@ -17,6 +17,8 @@
  *   env -u HF_TOKEN HOME=/home/demo PATH="/home/demo/llama.cpp/build/bin:$PATH" pnpm start --host 0.0.0.0 --port 7861
  * with /home/demo/models -> the real models folder and /home/demo/llama.cpp/build/bin hard-linked from the build.
  */
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cliArgs } from './argv.ts';
 
@@ -28,35 +30,32 @@ const { values, positionals } = parseArgs({
 const base = values.base.replace(/\/$/, '');
 
 const MODELS = '/home/demo/models';
-const M27B = 'Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf';
-const MOE =
-  'ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf';
-const MOE_Q2 = 'Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.gguf';
+const M27B = 'unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_XL.gguf';
+const M27B_MTP = 'unsloth/Qwen3.8-27B-GGUF/MTP/mtp-Qwen3.8-27B-Q4_0.gguf';
+const MOE = 'ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf';
+const MOE_MTP = 'unsloth/Qwen3.8-Flash-Next-GGUF/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf';
+const SMALL = 'Inkling-2-Mini-UD-IQ2_XXS.gguf';
 const IGPU_KEY = '0000:0d:00.0';
 
 const PROFILES = [
   {
     name: 'Qwen3.8 27B · chat (MTP)',
     model: M27B,
-    mmproj: 'mmproj-Qwen3.8-27B-BF16.gguf',
+    draft: M27B_MTP,
+    specType: 'draft-mtp',
     cwd: '~/models',
     // -sm layer (not tensor): with tensor split the buffers are reported on a "Meta()" device, so the Topology page
     // could only show an estimated split per card.
-    args: ['-c', '32768', '-ngl', '99', '-dev', 'CUDA0,CUDA1', '-ts', '51,58', '-sm', 'layer', '-fa', 'on'].concat([
-      '--spec-type',
-      'draft-mtp',
-      '-np',
-      '1',
-    ]),
+    args: ['-c', '32768', '-ngl', '99', '-dev', 'CUDA0,CUDA1', '-ts', '51,58', '-sm', 'layer', '-fa', 'on', '-np', '1'],
     env: {},
   },
   {
-    name: 'Qwen3.8 Flash-Next · 70 GB MoE',
+    name: 'Qwen3.8 Flash-Next · 64 GB MoE',
     model: MOE,
+    draft: MOE_MTP,
+    specType: 'draft-mtp',
     cwd: '~/models',
     args: ['-c', '65536', '-dev', 'CUDA0,CUDA1,ROCm0', '-fa', 'on', '--lazy-mode', 'on', '--load-mode', 'none'].concat([
-      '--spec-type',
-      'draft-mtp',
       '--spec-draft-n-max',
       '5',
       '--temp',
@@ -66,14 +65,11 @@ const PROFILES = [
       '--top-k',
       '20',
     ]),
-    env: {
-      LLAMA_ARG_SPEC_DRAFT_MODEL: `${MODELS}/unsloth/Qwen3.8-Flash-Next-GGUF/mtp-Qwen3.8-Flash-Next-Q8_0.gguf`,
-      GGML_CUDA_P2P: '1',
-    },
+    env: { GGML_CUDA_P2P: '1' },
   },
   {
-    name: 'Qwen3.8 Flash-Next Q2 · dual CUDA',
-    model: MOE_Q2,
+    name: 'Inkling-2 Mini · dual CUDA',
+    model: SMALL,
     cwd: '~/models',
     args: ['-c', '24000', '-fa', 'on', '--load-mode', 'mmap', '-dev', 'CUDA0,CUDA1', '-ctk', 'q8_0', '-ctv', 'q8_0'],
     env: { GGML_CUDA_P2P: '1' },
@@ -116,6 +112,9 @@ async function profileByName(name: string): Promise<Profile> {
   return found;
 }
 
+/** The custom preset of the screenshots: the first example of the presets guide (docs/guides/presets.mdx). */
+const PRESET_FILE = join(import.meta.dirname, '../../packages/webui-presets/src/testdata/syntax/guide-agent.preset');
+
 async function setup() {
   await api('/api/settings', {
     method: 'PATCH',
@@ -130,6 +129,12 @@ async function setup() {
   }
   const chatProfile = await profileByName(PROFILES[0]!.name);
   await api('/api/settings', { method: 'PATCH', body: { defaultProfileId: chatProfile.id } });
+  const source = await readFile(PRESET_FILE, 'utf8');
+  const name = /^preset "(.+)"$/m.exec(source)?.[1];
+  const preset = (await api<{ slug: string; name: string }[]>('/api/tuning/presets')).find((p) => p.name === name);
+  if (preset) await api(`/api/tuning/presets/${preset.slug}`, { method: 'PUT', body: { source } });
+  else await api('/api/tuning/presets', { body: { source } });
+  console.log(`preset: ${name}`);
 }
 
 async function waitBench(id: number): Promise<BenchRun> {
