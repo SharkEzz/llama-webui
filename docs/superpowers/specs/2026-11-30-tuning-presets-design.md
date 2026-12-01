@@ -170,7 +170,7 @@ score = 0.7 * pp + 0.3 * tg
 - **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, the GGUF reader's model with its own field
   names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` and `p2p`
   (true when the driver reports `ok` towards every other card). `software` holds what the app reads today: llama.cpp's
-  build and commit, the backends, the flags the binary accepts, llama-webui's version (loaded from L3b on).
+  build and commit, the backends, the flags the binary accepts, llama-webui's version (the root, `has` and `versionAtLeast` come with L3b).
 - **Unknown values**: a field that may be missing (the PCIe fields of a card the monitor does not read, the build) has
   an optional type; `x ?? default` and `known(x)` are the only ways to use it.
 - **Helpers**: `kvBytes`, `computeBytes` (the memory helpers), `around` and `deviceSets` (extracted from

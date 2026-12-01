@@ -69,9 +69,9 @@ They refine the spec, which already carries them (amended with this plan).
 7. **`model` uses the names of the GGUF reader** (`blockCount`, `expertCount`, `contextLength`…), so that the memory
    helpers moved to the shared package take the context's model as it is.
 8. **The context's types come from its Schema**: the checker's type environment is derived from `PresetContext.ast`.
-9. **`software` is not loaded in L3a.** The server fills `backends` and `version` and leaves the build, the commit and
-   the flags unknown or empty; a test asserts that no shipped preset reads `software`. L3b adds the loader with the
-   `context` endpoint.
+9. **`software` comes with L3b.** The root, `has(flag)` and `versionAtLeast(build)` need the build and the flags of
+   the binary, which only the `context` endpoint of L3b loads; no shipped preset reads them. L3a's context has no
+   `software` root.
 10. **Pins, flags and variables of a preset are resolved by the package and applied in L3b**, with the UI that shows
     them. No shipped preset has any.
 11. **`Estimate` gains `space`**, the preset's search space around the recommendation; the web stops computing it.
@@ -120,7 +120,7 @@ primary   := NUMBER | STRING | 'true' | 'false' | IDENT | IDENT '(' (expr (',' e
   the bare flag, false nothing). `env "NAME"` takes a number, a string or a symbol; `NAME` matches `ENV_NAME`.
   `preset` is required. A statement written twice (the same objective, `pin`, `sweep`, `flag` or `env` target, two
   `score`, two `let` of one name, a `let` named like a root, a builtin, a keyword or `it`) is an error.
-- **Stages**: a literal is stage 0; `devices gpus cpu ram model software` stage 1; `estimate` stage 2; `pp tg ctx`
+- **Stages**: a literal is stage 0; `devices gpus cpu ram model` stage 1; `estimate` stage 2; `pp tg ctx`
   stage 3; an expression has the highest stage it reads, a `let` the stage of its expression. The objective and `pin`
   accept stage ≤ 1; `flag`, `env` and `sweep` stage ≤ 2; `score` everything but `estimate` (decision 2).
 - **Context** (`PresetContext`, every memory size with its unit in its name):
@@ -132,7 +132,6 @@ primary   := NUMBER | STRING | 'true' | 'false' | IDENT | IDENT '(' (expr (',' e
 | `cpu`      | `{ model: string; physicalCores, logicalThreads, numaNodes: number; flags: list<string> }`                                                                                                                                                                                                                                          |
 | `ram`      | `{ totalBytes, availableBytes: number }`                                                                                                                                                                                                                                                                                            |
 | `model`    | `{ name, arch, quant: string; params, fileBytes, contextLength, blockCount, embeddingLength, headCount, keyLength, valueLength, vocabSize, expertCount, expertUsedCount, nextnLayers, ssmStateBytesPerSeq: number; headCountKv: list<number>; moe, recurrent: boolean; fullAttentionInterval, slidingWindow, swaPattern: number? }` |
-| `software` | `{ llamaBuild: number?; llamaCommit: string?; backends, flags: list<string>; version: string }`                                                                                                                                                                                                                                     |
 | `estimate` | `{ ok: boolean; ctx, ncmoe, ub, t, b, ramOverflowBytes: number; ngl: number?; kv: a cache type; dev: list<string>; verdict: fits \| tight \| no }` (`ncmoe` 0 and `dev` `[]` when the flags have none; `ngl` unknown for `all` and `auto`)                                                                                          |
 | the run    | `pp`, `tg`, `ctx`: numbers                                                                                                                                                                                                                                                                                                          |
 
@@ -140,8 +139,7 @@ primary   := NUMBER | STRING | 'true' | 'false' | IDENT | IDENT '(' (expr (',' e
   `first(list<T>): T?`, `contains(list<T>, T)`, `any` and `all` (of a `list<boolean>`), `round`, `floor`, `ceil`,
   `clamp(x, low, high)`, `range(from, to, step)` (`from`, `from + step`… up to `to`; `step` > 0), `gib(n)` and `mib(n)`
   (bytes), `known(x)`, `around(n, step, span)` (`n - span`… `n + span` by `step`, negatives dropped, duplicates
-  removed), `deviceSets(current)` (below), `kvBytes(ctx, kv)` and `computeBytes(ub)` (they read `model`, stage 1),
-  `has(flag)` and `versionAtLeast(build)` (they read `software`, stage 1; false when unknown).
+  removed), `deviceSets(current)` (below), `kvBytes(ctx, kv)` and `computeBytes(ub)` (they read `model`, stage 1).
 - **Limits** (`LIMITS`): a source of at most 65536 characters, 64 levels of nesting, lists of at most 4096 values,
   `range` of at most 1024, 100000 evaluation steps per resolution and 10000 per score. Beyond a limit, a division or
   a modulo by zero, a number that is not finite: a diagnostic.
@@ -250,7 +248,6 @@ git commit -m "test: Freeze the estimates, search spaces and rankings of the fiv
 
 ```ts
 export const Diagnostic = Schema.Struct({
-  severity: Schema.Literals(['error', 'warning']),
   message: Schema.String,
   line: Schema.Int,
   column: Schema.Int,
@@ -367,13 +364,13 @@ export type Type =
   | { readonly _tag: 'List'; readonly of: Type } | { readonly _tag: 'Empty' }
   | { readonly _tag: 'Record'; readonly fields: Readonly<Record<string, Type>> }
   | { readonly _tag: 'Optional'; readonly of: Type };
-/** `devices gpus cpu ram model software estimate` as one Schema; a field that may be missing is `Schema.NullOr`. */
+/** `devices gpus cpu ram model estimate` as one Schema; a field that may be missing is `Schema.NullOr`. */
 export const PresetContext: Schema.Codec<…>;
 export type PresetContext = typeof PresetContext.Type;
 export const EstimateView = PresetContext.fields.estimate; // and its type
 export type Stage1Context = Omit<PresetContext, 'estimate'>;
 export const typeOfSchema: (ast: SchemaAST.AST) => Type;
-export type Root = 'devices' | 'gpus' | 'cpu' | 'ram' | 'model' | 'software' | 'estimate' | 'run';
+export type Root = 'devices' | 'gpus' | 'cpu' | 'ram' | 'model' | 'estimate' | 'run';
 export interface Emits {
   readonly pins: ReadonlyArray<string>; readonly sweep: ReadonlyArray<string>;
   readonly flags: ReadonlyArray<string>; readonly env: ReadonlyArray<string>;
@@ -383,7 +380,7 @@ export interface Compiled {
   readonly program: Program;
   /** Every diagnostic of the lexer, the parser and the checker, in source order. */
   readonly diagnostics: ReadonlyArray<Diagnostic>;
-  /** No error (a warning does not count). */
+  /** No diagnostic. */
   readonly ok: boolean;
   readonly name: string;
   readonly description: string;
@@ -513,8 +510,7 @@ it.each([
 it('reads the context: cards, model, unknown fields', () => {
   /* on CONTEXT (built in the test from hw3-like literals, CUDA1 without PCIe data):
      sum(gpus map totalMib), count(devices where role == duplicate), first(gpus map pcieGen) ?? 0 → 0,
-     known(first(gpus where id == "CUDA0" map pcieGen)), kvBytes(8192, q8_0) === kvBytes(model, { ctx: 8192, kv: 'q8_0' }),
-     has("--jinja") → false, versionAtLeast(1) → false */
+     known(first(gpus where id == "CUDA0" map pcieGen)), kvBytes(8192, q8_0) === kvBytes(model, { ctx: 8192, kv: 'q8_0' }) */
 });
 it.each([
   ['1 / 0', 'division by zero'], ['5 % 0', 'division by zero'], ['1e308 * 10', 'the result is not a finite number'],
@@ -599,10 +595,9 @@ score = tg
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-it('the five shipped presets compile without a diagnostic and none reads software', () => {
+it('the five shipped presets compile without a diagnostic', () => {
   for (const p of builtinPresets()) {
     assert.deepStrictEqual(p.compiled.diagnostics, []);
-    assert.notInclude(p.compiled.reads, 'software');
   }
   assert.deepStrictEqual(Arr.map(builtinPresets(), (p) => p.id), [...PRESET_IDS]);
 });
@@ -694,10 +689,10 @@ export const estimate: (input: EstimateInput) => Omit<Estimate, 'space'>;
 // presetContext.ts
 /** What a preset reads before the estimate. `gpus`: the monitor's cards, for the PCIe link and peer-to-peer. */
 export const presetContext: (o: {
-  readonly hw: TuningHardware; readonly model: ModelInfo; readonly gpus: ReadonlyArray<GpuSample>; readonly version: string;
+  readonly hw: TuningHardware; readonly model: ModelInfo; readonly gpus: ReadonlyArray<GpuSample>;
 }) => Stage1Context;
 // recommend.ts
-export interface RecommendInput extends Omit<EstimateInput, 'objective'> { readonly gpus: ReadonlyArray<GpuSample>; readonly version: string }
+export interface RecommendInput extends Omit<EstimateInput, 'objective'> { readonly gpus: ReadonlyArray<GpuSample> }
 /** The shipped preset resolved on this machine and model, the estimate under its objective, its search space. */
 export const recommend: (input: RecommendInput) => Estimate;
 ```
@@ -708,7 +703,7 @@ export const recommend: (input: RecommendInput) => Estimate;
 
 ```ts
 it('a device carries its role, its budget and the PCIe link of its card', () => {
-  const c = presetContext({ hw: hw3(), model: fakeModel(), gpus: [nvidia('CUDA0', { pcieGen: 4, pcieWidth: 16, p2p: 'ok' }), nvidia('CUDA1', { pcieGen: 4, pcieWidth: 8, p2p: 'ok' })], version: 'dev' });
+  const c = presetContext({ hw: hw3(), model: fakeModel(), gpus: [nvidia('CUDA0', { pcieGen: 4, pcieWidth: 16, p2p: 'ok' }), nvidia('CUDA1', { pcieGen: 4, pcieWidth: 8, p2p: 'ok' })] });
   assert.deepStrictEqual(Arr.map(c.gpus, (d) => [d.id, d.pcieGen, d.pcieWidth, d.p2p]),
     [['CUDA0', 4, 16, true], ['CUDA1', 4, 8, true], ['Vulkan3', null, null, null]]);
   assert.strictEqual(c.devices[0]?.budgetMib, budgetBytes(hw3().devices[0]!) / MiB);
@@ -716,12 +711,11 @@ it('a device carries its role, its budget and the PCIe link of its card', () => 
 });
 it('p2p is false when one peer is not ok, unknown without a peer list (#176)', () => { /* peers 'ok' and 'chipset' → false; no p2p key → null; an empty peer list → null */ });
 it('without the monitor every PCIe field is unknown and the context still decodes (#176)', () => {
-  const c = presetContext({ hw: hw3(), model: fakeModel(), gpus: [], version: 'dev' });
+  const c = presetContext({ hw: hw3(), model: fakeModel(), gpus: [] });
   assert.isTrue(Arr.every(c.devices, (d) => d.pcieGen === null && d.p2p === null));
-  assert.deepStrictEqual(c.software, { llamaBuild: null, llamaCommit: null, backends: ['CUDA', 'Vulkan', 'BLAS'], flags: [], version: 'dev' });
 });
 it('recommend gives the estimate and the space of the preset', () => {
-  const e = recommend({ model: moe, hw: hw3(), preset: 'agent', mmprojBytes: 0, draftBytes: 0, gpus: [], version: 'dev' });
+  const e = recommend({ model: moe, hw: hw3(), preset: 'agent', mmprojBytes: 0, draftBytes: 0, gpus: [] });
   assert.deepStrictEqual(e.space.ub, [512, 2048]);
   assert.strictEqual(e.preset, 'agent');
 });
@@ -731,7 +725,7 @@ In `parity.test.ts`, the helper becomes:
 
 ```ts
 const recommendation = (input: Omit<EstimateInput, 'preset' | 'objective'>, preset: PresetId) => {
-  const { space, ...estimate } = recommend({ ...input, preset, gpus: [], version: 'dev' });
+  const { space, ...estimate } = recommend({ ...input, preset, gpus: [] });
   return { estimate, space };
 };
 ```
@@ -744,8 +738,8 @@ const recommendation = (input: Omit<EstimateInput, 'preset' | 'objective'>, pres
       and for the text of the `-ncmoe` row; the reply's `preset` stays `input.preset`. `recommend` resolves the
       objective, estimates, resolves the outputs on `estimateView(estimate)`; a shipped preset that fails to resolve
       is a defect (`Result.getOrThrowWith`, message `the shipped preset <id> does not resolve: <first diagnostic>`).
-      The `estimate` handler reads the monitor's last snapshot (`monitor.latest`, `allGpus`) and `AppInfo.version`
-      and calls `recommend`. `estimate.test.ts` keeps its tests: its `run` helper calls `recommend`.
+      The `estimate` handler reads the monitor's last snapshot (`monitor.latest`, `allGpus`) and calls
+      `recommend`. `estimate.test.ts` keeps its tests: its `run` helper calls `recommend`.
 
 - [ ] **Step 4: Run and check the parity**
 
@@ -820,8 +814,7 @@ preset on `hw3()`.
       `Math.max(0, score - (degraded ?? score))` where `degraded` is the score at `pp * (1 - NOISE.pp)` and
       `tg * (1 - NOISE.tg)`. `SweepsRepo` decodes `spec_json` with a row schema whose `preset` is the union of
       `PresetSnapshot` and the old literal, and maps a literal to `LEGACY_SNAPSHOTS`. The `create` handler of the
-      sweeps and the `plan` handler resolve the shipped preset on `presetContext(…)` (the monitor's snapshot,
-      `AppInfo.version`) for `ctxMin` and, for `create`, the snapshot (`id`: the preset's id). `BenchRunner` ranks
+      sweeps and the `plan` handler resolve the shipped preset on `presetContext(…)` (the monitor's snapshot) for `ctxMin` and, for `create`, the snapshot (`id`: the preset's id). `BenchRunner` ranks
       with `{ score: scoreFn(sweep.spec.preset.score), ctx: sweepCtx(sweep.spec) }`.
 
 - [ ] **Step 4: Run** `pnpm exec vitest run app/server packages` (the golden of the parity untouched), regenerate the
@@ -897,6 +890,7 @@ it('“Start from the recommendation” takes the search space of the estimate',
 ## Out of this lot (L3b)
 
 Custom presets and everything a person sees of them: the `tuning_presets` table and migration `0019`, `PresetsApi`
-(`context` and `evaluate` included, with the loader of `software`), `ResolvedPreset`, the picker's badges, Edit and
-Duplicate, `PresetEditor`, a preset's pins, flags and variables applied to the estimate, the sweep and the created
-profile, the allow-list and file import and export, the user guide of the language, the Tuning screenshots.
+(`context` and `evaluate` included), the `software` root with `has` and `versionAtLeast`, a diagnostic's severity,
+`ResolvedPreset`, the picker's badges, Edit and Duplicate, `PresetEditor`, a preset's pins, flags and variables applied
+to the estimate, the sweep and the created profile, the allow-list and file import and export, the user guide of the
+language, the Tuning screenshots.
