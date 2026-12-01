@@ -73,7 +73,12 @@ export interface Compiled {
   readonly types: ReadonlyMap<Expr, Type>;
   /** The type of each `let` whose expression checked, by name. */
   readonly letTypes: ReadonlyMap<string, Type>;
+  /** What each name that checked reads, by node: what a hover tells of it. */
+  readonly names: ReadonlyMap<Expr, NameKind>;
 }
+
+/** What a bare name reads: a field of the item, a `let`, a root, or a word (`f16`, `gpu`). */
+export type NameKind = 'field' | 'let' | 'root' | 'word';
 
 /** Every symbol a type lists, in it or in its fields and items. */
 const symbolsOf = (t: Type): ReadonlyArray<string> => {
@@ -122,6 +127,8 @@ interface State {
   readonly annotations: Map<Expr, Annotation>;
   /** Each name that reads a `let`: the `let`'s name, by node. */
   readonly letReads: Map<Expr, string>;
+  /** What each name that checked reads, by node. */
+  readonly names: Map<Expr, NameKind>;
   /** The frozen parts of the score: the largest that read neither the run nor an item, `let`s followed. */
   readonly frozen: Set<Expr>;
 }
@@ -215,11 +222,13 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
       s.hidden.add(key);
       warn(s, nesting(e.name), e.span);
     }
+    s.names.set(e, 'field');
     return { type: field, reads: [], item: true };
   }
   if (local !== undefined) {
     local.read = true;
     s.letReads.set(e, e.name);
+    s.names.set(e, 'let');
     if (local.annotation === null) return null;
     const reads = Arr.map(local.annotation.reads, (r) => ({ ...r, span: e.span, via: Option.some(e.name) }));
     return { type: local.annotation.type, reads, item: false };
@@ -227,6 +236,7 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
   const root = s.roots[e.name];
   if (root !== undefined) {
     const read: Read = { stage: ROOT_STAGES[e.name] ?? 0, root: e.name, span: e.span, via: Option.none() };
+    s.names.set(e, 'root');
     return { type: root, reads: [read], item: false };
   }
   const wanted = Option.match(expected, {
@@ -237,7 +247,10 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
         return under._tag === 'Symbols' && Arr.contains(under.names, e.name);
       }),
   });
-  if (wanted || s.known.has(e.name)) return annotate(symbols([e.name]), []);
+  if (wanted || s.known.has(e.name)) {
+    s.names.set(e, 'word');
+    return annotate(symbols([e.name]), []);
+  }
   // A field of an outer item only: say why it cannot be read, rather than that it is unknown
   return Arr.some(s.outer, (t) => t._tag === 'Record' && Rec.has(t.fields, e.name))
     ? report(
@@ -720,6 +733,7 @@ const initial = (withContext: boolean): State => {
     dynamic: false,
     annotations: new Map(),
     letReads: new Map(),
+    names: new Map(),
     frozen: new Set(),
   };
 };
@@ -802,5 +816,6 @@ export const compile = (source: string): Compiled => {
         local.annotation === null ? Result.failVoid : Result.succeed([letName, local.annotation.type] as const),
       ),
     ),
+    names: s.names,
   };
 };

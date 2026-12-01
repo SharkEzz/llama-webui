@@ -110,6 +110,14 @@ describe('presetHover', () => {
     assert.isString(preset?.doc);
   });
 
+  it('the right half of the last character of a word is that word, the side CodeMirror gives (#193)', () => {
+    // `count` ends at 21, where `(` starts: the pointer on the right half of `t` comes with 21 and side -1
+    assert.match(presetHover('preset "x"\nub = count(gpus)', 21, help, -1)?.title ?? '', /^count\(/);
+    assert.strictEqual(presetHover('preset "x"\nub = count(gpus)', 26, help, -1)?.title, 'gpus: list');
+    assert.strictEqual(presetHover('preset "x"\nlet nn = 1\nub = nn', 29, help, -1)?.title, 'let nn: number');
+    assert.match(presetHover('preset "x"\nub = count(gpus)', 21, help, 1)?.title ?? '', /^number/);
+  });
+
   it('nothing to tell is null, an unknown flag has no help (#193)', () => {
     assert.isNull(presetHover('preset "x"\nub = 12', 16, help));
     assert.deepInclude(presetHover('preset "x"\nflag "--jinja"', 18, help), { title: 'flag "--jinja"', help: null });

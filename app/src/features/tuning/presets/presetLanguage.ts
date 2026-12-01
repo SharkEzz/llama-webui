@@ -59,8 +59,8 @@ const sentence = (text: string): HTMLElement => {
 
 /** What the word under the pointer is: its title in code, its doc, the help of the flag it stands for. */
 const presetHoverTooltip = (help: FlagHelp) =>
-  hoverTooltip((view, pos) => {
-    const hover = presetHover(view.state.doc.toString(), pos, help);
+  hoverTooltip((view, pos, side) => {
+    const hover = presetHover(view.state.doc.toString(), pos, help, side);
     if (!hover) return null;
     return {
       pos: hover.from,

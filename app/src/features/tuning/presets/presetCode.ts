@@ -114,10 +114,18 @@ export interface PresetHover {
 // The last source hovered, compiled once for the hovers that follow on it
 let last: Compiled | null = null;
 
-/** What the place at `pos` is, with the help `help` gives of its flag; null when there is nothing to tell. */
-export const presetHover = (source: string, pos: number, help: (flag: string) => string | null): PresetHover | null => {
+/**
+ * What the place at `pos` is, with the help `help` gives of its flag; null when there is nothing to tell. `side` is
+ * CodeMirror's: -1 when the pointer is left of `pos`, on the right half of the character before it.
+ */
+export const presetHover = (
+  source: string,
+  pos: number,
+  help: (flag: string) => string | null,
+  side: -1 | 1 = 1,
+): PresetHover | null => {
   if (last?.source !== source) last = compile(source);
-  return Option.match(hoverAt(last, pos), {
+  return Option.match(hoverAt(last, side < 0 ? pos - 1 : pos), {
     onNone: () => null,
     onSome: (h) => ({
       from: h.from,

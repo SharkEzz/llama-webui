@@ -25,7 +25,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const Unresolved = () => (
-  <p className="text-xs text-muted-foreground">Did not resolve: see the diagnostics under the code.</p>
+  <p className="text-xs text-muted-foreground">Did not resolve: see the problems underlined in the code.</p>
 );
 const None = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>;
 

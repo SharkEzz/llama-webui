@@ -33,7 +33,7 @@ export type {
 } from './ast.ts';
 export { KEYWORDS, OBJECTIVES, STATEMENT_WORDS, type StatementWord } from './ast.ts';
 export { type BuiltinPreset, builtinPreset, builtinPresets } from './builtinPresets.ts';
-export { type Compiled, compile } from './checker.ts';
+export { type Compiled, compile, type NameKind } from './checker.ts';
 export { type Completion, complete } from './complete.ts';
 export { type HoverInfo, hoverAt } from './hover.ts';
 export { OBJECTIVE_DOCS, ROOT_DOCS, STATEMENT_DOCS } from './docs.ts';

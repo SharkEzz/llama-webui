@@ -37,6 +37,20 @@ describe('hoverAt', () => {
     assert.deepStrictEqual(h.flag, Option.fromNullishOr(flag));
   });
 
+  it('a name is what the checker reads: the field before a let, the root before a refused let (#193)', () => {
+    const shadowed = Option.getOrThrow(at('preset "x"\nlet totalMib = 5\nub = count(gpus where totalM|ib > 0)'));
+    assert.strictEqual(shadowed.title, 'totalMib: number');
+    assert.isTrue(Option.isNone(shadowed.doc));
+    const root = Option.getOrThrow(at('preset "x"\nlet gpus = 1\nub = count(gp|us)'));
+    assert.strictEqual(root.title, 'gpus: list');
+    assert.deepStrictEqual(root.doc, Option.some(ROOT_DOCS.gpus));
+  });
+
+  it('a field of the item that takes words is told, a word is not (#193)', () => {
+    assert.match(Option.getOrThrow(at('preset "x"\nub = count(devices where ro|le == gpu)')).title, /^role: /);
+    assert.isTrue(Option.isNone(at('preset "x"\nub = count(devices where role == gp|u)')));
+  });
+
   it.each([
     ['a builtin', 'preset "x"\nub = cou|nt(gpus)', 'count'],
     ['a field', 'preset "x"\nub = model.blockC|ount', 'blockCount'],

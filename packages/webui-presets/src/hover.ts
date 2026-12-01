@@ -129,21 +129,30 @@ const exprAt = (
     case 'It':
       return Option.some(found(span.column, span.length, typed('it', type), { doc: IT_DOC }));
     case 'Name': {
-      // A let of an earlier line, a root, or a field of the item read by its bare name; a word (`f16`) tells nothing
-      const local = Arr.findFirst(
-        statements,
-        (st) => st._tag === 'Let' && st.name === e.name && st.span.line < span.line,
-      );
-      if (Option.isSome(local) && local.value._tag === 'Let') {
-        return Option.some(letFound(compiled, local.value, span.column, span.length));
+      // What the checker read: a field of the item before a `let` or a root, a `let` (the first of its name, the one
+      // it keeps), a root; a word (`f16`) or a name that did not check tells nothing
+      switch (compiled.names.get(e)) {
+        case 'field':
+          return Option.map(type, (t) => found(span.column, span.length, `${e.name}: ${shown(t)}`));
+        case 'let':
+          return Option.map(
+            Arr.findFirst(statements, (st) =>
+              st._tag === 'Let' && st.name === e.name ? Option.some(st) : Option.none(),
+            ),
+            (st) => letFound(compiled, st, span.column, span.length),
+          );
+        case 'root':
+          return Option.some(
+            found(span.column, span.length, typed(e.name, type), {
+              ...Option.match(Option.fromNullishOr(ROOT_DOCS[e.name]), {
+                onNone: () => ({}),
+                onSome: (doc) => ({ doc }),
+              }),
+            }),
+          );
+        default:
+          return Option.none();
       }
-      const root = Option.fromNullishOr(ROOT_DOCS[e.name]);
-      if (Option.isSome(root)) {
-        return Option.some(found(span.column, span.length, typed(e.name, type), { doc: root.value }));
-      }
-      return Option.flatMap(type, (t) =>
-        t._tag === 'Symbols' ? Option.none() : Option.some(found(span.column, span.length, `${e.name}: ${shown(t)}`)),
-      );
     }
     default:
       return Option.map(type, (t) => found(span.column, span.length, shown(t)));

@@ -17,7 +17,7 @@ import { type Command, EditorView, type KeyBinding, keymap } from '@codemirror/v
 
 /**
  * The editing keys: CodeMirror's, without its Escape, which only shrinks a selection to the cursor. Escape reaches the
- * panel around the field in one press, as from a textarea (after a click in a problems list, say).
+ * panel around the field in one press, as from a textarea.
  */
 export const EDITING_KEYS: ReadonlyArray<KeyBinding> = [
   ...closeBracketsKeymap,

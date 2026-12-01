@@ -31,7 +31,7 @@ with line numbers: it is coloured as you type, completes names in a list at the 
 dot (the statements, the fields of the machine, the builtins), and lists everything that may be typed where the cursor
 is, even with nothing typed, when you press <Kbd>Ctrl</Kbd> + <Kbd>Space</Kbd> or <Kbd>Alt</Kbd> + <Kbd>I</Kbd> (the
 system may keep Ctrl + Space to switch the input source, on macOS or with ibus or fcitx on Linux: Alt + I does the
-same). Beside the highlighted name, its doc, and for a field or a flag the help of llama-server. **Tab** takes the
+same). Beside the highlighted name, its doc, and for a field after `pin` or `sweep` the help of its llama-server flag. **Tab** takes the
 highlighted name or the first one, the arrows then **Enter** pick another, **Escape** closes the list.
 
 Hover a word to see what it is: a statement or an objective with its doc, a pinned or swept field with what it takes
@@ -55,7 +55,7 @@ page has selected, refreshed shortly after you stop typing: what it **Reads**, t
 machine and model, under the names the language reads them by. Pick a model on the Tuning page first: without one,
 the panel cannot evaluate the preset.
 
-<Screenshot name="tuning-preset-editor" alt="The preset editor over the Tuning page: on the left the source of the preset Agent on many cards, coloured, with No problem found under it; on the right, On this machine with the dynamic badge, the objective (context target 131,072, q8_0 KV cache), the -sm layer pin, a recommendation that fits, the --jinja and --parallel 2 flags, the GGML_CUDA_P2P variable, the search space over -dev and -ub, and the score" />
+<Screenshot name="tuning-preset-editor" alt="The preset editor over the Tuning page: on the left the source of the preset Agent on many cards, coloured; on the right, On this machine with the dynamic badge, the objective (context target 131,072, q8_0 KV cache), the -sm layer pin, a recommendation that fits, the --jinja and --parallel 2 flags, the GGML_CUDA_P2P variable, the search space over -dev and -ub, and the score" />
 
   </Step>
   <Step title="Save">
