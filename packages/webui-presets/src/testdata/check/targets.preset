@@ -1,0 +1,10 @@
+# What each objective accepts, and score
+preset "targets"
+description "every objective, a valid value"
+ctxTarget = 32768
+ctxMin = 8192
+kvPreferred = f16
+ub = 512
+placement = wide
+ramOverflow = allow
+score = 0.6 * pp + 0.4 * tg

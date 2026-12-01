@@ -50,10 +50,19 @@ const expectOp = (s: State, op: string, context: string): Token | null => {
   return t;
 };
 
+/** One more level of nesting, if `LIMITS.depth` allows it (else the line stops). */
+const deeper = (s: State): boolean => {
+  if (s.depth >= LIMITS.depth) {
+    fail(s, `nested too deeply: at most ${LIMITS.depth} levels`);
+    return false;
+  }
+  s.depth += 1;
+  return true;
+};
+
 /** One more level of nesting around `f`: beyond `LIMITS.depth`, the line stops. */
 const nested = <A>(s: State, f: () => A | null): A | null => {
-  if (s.depth >= LIMITS.depth) return fail(s, `nested too deeply: at most ${LIMITS.depth} levels`);
-  s.depth += 1;
+  if (!deeper(s)) return null;
   const a = f();
   s.depth -= 1;
   return a;
@@ -68,19 +77,28 @@ const binary = (op: BinaryOp, left: Expr, right: Expr, opSpan: Span): Expr => ({
   opSpan,
 });
 
-/** `left (op right)*`, each side read by `side`. */
+/**
+ * `left (op right)*`, each side read by `side`. Each operator of the chain is one more level of the tree: it counts
+ * towards `LIMITS.depth` like a parenthesis, so that a long chain cannot overflow the stack of what walks the tree.
+ */
 const leftAssoc = (s: State, ops: ReadonlyArray<BinaryOp>, side: (s: State) => Expr | null): Expr | null => {
+  const depth = s.depth;
   let left = side(s);
-  while (left !== null) {
+  let more = true;
+  while (left !== null && more) {
     const t = peek(s);
     const op = opAt(s, ops);
-    if (t === undefined || Option.isNone(op)) return left;
-    s.pos += 1;
-    const right = side(s);
-    if (right === null) return null;
-    left = binary(op.value, left, right, t.span);
+    more = t !== undefined && Option.isSome(op);
+    if (t !== undefined && Option.isSome(op)) {
+      if (deeper(s)) {
+        s.pos += 1;
+        const right = side(s);
+        left = right === null ? null : binary(op.value, left, right, t.span);
+      } else left = null;
+    }
   }
-  return null;
+  s.depth = depth;
+  return left;
 };
 
 /** The items of a list or the arguments of a call, up to (not including) `close`. */
@@ -142,14 +160,18 @@ const primary = (s: State): Expr | null => {
 };
 
 const postfix = (s: State): Expr | null => {
+  const depth = s.depth;
   let e = primary(s);
   while (e !== null && isOp(peek(s), ['.'])) {
     s.pos += 1;
     const field = peek(s);
-    if (field?._tag !== 'Word') return fail(s, `expected a field name after “.”, not ${shown(field)}`);
-    s.pos += 1;
-    e = { _tag: 'Member', object: e, field: field.text, span: cover(e.span, field.span) };
+    if (field?._tag !== 'Word') e = fail(s, `expected a field name after “.”, not ${shown(field)}`);
+    else if (deeper(s)) {
+      s.pos += 1;
+      e = { _tag: 'Member', object: e, field: field.text, span: cover(e.span, field.span) };
+    } else e = null;
   }
+  s.depth = depth;
   return e;
 };
 

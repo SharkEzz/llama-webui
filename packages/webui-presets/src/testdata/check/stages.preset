@@ -1,0 +1,16 @@
+# Stages: the objective reads the machine and the model, a sweep the estimate too, the score the run only
+preset "stages"
+let m = count(gpus)
+let e = estimate.ncmoe
+let r = tg
+let me = m + e
+ctxTarget = m * 1024
+ctxMin = e
+ub = r
+placement = if estimate.ok then wide else auto
+kvPreferred = if me > 1 then f16 else q8_0
+sweep ncmoe = [e]
+sweep ub = [pp]
+sweep b = [r * 2]
+sweep dev = deviceSets(estimate.dev)
+score = tg + m

@@ -1,0 +1,11 @@
+{
+  "diagnostics": [
+    [3, 13, "expected a number or unlimited"],
+    [4, 10, "expected a number"],
+    [5, 15, "expected f16 or q8_0"],
+    [6, 6, "expected a number"],
+    [7, 13, "unknown name or value “gpuz”"],
+    [8, 15, "expected refuse or allow"],
+    [9, 9, "expected a number"]
+  ]
+}

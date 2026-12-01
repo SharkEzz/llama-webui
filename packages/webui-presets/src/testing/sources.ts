@@ -2,9 +2,9 @@
 // The reference programs of `testdata/`, read by Vite's `import.meta.glob` (the tests run in Vitest): no Node API in
 // a package that runs in the browser.
 
-/** `name` (the file name without its folder and extension) → content. */
-const byName = (files: Record<string, string>): Record<string, string> =>
-  Object.fromEntries(Object.entries(files).map(([path, text]) => [path.replaceAll(/^.*\/|\.[^.]*$/g, ''), text]));
+/** `name` (the file name without its folder and extensions) → content. */
+const byName = <A>(files: Record<string, A>): Record<string, A> =>
+  Object.fromEntries(Object.entries(files).map(([path, content]) => [path.replaceAll(/^.*\/|\..*$/g, ''), content]));
 
 /** The programs of `testdata/syntax/`. */
 export const SYNTAX = byName(
@@ -35,3 +35,14 @@ export const withoutSpans = (value: unknown): unknown => {
       .map(([key, v]) => [key, withoutSpans(v)]),
   );
 };
+
+/** The programs of `testdata/check/`, each with the diagnostics it gives (`<name>.expected.json`). */
+export const CHECK = byName(
+  import.meta.glob<string>('../testdata/check/*.preset', { query: '?raw', import: 'default', eager: true }),
+);
+export const CHECK_EXPECTED = byName(
+  import.meta.glob<{ readonly diagnostics: ReadonlyArray<readonly [number, number, string]> }>(
+    '../testdata/check/*.expected.json',
+    { import: 'default', eager: true },
+  ),
+);

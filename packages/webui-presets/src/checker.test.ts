@@ -1,0 +1,65 @@
+import { Array as Arr, Option, Record as Rec } from 'effect';
+import { assert, describe, it } from 'vitest';
+import { compile } from './checker.ts';
+import { CHECK, CHECK_EXPECTED, EXAMPLE } from './testing/sources.ts';
+
+const messages = (source: string) => Arr.map(compile(source).diagnostics, (d) => d.message);
+
+describe('compile', () => {
+  it('the example checks', () => {
+    const c = compile(EXAMPLE);
+    assert.deepStrictEqual(c.diagnostics, []);
+    assert.isTrue(c.ok);
+    assert.deepStrictEqual([c.name, c.description], ['Coding agent', 'Long prompts on a machine with several cards']);
+  });
+
+  it.each([
+    ['ctxTarget = estimate.ctx', 'ctxTarget is set before the estimate: it cannot read estimate'],
+    ['ub = tg', 'ub is set before the run: it cannot read tg'],
+    ['sweep ub = [tg]', 'sweep is set before the run: it cannot read tg'],
+    ['score = tg + estimate.ncmoe', 'the score reads the run only (pp, tg, ctx): it cannot read estimate'],
+    ['let n = count(gpus)\nscore = tg * n', 'the score reads the run only (pp, tg, ctx): n reads gpus'],
+    ['kvPreferred = q4_0', 'expected f16 or q8_0'],
+    ['placement = gpuz', 'unknown name or value “gpuz”'],
+    ['ub = if 1 then 2 else 3', 'expected a boolean'],
+    ['ub = ram.free', 'ram has no field free'],
+    ['ub = count(1)', 'count: expected a list'],
+    ['ub = around(1, 2)', 'around takes 3 values'],
+    ['sweep ncmoe = 4', 'sweep takes a list'],
+    ['sweep nope = [1]', 'unknown field “nope”'],
+    ['let gpus = 1', 'gpus is already defined'],
+    ['ub = 512\nub = 1024', 'ub is already set on line 2'],
+  ])('%s is refused: %s', (lines, message) => {
+    assert.deepStrictEqual(messages(`preset "x"\n${lines}`), [message]);
+  });
+
+  it('a program without a preset statement is refused on line 1', () => {
+    const c = compile('ub = 512\n');
+    assert.isFalse(c.ok);
+    assert.deepStrictEqual(
+      Arr.map(c.diagnostics, (d) => [d.line, d.column, d.message]),
+      [[1, 1, 'a preset needs a name: preset "…"']],
+    );
+  });
+
+  it('the diagnostics of the parser and of the checker come in source order', () => {
+    const c = compile('preset "x"\nub = gpuz\nctxMin = = 1\nplacement = 1\n');
+    assert.deepStrictEqual(
+      Arr.map(c.diagnostics, (d) => d.line),
+      [2, 3, 4],
+    );
+  });
+
+  it('each reference program gives its diagnostics, at their place', () => {
+    assert.isAbove(Rec.size(CHECK), 9);
+    Arr.forEach(Rec.toEntries(CHECK), ([name, source]) => {
+      const expected = Rec.get(CHECK_EXPECTED, name);
+      assert.isTrue(Option.isSome(expected), `${name}.expected.json`);
+      assert.deepStrictEqual(
+        Arr.map(compile(source).diagnostics, (d) => [d.line, d.column, d.message]),
+        Option.getOrThrow(expected).diagnostics,
+        name,
+      );
+    });
+  });
+});

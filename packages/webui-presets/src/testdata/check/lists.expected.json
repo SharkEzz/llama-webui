@@ -1,0 +1,10 @@
+{
+  "diagnostics": [
+    [5, 13, "the values of a list have one type, not a number and a string"],
+    [9, 19, "expected f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1, iq4_nl, q5_0 or q5_1"],
+    [10, 15, "sweep takes a list"],
+    [11, 12, "expected a number"],
+    [14, 29, "expected a number"],
+    [15, 7, "unknown field “nope”"]
+  ]
+}

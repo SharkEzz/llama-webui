@@ -1,0 +1,11 @@
+# if: a boolean condition, two branches of one type (symbols join, [] joins any list)
+preset "if"
+let a = if true then f16 else q8_0
+kvPreferred = a
+let b = if true then [] else [1]
+sweep ub = b
+let c = if 1 then 2 else 3
+let d = if true then 1 else "x"
+ctxTarget = if count(gpus) > 1 then 131072 else unlimited
+let e = if true then [f16] else [wide]
+let f = if true then [1] else ["x"]

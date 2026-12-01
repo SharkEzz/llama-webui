@@ -1,0 +1,16 @@
+# Lists: values of one type, [] inside a list, what each sweep takes
+preset "lists"
+let a = [1, 2, 3]
+let b = []
+let c = [1, "x"]
+let d = [[1], []]
+sweep ub = [512, 2048]
+sweep ctk = [f16, q8_0]
+sweep ctv = [f16, wide]
+sweep ncmoe = 4
+sweep b = ["x"]
+sweep dev = [["CUDA0"], []]
+sweep t = []
+sweep ts = [[0.5, 0.5], [1, "x"]]
+sweep nope = [1]
+sweep ot = [["exps=CPU"]]

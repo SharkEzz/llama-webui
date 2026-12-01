@@ -62,6 +62,12 @@ describe('parse', () => {
     assert.match(parse('ub = 1e400').diagnostics[0]?.message ?? '', /not a finite number/);
     const long = `sweep ub = [${Arr.join(', ')(Arr.replicate('1', LIMITS.listLength + 1))}]`;
     assert.match(parse(long).diagnostics[0]?.message ?? '', /at most 1024 values/);
+    // A chain of operators is as deep as it is long: it must not overflow what walks the tree (the formatter)
+    const chain = `ub = ${Arr.join('+')(Arr.replicate('1', 30000))}`;
+    assert.match(parse(chain).diagnostics[0]?.message ?? '', /nested too deeply/);
+    const fields = `ub = a${Str.repeat(30000)('.b')}`;
+    assert.match(parse(fields).diagnostics[0]?.message ?? '', /nested too deeply/);
+    assert.deepStrictEqual(parse(`ub = ${Arr.join(' + ')(Arr.replicate('1', LIMITS.depth))}`).diagnostics, []);
     const lines = Arr.join('\n')(Arr.replicate('ub=1', 10000));
     assert.strictEqual(parse(lines).program.statements.length, 10000);
   });

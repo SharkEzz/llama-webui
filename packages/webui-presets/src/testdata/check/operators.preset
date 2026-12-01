@@ -1,0 +1,19 @@
+# Operators: numbers for arithmetic and order, booleans for and, or, not, one scalar type for == and !=
+preset "operators"
+let a = 1 + 2 * 3 - 4 / 5 % 6
+let b = -a
+let c = not true and false or true
+let d = 1 < 2 and 2 >= 1
+let e = 1 + true
+let f = not 1
+let g = 1 and true
+let h = estimate.kv == f16
+let i = f16 != estimate.kv
+let j = estimate.kv == wide
+let k = "a" == 1
+let l = [1] == [1]
+let m = -"x"
+let n = ram.free
+let o = gpus.role
+let p = model.moe != true
+let q = cpu.model == "x"

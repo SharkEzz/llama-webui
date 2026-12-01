@@ -1,0 +1,12 @@
+# Names: a let above, a root, a symbol the statement accepts, a known symbol it does not, an unknown word
+preset "names"
+let a = 1
+let b = a + count(gpus)
+let c = gpuz
+let d = later
+let later = 1
+placement = wide
+kvPreferred = q4_0
+ctxTarget = unlimited
+ub = f16
+ctxMin = b

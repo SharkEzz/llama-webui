@@ -1,0 +1,8 @@
+{
+  "diagnostics": [
+    [5, 9, "unknown name or value “gpuz”"],
+    [6, 9, "unknown name or value “later”"],
+    [9, 15, "expected f16 or q8_0"],
+    [11, 6, "expected a number"]
+  ]
+}

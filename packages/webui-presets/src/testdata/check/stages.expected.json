@@ -1,0 +1,11 @@
+{
+  "diagnostics": [
+    [8, 10, "ctxMin is set before the estimate: e reads estimate"],
+    [9, 6, "ub is set before the run: r reads tg"],
+    [10, 16, "placement is set before the estimate: it cannot read estimate"],
+    [11, 18, "kvPreferred is set before the estimate: me reads estimate"],
+    [13, 13, "sweep is set before the run: it cannot read pp"],
+    [14, 12, "sweep is set before the run: r reads tg"],
+    [16, 14, "the score reads the run only (pp, tg, ctx): m reads gpus"]
+  ]
+}

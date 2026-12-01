@@ -1,0 +1,17 @@
+# What is written once: each statement, each let, and no let named like a root, a builtin or a keyword
+preset "duplicates"
+preset "again"
+description "d"
+description "again"
+let a = 1
+let a = 2
+let ram = 1
+let count = 1
+let pp = 1
+let if = 1
+ub = 1
+ub = 2
+sweep ub = [1]
+sweep ub = [2]
+score = tg
+score = pp

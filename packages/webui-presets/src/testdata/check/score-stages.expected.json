@@ -1,0 +1,5 @@
+{
+  "diagnostics": [
+    [5, 36, "the score reads the run only (pp, tg, ctx): deviceSets reads gpus"]
+  ]
+}

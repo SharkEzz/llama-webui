@@ -1,0 +1,9 @@
+# What each objective refuses, and score
+preset "wrong targets"
+ctxTarget = "x"
+ctxMin = true
+kvPreferred = q4_0
+ub = [1]
+placement = gpuz
+ramOverflow = wide
+score = "x"

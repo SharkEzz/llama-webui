@@ -1,0 +1,2 @@
+preset "score reads the estimate"
+score = tg + estimate.ncmoe

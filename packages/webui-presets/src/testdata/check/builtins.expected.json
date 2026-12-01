@@ -1,0 +1,21 @@
+{
+  "diagnostics": [
+    [4, 15, "count: expected a list"],
+    [5, 9, "count takes 1 value"],
+    [7, 25, "contains: expected a string"],
+    [8, 18, "contains: expected a list"],
+    [11, 9, "min takes 2 values"],
+    [12, 13, "max: expected a number"],
+    [13, 9, "round takes 1 value"],
+    [14, 15, "floor: expected a number"],
+    [15, 9, "ceil takes 1 value"],
+    [16, 9, "clamp takes 3 values"],
+    [17, 13, "gib: expected a number"],
+    [18, 9, "mib takes 1 value"],
+    [20, 9, "around takes 3 values"],
+    [21, 22, "around: expected a number"],
+    [23, 20, "deviceSets: expected a list of strings"],
+    [24, 9, "deviceSets takes 1 value"],
+    [25, 9, "unknown function “nope”"]
+  ]
+}
