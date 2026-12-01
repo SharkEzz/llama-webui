@@ -89,6 +89,8 @@ interface TuningState {
   fromProfile: (id: number | null) => Promise<void>;
   setText: (field: TextField, text: string) => void;
   setPreset: (slug: string) => void;
+  /** A preset was saved: the estimate and the plan again when it is the selected one, the choices of its flags kept. */
+  presetEdited: (slug: string) => void;
   chooseEmit: (kind: 'flag' | 'env', name: string, choice: EmitChoice | null) => void;
   resetEmitChoices: () => void;
   /** The listed presets' slugs: a selected preset that is not among them gives way to `chat`. */
@@ -417,6 +419,10 @@ export const useTuning = create<TuningState>()((set, get) => {
     setPreset(preset) {
       set({ preset, emitChoices: NO_CHOICES });
       refresh();
+    },
+
+    presetEdited(slug) {
+      if (slug === get().preset) refresh();
     },
 
     chooseEmit(kind, name, choice) {

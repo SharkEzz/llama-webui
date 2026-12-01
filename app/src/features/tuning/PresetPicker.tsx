@@ -4,7 +4,6 @@ import { useId, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { GlassCard } from '@/components/glass/GlassCard';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -14,23 +13,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { errorMessage } from '@/lib/api';
-import { badgesOf, duplicatePreset, type PresetBadge, removePreset, usePresets } from '@/lib/presets';
+import { duplicatePreset, removePreset, usePresets } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
-
-const BADGE: Record<PresetBadge, { label: string; title: string; className: string }> = {
-  dynamic: {
-    label: 'dynamic',
-    title: 'Reads the machine or the model: what it sets changes with them',
-    className: 'border-primary/40 text-primary',
-  },
-  imported: { label: 'imported', title: 'Imported from a file', className: '' },
-  invalid: {
-    label: 'invalid',
-    title: 'Its source has an error: it cannot be used until it is fixed',
-    className: 'border-destructive/40 text-destructive',
-  },
-};
+import { PresetBadges } from './presets/PresetBadges';
+import { PresetEditor } from './presets/PresetEditor';
 
 /** The goal behind the recommendation and the sweep ranking: every preset, shipped or made here. */
 export function PresetPicker() {
@@ -39,6 +26,10 @@ export function PresetPicker() {
   const loaded = usePresets((s) => s.loaded);
   // Per-instance group name: two mounted PresetPickers do not share their radios.
   const group = useId();
+  // The preset in the editor; `session` gives each opening a fresh draft, `open` lets the panel close with its animation
+  const [editing, setEditing] = useState<{ slug: string; session: number; open: boolean } | null>(null);
+  const edit = (slug: string) => setEditing((e) => ({ slug, session: (e?.session ?? 0) + 1, open: true }));
+  const inEditor = editing && presets.find((p) => p.slug === editing.slug);
   return (
     <GlassCard title="Preset" icon={Target}>
       {loaded && (
@@ -64,33 +55,50 @@ export function PresetPicker() {
                   />
                   <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                     {p.name}
-                    {badgesOf(p).map((b) => (
-                      <Badge key={b} variant="outline" title={BADGE[b].title} className={BADGE[b].className}>
-                        {BADGE[b].label}
-                      </Badge>
-                    ))}
+                    <PresetBadges preset={p} />
                   </span>
                   {p.description && <span className="text-xs text-muted-foreground">{p.description}</span>}
                 </label>
-                <PresetMenu preset={p} />
+                <PresetMenu preset={p} onEdit={() => edit(p.slug)} />
               </div>
             );
           })}
         </div>
       )}
+      {editing && inEditor && (
+        <PresetEditor
+          key={`${editing.slug}:${editing.session}`}
+          preset={inEditor}
+          open={editing.open}
+          onClose={() => setEditing({ ...editing, open: false })}
+          onDuplicate={() =>
+            void duplicate(inEditor.slug).then((copy) => {
+              if (copy) edit(copy.slug);
+            })
+          }
+        />
+      )}
     </GlassCard>
   );
 }
 
+/** A copy of a preset, selected on the page; null when it failed (a toast says why). */
+const duplicate = (slug: string) =>
+  duplicatePreset(slug).then(
+    (copy) => {
+      useTuning.getState().setPreset(copy.slug);
+      return copy;
+    },
+    (e: unknown) => {
+      toast.error(errorMessage(e));
+      return null;
+    },
+  );
+
 /** Edit or view, duplicate, export and delete one preset. */
-function PresetMenu({ preset }: { preset: Preset }) {
+function PresetMenu({ preset, onEdit }: { preset: Preset; onEdit: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const shipped = preset.origin === 'shipped';
-  const duplicate = () =>
-    duplicatePreset(preset.slug).then(
-      (copy) => useTuning.getState().setPreset(copy.slug),
-      (e: unknown) => void toast.error(errorMessage(e)),
-    );
   const remove = () =>
     removePreset(preset.slug).then(
       () => void toast.success(`Preset “${preset.name}” deleted`),
@@ -106,8 +114,7 @@ function PresetMenu({ preset }: { preset: Preset }) {
           <EllipsisVertical />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
-          {/* The editor comes with the next part of the work */}
-          <DropdownMenuItem disabled>
+          <DropdownMenuItem onClick={onEdit}>
             {shipped ? (
               <>
                 <Code /> View source
@@ -118,7 +125,7 @@ function PresetMenu({ preset }: { preset: Preset }) {
               </>
             )}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void duplicate()}>
+          <DropdownMenuItem onClick={() => void duplicate(preset.slug)}>
             <Copy /> Duplicate
           </DropdownMenuItem>
           <DropdownMenuItem
