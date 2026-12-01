@@ -47,7 +47,8 @@ const strength = (e: Expr): number => {
   }
 };
 
-const quoted = (text: string): string => `"${Str.replaceAll('"', '\\"')(Str.replaceAll('\\', '\\\\')(text))}"`;
+/** A string as a source writes it, in double quotes. */
+export const quoted = (text: string): string => `"${Str.replaceAll('"', '\\"')(Str.replaceAll('\\', '\\\\')(text))}"`;
 
 /** `e`, in parentheses when it binds looser than `min`. */
 const at = (e: Expr, min: number): string => {

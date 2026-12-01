@@ -256,7 +256,7 @@ const statement = (random: Random): Statement => {
   const e = (): Expr => expr(random, 5);
   switch (int(random, 9)) {
     case 0:
-      return { _tag: 'Preset', name: text(random), span: SPAN };
+      return { _tag: 'Preset', name: text(random), nameSpan: SPAN, span: SPAN };
     case 1:
       return { _tag: 'Description', text: text(random), span: SPAN };
     case 2:
@@ -308,4 +308,16 @@ const statement = (random: Random): Statement => {
 export const randomSyntax = (seed: number): Program => {
   const random = mulberry32(seed);
   return { statements: Arr.makeBy(1 + int(random, 8), () => statement(random)) };
+};
+
+/** `n` names a source can hold: 1 to 40 characters, quotes and backslashes among them, no line end or control character. */
+export const randomNames = (n: number, seed = 7): ReadonlyArray<string> => {
+  const random = mulberry32(seed);
+  const chars = Arr.filter(CHARS, (c) => c >= ' ');
+  return Arr.makeBy(n, () =>
+    Arr.join(
+      Arr.makeBy(1 + int(random, 40), () => pick(random, chars)),
+      '',
+    ),
+  );
 };

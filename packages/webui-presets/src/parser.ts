@@ -324,13 +324,15 @@ const quotedName = (s: State, keyword: string): { readonly name: string; readonl
   return { name: t.value, span: t.span };
 };
 
-/** A string that ends the line, after `keyword`. */
-const lastString = (s: State, keyword: string): string | null => {
+/** A string that ends the line, after `keyword`, with its span. */
+const lastString = (s: State, keyword: string): { readonly text: string; readonly span: Span } | null => {
   const t = peek(s);
   if (t?._tag !== 'String') return fail(s, `expected a string in double quotes after ${keyword}`);
   s.pos += 1;
   const next = peek(s);
-  return next === undefined ? t.value : fail(s, `expected the end of the line, not ${shown(next)}`);
+  return next === undefined
+    ? { text: t.value, span: t.span }
+    : fail(s, `expected the end of the line, not ${shown(next)}`);
 };
 
 /** `= expr` to the end of the line. */
@@ -347,11 +349,11 @@ const statement = (s: State): Statement | null => {
   switch (first.text) {
     case 'preset': {
       const name = lastString(s, 'preset');
-      return name === null ? null : { _tag: 'Preset', name, span };
+      return name === null ? null : { _tag: 'Preset', name: name.text, nameSpan: name.span, span };
     }
     case 'description': {
       const text = lastString(s, 'description');
-      return text === null ? null : { _tag: 'Description', text, span };
+      return text === null ? null : { _tag: 'Description', text: text.text, span };
     }
     case 'let': {
       const name = peek(s);

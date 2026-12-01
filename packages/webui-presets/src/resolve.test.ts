@@ -24,6 +24,12 @@ const failures = (source: string): ReadonlyArray<Diagnostic> => {
   return Result.isFailure(snap) ? snap.failure : [];
 };
 
+/** The arguments and the variables a preset emits (its entries are the same flags, one by one). */
+const argsOf = (emits: ReturnType<typeof resolveEmits>) => {
+  const { flags, env } = Result.getOrThrow(emits);
+  return { flags, env };
+};
+
 /** The programs the developer docs show (`site/content/developers/presets.mdx`), each from `testdata/syntax/`. */
 const DOC_EXAMPLES = ['example', 'pins', 'unknown', 'docs-lists', 'docs-score'];
 
@@ -43,7 +49,7 @@ const resolved = (source: string): unknown => {
     ...(emitting
       ? {
           pins: Result.getOrThrow(resolvePins({ preset, context: CONTEXT })),
-          emits: Result.getOrThrow(resolveEmits({ preset, context: CONTEXT })),
+          emits: argsOf(resolveEmits({ preset, context: CONTEXT })),
         }
       : {}),
   };
@@ -228,7 +234,7 @@ describe('resolve', () => {
     const preset = compile(PINS);
     assert.deepStrictEqual(preset.diagnostics, []);
     assert.deepStrictEqual(Result.getOrThrow(resolvePins({ preset, context: CONTEXT })), { sm: 'tensor', t: 6 });
-    assert.deepStrictEqual(Result.getOrThrow(resolveEmits({ preset, context: CONTEXT })), {
+    assert.deepStrictEqual(argsOf(resolveEmits({ preset, context: CONTEXT })), {
       flags: ['--jinja', '--threads-batch', '12'],
       env: { GGML_CUDA_P2P: '1', NOTE: 'qwen3moe' },
     });
@@ -267,7 +273,7 @@ describe('resolve', () => {
       '--alias: its value cannot be a flag (-ngl: use the -ngl field)',
     ]);
     const fine = compile('preset "x"\nflag "--temp" = -1\nflag "--numa" = "distribute"\nenv "NOTE" = "--model"');
-    assert.deepStrictEqual(Result.getOrThrow(resolveEmits({ preset: fine, context: CONTEXT })), {
+    assert.deepStrictEqual(argsOf(resolveEmits({ preset: fine, context: CONTEXT })), {
       flags: ['--temp', '-1', '--numa', 'distribute'],
       env: { NOTE: '--model' },
     });
@@ -309,5 +315,14 @@ describe('resolve', () => {
       scoreFn(snap.score)({ pp: 1000, tg: 50, ctx: 8192, vramPeakMib: null, draftAcceptPct: null }),
       0.7 * 1000 + 0.3 * 50,
     );
+  });
+
+  it('a flag comes with its value, one entry per flag (#176)', () => {
+    const preset = compile('preset "x"\nflag "--jinja"\nflag "--alias" = "--jinja"\nflag "-np" = 2');
+    assert.deepStrictEqual(Result.getOrThrow(resolveEmits({ preset, context: CONTEXT })).entries, [
+      { flag: '--jinja', value: null },
+      { flag: '--alias', value: '--jinja' },
+      { flag: '-np', value: '2' },
+    ]);
   });
 });

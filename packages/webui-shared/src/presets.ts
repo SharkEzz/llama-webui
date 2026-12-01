@@ -2,6 +2,9 @@
 // of the estimator and what a sweep keeps of its preset.
 import { Schema } from 'effect';
 
+/** The longest source of a preset, in characters. */
+export const PRESET_SOURCE_MAX = 65_536;
+
 /** A problem in a preset's source, at a place of it: an error stops the preset, a warning never does. */
 export const Diagnostic = Schema.Struct({
   message: Schema.String,
@@ -43,3 +46,15 @@ export const PresetSnapshot = Schema.Struct({
     'What a sweep keeps of its preset: its id and name, the least context it accepts, and its score as an expression of the preset language that reads only the run (pp, tg, ctx, vramPeakMib, draftAcceptPct), what it read of the machine and the model written as its value when the sweep was created.',
 });
 export type PresetSnapshot = typeof PresetSnapshot.Type;
+
+/** A flag or a variable an imported preset may not set, or a value it may not give it. */
+export const PresetRefusal = Schema.Struct({
+  kind: Schema.Literals(['flag', 'env']),
+  name: Schema.String,
+  message: Schema.String,
+}).annotate({
+  identifier: 'PresetRefusal',
+  description:
+    'A flag or a variable an imported preset may not set (outside the allow-list), or a value outside the rule the list gives it: its kind, its name and why.',
+});
+export type PresetRefusal = typeof PresetRefusal.Type;

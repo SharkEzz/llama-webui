@@ -163,7 +163,10 @@ export const resolvePins = (o: {
 
 /** What a preset adds to the command line and to the environment. */
 export interface Emits {
+  /** The flags as arguments, in source order. */
   readonly flags: ReadonlyArray<string>;
+  /** The same flags, one entry each: its name as written, its value or null for a switch. */
+  readonly entries: ReadonlyArray<{ readonly flag: string; readonly value: string | null }>;
   readonly env: Readonly<Record<string, string>>;
 }
 
@@ -193,12 +196,12 @@ export const resolveEmits = (o: {
 }): Result.Result<Emits, Failure> => {
   if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
   const { diagnostics, value } = evaluator({ program: o.preset.program, context: o.context, stage: 2 });
-  const flags: Array<string> = [];
+  const entries: Array<{ readonly flag: string; readonly value: string | null }> = [];
   const env: Record<string, string> = {};
   for (const st of o.preset.program.statements) {
     if ((st._tag !== 'Flag' && st._tag !== 'Env') || !allowed(value, st.when)) continue;
     if (st.expr === null) {
-      flags.push(st.name);
+      entries.push({ flag: st.name, value: null });
       continue;
     }
     const span = st.expr.span;
@@ -206,13 +209,14 @@ export const resolveEmits = (o: {
       Result.match(argument(st, v, span), {
         onFailure: (d) => diagnostics.push(d),
         onSuccess: (text) => {
-          if (st._tag === 'Flag') flags.push(st.name, text);
+          if (st._tag === 'Flag') entries.push({ flag: st.name, value: text });
           else env[st.name] = text;
         },
       }),
     );
   }
-  return done(diagnostics, () => ({ flags, env }));
+  const flags = Arr.flatMap(entries, (e) => (e.value === null ? [e.flag] : [e.flag, e.value]));
+  return done(diagnostics, () => ({ flags, entries, env }));
 };
 
 /** Stage 2: the search space around the estimate. */

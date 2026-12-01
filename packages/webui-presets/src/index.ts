@@ -52,3 +52,5 @@ export {
 export { type ScoreFn, scoreFn } from './score.ts';
 export type { Type } from './types.ts';
 export type { Sym, Value } from './values.ts';
+export { ALLOWED_ENV, ALLOWED_FLAGS, refusedNames, refusedValues, type Rule } from './allowlist.ts';
+export { renamed } from './rename.ts';

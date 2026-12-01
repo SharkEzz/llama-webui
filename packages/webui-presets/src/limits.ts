@@ -1,7 +1,9 @@
+import { PRESET_SOURCE_MAX } from '@llama-webui/shared';
+
 /** What a preset may weigh: beyond a limit, a diagnostic. */
 export const LIMITS = {
   /** Characters of a source. */
-  sourceChars: 65536,
+  sourceChars: PRESET_SOURCE_MAX,
   /** Levels of nesting of an expression (parentheses, lists, calls, `if`, `not`, unary minus). */
   depth: 64,
   /** Values of a list. */

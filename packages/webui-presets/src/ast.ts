@@ -139,6 +139,8 @@ export type Expr = NumberLit | StringLit | BooleanLit | Name | Call | Member | L
 export interface PresetStatement {
   readonly _tag: 'Preset';
   readonly name: string;
+  /** The name's string, its quotes included. */
+  readonly nameSpan: Span;
   readonly span: Span;
 }
 export interface DescriptionStatement {
