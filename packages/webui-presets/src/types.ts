@@ -105,4 +105,11 @@ export const show = (t: Type): string => {
   }
 };
 
-const plural = (t: Type): string => (t._tag === 'Number' ? 'numbers' : t._tag === 'Boolean' ? 'booleans' : 'strings');
+const plural = (t: Type): string =>
+  t._tag === 'Optional'
+    ? `${plural(t.of)} that may be unknown`
+    : t._tag === 'Number'
+      ? 'numbers'
+      : t._tag === 'Boolean'
+        ? 'booleans'
+        : 'strings';

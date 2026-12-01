@@ -1,0 +1,17 @@
+# Lists filtered, changed and ordered: the item, its fields by their bare name, and what a body must be
+preset "list-operations"
+let a = it
+let b = count(gpus where totalMib)
+let c = count(gpus sort by p2p ?? false)
+let d = sum(gpus map pcieGen)
+let e = count(gpus where pcieGen == 4)
+let f = count(cpu where true)
+let name = "a"
+let g = count(gpus where name == "a" or name == "b")
+let h = count([] where it.nope)
+let i = first(range(1, 4) map it.x) ?? 1
+let j = count(gpus where count(devices where it.totalMib > totalMib) == 0)
+ub = j + count(gpus where it)
+sweep t = gpus map totalMib
+sweep ctk = range(1, 4) sort by it
+score = count(range(1, 3) where it > 1) * pp + sum([tg, ctx] map it)

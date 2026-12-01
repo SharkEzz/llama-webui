@@ -32,6 +32,11 @@ export const KEYWORDS = [
   'not',
   'true',
   'false',
+  'where',
+  'map',
+  'sort',
+  'by',
+  'it',
 ] as const;
 
 /** What a preset asks of the estimator, each set by its own statement (`ub = 512`). */
@@ -104,7 +109,28 @@ export interface If {
   readonly ifFalse: Expr;
   readonly span: Span;
 }
-export type Expr = NumberLit | StringLit | BooleanLit | Name | Call | Member | List | Unary | Binary | If;
+/** The operations on a list: keep the items, change them, order them. */
+export type PipeOp = 'where' | 'map' | 'sortBy';
+
+/** The words of each operation, as written. */
+export const PIPE_WORDS: Readonly<Record<PipeOp, string>> = { where: 'where', map: 'map', sortBy: 'sort by' };
+
+/** `LIST where BODY`, `LIST map BODY`, `LIST sort by BODY`: `BODY` is evaluated once per item, `it`. */
+export interface Pipe {
+  readonly _tag: 'Pipe';
+  readonly op: PipeOp;
+  readonly list: Expr;
+  readonly body: Expr;
+  readonly span: Span;
+  /** The operation's word (`sort by`, both words). */
+  readonly opSpan: Span;
+}
+/** The item of the innermost `where`, `map` or `sort by`. */
+export interface It {
+  readonly _tag: 'It';
+  readonly span: Span;
+}
+export type Expr = NumberLit | StringLit | BooleanLit | Name | Call | Member | List | Unary | Binary | If | Pipe | It;
 
 export interface PresetStatement {
   readonly _tag: 'Preset';

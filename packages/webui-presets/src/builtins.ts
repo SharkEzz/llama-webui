@@ -45,6 +45,20 @@ export const BUILTINS: Readonly<Record<string, Builtin>> = {
   floor: finite(([a = 0]) => Math.floor(a)),
   ceil: finite(([a = 0]) => Math.ceil(a)),
   clamp: finite(([x = 0, low = 0, high = 0]) => Math.min(Math.max(x, low), high)),
+  sum: ({ args, span }) => {
+    const total = Arr.reduce(list(args[0]), 0, (n, x) => n + num(x));
+    return Number.isFinite(total) ? Result.succeed(total) : failAt(span, 'the result is not a finite number');
+  },
+  any: ({ args }) => Result.succeed(Arr.some(list(args[0]), (x) => x === true)),
+  all: ({ args }) => Result.succeed(Arr.every(list(args[0]), (x) => x === true)),
+  range: ({ args, span }) => {
+    const [from, to] = Arr.map(args, num);
+    if (from === undefined || to === undefined) return failAt(span, 'range takes 2 values');
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) return failAt(span, 'range takes whole numbers');
+    // Counted before it is built
+    if (to - from + 1 > LIMITS.listLength) return failAt(span, `range gives more than ${LIMITS.listLength} values`);
+    return Result.succeed(to < from ? [] : Arr.range(from, to));
+  },
   gib: finite(([n = 0]) => n * GiB),
   mib: finite(([n = 0]) => n * MiB),
   around: ({ args, span }) => {

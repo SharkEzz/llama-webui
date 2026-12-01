@@ -2,7 +2,7 @@ import type { Diagnostic } from '@llama-webui/shared';
 import { Array as Arr, Option, Result } from 'effect';
 import type { Expr, LetStatement, Program, Span } from './ast.ts';
 import { checkRunExpr } from './checker.ts';
-import { evaluate, type RunView } from './eval.ts';
+import { evaluate, type RunView, steps } from './eval.ts';
 import { formatExpr } from './format.ts';
 import { LIMITS } from './limits.ts';
 import { parseExpr } from './parser.ts';
@@ -46,6 +46,8 @@ const sizeOf = (e: Expr, lets: ReadonlyMap<string, Size>): Size => {
       return over([s(e.left), s(e.right)]);
     case 'If':
       return over([s(e.cond), s(e.ifTrue), s(e.ifFalse)]);
+    case 'Pipe':
+      return over([s(e.list), s(e.body)]);
     default:
       return LEAF;
   }
@@ -75,6 +77,8 @@ const inline = (e: Expr, lets: ReadonlyMap<string, Expr>): Expr => {
       return { ...e, left: i(e.left), right: i(e.right) };
     case 'If':
       return { ...e, cond: i(e.cond), ifTrue: i(e.ifTrue), ifFalse: i(e.ifFalse) };
+    case 'Pipe':
+      return { ...e, list: i(e.list), body: i(e.body) };
     default:
       return e;
   }
@@ -125,7 +129,7 @@ export const scoreFn = (source: string): ScoreFn => {
   const expr = parsed.expr.value;
   if (checkRunExpr(expr).length > 0) return unranked;
   return (run) => {
-    const r = evaluate({ expr, scope: { context: {}, run, lets: new Map() } });
+    const r = evaluate({ expr, scope: { context: {}, run, lets: new Map(), steps: steps() } });
     // A run that is not a finite number (never one the bench stores) has no score either
     return Result.isSuccess(r) && typeof r.success === 'number' && Number.isFinite(r.success) ? r.success : null;
   };

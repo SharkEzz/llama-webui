@@ -1,0 +1,16 @@
+{
+  "diagnostics": [
+    [3, 9, "it is the item of where, map and sort by: there is none here"],
+    [4, 26, "expected a boolean"],
+    [5, 28, "expected a number or a string"],
+    [6, 13, "sum: expected a list of numbers"],
+    [7, 26, "pcieGen may be unknown: give it a value with ?? or test it with known"],
+    [8, 15, "where: expected a list"],
+    [10, 5, "g is never read", "warning"],
+    [10, 26, "name is the item's field here, not the let of line 9", "warning"],
+    [11, 24, "it has no field nope"],
+    [12, 31, "it has no field x"],
+    [14, 27, "expected a boolean"],
+    [16, 13, "expected a list"]
+  ]
+}

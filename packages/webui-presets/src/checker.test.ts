@@ -1,6 +1,6 @@
 import { Array as Arr, Option, Record as Rec, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
-import { compile } from './checker.ts';
+import { compile, shadowing } from './checker.ts';
 import { resolveObjective } from './resolve.ts';
 import { CONTEXT } from './testing/context.ts';
 import { CHECK, CHECK_EXPECTED, EXAMPLE, expectedOf } from './testing/sources.ts';
@@ -99,6 +99,50 @@ describe('compile', () => {
     assert.deepStrictEqual(
       Arr.map(d, (x) => [x.message, x.severity]),
       [[message, severity]],
+    );
+  });
+
+  it.each([
+    ['ub = it', 'it is the item of where, map and sort by: there is none here', 'error'],
+    ['ub = count(gpus where totalMib)', 'expected a boolean', 'error'],
+    ['ub = count(gpus sort by p2p ?? false)', 'expected a number or a string', 'error'],
+    ['ub = sum(gpus map pcieGen)', 'sum: expected a list of numbers', 'error'],
+    [
+      'ub = count(gpus where pcieGen == 4)',
+      'pcieGen may be unknown: give it a value with ?? or test it with known',
+      'error',
+    ],
+    ['ub = count(cpu where true)', 'where: expected a list', 'error'],
+    ['ub = count(gpus map nope)', 'unknown name or value “nope”', 'error'],
+    [
+      'let name = "a"\nub = count(gpus where name == "a")',
+      "name is the item's field here, not the let of line 2",
+      'warning',
+    ],
+  ])('%s: a list operation (#176)', (line, message, severity) => {
+    const d = compile(`preset "x"\n${line}`).diagnostics;
+    assert.deepStrictEqual(
+      Arr.map(d, (x) => [x.message, x.severity]),
+      [[message, severity]],
+    );
+  });
+
+  it('a field that hides a root is named with the root (#176)', () => {
+    assert.strictEqual(
+      shadowing({ field: 'gpus', line: Option.none() }),
+      "gpus is the item's field here, not the root gpus",
+    );
+    assert.strictEqual(
+      shadowing({ field: 'n', line: Option.some(3) }),
+      "n is the item's field here, not the let of line 3",
+    );
+  });
+
+  it('a field that hides a let is reported once per statement (#176)', () => {
+    const d = compile('preset "x"\nlet id = "a"\nub = count(gpus where id == "a" and id != "b")').diagnostics;
+    assert.deepStrictEqual(
+      Arr.map(d, (x) => x.message),
+      ["id is the item's field here, not the let of line 2"],
     );
   });
 

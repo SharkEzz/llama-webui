@@ -1,6 +1,14 @@
 import { type Diagnostic, FIELD_ORDER } from '@llama-webui/shared';
 import { Array as Arr, Option, Order, Record as Rec, Result } from 'effect';
-import type { Expr, ObjectiveName, Program, Span, Statement } from './ast.ts';
+import {
+  type Expr,
+  type ObjectiveName,
+  type Pipe,
+  PIPE_WORDS,
+  type Program,
+  type Span,
+  type Statement,
+} from './ast.ts';
 import { PresetContext, ROOT_STAGES, type Stage, typeOfSchema } from './context.ts';
 import { formatExpr } from './format.ts';
 import { parse } from './parser.ts';
@@ -72,7 +80,10 @@ interface LetEntry {
   read: boolean;
 }
 
-/** Where a program is checked: the types of the roots, the symbols anything accepts, the `let`s so far. */
+/**
+ * Where a program is checked: the types of the roots, the symbols anything accepts, the `let`s so far, the item of the
+ * innermost `where`, `map` or `sort by` being checked.
+ */
 interface State {
   readonly roots: Readonly<Record<string, Type>>;
   readonly known: ReadonlySet<string>;
@@ -80,6 +91,9 @@ interface State {
   readonly diagnostics: Array<Diagnostic>;
   /** The statement being checked already has its diagnostic: one per statement, like one per line of the parser. */
   failed: boolean;
+  item: Option.Option<Type>;
+  /** The names a field hid in the statement being checked, warned once per statement. */
+  readonly hidden: Set<string>;
 }
 
 const report = (s: State, message: string, span: Span): null => {
@@ -111,8 +125,23 @@ const isList = (t: Type): boolean => t._tag === 'List' || t._tag === 'Empty';
 const mayBeUnknown = (e: Expr): string =>
   `${formatExpr(e)} may be unknown: give it a value with ?? or test it with known`;
 
-/** Whether `e` is a word that names no `let` and no root: a symbol. */
-const isSymbol = (s: State, e: Expr): boolean => e._tag === 'Name' && !s.lets.has(e.name) && !Rec.has(s.roots, e.name);
+/** The type of the field `name` of the item being checked, when the item is a record that has it. */
+const fieldOfItem = (s: State, field: string): Type | undefined =>
+  Option.match(s.item, {
+    onNone: () => undefined,
+    onSome: (item) => (item._tag === 'Record' ? item.fields[field] : undefined),
+  });
+
+/** Whether `e` is a word that names no field of the item, no `let` and no root: a symbol. */
+const isSymbol = (s: State, e: Expr): boolean =>
+  e._tag === 'Name' && fieldOfItem(s, e.name) === undefined && !s.lets.has(e.name) && !Rec.has(s.roots, e.name);
+
+/** The warning of a field read by its bare name while a `let` (of line `line`) or a root has that name. */
+export const shadowing = ({ field, line }: { readonly field: string; readonly line: Option.Option<number> }): string =>
+  Option.match(line, {
+    onNone: () => `${field} is the item's field here, not the root ${field}`,
+    onSome: (n) => `${field} is the item's field here, not the let of line ${n}`,
+  });
 
 /**
  * `e` checked against `expected` (any of its types): the mismatch is reported with `message`, a value that may be
@@ -130,6 +159,17 @@ const infer = (s: State, e: Expr): Annotation | null => synth(s, e, Option.none(
 
 const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Option<Target>): Annotation | null => {
   const local = s.lets.get(e.name);
+  // A field of the item, by its bare name, before a `let`, a root or a symbol
+  const field = fieldOfItem(s, e.name);
+  if (field !== undefined) {
+    if ((local !== undefined || Rec.has(s.roots, e.name)) && !s.hidden.has(e.name)) {
+      s.hidden.add(e.name);
+      // The let is not also "never read": the one warning says why
+      if (local !== undefined) local.read = true;
+      warn(s, shadowing({ field: e.name, line: Option.map(Option.fromNullishOr(local), (l) => l.line) }), e.span);
+    }
+    return annotate(field, []);
+  }
   if (local !== undefined) {
     local.read = true;
     if (local.annotation === null) return null;
@@ -237,6 +277,29 @@ const coalesce = (
   });
 };
 
+/**
+ * `list where body`, `list map body`, `list sort by body`: the body is checked with the list's item as `it` (an item
+ * of no field for `[]`, which each operation keeps `[]`).
+ */
+const pipe = (s: State, e: Pipe): Annotation | null => {
+  const items = infer(s, e.list);
+  if (items === null) return null;
+  if (items.type._tag === 'Optional' && isList(items.type.of)) return report(s, mayBeUnknown(e.list), e.list.span);
+  if (!isList(items.type)) return report(s, `${PIPE_WORDS[e.op]}: expected a list`, e.list.span);
+  const outer = s.item;
+  s.item = Option.some(items.type._tag === 'List' ? items.type.of : { _tag: 'Record', fields: {} });
+  const body =
+    e.op === 'where'
+      ? check(s, e.body, [BOOLEAN])
+      : e.op === 'sortBy'
+        ? check(s, e.body, [NUMBER, STRING])
+        : infer(s, e.body);
+  s.item = outer;
+  if (body === null) return null;
+  const type = items.type._tag === 'Empty' ? EMPTY : e.op === 'map' ? listOf(body.type) : items.type;
+  return annotate(type, [items, body]);
+};
+
 const binary = (
   s: State,
   e: Expr & { readonly _tag: 'Binary' },
@@ -301,6 +364,13 @@ function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation |
     }
     case 'Binary':
       return binary(s, e, expected);
+    case 'Pipe':
+      return pipe(s, e);
+    case 'It':
+      return Option.match(s.item, {
+        onNone: () => report(s, 'it is the item of where, map and sort by: there is none here', e.span),
+        onSome: (item) => annotate(item, []),
+      });
     case 'If': {
       const cond = check(s, e.cond, [BOOLEAN]);
       const branch = (b: Expr) =>
@@ -420,7 +490,7 @@ const initial = (withContext: boolean): State => {
     ...Arr.flatMap(Rec.values(FIELD_TARGETS), symbolsOf),
   ]);
   const roots = withContext ? { ...fields, ...RUN } : RUN;
-  return { roots, known, lets: new Map(), diagnostics: [], failed: false };
+  return { roots, known, lets: new Map(), diagnostics: [], failed: false, item: Option.none(), hidden: new Set() };
 };
 
 /** A score on its own (a snapshot's): a number that reads the run only. Its diagnostics, none when it checks. */
@@ -442,6 +512,7 @@ export const compile = (source: string): Compiled => {
   const seen: Seen = new Map();
   for (const st of program.statements) {
     s.failed = false;
+    s.hidden.clear();
     statement(s, seen, st);
   }
   // A `let` that checks and that nothing reads: its error, if it has one, says enough

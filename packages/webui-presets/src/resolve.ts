@@ -11,7 +11,7 @@ import { Array as Arr, Option, Order, Record as Rec, Result, Schema } from 'effe
 import type { Expr, LetStatement, ObjectiveName, Program, Span } from './ast.ts';
 import type { Compiled } from './checker.ts';
 import { type EstimateView, type PresetContext, ROOT_STAGES, type Stage, type Stage1Context } from './context.ts';
-import { evaluate } from './eval.ts';
+import { evaluate, steps } from './eval.ts';
 import { scoreSource } from './score.ts';
 import { SIGNATURES } from './signatures.ts';
 import { isList, isRecord, isSym, type Value } from './values.ts';
@@ -46,6 +46,9 @@ const namesIn = (e: Expr): ReadonlyArray<string> => {
       return [...namesIn(e.left), ...namesIn(e.right)];
     case 'If':
       return [...namesIn(e.cond), ...namesIn(e.ifTrue), ...namesIn(e.ifFalse)];
+    // A field of the item read by its bare name counts like a name: at worst a `let` it hides is waited for
+    case 'Pipe':
+      return [...namesIn(e.list), ...namesIn(e.body)];
     default:
       return [];
   }
@@ -67,6 +70,8 @@ const stageIn = (e: Expr, lets: ReadonlyMap<string, Stage>): Stage => {
         return [...calls(x.left), ...calls(x.right)];
       case 'If':
         return [...calls(x.cond), ...calls(x.ifTrue), ...calls(x.ifFalse)];
+      case 'Pipe':
+        return [...calls(x.list), ...calls(x.body)];
       default:
         return [];
     }
@@ -78,7 +83,10 @@ const stageIn = (e: Expr, lets: ReadonlyMap<string, Stage>): Stage => {
 const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
   Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
 
-/** What a stage evaluates with: the `let`s it may read, those that failed, and their diagnostics. */
+/**
+ * What a stage evaluates with: the `let`s it may read, those that failed, and their diagnostics. Everything it
+ * evaluates shares one step budget: once it is spent, nothing more is evaluated or reported.
+ */
 interface Evaluator {
   readonly diagnostics: Array<Diagnostic>;
   /** `e`'s value; none when it reads a `let` that failed (that failure is already reported). */
@@ -91,9 +99,10 @@ const evaluator = (program: Program, context: Partial<PresetContext>, stage: Sta
   const values = new Map<string, Value>();
   const failed = new Set<string>();
   const diagnostics: Array<Diagnostic> = [];
+  const budget = steps();
   const value = (e: Expr): Option.Option<Value> => {
-    if (Arr.some(namesIn(e), (n) => failed.has(n))) return Option.none();
-    const r = evaluate({ expr: e, scope: { context, lets: values } });
+    if (budget.left < 0 || Arr.some(namesIn(e), (n) => failed.has(n))) return Option.none();
+    const r = evaluate({ expr: e, scope: { context, lets: values, steps: budget } });
     if (Result.isSuccess(r)) return Option.some(r.success);
     diagnostics.push(r.failure);
     return Option.none();

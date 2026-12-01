@@ -1,0 +1,12 @@
+# Lists filtered, changed and ordered, on the context of the tests: two CUDA cards and an AMD card
+preset "list-operations"
+let big = gpus where totalMib >= 16000
+let cuda = gpus where backend == "CUDA" sort by -totalMib
+ub = if count(big) == 1 then 1024 else 512
+ctxMin = sum(range(1, 4) map it * 1024)
+ctxTarget = sum(gpus map freeMib)
+placement = if all(cuda map p2p ?? false) then wide else auto
+kvPreferred = if any(gpus map (pcieGen ?? 0) >= 5) then q8_0 else f16
+sweep t = range(4, 8) where it % 2 == 0 sort by -it
+sweep ncmoe = range(0, 3) map it * 2 + estimate.ncmoe
+score = pp

@@ -1,6 +1,6 @@
 // Seeded generators for the properties of the language: random text, and random programs built from the grammar.
 import { Array as Arr } from 'effect';
-import type { BinaryOp, Expr, Program, Span, Statement } from '../ast.ts';
+import type { BinaryOp, Expr, PipeOp, Program, Span, Statement } from '../ast.ts';
 import { OBJECTIVES } from '../ast.ts';
 
 /** A seeded generator of numbers in [0, 1): the same seed gives the same sequence. */
@@ -75,6 +75,15 @@ const WORDS = [
   'first',
   'known',
   'pcieGen',
+  'where',
+  'map',
+  'sort',
+  'by',
+  'it',
+  'sum',
+  'any',
+  'all',
+  'range',
   'n',
   'flags',
   'availableBytes',
@@ -125,9 +134,24 @@ export const randomText = (seed: number): string => {
 };
 
 const SPAN: Span = { line: 1, column: 1, length: 0 };
-const NAMES = ['n', 'gpus', 'tg', 'ctx', 'estimate', 'f16', 'unlimited', 'x_1', 'cpu', 'wide'];
+const NAMES = ['n', 'gpus', 'tg', 'ctx', 'estimate', 'f16', 'unlimited', 'x_1', 'cpu', 'wide', 'totalMib', 'id'];
 const FIELDS = ['ncmoe', 'model', 'flags', 'ctx', 'dev', 'x', 'pcieGen', 'p2p'];
-const CALLEES = ['count', 'contains', 'min', 'clamp', 'around', 'deviceSets', 'first', 'known', 'nope'];
+const CALLEES = [
+  'count',
+  'contains',
+  'min',
+  'clamp',
+  'around',
+  'deviceSets',
+  'first',
+  'known',
+  'sum',
+  'any',
+  'all',
+  'range',
+  'nope',
+];
+const PIPES: ReadonlyArray<PipeOp> = ['where', 'map', 'sortBy'];
 const OPS: ReadonlyArray<BinaryOp> = ['??', 'or', 'and', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%'];
 const VALUES = [0, 1, 2.5, 1e21, 0.001, 123_456_789, 1e-7, 1024];
 const CHARS = ['a', 'é', ' ', '"', '\\', '#', '=', 'Z', '\t'];
@@ -140,7 +164,7 @@ const text = (random: Random): string =>
 
 const expr = (random: Random, depth: number): Expr => {
   const leaf = depth <= 0 || random() < 0.3;
-  const kind = leaf ? int(random, 4) : 4 + int(random, 6);
+  const kind = leaf ? int(random, 5) : 5 + int(random, 7);
   switch (kind) {
     case 0:
       return { _tag: 'Number', value: pick(random, VALUES), span: SPAN };
@@ -151,19 +175,30 @@ const expr = (random: Random, depth: number): Expr => {
     case 3:
       return { _tag: 'Name', name: pick(random, NAMES), span: SPAN };
     case 4:
+      return { _tag: 'It', span: SPAN };
+    case 5:
       return {
         _tag: 'Call',
         callee: pick(random, CALLEES),
         args: Arr.makeBy(int(random, 4), () => expr(random, depth - 1)),
         span: SPAN,
       };
-    case 5:
-      return { _tag: 'List', items: Arr.makeBy(int(random, 4), () => expr(random, depth - 1)), span: SPAN };
     case 6:
-      return { _tag: 'Member', object: expr(random, depth - 1), field: pick(random, FIELDS), span: SPAN };
+      return { _tag: 'List', items: Arr.makeBy(int(random, 4), () => expr(random, depth - 1)), span: SPAN };
     case 7:
-      return { _tag: 'Unary', op: random() < 0.5 ? '-' : 'not', operand: expr(random, depth - 1), span: SPAN };
+      return { _tag: 'Member', object: expr(random, depth - 1), field: pick(random, FIELDS), span: SPAN };
     case 8:
+      return { _tag: 'Unary', op: random() < 0.5 ? '-' : 'not', operand: expr(random, depth - 1), span: SPAN };
+    case 9:
+      return {
+        _tag: 'Pipe',
+        op: pick(random, PIPES),
+        list: expr(random, depth - 1),
+        body: expr(random, depth - 1),
+        span: SPAN,
+        opSpan: SPAN,
+      };
+    case 10:
       return {
         _tag: 'Binary',
         op: pick(random, OPS),

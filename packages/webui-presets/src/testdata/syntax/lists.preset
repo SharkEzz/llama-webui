@@ -1,0 +1,13 @@
+preset "Lists"
+# where, map and sort by are left associative: each reads the list the one before it gives
+let big = gpus where totalMib >= 16000 map freeMib
+let order = gpus sort by -totalMib map id
+let links = gpus where backend == "CUDA" map it.pcieWidth ?? 0
+# A body that is an if or another operation takes parentheses
+let flags = gpus map (if p2p ?? false then 1 else 0)
+let nested = gpus map (devices where id == "x")
+let grouped = (gpus where true).id
+let squares = range(1, 4) map it * it
+let total = sum(gpus map freeMib) + count(gpus where any([p2p ?? false]))
+let every = all(gpus map known(pcieGen))
+score = pp

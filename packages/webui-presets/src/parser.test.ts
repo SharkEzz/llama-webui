@@ -36,6 +36,27 @@ describe('parse', () => {
     );
   });
 
+  it.each([
+    ['let a = gpus sort id', [2, 19, 'expected “by” after sort, not “id”']],
+    ['let a = gpus where', [2, 19, 'expected a value, not the end of the line']],
+    ['let it = 1', [2, 5, 'a let cannot take the name of the keyword “it”']],
+    ['let a = gpus where if true then true else false', [2, 20, 'expected a value, not the keyword “if”']],
+  ])('%s: a list operation that does not parse (#176)', (line, expected) => {
+    const { diagnostics } = parse(`preset "x"\n${line}`);
+    assert.deepStrictEqual(
+      Arr.map(diagnostics, (d) => [d.line, d.column, d.message]),
+      [expected],
+    );
+  });
+
+  it('a list operation reads its list, then its body up to the next operation (#176)', () => {
+    const { program } = parse('let a = gpus where totalMib >= 1 map it.id');
+    const st = program.statements[0];
+    assert.strictEqual(st?._tag === 'Let' && st.expr._tag === 'Pipe' ? st.expr.op : '', 'map');
+    const list = st?._tag === 'Let' && st.expr._tag === 'Pipe' ? st.expr.list : undefined;
+    assert.strictEqual(list?._tag === 'Pipe' ? list.op : '', 'where');
+  });
+
   it('pasted text means the same: CRLF, tabs, a byte order mark, no final newline (#176)', () => {
     const plain = 'preset "é"\n# café\nub = 512\n';
     const pasted = '﻿preset "é"\r\n# café\r\n\tub\t=\t512';

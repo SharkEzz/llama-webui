@@ -17,6 +17,26 @@ describe('format', () => {
     assert.strictEqual(formatExpr(expr('"a \\"b\\" \\\\ c"')), '"a \\"b\\" \\\\ c"');
   });
 
+  it.each([
+    'let a = gpus where totalMib >= 16000 map freeMib\n',
+    'let b = gpus map (if p2p ?? false then 1 else 0)\n',
+    'let c = gpus sort by -totalMib map id\n',
+    'let d = gpus map (devices where id == "x")\n',
+    'let e = (gpus where true).id\n',
+    'let f = count(gpus where it.p2p ?? false) + 1\n',
+  ])('%s keeps its form: list operations (#176)', (source) => {
+    assert.strictEqual(format(parse(source).program), source);
+  });
+
+  it('list operations are left associative (#176)', () => {
+    assert.strictEqual(
+      format(parse('let c = (gpus sort by -totalMib) map id').program),
+      'let c = gpus sort by -totalMib map id\n',
+    );
+    assert.strictEqual(formatExpr(expr('a ?? b where c')), 'a ?? b where c');
+    assert.strictEqual(formatExpr(expr('a ?? (b where c)')), 'a ?? (b where c)');
+  });
+
   it('?? binds looser than or and groups to the right (#176)', () => {
     assert.strictEqual(formatExpr(expr('(a ?? 0) + 1')), '(a ?? 0) + 1');
     assert.strictEqual(formatExpr(expr('a ?? (b ?? c)')), 'a ?? b ?? c');

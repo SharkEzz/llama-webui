@@ -1,9 +1,10 @@
 import type { Diagnostic } from '@llama-webui/shared';
-import { Array as Arr, Result } from 'effect';
-import type { Binary, Expr, Span } from './ast.ts';
+import { Array as Arr, Order, Record as Rec, Result } from 'effect';
+import type { Binary, Expr, Pipe, Span } from './ast.ts';
 import { BUILTINS } from './builtins.ts';
 import type { PresetContext } from './context.ts';
-import { equals, isRecord, sym, type Value } from './values.ts';
+import { LIMITS } from './limits.ts';
+import { equals, isList, isRecord, sym, type Value } from './values.ts';
 
 /** What the score reads of a run. */
 export interface RunView {
@@ -12,11 +13,24 @@ export interface RunView {
   readonly ctx: number;
 }
 
-/** What an expression is evaluated with: the context known so far, the run (for the score), the `let`s so far. */
+/** What is left of the step budget of a resolution or a scored run: below 0 once it is spent. */
+export interface Steps {
+  left: number;
+}
+
+/** A fresh budget: `LIMITS.steps`. */
+export const steps = (): Steps => ({ left: LIMITS.steps });
+
+/**
+ * What an expression is evaluated with: the context known so far, the run (for the score), the `let`s so far, the
+ * item of the innermost `where`, `map` or `sort by`, and the step budget, shared by everything one resolution evaluates.
+ */
 export interface Scope {
   readonly context: Partial<PresetContext>;
   readonly run?: RunView;
   readonly lets: ReadonlyMap<string, Value>;
+  readonly item?: Value;
+  readonly steps: Steps;
 }
 
 type Evaluated = Result.Result<Value, Diagnostic>;
@@ -27,7 +41,28 @@ const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> =
 const RUN_ROOTS: ReadonlyArray<string> = ['pp', 'tg', 'ctx'];
 const CONTEXT_ROOTS: ReadonlyArray<string> = ['devices', 'gpus', 'cpu', 'ram', 'model', 'estimate'];
 
+const BUDGET = `the preset takes more than ${LIMITS.steps} steps to evaluate`;
+
+/** Takes `n` steps of the budget; once it is spent, every evaluation fails at once. */
+const spend = (scope: Scope, n: number, span: Span): Result.Result<void, Diagnostic> => {
+  if (scope.steps.left < n) {
+    scope.steps.left = -1;
+    return failAt(span, BUDGET);
+  }
+  scope.steps.left -= n;
+  return Result.void;
+};
+
+/** The items of a list value (a list's length, as a builtin reads it). */
+const lengthOf = (v: Value | undefined): number => (isList(v) ? v.length : 0);
+
 const name = (scope: Scope, e: Expr & { readonly _tag: 'Name' }): Evaluated => {
+  // A field of the item, by its bare name, before a `let`, a root or a symbol
+  const item = scope.item;
+  if (item !== undefined && item !== null && isRecord(item) && Rec.has(item, e.name)) {
+    const field = item[e.name];
+    if (field !== undefined) return Result.succeed(field);
+  }
   const local = scope.lets.get(e.name);
   if (local !== undefined) return Result.succeed(local);
   if (Arr.contains(RUN_ROOTS, e.name) || Arr.contains(CONTEXT_ROOTS, e.name)) {
@@ -92,7 +127,40 @@ const all = (scope: Scope, es: ReadonlyArray<Expr>): Result.Result<ReadonlyArray
     Result.flatMap(acc, (values) => Result.map(walk(scope, e), (v) => Arr.append(values, v))),
   );
 
+/** The items of a list a body keeps (`where`), changes (`map`) or orders (`sort by`, ascending and stable). */
+const pipe = (scope: Scope, e: Pipe): Evaluated =>
+  Result.flatMap(walk(scope, e.list), (list) => {
+    const items = isList(list) ? list : [];
+    const bodies: Array<Value> = [];
+    for (const item of items) {
+      const r = walk({ ...scope, item }, e.body);
+      if (Result.isFailure(r)) return r;
+      bodies.push(r.success);
+    }
+    switch (e.op) {
+      case 'where':
+        return Result.succeed(Arr.filter(items, (_, i) => bodies[i] === true));
+      case 'map':
+        return bodies.length > LIMITS.listLength
+          ? failAt(e.span, `a list holds at most ${LIMITS.listLength} values`)
+          : Result.succeed(bodies);
+      case 'sortBy': {
+        const keyed = Arr.map(items, (item, i) => ({ item, key: bodies[i] ?? 0 }));
+        const byKey = Order.mapInput(Order.Number, (k: (typeof keyed)[number]) =>
+          typeof k.key === 'number' ? k.key : 0,
+        );
+        const byText = Order.mapInput(Order.String, (k: (typeof keyed)[number]) =>
+          typeof k.key === 'string' ? k.key : '',
+        );
+        // `Arr.sort` is stable: equal keys keep their order
+        return Result.succeed(Arr.map(Arr.sort(keyed, Order.combine(byKey, byText)), (k) => k.item));
+      }
+    }
+  });
+
 function walk(scope: Scope, e: Expr): Evaluated {
+  const step = spend(scope, 1, e.span);
+  if (Result.isFailure(step)) return Result.fail(step.failure);
   switch (e._tag) {
     case 'Number':
     case 'String':
@@ -112,7 +180,20 @@ function walk(scope: Scope, e: Expr): Evaluated {
     case 'Call': {
       const builtin = BUILTINS[e.callee];
       if (builtin === undefined) return failAt(e.span, `unknown function “${e.callee}”`);
-      return Result.flatMap(all(scope, e.args), (args) => builtin({ args, context: scope.context, span: e.span }));
+      // A step per item of the lists the builtin reads, then per item of the list it builds
+      return Result.flatMap(all(scope, e.args), (args) =>
+        Result.flatMap(
+          spend(
+            scope,
+            Arr.reduce(args, 0, (n, a) => n + lengthOf(a)),
+            e.span,
+          ),
+          () =>
+            Result.flatMap(builtin({ args, context: scope.context, span: e.span }), (v) =>
+              Result.map(spend(scope, lengthOf(v), e.span), () => v),
+            ),
+        ),
+      );
     }
     case 'Unary':
       return Result.flatMap(walk(scope, e.operand), (v) =>
@@ -122,6 +203,12 @@ function walk(scope: Scope, e: Expr): Evaluated {
       return binary(scope, e);
     case 'If':
       return Result.flatMap(walk(scope, e.cond), (cond) => walk(scope, cond === true ? e.ifTrue : e.ifFalse));
+    case 'Pipe':
+      return pipe(scope, e);
+    case 'It':
+      return scope.item === undefined
+        ? failAt(e.span, 'it is the item of where, map and sort by: there is none here')
+        : Result.succeed(scope.item);
   }
 }
 

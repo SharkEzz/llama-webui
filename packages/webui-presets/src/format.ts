@@ -1,31 +1,33 @@
 import { Array as Arr, String as Str } from 'effect';
-import type { BinaryOp, Expr, Program, Statement } from './ast.ts';
+import { type BinaryOp, type Expr, PIPE_WORDS, type Program, type Statement } from './ast.ts';
 
-// Binding strength of each form, loosest first: `if`, `??`, `or`, `and`, `not`, comparisons, sums, products, unary
-// minus, member access, and the forms that need no parentheses (literals, names, calls, lists).
+// Binding strength of each form, loosest first: `if`, the list operations, `??`, `or`, `and`, `not`, comparisons,
+// sums, products, unary minus, member access, and the forms that need no parentheses (literals, names, calls, lists,
+// `it`).
 const IF = 0;
-const COALESCE = 1;
-const NOT = 4;
-const COMPARE = 5;
-const NEG = 8;
-const POSTFIX = 9;
-const ATOM = 10;
+const PIPE = 1;
+const COALESCE = 2;
+const NOT = 5;
+const COMPARE = 6;
+const NEG = 9;
+const POSTFIX = 10;
+const ATOM = 11;
 
 const BINARY: Readonly<Record<BinaryOp, number>> = {
   '??': COALESCE,
-  or: 2,
-  and: 3,
+  or: 3,
+  and: 4,
   '==': COMPARE,
   '!=': COMPARE,
   '<': COMPARE,
   '<=': COMPARE,
   '>': COMPARE,
   '>=': COMPARE,
-  '+': 6,
-  '-': 6,
-  '*': 7,
-  '/': 7,
-  '%': 7,
+  '+': 7,
+  '-': 7,
+  '*': 8,
+  '/': 8,
+  '%': 8,
 };
 
 const strength = (e: Expr): number => {
@@ -38,6 +40,8 @@ const strength = (e: Expr): number => {
       return e.op === 'not' ? NOT : NEG;
     case 'Member':
       return POSTFIX;
+    case 'Pipe':
+      return PIPE;
     default:
       return ATOM;
   }
@@ -85,6 +89,11 @@ const written = (e: Expr): string => {
     }
     case 'If':
       return `if ${at(e.cond, IF)} then ${at(e.ifTrue, IF)} else ${at(e.ifFalse, IF)}`;
+    // Left-associative: the body needs parentheses at the same strength (another operation, an `if`)
+    case 'Pipe':
+      return `${at(e.list, PIPE)} ${PIPE_WORDS[e.op]} ${at(e.body, COALESCE)}`;
+    case 'It':
+      return 'it';
   }
 };
 

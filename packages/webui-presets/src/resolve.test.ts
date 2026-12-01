@@ -105,6 +105,14 @@ describe('resolve', () => {
     );
   });
 
+  it('a preset that asks too much of the evaluator fails with one diagnostic (#176)', () => {
+    const p = compile('preset "x"\nlet n = sum(range(1, 1000) map sum(range(1, 1000) map it))\nub = n\nctxMin = n');
+    const r = resolveObjective({ preset: p, context: CONTEXT });
+    assert.deepStrictEqual(Result.isFailure(r) ? Arr.map(r.failure, (d) => d.message) : [], [
+      'the preset takes more than 100000 steps to evaluate',
+    ]);
+  });
+
   it('each reference program resolves to its expected objective, space and score, or diagnostics', () => {
     const sources: Record<string, string> = {
       ...RESOLVE,

@@ -6,4 +6,6 @@ export const LIMITS = {
   depth: 64,
   /** Values of a list. */
   listLength: 1024,
+  /** Nodes evaluated by one resolution or one scored run, a builtin counting one more per item it reads or builds. */
+  steps: 100_000,
 } as const;

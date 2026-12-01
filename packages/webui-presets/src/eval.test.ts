@@ -3,7 +3,7 @@ import { Array as Arr, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { compile } from './checker.ts';
 import type { PresetContext } from './context.ts';
-import { evaluate, type RunView } from './eval.ts';
+import { evaluate, type RunView, steps } from './eval.ts';
 import { CONTEXT, HOST_ONLY, NO_GPU } from './testing/context.ts';
 import type { Value } from './values.ts';
 
@@ -18,7 +18,10 @@ const result = (source: string, context: Partial<PresetContext> = CONTEXT, run?:
   );
   const st = c.program.statements[1];
   if (st?._tag !== 'Let') throw new Error('expected the let');
-  return evaluate({ expr: st.expr, scope: { context, lets: new Map(), ...(run === undefined ? {} : { run }) } });
+  return evaluate({
+    expr: st.expr,
+    scope: { context, lets: new Map(), steps: steps(), ...(run === undefined ? {} : { run }) },
+  });
 };
 
 const value = (source: string, context?: Partial<PresetContext>, run?: RunView): Value => {
@@ -41,6 +44,44 @@ describe('evaluate', () => {
     ['first(devices).id ?? "none"', 'CUDA0'],
   ])('%s on the development machine (#176)', (source, expected) => {
     assert.deepStrictEqual(value(source), expected);
+  });
+
+  it.each([
+    ['count(gpus where totalMib >= 16000)', 1],
+    ['sum(gpus map freeMib)', 48178],
+    ['(gpus sort by totalMib) map id', ['CUDA0', 'CUDA1', 'Vulkan3']],
+    ['first(gpus sort by -totalMib).id ?? "none"', 'Vulkan3'],
+    ['gpus where backend == "CUDA" map it.pcieWidth ?? 0', [16, 8]],
+    ['first(gpus where backend == "Vulkan").pcieGen ?? 3', 3],
+    ['all(gpus map p2p ?? false)', false],
+    ['any(gpus map known(pcieGen))', true],
+    ['known(first(gpus where false))', false],
+    ['range(1, 4) map it * it', [1, 4, 9, 16]],
+    ['range(3, 1)', []],
+    ['devices where role == gpu map id', ['CUDA0', 'CUDA1', 'Vulkan3']],
+    ['["b", "a", "c"] sort by it', ['a', 'b', 'c']],
+    ['[3, 1, 2] sort by 0', [3, 1, 2]],
+    ['[] map it', []],
+    // the inner `it` is the inner item
+    ['count(gpus where count(gpus where totalMib > it.totalMib) == 0)', 3],
+  ])('%s on the development machine: list operations (#176)', (source, expected) => {
+    assert.deepStrictEqual(value(source), expected);
+  });
+
+  it.each([
+    ['sum(gpus map freeMib)', 0],
+    ['all(gpus map p2p ?? false)', true],
+    ['any(gpus map known(pcieGen))', false],
+  ])('%s without a card: list operations (#176)', (source, expected) => {
+    assert.deepStrictEqual(value(source, NO_GPU), expected);
+  });
+
+  it.each([
+    ['range(1, 2000)', 'range gives more than 1024 values'],
+    ['range(1.5, 3)', 'range takes whole numbers'],
+    ['sum(range(1, 1000) map sum(range(1, 1000) map it))', 'the preset takes more than 100000 steps to evaluate'],
+  ])('%s fails with a diagnostic (#176)', (source, message) => {
+    assert.strictEqual(failure(source).message, message);
   });
 
   it.each([
@@ -105,7 +146,7 @@ describe('evaluate', () => {
     if (st?._tag !== 'Let') throw new Error('expected the let');
     const r = evaluate({
       expr: st.expr,
-      scope: { context: {}, run: { pp: 0, tg: 0, ctx: 4 }, lets: new Map([['n', 2]]) },
+      scope: { context: {}, run: { pp: 0, tg: 0, ctx: 4 }, lets: new Map([['n', 2]]), steps: steps() },
     });
     assert.deepStrictEqual(r, Result.succeed(8));
   });
@@ -115,7 +156,7 @@ describe('evaluate', () => {
     const c = compile('preset "x"\nlet v = count(gpus)');
     const st = c.program.statements[1];
     if (st?._tag !== 'Let') throw new Error('expected the let');
-    const r = evaluate({ expr: st.expr, scope: { context: {}, lets: new Map() } });
+    const r = evaluate({ expr: st.expr, scope: { context: {}, lets: new Map(), steps: steps() } });
     assert.deepStrictEqual(Result.isFailure(r) ? r.failure.message : '', 'gpus is not known yet');
   });
 

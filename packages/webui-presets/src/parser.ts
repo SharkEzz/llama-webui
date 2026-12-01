@@ -6,6 +6,7 @@ import {
   cover,
   type Expr,
   KEYWORDS,
+  type PipeOp,
   OBJECTIVES,
   type Program,
   type Span,
@@ -132,6 +133,10 @@ const primary = (s: State): Expr | null => {
       s.pos += 1;
       return { _tag: 'Boolean', value: t.text === 'true', span: t.span };
     }
+    if (t.text === 'it') {
+      s.pos += 1;
+      return { _tag: 'It', span: t.span };
+    }
     if (Arr.contains(KEYWORDS, t.text)) return fail(s, `expected a value, not the keyword “${t.text}”`);
     s.pos += 1;
     if (!isOp(peek(s), ['('])) return { _tag: 'Name', name: t.text, span: t.span };
@@ -220,9 +225,49 @@ const coalesce = (s: State): Expr | null => {
   return right === null ? null : binary('??', left, right, t.span);
 };
 
+/** The operation the next words name, `sort by` taking both, with its span; none when they name none. */
+const pipeOp = (s: State): Option.Option<{ readonly op: PipeOp; readonly span: Span } | null> => {
+  const t = peek(s);
+  if (t?._tag !== 'Word') return Option.none();
+  if (t.text === 'where' || t.text === 'map') {
+    s.pos += 1;
+    return Option.some({ op: t.text, span: t.span });
+  }
+  if (t.text !== 'sort') return Option.none();
+  s.pos += 1;
+  const by = peek(s);
+  if (!isWord(by, 'by')) return Option.some(fail(s, `expected “by” after sort, not ${shown(by)}`));
+  s.pos += 1;
+  return Option.some({ op: 'sortBy', span: cover(t.span, by?.span ?? t.span) });
+};
+
+/**
+ * `list (where|map|sort by) body …`, left associative; each body is a `??`-level expression (an `if` or another
+ * operation there takes parentheses). Each operation is one more level of nesting.
+ */
+const pipe = (s: State): Expr | null => {
+  const depth = s.depth;
+  let list = coalesce(s);
+  let next = list === null ? Option.none() : pipeOp(s);
+  while (list !== null && Option.isSome(next)) {
+    const at = next.value;
+    if (at === null || !deeper(s)) list = null;
+    else {
+      const body = coalesce(s);
+      list =
+        body === null
+          ? null
+          : { _tag: 'Pipe', op: at.op, list, body, span: cover(list.span, body.span), opSpan: at.span };
+    }
+    next = list === null ? Option.none() : pipeOp(s);
+  }
+  s.depth = depth;
+  return list;
+};
+
 function expr(s: State): Expr | null {
   const t = peek(s);
-  if (t === undefined || !isWord(t, 'if')) return coalesce(s);
+  if (t === undefined || !isWord(t, 'if')) return pipe(s);
   s.pos += 1;
   return nested(s, () => {
     const cond = expr(s);

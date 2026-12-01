@@ -1,0 +1,24 @@
+{
+  "objective": {
+    "ctxTarget": 48178,
+    "ctxMin": 10240,
+    "kvPreferred": "q8_0",
+    "ub": 1024,
+    "placement": "wide",
+    "ramOverflow": "refuse"
+  },
+  "space": {
+    "ncmoe": [
+      0,
+      2,
+      4,
+      6
+    ],
+    "t": [
+      8,
+      6,
+      4
+    ]
+  },
+  "score": "pp"
+}
