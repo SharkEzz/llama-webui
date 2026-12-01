@@ -69,6 +69,10 @@ export interface Compiled {
   };
   /** The objective, a pin, a flag or a variable reads the context. */
   readonly dynamic: boolean;
+  /** The type of each expression that checked, by node: what a hover tells. */
+  readonly types: ReadonlyMap<Expr, Type>;
+  /** The type of each `let` whose expression checked, by name. */
+  readonly letTypes: ReadonlyMap<string, Type>;
 }
 
 /** Every symbol a type lists, in it or in its fields and items. */
@@ -792,5 +796,11 @@ export const compile = (source: string): Compiled => {
     reads: Arr.filter(Rec.keys(s.roots), (root) => s.reads.has(root)),
     emits: { pins: named('Pin'), flags: named('Flag'), env: named('Env'), sweeps: named('Sweep') },
     dynamic: s.dynamic,
+    types: new Map(Arr.map([...s.annotations], ([e, a]) => [e, a.type] as const)),
+    letTypes: new Map(
+      Arr.filterMap([...s.lets], ([letName, local]) =>
+        local.annotation === null ? Result.failVoid : Result.succeed([letName, local.annotation.type] as const),
+      ),
+    ),
   };
 };

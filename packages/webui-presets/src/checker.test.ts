@@ -297,3 +297,28 @@ describe('compile', () => {
     });
   });
 });
+
+describe('compile types', () => {
+  const statement = <T extends string>(c: ReturnType<typeof compile>, tag: T) =>
+    Arr.findFirst(c.program.statements, (st) => st._tag === tag).pipe(Option.getOrThrow);
+
+  it('every typed expression has its type, a let its type (#193)', () => {
+    const c = compile('preset "x"\nlet n = count(gpus)\nub = n * 2\n');
+    const local = statement(c, 'Let');
+    const objective = statement(c, 'Objective');
+    assert.strictEqual(local._tag, 'Let');
+    assert.strictEqual(objective._tag, 'Objective');
+    if (local._tag !== 'Let' || objective._tag !== 'Objective') return;
+    assert.deepStrictEqual(c.types.get(local.expr), { _tag: 'Number' });
+    assert.deepStrictEqual(c.types.get(objective.expr), { _tag: 'Number' });
+    assert.deepStrictEqual(c.letTypes.get('n'), { _tag: 'Number' });
+  });
+
+  it('an expression after an error has no type (#193)', () => {
+    const c = compile('preset "x"\nlet s = "a" * 2\nub = 1\n');
+    const local = statement(c, 'Let');
+    if (local._tag !== 'Let') return assert.fail('no let');
+    assert.isFalse(c.types.has(local.expr));
+    assert.strictEqual(c.letTypes.size, 0);
+  });
+});
