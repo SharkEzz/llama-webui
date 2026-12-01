@@ -14,7 +14,7 @@ the queue in `app/server/downloads/`, their schemas in `packages/webui-shared/sr
 | `app/server/hf/HfHttp.ts`                      | `HfHttp`: the HTTP client of every request to Hugging Face, HTTP/1.1 on its own agents, through the environment's proxy. |
 | `app/server/hf/HfClient.ts`                    | `HfClient`: search, repository files at a revision, token account; `hubError()`.                                         |
 | `app/server/hf/repo.ts`                        | `describeRepo()` for the download sheet, `downloadInputs()` for the queue.                                               |
-| `app/server/hf/variants.ts`                    | `groupRepoFiles()`: files grouped into variants and projectors.                                                          |
+| `app/server/hf/variants.ts`                    | `groupRepoFiles()`: files grouped into variants, projectors and draft models.                                            |
 | `app/server/hf/paths.ts`                       | `repoDir()`, `fileDest()`, `partPath()`, `sizeOf()`.                                                                     |
 | `app/server/hf/token.ts`                       | `hfToken`, `hfTokenPath`, `hfEndpoint`, `hubHeaders()`.                                                                  |
 | `app/server/hf/http.ts`                        | `HfHandlers`: the `hf` group (see [HTTP reference](/developers/api/reference/)).                                         |
@@ -90,8 +90,11 @@ offers:
 - A variant's `key` is the path of its first file (files sorted by path): it identifies the variant in requests and
   in the queue. Its `name` is the file name without folder, shard suffix or extension, and its `quant` is read from
   the name by `parseGGUFQuantLabel()` (`Q4_K_M`, `UD-Q4_K_XL`, `BF16`…), or `null`.
-- A variant whose first file name contains `mmproj` is a projector, listed apart.
-- Both lists are sorted by total size, smallest first.
+- A variant whose first file name contains `mmproj` is a projector, listed apart (`projectors`).
+- A variant whose first file is named as a draft model (`draftTypeOf()` of the shared package: `mtp-`, `dflash-`,
+  `eagle3-`, `dspark-` at the start of the base name or after `-`, `_` or `.`) is a draft, listed apart (`drafts`),
+  with its `draftType`; a projector never is one.
+- The three lists are sorted by total size, smallest first.
 
 Only the extension is checked: a `.gguf` that is not a model, such as an importance matrix shipped as GGUF, is listed
 as a variant too.

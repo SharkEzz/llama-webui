@@ -64,7 +64,8 @@ export const SetupHandlers = HttpApiBuilder.group(
       // The expanded binary: llama-server is run with `~` expanded, its version is read the same way.
       const version = path === null ? null : yield* bench.build(binary);
       const scanned = exists ? yield* scanModels(dir) : [];
-      const models = Arr.filter(scanned, (m) => m.ok && m.kind === 'model');
+      // Neither the projectors nor the draft models: what a profile can run on its own.
+      const models = Arr.filter(scanned, (m) => m.ok && m.kind === 'model' && m.draftType === null);
       const nvidiaSource = yield* monitor.nvidiaSource;
       const report: SetupReport = {
         binary: { setting: current.binary, path, version },

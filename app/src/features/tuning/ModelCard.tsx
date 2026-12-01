@@ -2,6 +2,7 @@ import {
   serverArgs as argsOf,
   benchArgIssue,
   ignoredByBench,
+  type DraftType,
   mergeFlags,
   type ModelDetail,
   serverArgIssue,
@@ -12,6 +13,7 @@ import { Box, Lock } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
 import { EnvEditor } from '@/components/args/EnvEditor';
+import { SpecTypeField } from '@/components/args/SpecTypeField';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { Button } from '@/components/ui/button';
@@ -22,6 +24,7 @@ import { ModelPicker } from '@/features/models/ModelPicker';
 import { call, errorMessage } from '@/lib/api';
 import { useFlags } from '@/lib/flags';
 import { formatBytes, formatInt, formatParams } from '@/lib/format';
+import type { PickerKind } from '@/lib/models';
 import { useProfiles } from '@/lib/profiles';
 import { replacedProfileParams, useTuning } from '@/lib/tuning';
 import { useDraft } from '@/lib/useDraft';
@@ -29,10 +32,11 @@ import { flagNames } from './actions';
 
 const NO_PROFILE = '__none';
 
-/** Model to tune: from a profile (model, projector, other flags) or picked directly. */
+/** Model to tune: from a profile (model, projector, draft model, other flags) or picked directly. */
 export function ModelCard() {
   const modelPath = useTuning((s) => s.modelPath);
   const mmprojPath = useTuning((s) => s.mmprojPath);
+  const draftPath = useTuning((s) => s.draftPath);
   const profileId = useTuning((s) => s.profileId);
   const profileArgs = useTuning((s) => s.serverArgs);
   const texts = useTuning((s) => s.texts);
@@ -116,6 +120,16 @@ export function ModelCard() {
           value={mmprojPath ?? ''}
           onCommit={(p) => useTuning.getState().setModel(modelPath, p || null)}
         />
+        <PathInput
+          label="Draft model (optional)"
+          kind="draft"
+          value={draftPath ?? ''}
+          onCommit={(p, draftType) => useTuning.getState().setDraft(p || null, draftType)}
+        />
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tuning-specType">Speculative decoding (optional)</Label>
+          <SpecTypeField id="tuning-specType" value={texts.specType} onChange={(text) => setText('specType', text)} />
+        </div>
 
         {modelPath && !info && !infoError && <Skeleton className="h-16" />}
         {infoError && <p className="text-sm text-destructive">{infoError}</p>}
@@ -146,7 +160,7 @@ export function ModelCard() {
             onChange={(text) => setText('serverArgs', text)}
             rows={3}
             fixed
-            placeholder="--jinja --spec-type draft-mtp"
+            placeholder="--jinja"
             issue={serverArgIssue}
           />
           <span className="text-xs text-muted-foreground">
@@ -216,6 +230,12 @@ export function ModelCard() {
   );
 }
 
+const PLACEHOLDERS: Record<PickerKind, string> = {
+  model: '/absolute/path/to/model.gguf',
+  mmproj: '/absolute/path/to/mmproj.gguf',
+  draft: '/absolute/path/to/mtp-model.gguf',
+};
+
 function PathInput({
   label,
   kind,
@@ -223,9 +243,10 @@ function PathInput({
   onCommit,
 }: {
   label: string;
-  kind: 'model' | 'mmproj';
+  kind: PickerKind;
   value: string;
-  onCommit: (p: string) => void;
+  /** A path typed or picked; a picked one comes with the draft type its name announces. */
+  onCommit: (p: string, draftType?: DraftType | null) => void;
 }) {
   const [text, setText] = useDraft(value);
   const id = `tuning-${kind}`;
@@ -239,7 +260,7 @@ function PathInput({
           onChange={(e) => setText(e.target.value)}
           onBlur={() => text.trim() !== value && onCommit(text.trim())}
           onKeyDown={(e) => e.key === 'Enter' && onCommit(text.trim())}
-          placeholder={kind === 'model' ? '/absolute/path/to/model.gguf' : '/absolute/path/to/mmproj.gguf'}
+          placeholder={PLACEHOLDERS[kind]}
           className="font-mono text-xs"
         />
         <InputGroupAddon align="inline-end">

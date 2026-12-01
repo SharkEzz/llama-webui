@@ -335,7 +335,7 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       const checked = yield* Deferred.make<void>();
       const request = yield* Effect.forkChild(
         runner.startSweep({
-          files: { modelPath: model, mmprojPath: null },
+          files: { modelPath: model, mmprojPath: null, draftPath: null },
           stopServer: true,
           check: Deferred.succeed(checked, undefined).pipe(Effect.andThen(Effect.never)),
           prepare: Effect.die('not reached'),

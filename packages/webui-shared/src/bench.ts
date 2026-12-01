@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import type { BenchMeasure, BenchDevice as LlamaBenchDevice } from 'llamacpp-js/bench';
-import { reservedFlag, reservedFlagMessage } from './profile.ts';
+import { reservedFlag, reservedFlagMessage, SpecType } from './profile.ts';
 import { LoadProgress } from './server.ts';
 import { EnvVars } from './settings.ts';
 import type { FitVerdict } from './tuning.ts';
@@ -230,6 +230,10 @@ const ModelPath = Schema.String.annotate({ message: 'required' })
 export const benchSpecBase = {
   modelPath: ModelPath,
   mmprojPath: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The draft model for speculative decoding (`-md`): a server run only, llama-bench has no draft flag. */
+  draftPath: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The speculative decoding types (`--spec-type`), separated by commas: a server run only. */
+  specType: Schema.NullOr(SpecType).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   profileId: Schema.NullOr(Schema.Int).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   p: int(1, 32_768).pipe(Schema.withDecodingDefaultKey(Effect.succeed(512))),
   n: int(1, 4096).pipe(Schema.withDecodingDefaultKey(Effect.succeed(128))),
@@ -242,6 +246,8 @@ export const benchSpecBase = {
 export const storedSpecBase = {
   modelPath: Schema.String,
   mmprojPath: Schema.NullOr(Schema.String),
+  draftPath: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  specType: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   profileId: Schema.NullOr(Schema.Int),
   p: Schema.Finite,
   n: Schema.Finite,
@@ -376,10 +382,15 @@ export const BenchDevice = Schema.Struct({
 }) satisfies Schema.Codec<LlamaBenchDevice & { readonly otherUsedMib?: number }>;
 export type BenchDevice = typeof BenchDevice.Type;
 
-/** What a profile gives a run: its model, projector and id, its flags split into the fields and the rest. */
+/**
+ * What a profile gives a run: its model, projector, draft model, spec type and id, its flags split into the fields and
+ * the rest. (A "draft" of the form here, not a draft model: `draftPath` is the draft model.)
+ */
 export const BenchDraft = Schema.Struct({
   modelPath: Schema.String,
   mmprojPath: Schema.NullOr(Schema.String),
+  draftPath: Schema.NullOr(Schema.String),
+  specType: Schema.NullOr(Schema.String),
   profileId: Schema.Int,
   params: StoredBenchParams,
   serverArgs: Schema.Array(Schema.String),

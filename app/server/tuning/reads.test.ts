@@ -4,7 +4,7 @@ import { Array as Arr, Effect, FileSystem, Layer, Path, type Scope, String as St
 import { GgufReader } from '../models/GgufReader.ts';
 import { type KvValue, writeGguf } from '../testing/gguf.ts';
 import { fileRange, measureDiskSpeed } from './disk.ts';
-import { loadModel, mmprojBytes } from './models.ts';
+import { draftBytes, loadModel, mmprojBytes } from './models.ts';
 
 const Platform = GgufReader.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -69,6 +69,19 @@ describe('tuning reads', () => {
         assert.deepStrictEqual(sizes, [0, 0, 0, 42]);
         const failure = yield* failureOf(mmprojBytes(at('none.gguf')));
         assert.deepStrictEqual(failure, ['ProjectorNotFound', 'Projector not found']);
+      }),
+    ),
+  );
+
+  it.effect('draftBytes is 0 without a draft model, its size, or DraftNotFound (#174)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const { fs, at } = yield* workspace;
+        yield* fs.writeFileString(at('mtp-a.gguf'), Str.repeat(7)('x'));
+        const sizes = yield* Effect.all(Arr.map([null, undefined, '', at('mtp-a.gguf')], draftBytes));
+        assert.deepStrictEqual(sizes, [0, 0, 0, 7]);
+        const failure = yield* failureOf(draftBytes(at('none.gguf')));
+        assert.deepStrictEqual(failure, ['DraftNotFound', 'Draft model not found']);
       }),
     ),
   );

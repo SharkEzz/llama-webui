@@ -19,12 +19,18 @@ describe('planSweep', () => {
         base: { ngl: 'all', fa: 'on' },
         space: { ncmoe: [0, 8, 16], dev: [['CUDA0'], ['CUDA0', 'CUDA1']] },
       });
-      const plan = planSweep({ model: moe, hw: hw3(), spec, mmprojBytes: 0 });
+      const plan = planSweep({ model: moe, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 });
       assert.lengthOf(plan.items, 4); // CUDA0 alone: -ncmoe 0 and 8 do not fit
       assert.strictEqual(plan.excluded, 2);
       assert.strictEqual(plan.items[0]?.label, '-ncmoe 0 · -dev CUDA0,CUDA1');
       assert.isAbove(plan.estimatedSeconds, 0);
-      const all = planSweep({ model: moe, hw: hw3(), spec: { ...spec, includeUnfit: true }, mmprojBytes: 0 });
+      const all = planSweep({
+        model: moe,
+        hw: hw3(),
+        spec: { ...spec, includeUnfit: true },
+        mmprojBytes: 0,
+        draftBytes: 0,
+      });
       assert.lengthOf(all.items, 6);
       assert.strictEqual(all.items[0]?.fit.verdict, 'no');
     }),
@@ -39,7 +45,7 @@ describe('planSweep', () => {
         base: { ngl: 'all', dev: ['CUDA0', 'CUDA1'], ctk: 'q8_0' },
         space: { ncmoe: [0] },
       });
-      const plan = planSweep({ model: moe, hw: hw3(), spec, mmprojBytes: 0 });
+      const plan = planSweep({ model: moe, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 });
       const params = plan.items[0]?.params ?? {};
       const fitWith = (v: 'f16' | 'q8_0') =>
         fitOf({
@@ -50,6 +56,7 @@ describe('planSweep', () => {
           kv: { k: 'q8_0', v },
           ub: 512,
           mmprojBytes: 0,
+          draftBytes: 0,
           ramAvailableBytes: hw3().ramAvailableBytes,
         });
       assert.deepStrictEqual(plan.items[0]?.fit, fitWith('f16'));

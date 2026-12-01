@@ -8,12 +8,30 @@ const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
 
 const run = (o: Partial<EstimateInput> & Pick<EstimateInput, 'model'>) =>
-  estimate({ hw: hw3(), preset: 'chat', mmprojBytes: 0, ...o });
+  estimate({ hw: hw3(), preset: 'chat', mmprojBytes: 0, draftBytes: 0, ...o });
 const rowOf = (e: ReturnType<typeof estimate>, flag: string) => Arr.findFirst(e.rows, (r) => r.flag === flag);
 const hasWarning = (e: ReturnType<typeof estimate>, text: string) => Arr.some(e.warnings, Str.includes(text));
 const cpuOnly = { ...hw3(), devices: Arr.filter(hw3().devices, (d) => d.id === 'BLAS') };
 
 describe('estimate', () => {
+  it('a draft model takes its size on the first card (#174)', () => {
+    const model = fakeModel({ layers: 36, otherBytesPerLayer: 120 * MiB });
+    const pinned: BenchParams = { ngl: 'all', dev: ['CUDA0', 'CUDA1'], ts: [1, 1], fa: 'on', ctk: 'q8_0', ub: 512 };
+    const without = run({ model, pinned, ctx: 8192, draftBytes: 0 });
+    const withDraft = run({ model, pinned, ctx: 8192, draftBytes: 2 * GiB });
+    assert.isTrue(without.ok);
+    const bytes = (e: ReturnType<typeof estimate>) => Arr.map(e.fit.vram, (d) => d.bytes);
+    const [first0 = 0, second0 = 0] = bytes(without);
+    const [first2 = 0, second2 = 0] = bytes(withDraft);
+    assert.strictEqual(first2 - first0, 2 * GiB);
+    assert.strictEqual(second2, second0);
+    // A draft that fills the first card's headroom exactly still fits; a MiB more does not.
+    const headroom = (without.fit.vram[0]?.budget ?? 0) - first0;
+    assert.isAbove(headroom, 0);
+    assert.isTrue(run({ model, pinned, ctx: 8192, draftBytes: headroom }).ok);
+    assert.isFalse(run({ model, pinned, ctx: 8192, draftBytes: headroom + MiB }).ok);
+  });
+
   it('the big preset puts experts on the CPU and uses the three cards', () => {
     const model = fakeModel({
       layers: 48,

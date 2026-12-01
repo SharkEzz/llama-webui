@@ -1,11 +1,25 @@
 import { Effect, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
+import { DRAFT_TYPES } from 'llamacpp-js/drafts';
 
 export const ModelKind = Schema.Literals(['model', 'mmproj']).annotate({
   identifier: 'ModelKind',
   description: 'Kind of GGUF file: main language model or multimodal projector (mmproj).',
 });
 export type ModelKind = typeof ModelKind.Type;
+
+export const DraftType = Schema.Literals(DRAFT_TYPES).annotate({
+  identifier: 'DraftType',
+  description:
+    'Type of draft model for speculative decoding, read from its file name (mtp-, dspark-, dflash-, eagle3-).',
+});
+export type DraftType = typeof DraftType.Type;
+
+export const ModelRole = Schema.Literals(['model', 'mmproj', 'draft']).annotate({
+  identifier: 'ModelRole',
+  description: 'How a profile opens a GGUF file: as its model, its multimodal projector or its draft model.',
+});
+export type ModelRole = typeof ModelRole.Type;
 
 /**
  * Summary of a GGUF (header only), cached in the database. A reply carries what the `model_cache` table holds, so no
@@ -20,6 +34,11 @@ export const ModelSummary = Schema.Struct({
   files: Schema.Array(Schema.String),
   fileBytes: Schema.Int,
   kind: ModelKind,
+  /**
+   * The draft type its file name announces (`mtp-`, `dflash-`…), null for a regular model or a projector. A required
+   * key: a summary cached before draft types does not decode, so the file is read again.
+   */
+  draftType: Schema.NullOr(DraftType),
   arch: Schema.String,
   name: Schema.String,
   quant: Schema.String,
@@ -99,8 +118,8 @@ export const ModelDetail = Schema.Struct({
 });
 export type ModelDetail = typeof ModelDetail.Type;
 
-/** A profile that opens a model file, as its model or as its projector. */
-export const ModelProfileUse = Schema.Struct({ id: Schema.Int, name: Schema.String, role: ModelKind }).annotate({
+/** A profile that opens a model file, as its model, its projector or its draft model. */
+export const ModelProfileUse = Schema.Struct({ id: Schema.Int, name: Schema.String, role: ModelRole }).annotate({
   identifier: 'ModelProfileUse',
   description: 'Reference from a saved profile to a GGUF file.',
 });

@@ -38,10 +38,15 @@ page.
 ## Pick a model
 
 In the **Model** card, either pick a profile in **Start from a profile**, or type the path of a model in **Model** (the
-folder button lists your models) and, optionally, a **Projector**.
+folder button lists your models) and, optionally, a **Projector**, a **Draft model** and the **Speculative decoding**
+types (as in a [profile](/docs/profiles/#profile-fields): picking a draft model fills an empty type). The draft model's
+file size counts in the estimate, on the first card (see [What the estimate counts](#what-the-estimate-counts)); the spec
+type goes to the server validation and the created profile. A spec type that is not a list of names separated by
+commas is flagged and keeps **Run sweep** disabled, like the fields below.
 
-Starting from a profile fills in the model and the projector and puts the profile's other flags, those the estimator
-does not set itself (`-c`, `--spec-type`…), in **Other server flags**. Three fields follow, always shown and editable,
+Starting from a profile fills in the model, the projector, the draft model and its types, and puts the profile's other
+flags, those the estimator does not set itself (`-c`, `--jinja`…), in **Other server flags**. Picking **None: model
+only** empties the draft model and its types. Three fields follow, always shown and editable,
 with or without a profile:
 
 | Field                     | What it holds                                                                                                                                              |
@@ -149,6 +154,8 @@ of these fit.
   layers only keep their window; recurrent layers and MTP layers have no KV cache.
 - **Compute buffers.** On the first card; they grow with `-ub`.
 - **Projector.** Its file size, on the first card.
+- **Draft model.** Its file size, on the first card too. This is an approximation: the draft's own KV cache is not
+  counted, nor a placement of its own with `-devd` or `-ngld`; keep some headroom on the card that holds it.
 - **Margin.** Each card keeps 512 MiB plus 4% of its memory free for the driver and fragmentation. What remains is its
   usable budget.
 - **RAM.** Weights left on the CPU and the KV cache of CPU layers, compared with the available RAM.
@@ -187,7 +194,7 @@ model only adds a warning: it has no effect there.
 ## Use the recommendation
 
 - **Create profile** saves the recommendation as a [profile](/docs/profiles/) named `<model> — <preset>` (with a number
-  added if the name is taken) and opens it. The profile gets the recommended flags, the **Other server flags** (minus
+  added if the name is taken) and opens it. The profile gets the projector, the draft model and its types, the recommended flags, the **Other server flags** (minus
   those the recommendation already sets, such as `-c`), and the environment variables of the profile you started from
   with those of the **Environment variables** field over them.
 - **Run a benchmark** fills in the [Benchmark](/docs/benchmark/) form with the recommended flags, tool set to

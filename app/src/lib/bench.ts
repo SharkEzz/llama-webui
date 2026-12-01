@@ -29,6 +29,10 @@ export interface BenchForm {
   kind: BenchKind;
   modelPath: string;
   mmprojPath: string;
+  /** The draft model for speculative decoding (`-md`). */
+  draftPath: string;
+  /** `--spec-type`: types separated by commas. */
+  specType: string;
   profileId: number | null;
   ngl: string;
   ncmoe: string;
@@ -62,6 +66,8 @@ export const EMPTY_FORM: BenchForm = {
   kind: 'bench',
   modelPath: '',
   mmprojPath: '',
+  draftPath: '',
+  specType: '',
   profileId: null,
   ngl: '',
   ncmoe: '',
@@ -89,7 +95,7 @@ const str = (v: number | string | undefined) => (v === undefined ? '' : String(v
 /** The fields of a BenchSpec (or of a draft derived from a profile, which has no llama-bench flags nor variables). */
 export function formFromSpec(
   s: Pick<BenchSpec, 'modelPath' | 'mmprojPath' | 'profileId' | 'params' | 'serverArgs'> &
-    Partial<Pick<BenchSpec, 'kind' | 'p' | 'n' | 'r' | 'benchArgs' | 'env'>>,
+    Partial<Pick<BenchSpec, 'kind' | 'draftPath' | 'specType' | 'p' | 'n' | 'r' | 'benchArgs' | 'env'>>,
   base: BenchForm = EMPTY_FORM,
 ): BenchForm {
   const p = s.params;
@@ -99,6 +105,8 @@ export function formFromSpec(
     kind: s.kind ?? base.kind,
     modelPath: s.modelPath,
     mmprojPath: s.mmprojPath ?? '',
+    draftPath: s.draftPath ?? '',
+    specType: s.specType ?? '',
     profileId: s.profileId,
     ngl: str(p.ngl),
     ncmoe: str(p.ncmoe),
@@ -181,6 +189,9 @@ export function specFromForm(f: BenchForm): { spec: Record<string, unknown> } | 
       modelPath: f.modelPath.trim(),
       // Kept for llama-bench too (which ignores it): “Create profile” or “Restart” as a server need it.
       mmprojPath: f.mmprojPath.trim() || null,
+      // The same for the draft model and its spec type.
+      draftPath: f.draftPath.trim() || null,
+      specType: f.specType.trim() || null,
       profileId: f.profileId,
       params,
       serverArgs: split,

@@ -43,6 +43,11 @@ them is downloaded or queued yet, a box **Also download the projector (…) for 
 default: downloading a model then queues the projector too. llama-webui picks the `F16` projector, else `BF16`, else the smallest. Uncheck the box
 to download the model alone, or download any projector from its own row.
 
+Draft models for [speculative decoding](/docs/guides/speculative-decoding/) (files named `mtp-…`, `dflash-…`,
+`eagle3-…` or `dspark-…`, often in an `MTP/` folder; see [Models](/docs/models/#draft-models)) are listed apart too,
+under **Draft models**, each with its own **Download**. They have no fit badge, and downloading one never queues the
+projector.
+
 ### The fit badge
 
 The badge compares the size of the weights with the total VRAM of your GPUs (those not hidden in
@@ -65,7 +70,8 @@ the running and queued items first, then the last 20 finished ones. You can clos
 server, even with no browser open, and the **Download** button on the Models page shows the progress of the whole
 queue.
 
-The running item shows a progress bar, the bytes received out of the total, the speed and the time left, and
+Each item shows its quantization, an `mmproj` badge for a projector and a `draft` badge for a draft model. The running
+item shows a progress bar, the bytes received out of the total, the speed and the time left, and
 `part 2/3` for a split model. Two other messages can appear:
 
 - **Checking the partial file…**: llama-webui reads back what was already downloaded before it resumes (see below).

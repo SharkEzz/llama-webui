@@ -1,7 +1,7 @@
-import { Api, type ModelEntry, type ModelKind, type ModelList } from '@llama-webui/shared';
+import { Api, draftTypeOf, type ModelEntry, type ModelKind, type ModelList } from '@llama-webui/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeCall } from './api';
-import { makeModelsStore, matchingProjector } from './models';
+import { inTab, makeModelsStore, matchingProjector, pickerItems } from './models';
 
 // The browser resolves the client's relative URLs against the page; Vitest's node environment has no page.
 beforeEach(() => {
@@ -21,6 +21,7 @@ const entry = (path: string, kind: ModelKind = 'model'): ModelEntry => ({
   files: [path],
   fileBytes: 1024,
   kind,
+  draftType: kind === 'mmproj' ? null : draftTypeOf(path),
   arch: 'llama',
   name: '',
   quant: 'Q4_K_M',
@@ -132,4 +133,53 @@ test("matchingProjector picks the projector of the model's folder", () => {
   // Two that match in the folder: none rather than a guess.
   const twin = entry('/models/qwen/Qwen3-8B-BF16-mmproj.gguf', 'mmproj');
   expect(matchingProjector(model, [entry(model), here, twin])).toBeNull();
+});
+
+const paths = (items: ReadonlyArray<{ path: string }>) => items.map((m) => m.path);
+
+test('the draft picker lists the detected drafts first, then the models (#174)', () => {
+  const model = entry('/models/a/Model-Q4_K_M.gguf');
+  const draft = entry('/models/a/MTP/mtp-Model-Q4_0.gguf');
+  const projector = entry('/models/a/mmproj-Model-F16.gguf', 'mmproj');
+  const small = entry('/models/b/Small-Q8_0.gguf');
+  const unreadable: ModelEntry = {
+    ok: false,
+    path: '/models/c/broken.gguf',
+    relPath: 'c/broken.gguf',
+    files: ['/models/c/broken.gguf'],
+    fileBytes: 1,
+    error: 'bad',
+  };
+  expect(paths(pickerItems([model, draft, projector, small, unreadable], 'draft'))).toEqual([
+    draft.path,
+    model.path,
+    small.path,
+  ]);
+  expect(paths(pickerItems([model, draft, projector, small], 'mmproj'))).toEqual([projector.path]);
+});
+
+test('a detected draft is not offered as a model (#174)', () => {
+  const model = entry('/models/a/Model-Q4_K_M.gguf');
+  const draft = entry('/models/a/MTP/mtp-Model-Q4_0.gguf');
+  expect(paths(pickerItems([model, draft], 'model'))).toEqual([model.path]);
+});
+
+test('the Drafts tab lists the detected drafts only (#174)', () => {
+  const model = entry('/models/a/Model-Q4_K_M.gguf');
+  const draft = entry('/models/a/MTP/mtp-Model-Q4_0.gguf');
+  const projector = entry('/models/a/mmproj-Model-F16.gguf', 'mmproj');
+  const unreadable: ModelEntry = {
+    ok: false,
+    path: '/models/c/broken.gguf',
+    relPath: 'c/broken.gguf',
+    files: ['/models/c/broken.gguf'],
+    fileBytes: 1,
+    error: 'bad',
+  };
+  const tabs = ['model', 'mmproj', 'draft', 'all'] as const;
+  const under = (m: ModelEntry) => tabs.filter((tab) => inTab(m, tab));
+  expect(under(model)).toEqual(['model', 'all']);
+  expect(under(draft)).toEqual(['draft', 'all']);
+  expect(under(projector)).toEqual(['mmproj', 'all']);
+  expect(under(unreadable)).toEqual(['model', 'mmproj', 'draft', 'all']);
 });

@@ -1,11 +1,12 @@
 import {
   DEFAULT_SETTINGS,
   defer,
-  type ModelKind,
+  type DraftType,
   type Profile,
   profileModelPath,
   reservedFlag,
   type Settings,
+  specTypeFor,
 } from '@llama-webui/shared';
 import { Copy, Download, Play, Save, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -13,6 +14,8 @@ import { toast } from 'sonner';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
 import { parseArgs, parseEnv } from '@/components/args/argsText';
 import { EnvEditor } from '@/components/args/EnvEditor';
+import { specTypeError } from '@/components/args/specType';
+import { SpecTypeField } from '@/components/args/SpecTypeField';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,7 +23,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Label } from '@/components/ui/label';
 import { ModelPicker } from '@/features/models/ModelPicker';
 import { errorMessage } from '@/lib/api';
-import { useModels } from '@/lib/models';
+import { type PickerKind, useModels } from '@/lib/models';
 import { createProfile, deleteProfile, duplicateProfile, type NewProfile, updateProfile } from '@/lib/profiles';
 import { isRunning, restartServer, startProfile, useServer } from '@/lib/server';
 import { commandChanged, type Draft, draftOf } from './draft';
@@ -49,14 +52,16 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
     setDraft((d) => ({ ...d, [k]: e.target.value }));
   const args = parseArgs(draft.args);
   const env = parseEnv(draft.env);
-  // Reserved flags: the editor already flags them, the API would reject them.
-  const blocked = !Array.isArray(args) || args.some((a) => reservedFlag(a)) || 'error' in env;
+  const specTypeProblem = specTypeError(draft.specType);
+  // Reserved flags and an invalid spec type: the fields already flag them, the API would reject them.
+  const blocked =
+    !Array.isArray(args) || args.some((a) => reservedFlag(a)) || 'error' in env || specTypeProblem !== undefined;
 
   const save = async () => {
     if (blocked || !Array.isArray(args) || 'error' in env) return;
     const port = draft.port.trim();
     // An empty optional field is left out: the profile then takes the value of the settings.
-    const optional = (key: 'mmproj' | 'cwd' | 'host') => {
+    const optional = (key: 'mmproj' | 'draft' | 'specType' | 'cwd' | 'host') => {
       const value = draft[key].trim();
       return value ? { [key]: value } : {};
     };
@@ -64,6 +69,8 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
       name: draft.name.trim(),
       model: draft.model.trim(),
       ...optional('mmproj'),
+      ...optional('draft'),
+      ...optional('specType'),
       ...optional('cwd'),
       ...optional('host'),
       ...(port ? { port: Number(port) } : {}),
@@ -85,14 +92,22 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
     }
   };
 
-  /** File chosen in the picker: fills the working directory if empty, relative path when possible. */
-  const pick = (k: 'model' | 'mmproj') => (abs: string) => {
+  /**
+   * File chosen in the picker: fills the working directory if empty, relative path when possible; a draft model also
+   * fills an empty spec type with the one its name calls for.
+   */
+  const pick = (k: 'model' | 'mmproj' | 'draft') => (abs: string, draftType: DraftType | null) => {
     const modelsDir = models?.setting ?? settings?.modelsDir ?? DEFAULT_SETTINGS.modelsDir;
     const { cwd, model } = profileModelPath(abs, { cwd: draft.cwd, modelsDir, home: models?.home ?? '' });
-    setDraft((d) => ({ ...d, cwd: cwd ?? d.cwd, [k]: model }));
+    setDraft((d) => ({
+      ...d,
+      cwd: cwd ?? d.cwd,
+      [k]: model,
+      ...(k === 'draft' && d.specType.trim() === '' ? { specType: specTypeFor(draftType) } : {}),
+    }));
   };
 
-  const fileField = (k: 'model' | 'mmproj', kind: ModelKind, label: string, placeholder: string) => (
+  const fileField = (k: 'model' | 'mmproj' | 'draft', kind: PickerKind, label: string, placeholder: string) => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`pf-${k}`}>{label}</Label>
       <InputGroup>
@@ -150,6 +165,19 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
         })}
         {fileField('model', 'model', 'Model (GGUF)', 'Qwen3.8-27B-IQ3_S.gguf')}
         {fileField('mmproj', 'mmproj', 'Multimodal projector', 'optional')}
+        {fileField('draft', 'draft', 'Draft model', 'optional')}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="pf-specType">Speculative decoding</Label>
+          <SpecTypeField
+            id="pf-specType"
+            value={draft.specType}
+            onChange={(text) => setDraft((d) => ({ ...d, specType: text }))}
+            error={errors.specType}
+          />
+          {specTypeProblem === undefined && errors.specType === undefined && (
+            <p className="text-xs text-muted-foreground">Types for --spec-type, separated by commas. Empty: none.</p>
+          )}
+        </div>
         {field('host', 'Host', {
           placeholder: settings?.host ?? DEFAULT_SETTINGS.host,
           hint: 'Empty: value from settings.',

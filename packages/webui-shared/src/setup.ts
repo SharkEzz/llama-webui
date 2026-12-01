@@ -32,7 +32,7 @@ export const SetupReport = Schema.Struct({
     /** Expanded path. */
     dir: Schema.String,
     exists: Schema.Boolean,
-    /** Readable models (projectors excluded). */
+    /** Readable models (projectors and draft models excluded). */
     count: Schema.Int,
     bytes: Schema.Finite,
   }),

@@ -69,6 +69,9 @@ export interface RepoHint {
  * A repository's GGUF variants, with what is on disk or queued; mount with `key={id}`. `delayMs`: wait before asking
  * the Hub (an id being typed remounts it on every keystroke); `notFound`: shown under a “not found” error.
  */
+/** A model that is neither a projector nor a draft model: the one the VRAM fit and the projector add-on are for. */
+const regular = (v: HfVariant) => v.kind === 'model' && v.draftType === null;
+
 export function RepoView({
   id,
   hint,
@@ -170,7 +173,8 @@ export function RepoView({
     projector !== null && !repo.projectors.some((p) => p.present === 'complete' || queued.has(p.key));
   const download = async (v: HfVariant) => {
     const keys = [v.key];
-    if (v.kind === 'model' && offerProjector && withProjector) keys.push(projector.key);
+    // The projector goes with a regular model, not with a draft model.
+    if (regular(v) && offerProjector && withProjector) keys.push(projector.key);
     setBusy(true);
     try {
       await enqueue(repo.id, repo.sha, keys);
@@ -187,7 +191,7 @@ export function RepoView({
       key={v.key}
       v={v}
       queued={queued.has(v.key)}
-      fit={v.kind === 'model' ? vramFit(v.totalBytes, vram) : null}
+      fit={regular(v) ? vramFit(v.totalBytes, vram) : null}
       highlight={highlighted(v)}
       busy={busy}
       onDownload={() => void download(v)}
@@ -222,7 +226,7 @@ export function RepoView({
           </AlertDescription>
         </Alert>
       )}
-      {repo.variants.length === 0 && repo.projectors.length === 0 ? (
+      {repo.variants.length === 0 && repo.projectors.length === 0 && repo.drafts.length === 0 ? (
         <p className="text-sm text-muted-foreground">No GGUF file in this repository.</p>
       ) : (
         <>
@@ -240,6 +244,12 @@ export function RepoView({
             <div className="flex flex-col gap-1">
               <h4 className="text-xs font-medium text-muted-foreground">Projectors (mmproj)</h4>
               {repo.projectors.map(row)}
+            </div>
+          )}
+          {repo.drafts.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <h4 className="text-xs font-medium text-muted-foreground">Draft models</h4>
+              {repo.drafts.map(row)}
             </div>
           )}
         </>

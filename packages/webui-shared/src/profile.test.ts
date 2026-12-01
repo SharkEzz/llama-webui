@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Result, Schema } from 'effect';
+import { Option, Result, Schema } from 'effect';
 import { expect, test } from 'vitest';
 import { issuesOf } from './api/errors.ts';
-import { ProfileInput, parseProfileImport, STRICT } from './profile.ts';
+import { ProfileInput, parseProfileImport, STRICT, specTypeIssue } from './profile.ts';
 
 const decode = Schema.decodeUnknownResult(ProfileInput, STRICT);
 
@@ -19,8 +19,18 @@ test('import: a whole exported file, other keys ignored', async () => {
     await readFile(join(import.meta.dirname, '../../../testdata/llama-tui-config.json'), 'utf8'),
   );
   const r = parseProfileImport(raw);
-  expect(r.profiles.map((p) => p.name)).toEqual(['qwen3.8-27b-mtp', 'qwen3.8-27b-mtp (optimisé) (optimisé)']);
-  expect(r.rejected).toEqual([]);
+  // Both profiles of the file are read, and both pass `--spec-type` in their arguments: reserved since #174.
+  expect(r.profiles).toEqual([]);
+  expect(r.rejected).toEqual([
+    {
+      name: 'qwen3.8-27b-mtp',
+      reason: '--spec-type is managed by llama-webui (use the profile fields) (args.19)',
+    },
+    {
+      name: 'qwen3.8-27b-mtp (optimisé) (optimisé)',
+      reason: '--spec-type is managed by llama-webui (use the profile fields) (args.15)',
+    },
+  ]);
 });
 
 test('import: valid ones kept, invalid ones explained', () => {
@@ -109,4 +119,46 @@ test('import: a body that holds no profile is one skip, an item that is not an o
   ]);
   expect(twice.profiles.map((p) => p.model)).toEqual(['m']);
   expect(twice.rejected).toEqual([{ name: 'a', reason: 'duplicate name in the file' }]);
+});
+
+test('a profile takes a draft model and its speculative types (#174)', () => {
+  const result = decode({ name: 'a', model: 'm', draft: 'MTP/mtp-a.gguf', specType: 'draft-mtp,ngram-mod' });
+  expect(result).toEqual(
+    Result.succeed({
+      name: 'a',
+      model: 'm',
+      draft: 'MTP/mtp-a.gguf',
+      specType: 'draft-mtp,ngram-mod',
+      args: [],
+      env: {},
+    }),
+  );
+  const without = decode({ name: 'a', model: 'm' });
+  expect(Result.isSuccess(without) && 'draft' in without.success).toBe(false);
+  expect(Result.isSuccess(without) && 'specType' in without.success).toBe(false);
+});
+
+test('the draft flags are reserved (#174)', () => {
+  expect(issues({ name: 'a', model: 'm', args: ['-c', '4096', '-md', 'a.gguf'] })).toEqual([
+    { path: ['args', '2'], message: '-md is managed by llama-webui (use the profile fields)' },
+  ]);
+  expect(issues({ name: 'a', model: 'm', args: ['--model-draft=a.gguf', '--spec-draft-model', 'b.gguf'] })).toEqual([
+    { path: ['args', '0'], message: '--model-draft is managed by llama-webui (use the profile fields)' },
+    { path: ['args', '1'], message: '--spec-draft-model is managed by llama-webui (use the profile fields)' },
+  ]);
+  expect(issues({ name: 'a', model: 'm', args: ['--spec-type=draft-mtp'] })).toEqual([
+    { path: ['args', '0'], message: '--spec-type is managed by llama-webui (use the profile fields)' },
+  ]);
+});
+
+test('a spec type is a list of names separated by commas (#174)', () => {
+  const message = 'expected types separated by commas (draft-mtp,ngram-mod)';
+  for (const specType of ['draft-mtp', 'draft-mtp,ngram-map-k4v']) {
+    expect(Result.isSuccess(decode({ name: 'a', model: 'm', specType })), specType).toBe(true);
+    expect(specTypeIssue(specType), specType).toEqual(Option.none());
+  }
+  for (const specType of ['', 'draft-mtp, ngram-mod', 'Draft-MTP', 'draft-mtp,', 'none;x']) {
+    expect(issues({ name: 'a', model: 'm', specType }), specType).toEqual([{ path: ['specType'], message }]);
+    expect(specTypeIssue(specType), specType).toEqual(Option.some(message));
+  }
 });

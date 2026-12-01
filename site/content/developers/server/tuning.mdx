@@ -17,7 +17,7 @@ searches for the placement a preset prefers. It also reviews the system settings
 | `app/server/tuning/space.ts`                 | `planSweep()`: a sweep's items with their verdict                                                  |
 | `app/server/tuning/match.ts`                 | `matchGpus()`, `withLiveMemory()`, `retainedBusIds()`: the device list against the monitored cards |
 | `app/server/tuning/TuningHardware.ts`        | `TuningHardware`: devices, CPU, RAM                                                                |
-| `app/server/tuning/models.ts`                | `loadModel()` and `mmprojBytes()`: the parsed GGUF and the projector size                          |
+| `app/server/tuning/models.ts`                | `loadModel()`, `mmprojBytes()` and `draftBytes()`: the parsed GGUF, the projector and draft sizes  |
 | `app/server/tuning/checks.ts`                | `runChecks()` and `summarize()`: the system checks                                                 |
 | `app/server/tuning/sysinfo.ts`               | `readSys()`: the `/proc`, `/sys` and log readings the checks need                                  |
 | `app/server/tuning/disk.ts`                  | `measureDiskSpeed()`: sequential read speed of the model's disk                                    |
@@ -37,7 +37,7 @@ the system, through Effect's `FileSystem` and `ChildProcess`. The endpoints are 
 ## Inputs
 
 An estimate takes an `EstimateInput`: the model (`ModelInfo`), the hardware (`TuningHardware`), a preset, the
-projector's size in bytes, and optionally values the user pinned (`pinned`, a partial `BenchParams`) and a pinned
+projector's size in bytes (`mmprojBytes`), the draft model's (`draftBytes`), and optionally values the user pinned (`pinned`, a partial `BenchParams`) and a pinned
 context (`ctx`).
 
 ### GGUF metadata
@@ -47,6 +47,9 @@ context (`ctx`).
 unreadable GGUF. It reads the model through `GgufReader` (`app/server/models/GgufReader.ts`), which reads the header
 with `@huggingface/gguf` (every shard when the name is `…-00001-of-0000N.gguf`) and keeps the last 8 models, each
 while the stamp of its parts (size and modification time of every part) is the same; a failed read is not kept.
+
+`mmprojBytes(path)` and `draftBytes(path)` give the size of the projector and of the draft model, `0` when there is
+none; a missing file answers `404` (`ProjectorNotFound` `Projector not found`, `DraftNotFound` `Draft model not found`).
 
 A tensor's size is not in the header: `tensorBytes()` takes the gap between consecutive offsets, and the last tensor
 ends at the end of the file. The estimator uses these `ModelInfo` fields:
@@ -208,8 +211,8 @@ In order, the first rule that applies wins:
   </Step>
   <Step title="Add the rest">
 
-Each layer's KV cache goes where the layer is. The compute buffers, the projector and the recurrent state go to the
-first device when at least one layer is on a GPU, otherwise to RAM.
+Each layer's KV cache goes where the layer is. The compute buffers, the projector, the draft model and the recurrent state go
+to the first device when at least one layer is on a GPU, otherwise to RAM.
 
   </Step>
 </Steps>
@@ -258,8 +261,8 @@ A family turns into flags this way:
 | `cpu`     | `-ngl 0 -dev none`                                                                                 |
 
 Every candidate also gets `-fa on` (unless `-fa off` is pinned), `-ctk` and `-ctv` set to the cache type, `-t` (the
-physical cores), `-b` (`DEFAULT_BATCH = 2048`) and `-ub`. `-ts` gives each card its budget, minus the compute buffers
-and the projector on the first card, in units of 256 MiB (at least 1). Pinned values are applied on top of every
+physical cores), `-b` (`DEFAULT_BATCH = 2048`) and `-ub`. `-ts` gives each card its budget, minus the compute buffers,
+the projector and the draft model on the first card, in units of 256 MiB (at least 1). Pinned values are applied on top of every
 candidate, so they always win. A candidate passes when its verdict is not `no` and the RAM it needs is available; the
 `big` preset accepts RAM overflow, read again from disk through `mmap`.
 
@@ -437,7 +440,7 @@ The tests:
 - `memory.test.ts`, `match.test.ts`: the memory formulas, the pairing of devices with monitored cards.
 - `checks.test.ts` and `sysinfo.test.ts`: checks on fixed `SysReadings`, and the readings from fake `/proc` and `/sys`
   folders.
-- `TuningHardware.test.ts`, `reads.test.ts`, `setup.test.ts`: the hardware, `loadModel()` and `mmprojBytes()`, and the
+- `TuningHardware.test.ts`, `reads.test.ts`, `setup.test.ts`: the hardware, `loadModel()`, `mmprojBytes()` and `draftBytes()`, and the
   setup report, as layers on `ServicesTest`.
 - `packages/webui-shared/src/setup.test.ts` covers `isSetupCheck()`; `app/server/models/gguf.test.ts` writes real GGUF
   files with `writeGguf()` from `app/server/testing/gguf.ts` to test the reader.
@@ -461,7 +464,7 @@ cores, threads, flags, NUMA nodes) and the RAM.
   </Step>
   <Step title="Test against it">
 
-Call `estimate({ model: fakeModel({ … }), hw: yourFixture(), preset, mmprojBytes: 0 })` or `measurePlacement()`, and
+Call `estimate({ model: fakeModel({ … }), hw: yourFixture(), preset, mmprojBytes: 0, draftBytes: 0 })` or `measurePlacement()`, and
 assert on `params`, `ctx` and `fit.verdict`. Size the fake model so that the case you care about sits on one side of a
 budget: the existing tests do that with `otherBytesPerLayer` and `expertBytesPerLayer`.
 

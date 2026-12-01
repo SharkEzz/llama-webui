@@ -33,9 +33,10 @@ export const profileName = (options: {
 };
 
 /**
- * The profile a run becomes: the model (and projector) relative to the models folder when they are in it, the folder
- * as the setting types it; the flags of the fields, then the other flags, with the sweep's context when the run is a
- * sweep item whose flags set none (#24); the variables of the source profile, then the run's over them.
+ * The profile a run becomes: the model (and projector and draft model) relative to the models folder when they are in
+ * it, its spec type, the folder as the setting types it; the flags of the fields, then the other flags, with the
+ * sweep's context when the run is a sweep item whose flags set none (#24); the variables of the source profile, then
+ * the run's over them.
  */
 export const profileInputOf = (options: {
   readonly run: BenchRun;
@@ -48,15 +49,20 @@ export const profileInputOf = (options: {
   const { run, modelsDir, home } = options;
   const { spec } = run;
   const placed = profileModelPath(spec.modelPath, { modelsDir, home });
-  const mmproj =
-    spec.mmprojPath === null || spec.mmprojPath === ''
+  /** A file next to the model: relative to the same folder when it is in it. */
+  const beside = (file: string | null) =>
+    file === null || file === ''
       ? Option.none<string>()
-      : Option.some(profileModelPath(spec.mmprojPath, { cwd: placed.cwd, modelsDir, home }).model);
+      : Option.some(profileModelPath(file, { cwd: placed.cwd, modelsDir, home }).model);
+  const mmproj = beside(spec.mmprojPath);
+  const draft = beside(spec.draftPath);
   const ctx = Option.map(options.sweep, (sweep) => sweepCtx(sweep.spec));
   return {
     name: options.name,
     model: placed.model,
     ...Option.match(mmproj, { onNone: () => ({}), onSome: (file) => ({ mmproj: file }) }),
+    ...Option.match(draft, { onNone: () => ({}), onSome: (file) => ({ draft: file }) }),
+    ...(spec.specType === null || spec.specType === '' ? {} : { specType: spec.specType }),
     ...(placed.cwd === undefined || placed.cwd === '' ? {} : { cwd: placed.cwd }),
     args: [...serverArgs(spec.params), ...withCtx(spec.serverArgs, Option.getOrNull(ctx))],
     env: {
@@ -93,8 +99,9 @@ export const toProfile = Effect.fn('bench.toProfile')(function* (id: number) {
 });
 
 /**
- * The draft of a run from a profile (`GET /api/bench/from-profile/:id`): its model and projector resolved against its
- * folder (`~` expanded), its flags split into the fields and the other flags.
+ * The draft of a run from a profile (`GET /api/bench/from-profile/:id`; the form's state, not a draft model): its
+ * model, projector and draft model resolved against its folder (`~` expanded), its spec type, its flags split into the
+ * fields and the other flags.
  */
 export const fromProfile = Effect.fn('bench.fromProfile')(function* (id: number) {
   const profiles = yield* ProfilesRepo;
@@ -106,6 +113,8 @@ export const fromProfile = Effect.fn('bench.fromProfile')(function* (id: number)
   const draft: BenchDraft = {
     modelPath: files.model,
     mmprojPath: files.mmproj,
+    draftPath: files.draft,
+    specType: profile.specType ?? null,
     profileId: profile.id,
     params,
     serverArgs: rest,

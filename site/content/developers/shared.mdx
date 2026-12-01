@@ -51,7 +51,8 @@ the server.
 
 Part of the API both sides share is llama.cpp's own format, so it lives in `llamacpp-js` and `index.ts` re-exports it:
 the whole flag catalogue (`llamacpp-js/flags`: `Flag`, `FlagCatalog`, `parseHelp()`, `catalogFrom()`, `flagOf()`,
-`complete()`, `flagSuggestions()`, `unknownFlags()`, `describeFlag()`), `SseParser` and `SseEvent` (`llamacpp-js/sse`),
+`complete()`, `flagSuggestions()`, `unknownFlags()`, `describeFlag()`), the draft model rules (`llamacpp-js/drafts`:
+`DRAFT_TYPES`, `draftTypeOf()`, `specTypeFor()`, `specTypeChoices()`), `SseParser` and `SseEvent` (`llamacpp-js/sse`),
 and through `monitor.ts` the `SlotView`, `Health`, `RequestStats`, `SpecStats` and `RequestRecord` types. The web app
 keeps importing them from `@llama-webui/shared`. `bench.ts` builds on `BenchMeasure` and `BenchDevice` of
 `llamacpp-js/bench` (`Measure` is the same type; `BenchDevice` adds `otherUsedMib`), `chat.ts` on `LlamaTimings` of
@@ -120,14 +121,17 @@ export type Settings = typeof Settings.Type;
 
 Shared rules are shared through the schema too. `serverArgsField` (`packages/webui-shared/src/bench.ts`), used by both
 `BenchSpec` and `SweepSpec`, rejects the flags llama-webui sets itself (`RESERVED_FLAGS`: `--host`,
-`--port`, `--metrics`, `--slots`, `--props`, `-m`, `--model`, `-mm`, `--mmproj`) at the index of the offending argument,
+`--port`, `--metrics`, `--slots`, `--props`, `-m`, `--model`, `-mm`, `--mmproj`, `-md`, `--model-draft`,
+`--spec-draft-model`, `--spec-type`) at the index of the offending argument,
 the same rule `ProfileInput` applies to a profile's `args`, and the flags one of the fields covers (`--threads: use the
 -t field`). `benchArgsField`, the free `llama-bench` flags of both specs, rejects the flags llama-webui sets on every
 `llama-bench` run (`BENCH_MANAGED_FLAGS`: the model, the output, the repetitions, the test sizes, `--progress`, and the
 flags that print and exit), the flags a field covers, and a list of values (`--poll 0,50`: `llama-bench` would run one
 test per value, where llama-webui reads one result). `serverArgIssue()` and `benchArgIssue()` are the same rules for
 one argument, which the web's editors show as you type. `EnvVars` (`settings.ts`) refuses a variable whose name is not
-a shell name; `Settings`, `ProfileInput` and both specs use it for their `env`.
+a shell name; `Settings`, `ProfileInput` and both specs use it for their `env`. `SpecType` (`profile.ts`) is the
+`--spec-type` of a profile and of both specs: names separated by commas, without spaces, not checked against a list
+since each llama.cpp build lists its own; `specTypeIssue()` is the same rule for the web's field.
 
 ## Pure logic used on both sides
 

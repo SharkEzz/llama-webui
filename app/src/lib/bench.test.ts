@@ -48,6 +48,23 @@ test('unbalanced quotes in the llama-bench flags are an error on their field (#1
   expect(specFromForm({ ...EMPTY_FORM, benchArgs: '--numa "x' })).toMatchObject({ field: 'benchArgs' });
 });
 
+test('a run carries its draft model and spec type (#174)', () => {
+  const form = {
+    ...EMPTY_FORM,
+    kind: 'server' as const,
+    modelPath: '/m/a.gguf',
+    draftPath: ' /m/mtp-a.gguf ',
+    specType: 'draft-mtp ',
+  };
+  const built = specFromForm(form);
+  if (!('spec' in built)) throw new Error('expected a spec');
+  expect(built.spec).toMatchObject({ draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' });
+  const spec = Schema.decodeUnknownSync(BenchSpec)(built.spec);
+  expect(formFromSpec(spec)).toMatchObject({ draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' });
+  const none = specFromForm({ ...EMPTY_FORM, modelPath: '/m/a.gguf', draftPath: ' ', specType: '' });
+  expect('spec' in none && none.spec).toMatchObject({ draftPath: null, specType: null });
+});
+
 test("a llama-bench run keeps the profile's projector", () => {
   const form = formFromSpec({
     kind: 'bench',
@@ -71,6 +88,8 @@ const run = (r: Partial<BenchRun> & Pick<BenchRun, 'id'>): BenchRun => ({
     kind: 'bench',
     modelPath: '/m/a.gguf',
     mmprojPath: null,
+    draftPath: null,
+    specType: null,
     profileId: null,
     p: 512,
     n: 128,
@@ -133,6 +152,8 @@ test('run posts the spec and stopServer and adds the run', async () => {
       kind: 'bench',
       modelPath: '/m/a.gguf',
       mmprojPath: null,
+      draftPath: null,
+      specType: null,
       profileId: null,
       params: {},
       serverArgs: [],

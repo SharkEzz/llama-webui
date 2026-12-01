@@ -160,6 +160,17 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('GET /api/setup
     }),
   );
 
+  it.effect('the models folder count leaves detected drafts out (#174)', () =>
+    Effect.gen(function* () {
+      const home = yield* Home;
+      yield* patch({ binary: `${home}/bin/llama-server` });
+      const a = yield* writeModel(`${home}/models/a.gguf`, 'A');
+      yield* writeModel(`${home}/models/MTP/mtp-a.gguf`, 'A');
+      const report = yield* setup;
+      assert.deepInclude(report.models, { exists: true, count: 1, bytes: a });
+    }),
+  );
+
   it.effect('llama-server is exposed on the network only when its host is not loopback (#27)', () =>
     Effect.gen(function* () {
       const home = yield* Home;

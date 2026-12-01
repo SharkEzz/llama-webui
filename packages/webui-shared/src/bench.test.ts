@@ -13,6 +13,7 @@ import {
   serverArgs,
 } from './bench.ts';
 import { STRICT } from './profile.ts';
+import { StoredSweepSpec } from './sweep.ts';
 
 test('paramsFromServerArgs splits a real profile into fields and the rest', () => {
   expect(
@@ -191,4 +192,43 @@ test('a spec stored before env and benchArgs still decodes (#175)', () => {
   const exit = Schema.decodeUnknownExit(StoredBenchSpec)(stored);
   expect(Exit.isSuccess(exit) && exit.value.env).toEqual({});
   expect(Exit.isSuccess(exit) && exit.value.benchArgs).toEqual([]);
+});
+
+test('a run stored before draft models still decodes (#174)', () => {
+  const stored = {
+    kind: 'server',
+    modelPath: '/m/a.gguf',
+    mmprojPath: null,
+    profileId: null,
+    p: 512,
+    n: 128,
+    r: 3,
+    params: {},
+    serverArgs: [],
+  };
+  const run = Schema.decodeUnknownExit(StoredBenchSpec)(stored);
+  expect(Exit.isSuccess(run) && [run.value.draftPath, run.value.specType]).toEqual([null, null]);
+  const sweep = Schema.decodeExit(StoredSweepSpec)({
+    name: 's',
+    modelPath: '/m/a.gguf',
+    mmprojPath: null,
+    profileId: null,
+    p: 512,
+    n: 128,
+    r: 3,
+    preset: 'chat',
+    base: {},
+    space: {},
+    serverArgs: [],
+    includeUnfit: false,
+  });
+  expect(Exit.isSuccess(sweep) && [sweep.value.draftPath, sweep.value.specType]).toEqual([null, null]);
+  const spec = Schema.decodeUnknownExit(BenchSpec, STRICT)(base);
+  expect(Exit.isSuccess(spec) && [spec.value.draftPath, spec.value.specType]).toEqual([null, null]);
+});
+
+test('a server run refuses a draft flag among its other flags (#174)', () => {
+  expect(issuesFor({ ...base, kind: 'server', serverArgs: ['-md', 'a.gguf'] })).toEqual([
+    { path: ['serverArgs', '0'], message: '-md is managed by llama-webui (use the profile fields)' },
+  ]);
 });

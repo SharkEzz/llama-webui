@@ -7,6 +7,8 @@ import {
   type ChecksReport,
   type DiskSpeed,
   defer,
+  type DraftType,
+  draftTypeOf,
   type Estimate,
   gpuDevices,
   type PlanResult,
@@ -15,6 +17,8 @@ import {
   presetOf,
   serverArgIssue,
   shellQuote,
+  specTypeFor,
+  specTypeIssue,
   type Sweep,
   type SweepLive,
   type SweepSpace,
@@ -35,16 +39,19 @@ interface TuningState {
   hardware: TuningHardware | null;
   modelPath: string | null;
   mmprojPath: string | null;
+  /** The draft model for speculative decoding (`-md`), and its `--spec-type`. */
+  draftPath: string | null;
+  specType: string | null;
   profileId: number | null;
-  /** Profile server flags outside the measurable fields (-c, --spec-type…): carried over to the sweep and the created profile. */
+  /** Profile server flags outside the measurable fields (-c, --jinja…): kept in the sweep and the created profile. */
   serverArgs: ReadonlyArray<string>;
   /** Free llama-bench flags, passed to every llama-bench run of the sweep. */
   benchArgs: ReadonlyArray<string>;
   /** The sweep's variables, over those of Settings and of the source profile. */
   env: Readonly<Record<string, string>>;
   /**
-   * The three fields above as they are typed. A text that does not parse or holds a refused flag leaves its field at
-   * its last valid value, and no sweep starts until it is fixed (`invalidTexts`).
+   * The three fields above and the spec type as they are typed. A text that does not parse or holds a refused flag
+   * leaves its field at its last valid value, and no sweep starts until it is fixed (`invalidTexts`).
    */
   texts: Readonly<Record<TextField, string>>;
   /** Profile flags the estimator sets itself (-ngl, -ctk…): replaced by the recommendation unless pinned. */
@@ -75,6 +82,8 @@ interface TuningState {
 
   loadHardware: () => Promise<void>;
   setModel: (path: string | null, mmproj?: string | null) => void;
+  /** The draft model (none: null); an empty spec type gets the one `draftType` (or the file's name) calls for. */
+  setDraft: (path: string | null, draftType?: DraftType | null) => void;
   fromProfile: (id: number | null) => Promise<void>;
   setText: (field: TextField, text: string) => void;
   setPreset: (id: PresetId) => void;
@@ -161,15 +170,23 @@ export function suggestedSpace(e: Estimate, hw: TuningHardware, preset: PresetId
   return space;
 }
 
-/** The fields of the Model card typed as text: the other server flags, the llama-bench flags, the variables. */
-export type TextField = 'serverArgs' | 'benchArgs' | 'env';
-const TEXT_FIELDS = ['serverArgs', 'benchArgs', 'env'] as const;
+/**
+ * The fields of the Model card typed as text: the other server flags, the llama-bench flags, the variables, the spec
+ * type.
+ */
+export type TextField = 'serverArgs' | 'benchArgs' | 'env' | 'specType';
+const TEXT_FIELDS = ['serverArgs', 'benchArgs', 'env', 'specType'] as const;
 
 /** What `text` gives its field; undefined when it does not parse or holds a flag its field refuses. */
 function fromText(field: TextField, text: string): Partial<Pick<TuningState, TextField>> | undefined {
   if (field === 'env') {
     const env = parseEnv(text);
     return 'error' in env ? undefined : { env };
+  }
+  if (field === 'specType') {
+    const specType = text.trim();
+    if (specType === '') return { specType: null };
+    return Option.isSome(specTypeIssue(specType)) ? undefined : { specType };
   }
   const args = parseArgs(text);
   const issue = field === 'serverArgs' ? serverArgIssue : benchArgIssue;
@@ -186,6 +203,8 @@ type SweepForm = Pick<
   TuningState,
   | 'run'
   | 'mmprojPath'
+  | 'draftPath'
+  | 'specType'
   | 'profileId'
   | 'preset'
   | 'base'
@@ -205,6 +224,8 @@ export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
       `${modelName(modelPath)} · ${presetOf(state.preset).label} · ${formatShortDate(new Date())}`,
     modelPath,
     mmprojPath: state.mmprojPath,
+    draftPath: state.draftPath,
+    specType: state.specType,
     profileId: state.profileId,
     preset: state.preset,
     base: state.base,
@@ -226,7 +247,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     estimateTimer = setTimeout(() => void runEstimate(), DEBOUNCE_MS);
   };
   const runEstimate = async () => {
-    const { modelPath, mmprojPath, preset, pinned } = get();
+    const { modelPath, mmprojPath, draftPath, preset, pinned } = get();
     if (!modelPath) {
       set({ estimate: null, estimating: false, estimateError: null });
       return;
@@ -237,7 +258,9 @@ export const useTuning = create<TuningState>()((set, get) => {
       if (seq === estimateSeq) set({ estimating: false });
     });
     try {
-      const estimate = await call((api) => api.tuning.estimate({ payload: { modelPath, mmprojPath, preset, pinned } }));
+      const estimate = await call((api) =>
+        api.tuning.estimate({ payload: { modelPath, mmprojPath, draftPath, preset, pinned } }),
+      );
       if (seq === estimateSeq) set({ estimate, estimateError: null });
     } catch (e) {
       if (seq === estimateSeq) set({ estimate: null, estimateError: errorMessage(e) });
@@ -274,11 +297,13 @@ export const useTuning = create<TuningState>()((set, get) => {
     hardware: null,
     modelPath: null,
     mmprojPath: null,
+    draftPath: null,
+    specType: null,
     profileId: null,
     serverArgs: [],
     benchArgs: [],
     env: {},
-    texts: { serverArgs: '', benchArgs: '', env: '' },
+    texts: { serverArgs: '', benchArgs: '', env: '', specType: '' },
     profileParams: {},
     preset: 'chat',
     pinned: {},
@@ -317,14 +342,29 @@ export const useTuning = create<TuningState>()((set, get) => {
       refresh();
     },
 
+    setDraft(path, draftType) {
+      const { specType, texts } = get();
+      const fill = path !== null && specType === null && texts.specType.trim() === '';
+      const filled = specTypeFor(draftType === undefined ? draftTypeOf(path ?? '') : draftType);
+      set({
+        draftPath: path,
+        ...(fill ? { specType: filled, texts: { ...texts, specType: filled } } : {}),
+        estimate: null,
+        plan: null,
+      });
+      refresh();
+    },
+
     async fromProfile(id) {
       if (id === null) {
         set({
           profileId: null,
+          draftPath: null,
+          specType: null,
           serverArgs: [],
           benchArgs: [],
           env: {},
-          texts: { serverArgs: '', benchArgs: '', env: '' },
+          texts: { serverArgs: '', benchArgs: '', env: '', specType: '' },
           profileParams: {},
         });
         return;
@@ -335,8 +375,10 @@ export const useTuning = create<TuningState>()((set, get) => {
           profileId: id,
           modelPath: d.modelPath,
           mmprojPath: d.mmprojPath,
+          draftPath: d.draftPath,
+          specType: d.specType,
           serverArgs: d.serverArgs,
-          texts: { ...get().texts, serverArgs: shellQuote(d.serverArgs) },
+          texts: { ...get().texts, serverArgs: shellQuote(d.serverArgs), specType: d.specType ?? '' },
           profileParams: d.params,
           estimate: null,
           plan: null,

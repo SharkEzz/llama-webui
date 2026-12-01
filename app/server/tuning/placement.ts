@@ -21,6 +21,8 @@ export interface PlacementInput {
   readonly kv: KvTypes;
   readonly ub: number;
   readonly mmprojBytes: number;
+  /** The draft model's file (`-md`); its KV cache and its own devices (`-devd`, `-ngld`) are not modelled. */
+  readonly draftBytes: number;
   readonly ramAvailableBytes: number;
 }
 
@@ -188,7 +190,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
     if (where === CPU) ram += kv;
     else add(where, kv);
   }
-  const extras = computeBytes(model, input.ub) + input.mmprojBytes + recurrentBytes(model);
+  const extras = computeBytes(model, input.ub) + input.mmprojBytes + input.draftBytes + recurrentBytes(model);
   const main = Arr.head(used);
   if (Option.isSome(main) && gpuLayers > 0) add(main.value.id, extras);
   else ram += extras;

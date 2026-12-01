@@ -256,6 +256,7 @@ const ModelPath = Schema.String.check(Schema.isMinLength(1, { message: 'cannot b
 export const EstimateRequest = Schema.Struct({
   modelPath: ModelPath,
   mmprojPath: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  draftPath: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   preset: PresetId,
   pinned: Schema.optionalKey(BenchParams),
   ctx: Schema.optionalKey(

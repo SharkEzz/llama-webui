@@ -308,6 +308,8 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (i
       assert.deepStrictEqual(draft, {
         modelPath: `${home}/models/org/a.gguf`,
         mmprojPath: '/abs/mm.gguf',
+        draftPath: null,
+        specType: null,
         profileId: profile.id,
         params: { ngl: 99, fa: 'on' },
         serverArgs: ['--jinja', '--temp', '0.7'],
@@ -561,6 +563,41 @@ layer(recorded, { excludeTestServices: true, buildPerTest: true })('the runner a
       });
       const sweeps = yield* SweepsRepo;
       yield* equals(Effect.map(sweeps.list, Arr.length), 0);
+    }),
+  );
+
+  it.effect("from-profile gives the profile's draft model, its path absolute, and its spec type (#174)", () =>
+    Effect.gen(function* () {
+      const home = yield* Home;
+      const profiles = yield* ProfilesRepo;
+      const profile = yield* profiles.create({
+        name: 'p',
+        cwd: '~/models/org',
+        model: 'a.gguf',
+        draft: 'MTP/mtp-a.gguf',
+        specType: 'draft-mtp',
+        args: [],
+        env: {},
+      });
+      const draft = yield* as(BenchDraft, (yield* send('GET', `/api/bench/from-profile/${profile.id}`)).json);
+      assert.deepInclude(draft, { draftPath: `${home}/models/org/MTP/mtp-a.gguf`, specType: 'draft-mtp' });
+    }),
+  );
+
+  it.effect('a draft outside the models folder is refused (#174)', () =>
+    Effect.gen(function* () {
+      const home = yield* noBinary;
+      const modelPath = yield* modelAt('a.gguf');
+      const refused = { status: 403, _tag: 'ModelPathRefused' };
+      const draftPath = `${home}/elsewhere/mtp-a.gguf`;
+      const run = yield* failure('POST', '/api/bench/run', {
+        spec: { kind: 'server', modelPath, draftPath, p: 512, n: 128, r: 1, params: {} },
+      });
+      assert.deepInclude(run, refused);
+      const sweep = yield* failure('POST', '/api/sweeps', { spec: sweepSpec({ modelPath, draftPath }) });
+      assert.deepInclude(sweep, refused);
+      const asked = yield* Asked;
+      yield* equals(Ref.get(asked), []);
     }),
   );
 

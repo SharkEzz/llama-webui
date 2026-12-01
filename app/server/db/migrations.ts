@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Schema } from 'effect';
+import { Array as Arr, Effect, Option, Schema, String as Str } from 'effect';
 import { SqlClient, type SqlError } from 'effect/sql';
 
 /** A table rebuild left a link pointing to no row: the migration is rolled back. */
@@ -52,9 +52,73 @@ export const rebuild = ({
     }
   });
 
+const DRAFT_FLAGS: ReadonlyArray<string> = ['-md', '--model-draft', '--spec-draft-model'];
+const SPEC_TYPE_FLAG = '--spec-type';
+
+/**
+ * Frozen with migration 18: what `-md` and `--spec-type` in stored arguments become. Each occurrence of a draft flag
+ * (`-md`, `--model-draft`, `--spec-draft-model`) or of `--spec-type`, as `flag value` or `flag=value`, leaves the
+ * arguments: the value of the last draft flag is the draft, the values of `--spec-type` are joined by `,` in order. A
+ * flag that is the last argument (no value) stays where it is; an empty value leaves with its flag and sets nothing.
+ */
+const liftDraft = (
+  args: ReadonlyArray<string>,
+): { args: Array<string>; draft: string | null; specType: string | null } => {
+  const kept: Array<string> = [];
+  let draft: string | null = null;
+  const specTypes: Array<string> = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const eq = Str.indexOf('=')(arg);
+    const flag = Option.match(eq, { onNone: () => arg, onSome: (at) => Str.slice(0, at)(arg) });
+    const isDraft = Arr.contains(DRAFT_FLAGS, flag);
+    if (!isDraft && flag !== SPEC_TYPE_FLAG) {
+      kept.push(arg);
+      continue;
+    }
+    // The value after `=`, or the next argument; none for a flag that ends the arguments.
+    const value = Option.match(eq, {
+      onSome: (at) => Option.some(Str.slice(at + 1)(arg)),
+      onNone: () => (i + 1 < args.length ? Option.some(args[++i]!) : Option.none()),
+    });
+    if (Option.isNone(value)) kept.push(arg);
+    else if (Str.isEmpty(value.value)) continue;
+    else if (isDraft) draft = value.value;
+    else specTypes.push(value.value);
+  }
+  return { args: kept, draft, specType: Arr.isArrayNonEmpty(specTypes) ? Arr.join(specTypes, ',') : null };
+};
+
+const ArgsJson = Schema.String.pipe(Schema.Array, Schema.fromJsonString);
+const decodeArgs = Schema.decodeEffect(ArgsJson);
+const encodeArgs = Schema.encodeEffect(ArgsJson);
+
+/**
+ * Migration 18: a profile's draft model and speculative types get columns of their own (`-md` and `--spec-type`
+ * became reserved flags, emitted by the supervisor from these fields), and the flags stored in its arguments move to
+ * them, so that the profile starts with the same command and saves again. A row whose arguments are not a JSON array
+ * of strings is left as it is.
+ */
+const profilesDraft: Migration = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql.unsafe(`ALTER TABLE profiles ADD COLUMN draft_path TEXT;`);
+  yield* sql.unsafe(`ALTER TABLE profiles ADD COLUMN spec_type TEXT;`);
+  const rows = yield* sql<{ readonly id: number; readonly args_json: string }>`SELECT id, args_json FROM profiles`;
+  for (const row of rows) {
+    const args = yield* decodeArgs(row.args_json).pipe(Effect.option);
+    if (Option.isNone(args)) continue;
+    const lifted = liftDraft(args.value);
+    if (lifted.args.length === args.value.length) continue;
+    const json = yield* encodeArgs(lifted.args).pipe(Effect.orDie);
+    yield* sql`UPDATE profiles SET args_json = ${json}, draft_path = ${lifted.draft}, spec_type = ${lifted.specType}
+      WHERE id = ${row.id}`;
+  }
+});
+
 /**
  * The 17 migrations of the Nitro server, one for one, keyed `0001_<name>` … `0017_<name>` for `Migrator.fromRecord`,
- * the SQL text unchanged (`sqlite_schema` keeps it as written). Never change a migration that has shipped, add one.
+ * the SQL text unchanged (`sqlite_schema` keeps it as written), then the Effect server's. Never change a migration
+ * that has shipped, add one.
  */
 export const MIGRATIONS: Record<string, Migration> = {
   // key/value settings
@@ -211,4 +275,6 @@ export const MIGRATIONS: Record<string, Migration> = {
       `ALTER TABLE profiles_v2 RENAME TO profiles;`,
     ],
   }),
+  // the draft model and the speculative types of a profile, out of its arguments (#174)
+  '0018_profiles_draft': profilesDraft,
 };

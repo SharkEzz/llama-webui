@@ -8,11 +8,12 @@ import { modelsRoot } from './access.ts';
 const refused = () => ModelPathRefused.make({ message: 'Outside the models folder and not used by a profile' });
 
 /**
- * Whether a request may open the model or projector at `path`: a path under the models folder (as written, `..`
- * resolved, or once its links are followed: the folder itself may be a link), or the model or projector of a profile,
- * as written or once both are followed. A link the user put under the models folder is under it, wherever it leads:
- * the scan lists it. A path that does not exist is judged as written, before the caller's 404: the answer tells
- * nothing of a file outside. A profile opens its paths to every request, as it opens them to llama-server.
+ * Whether a request may open the model, projector or draft model at `path`: a path under the models folder (as
+ * written, `..` resolved, or once its links are followed: the folder itself may be a link), or the model, projector or
+ * draft model of a profile, as written or once both are followed. A link the user put under the models folder is under
+ * it, wherever it leads: the scan lists it. A path that does not exist is judged as written, before the caller's 404:
+ * the answer tells nothing of a file outside. A profile opens its paths to every request, as it opens them to
+ * llama-server.
  */
 export const checkModelPath = Effect.fn('models.checkModelPath')(function* (
   path: string,
@@ -32,20 +33,23 @@ export const checkModelPath = Effect.fn('models.checkModelPath')(function* (
   const profiles = yield* ProfilesRepo;
   const all = yield* profiles.list;
   const resolved = yield* Effect.forEach(all, resolveProfilePaths);
-  const opened = Arr.flatMap(resolved, ({ model, mmproj }) => (mmproj === null ? [model] : [model, mmproj]));
+  const opened = Arr.flatMap(resolved, ({ model, mmproj, draft }) =>
+    Arr.filter([model, mmproj, draft], (file) => file !== null),
+  );
   if (Arr.contains(opened, written)) return;
   const openedReal = yield* Effect.forEach(opened, real);
   if (Arr.contains(openedReal, followed)) return;
   return yield* refused();
 });
 
-/** `checkModelPath` of a model and of its projector when there is one. */
+/** `checkModelPath` of a model, and of its projector and its draft model when it has them. */
 export const checkModelPaths = Effect.fn('models.checkModelPaths')(function* (files: {
   readonly modelPath: string;
   readonly mmprojPath?: string | null | undefined;
+  readonly draftPath?: string | null | undefined;
 }) {
   yield* checkModelPath(files.modelPath);
-  if (files.mmprojPath !== null && files.mmprojPath !== undefined && !Str.isEmpty(files.mmprojPath)) {
-    yield* checkModelPath(files.mmprojPath);
+  for (const file of [files.mmprojPath, files.draftPath]) {
+    if (file !== null && file !== undefined && !Str.isEmpty(file)) yield* checkModelPath(file);
   }
 });

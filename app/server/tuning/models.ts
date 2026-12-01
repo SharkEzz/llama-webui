@@ -1,4 +1,10 @@
-import { ModelNotFound, ModelPathInvalid, ModelUnreadable, ProjectorNotFound } from '@llama-webui/shared';
+import {
+  DraftNotFound,
+  ModelNotFound,
+  ModelPathInvalid,
+  ModelUnreadable,
+  ProjectorNotFound,
+} from '@llama-webui/shared';
 import { Effect, FileSystem, Option, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
 import { GgufReader } from '../models/GgufReader.ts';
@@ -29,15 +35,25 @@ export const loadModel = Effect.fn('tuning.loadModel')(function* (
   return yield* reader.read(path).pipe(Effect.mapError((error) => ModelUnreadable.make({ message: error.message })));
 });
 
+/** The size of the optional file at `path`: 0 without one, `missing` when it is not a file. */
+const optionalBytes = Effect.fnUntraced(function* <E>(path: string | null | undefined, missing: () => E) {
+  if (path === null || path === undefined || path === '') return 0;
+  const fs = yield* FileSystem.FileSystem;
+  const info = yield* Effect.option(fs.stat(path));
+  if (Option.isNone(info) || info.value.type !== 'File') return yield* Effect.fail(missing());
+  return Number(info.value.size);
+});
+
 /** The size of the projector at `path`: 0 without one, 404 when it is not a file. */
 export const mmprojBytes = Effect.fn('tuning.mmprojBytes')(function* (
   path: string | null | undefined,
 ): Effect.fn.Return<number, ProjectorNotFound, FileSystem.FileSystem> {
-  if (path === null || path === undefined || path === '') return 0;
-  const fs = yield* FileSystem.FileSystem;
-  const info = yield* Effect.option(fs.stat(path));
-  if (Option.isNone(info) || info.value.type !== 'File') {
-    return yield* ProjectorNotFound.make({ message: 'Projector not found' });
-  }
-  return Number(info.value.size);
+  return yield* optionalBytes(path, () => ProjectorNotFound.make({ message: 'Projector not found' }));
+});
+
+/** The size of the draft model at `path`: 0 without one, 404 when it is not a file. */
+export const draftBytes = Effect.fn('tuning.draftBytes')(function* (
+  path: string | null | undefined,
+): Effect.fn.Return<number, DraftNotFound, FileSystem.FileSystem> {
+  return yield* optionalBytes(path, () => DraftNotFound.make({ message: 'Draft model not found' }));
 });

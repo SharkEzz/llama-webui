@@ -45,8 +45,9 @@ const destOf = (paths: Path.Path, dir: string, file: string) => fileDest(paths.r
 
 /**
  * What deleting the model would remove (its files, the profiles that open it, as their model checked first, then as
- * their projector) and why it is refused now (`blocked`), in this order: the server llama-webui runs opens it, a
- * benchmark in progress (a run or a running sweep) opens it, or a download in progress writes one of its files.
+ * their projector, then as their draft model) and why it is refused now (`blocked`), in this order: the server
+ * llama-webui runs opens it, a benchmark in progress (a run or a running sweep) opens it, or a download in progress
+ * writes one of its files.
  */
 export const modelUsage = Effect.fn('models.modelUsage')(function* (
   entry: ModelEntry,
@@ -69,11 +70,12 @@ export const modelUsage = Effect.fn('models.modelUsage')(function* (
     Effect.map(resolveProfilePaths(profile), (resolved) => ({ profile, ...resolved })),
   );
 
-  const roles = yield* Effect.forEach(opened, ({ profile, model, mmproj }) =>
+  const roles = yield* Effect.forEach(opened, ({ profile, model, mmproj, draft }) =>
     Effect.gen(function* () {
       const { id, name } = profile;
       if (yield* uses(model)) return Option.some<ModelProfileUse>({ id, name, role: 'model' });
       if (yield* uses(mmproj)) return Option.some<ModelProfileUse>({ id, name, role: 'mmproj' });
+      if (yield* uses(draft)) return Option.some<ModelProfileUse>({ id, name, role: 'draft' });
       return Option.none<ModelProfileUse>();
     }),
   );
@@ -83,7 +85,7 @@ export const modelUsage = Effect.fn('models.modelUsage')(function* (
   // The profile of the server llama-webui runs, when it opens the model.
   const running = yield* Effect.filter(
     Arr.filter(opened, ({ profile }) => profile.id === activeId),
-    ({ model, mmproj }) => usesAny([model, mmproj]),
+    ({ model, mmproj, draft }) => usesAny([model, mmproj, draft]),
   );
   /** Without the running server: a benchmark in progress first, then a download. */
   const otherUse = Effect.gen(function* () {

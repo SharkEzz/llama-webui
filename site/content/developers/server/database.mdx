@@ -10,7 +10,7 @@ domain owns the repository of its tables, a `Context.Service` that takes the `Sq
 | File                                    | Role                                                                                                           |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `app/server/db/Db.ts`                   | `layer` (the file of the data directory) and `layerAt(filename)`: opens the database and runs the migrations.  |
-| `app/server/db/migrations.ts`           | `MIGRATIONS` (keyed `0001_<name>` … `0017_<name>`) and `rebuild()`, a table rebuild checked for broken links.  |
+| `app/server/db/migrations.ts`           | `MIGRATIONS` (keyed `0001_<name>` … `0018_<name>`) and `rebuild()`, a table rebuild checked for broken links.  |
 | `app/server/db/LegacyBridge.ts`         | `recognise` and `keepSchemaVersion`: a database of an earlier version opens as it is, and still opens with it. |
 | `app/server/settings/SettingsRepo.ts`   | `SettingsRepo`: the `settings` table.                                                                          |
 | `app/server/profiles/ProfilesRepo.ts`   | `ProfilesRepo`: the `profiles` table.                                                                          |
@@ -73,13 +73,14 @@ Tests open a migrated database in memory with `Db.layerAt(':memory:')`, which `S
 
 ## Migrations
 
-`MIGRATIONS` has one entry per schema version, keyed `0001_<name>` … `0017_<name>` for `SqliteMigrator.fromRecord`,
-each an effect that runs its statements. The rule is written above it:
+`MIGRATIONS` has one entry per schema version, keyed `0001_<name>` … `0018_<name>` for `SqliteMigrator.fromRecord`,
+each an effect that runs its statements: the 17 of the Nitro server, then those of the Effect server. The rule is written above it:
 
 ```ts title="app/server/db/migrations.ts"
 /**
  * The 17 migrations of the Nitro server, one for one, keyed `0001_<name>` … `0017_<name>` for `Migrator.fromRecord`,
- * the SQL text unchanged (`sqlite_schema` keeps it as written). Never change a migration that has shipped, add one.
+ * the SQL text unchanged (`sqlite_schema` keeps it as written), then the Effect server's. Never change a migration
+ * that has shipped, add one.
  */
 export const MIGRATIONS: Record<string, Migration> = {
   // 1 — key/value settings
@@ -89,8 +90,14 @@ export const MIGRATIONS: Record<string, Migration> = {
 ```
 
 `SqliteMigrator.run` records the migrations it ran in `effect_sql_migrations` and runs the ones after the last, in one
-transaction: a failed migration leaves the database as it was. A database created by the current code has run the 17
+transaction: a failed migration leaves the database as it was. A database created by the current code has run the 18
 entries.
+
+Entry 18 (`0018_profiles_draft`) is an effect of its own rather than plain statements: it adds the `draft_path` and
+`spec_type` columns of `profiles`, then moves the `-md` (`--model-draft`, `--spec-draft-model`) and `--spec-type`
+flags each profile kept in `args_json` into them (several `--spec-type` joined with commas), so that the profile
+starts with the same command and can be saved again now that these flags are reserved. A row whose `args_json` is not
+a JSON array of strings is left as it is.
 
 A table rebuild is a `rebuild({ version, sqls })` entry (entry 17, for `profiles`). It runs with the foreign keys off,
 which `Db` sets around the migrator (`PRAGMA foreign_keys` has no effect inside a transaction): with them on, the
@@ -106,10 +113,16 @@ migrator replays none of them and runs only the newer ones. After the migrations
 one back into `schema_version`, so the same data directory still opens with an earlier version.
 `app/server/lifecycle.test.ts` opens a data directory of the earlier server as it is.
 
+An earlier version does not read the columns a later one added. After migration 18, a profile's draft model and spec
+type are in `draft_path` and `spec_type`, no longer in its arguments: a version before that migration opens the
+database and starts the profile without them, with no message. Nothing is lost, the later version finds them again;
+copy the data directory before trying a newer version you may go back from.
+
 ### Write a migration
 
-1. Add an entry at the end of `MIGRATIONS`, keyed with the next number (`'0018_<name>'`) and a comment giving its
-   purpose (`// 18 — …`), like the existing ones: `statements(…)` for SQL, `rebuild(…)` for a table rebuild.
+1. Add an entry at the end of `MIGRATIONS`, keyed with the next number (`'0019_<name>'`) and a comment giving its
+   purpose, like the existing ones: `statements(…)` for SQL, `rebuild(…)` for a table rebuild, an
+   `Effect.gen` of its own when rows must be rewritten (entry 18).
 2. Never edit, reorder or remove an entry that has shipped: databases that already ran it would never see the change,
    and new ones would diverge from them.
 3. For a change `ALTER TABLE` cannot make, rebuild the table: create the new table, copy the rows, drop the old one,
@@ -129,7 +142,7 @@ milliseconds since the epoch in `INTEGER` columns.
 | Table           | Repository          | Main columns                                                                                                                                                                                                                                            |
 | --------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `settings`      | `SettingsRepo`      | `key` (primary key), `value_json`                                                                                                                                                                                                                       |
-| `profiles`      | `ProfilesRepo`      | `id` (`AUTOINCREMENT`), `name` (unique), `model_path`, `mmproj_path`, `cwd`, `host`, `port`, `args_json`, `env_json`, `source`, `created_at`, `updated_at`                                                                                              |
+| `profiles`      | `ProfilesRepo`      | `id` (`AUTOINCREMENT`), `name` (unique), `model_path`, `mmproj_path`, `draft_path`, `spec_type`, `cwd`, `host`, `port`, `args_json`, `env_json`, `source`, `created_at`, `updated_at`                                                                   |
 | `model_cache`   | `ModelCacheRepo`    | `path` (primary key), `stamp`, `summary_json`, `read_at`                                                                                                                                                                                                |
 | `conversations` | `ConversationsRepo` | `id`, `title`, `profile_id`, `model_path`, `sampling_json`, `system_prompt`, `thinking`, `created_at`, `updated_at`                                                                                                                                     |
 | `messages`      | `ConversationsRepo` | `id`, `conversation_id`, `role`, `content`, `reasoning`, `status`, `error`, `stats_json`, `model_path`, `created_at`                                                                                                                                    |

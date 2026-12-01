@@ -51,4 +51,40 @@ describe('profileInputOf', () => {
   it("gives the created profile the run's variables when it has no source profile (#175)", () => {
     assert.deepStrictEqual(envOf(runWith({ B: 'run' }), Option.none()), { B: 'run' });
   });
+
+  it('a profile created from a run keeps its draft model (#174)', () => {
+    const run: BenchRun = {
+      ...runWith({}),
+      spec: benchSpec({
+        kind: 'server',
+        modelPath: '/m/org/Model-Q4.gguf',
+        draftPath: '/m/org/MTP/mtp-Model-Q4_0.gguf',
+        specType: 'draft-mtp',
+      }),
+    };
+    const input = profileInputOf({
+      run,
+      name: 'p',
+      sweep: Option.none(),
+      source: Option.none(),
+      modelsDir: '/m',
+      home: '/home/u',
+    });
+    assert.deepInclude(input, {
+      cwd: '/m',
+      model: 'org/Model-Q4.gguf',
+      draft: 'org/MTP/mtp-Model-Q4_0.gguf',
+      specType: 'draft-mtp',
+    });
+    const plain = profileInputOf({
+      run: runWith({}),
+      name: 'p',
+      sweep: Option.none(),
+      source: Option.none(),
+      modelsDir: '/m',
+      home: '/home/u',
+    });
+    assert.notProperty(plain, 'draft');
+    assert.notProperty(plain, 'specType');
+  });
 });

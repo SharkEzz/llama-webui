@@ -1,6 +1,6 @@
 import { Array as Arr, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import { ModelKind } from './models.ts';
+import { DraftType, ModelKind } from './models.ts';
 
 // Hugging Face downloads: types shared by the server (HF client, download queue) and the UI.
 
@@ -113,6 +113,8 @@ export const HfVariant = Schema.Struct({
   /** Quantization read from the name (Q4_K_M, UD-Q4_K_XL, BF16…), null if none. */
   quant: Schema.NullOr(Schema.String),
   kind: ModelKind,
+  /** The draft type its file name announces (`mtp-`, `dflash-`…), null for a regular model or a projector. */
+  draftType: Schema.NullOr(DraftType),
   files: Schema.Array(HfFile),
   totalBytes: Schema.Int,
   present: HfPresence,
@@ -135,9 +137,12 @@ export const HfRepo = Schema.Struct({
   variants: Schema.Array(HfVariant),
   /** Multimodal projectors (mmproj), smallest first. */
   projectors: Schema.Array(HfVariant),
+  /** Draft models (mtp-, dflash-, eagle3-, dspark-), smallest first. */
+  drafts: Schema.Array(HfVariant),
 }).annotate({
   identifier: 'HfRepo',
-  description: 'GGUF variants and multimodal projectors listed at a pinned commit of a Hugging Face repository.',
+  description:
+    'GGUF variants, multimodal projectors and draft models listed at a pinned commit of a Hugging Face repository.',
 });
 export type HfRepo = typeof HfRepo.Type;
 

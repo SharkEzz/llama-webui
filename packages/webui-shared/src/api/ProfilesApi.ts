@@ -137,6 +137,6 @@ export class ProfilesApi extends HttpApiGroup.make('profiles')
     OpenApi.annotations({
       title: 'Profiles',
       description:
-        'Saved `llama-server` launch configurations: CRUD, duplication, JSON import and attachment exports. `args` cannot include flags managed by llama-webui (`--host`, `--port`, `--metrics`, `--slots`, `--props`, `-m`, `--model`, `-mm`, `--mmproj`).',
+        'Saved `llama-server` launch configurations: CRUD, duplication, JSON import and attachment exports. `args` cannot include flags managed by llama-webui (`--host`, `--port`, `--metrics`, `--slots`, `--props`, `-m`, `--model`, `-mm`, `--mmproj`, `-md`, `--model-draft`, `--spec-draft-model`, `--spec-type`).',
     }),
   ) {}

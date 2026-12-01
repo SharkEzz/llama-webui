@@ -1,5 +1,5 @@
 import { parseGGUFQuantLabel, parseGgufShardFilename } from '@huggingface/gguf';
-import type { HfFile, HfVariant } from '@llama-webui/shared';
+import { draftTypeOf, type HfFile, type HfVariant } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from 'effect';
 
 /** A variant as the repository's files make it, before what is on disk is known. */
@@ -27,11 +27,13 @@ const groupOf = (file: HfFile): string => {
 const variantOf = (files: Arr.NonEmptyReadonlyArray<HfFile>): RepoVariant => {
   const sorted = Arr.sort(files, byPath);
   const first = Arr.headNonEmpty(sorted);
+  const kind = /mmproj/i.test(basename(first.path)) ? 'mmproj' : 'model';
   return {
     key: first.path,
     name: stem(first.path),
     quant: parseGGUFQuantLabel(basename(first.path)) ?? null,
-    kind: /mmproj/i.test(basename(first.path)) ? 'mmproj' : 'model',
+    kind,
+    draftType: kind === 'mmproj' ? null : draftTypeOf(first.path),
     files: sorted,
     totalBytes: Num.sumAll(Arr.map(sorted, (file) => file.size)),
   };
@@ -39,20 +41,29 @@ const variantOf = (files: Arr.NonEmptyReadonlyArray<HfFile>): RepoVariant => {
 
 /**
  * The repository's GGUF files grouped into downloadable variants: one per file, or one per shard set
- * (`…-00001-of-00003.gguf`, possibly in a subfolder). Projectors (`mmproj` in the name) are kept apart; other files
- * (README, safetensors, imatrix…) are ignored. Smallest first.
+ * (`…-00001-of-00003.gguf`, possibly in a subfolder). Projectors (`mmproj` in the name) and draft models (`mtp-`,
+ * `dflash-`, `eagle3-`, `dspark-`: `draftTypeOf`) are kept apart; other files (README, safetensors, imatrix…) are
+ * ignored. Smallest first.
  */
 export const groupRepoFiles = (
   files: ReadonlyArray<HfFile>,
-): { readonly variants: ReadonlyArray<RepoVariant>; readonly projectors: ReadonlyArray<RepoVariant> } => {
+): {
+  readonly variants: ReadonlyArray<RepoVariant>;
+  readonly projectors: ReadonlyArray<RepoVariant>;
+  readonly drafts: ReadonlyArray<RepoVariant>;
+} => {
   const groups = Arr.map(Rec.values(Arr.groupBy(Arr.filter(files, isOffered), groupOf)), variantOf);
   return {
     variants: Arr.sort(
-      Arr.filter(groups, (v) => v.kind === 'model'),
+      Arr.filter(groups, (v) => v.kind === 'model' && v.draftType === null),
       bySize,
     ),
     projectors: Arr.sort(
       Arr.filter(groups, (v) => v.kind === 'mmproj'),
+      bySize,
+    ),
+    drafts: Arr.sort(
+      Arr.filter(groups, (v) => v.draftType !== null),
       bySize,
     ),
   };

@@ -198,4 +198,24 @@ describe('ProfilesRepo', () => {
       }),
     ),
   );
+
+  it.effect('a profile keeps its draft model and its spec type (#174)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const repo = yield* ProfilesRepo;
+        const draft = { draft: 'MTP/mtp-a.gguf', specType: 'draft-mtp' };
+        const created = yield* repo.create(input('A', draft));
+        assert.include(created, draft);
+        const read = yield* repo.get(created.id);
+        assert.deepStrictEqual(read, created);
+        const copy = yield* repo.duplicate(created.id);
+        assert.include(copy, { name: 'A (copy)', ...draft });
+        const updated = yield* repo.update({ id: created.id, input: input('A') });
+        assert.isFalse('draft' in updated);
+        assert.isFalse('specType' in updated);
+        const { imported } = yield* repo.importMany({ inputs: [input('B', draft)], source: 'import' });
+        assert.include(imported[0], { name: 'B', ...draft });
+      }),
+    ),
+  );
 });

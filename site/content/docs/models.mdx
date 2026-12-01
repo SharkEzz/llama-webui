@@ -30,7 +30,7 @@ in Settings.
 ## The list
 
 Each row is one model. The **File** column shows the path relative to the models folder, with the model name from the
-header below it.
+header below it, and a badge with its type (`mtp`, `dflash`…) for a [draft model](#draft-models).
 
 | Column         | What it shows                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------- |
@@ -43,7 +43,7 @@ header below it.
 | **Experts**    | For a mixture-of-experts model, total experts / experts used per token (`512 / 10`); `—` otherwise. |
 
 Type in the search box to filter on the file path, model name, architecture or quantization. The tabs choose what is
-listed: **Models** (the default), **Projectors** or **All**.
+listed: **Models** (the default), **Projectors**, **Drafts** (the detected [draft models](#draft-models)) or **All**.
 
 A file llama-webui cannot read stays in the list with an **unreadable** badge and the reason, for example a truncated
 download or a file that is not a GGUF. The rest of the scan is not affected.
@@ -64,6 +64,19 @@ than **Models**.
 
 A projector is not a model on its own: you attach it to a model in a [profile](/docs/profiles/), in the
 **Multimodal projector** field.
+
+## Draft models
+
+A draft model proposes tokens that the main model checks, for
+[speculative decoding](/docs/guides/speculative-decoding/). llama-webui detects one by its file name, the way
+llama.cpp pairs a draft with its model: a name that starts with `mtp-`, `dspark-`, `dflash-` or `eagle3-` (in any
+case), or holds it after a `-`, `_` or `.`, as in `MTP/mtp-Qwen3.8-27B-Q4_0.gguf`. Only the file name counts, not its
+folder, and a projector is never a draft. Such a file is listed under **Drafts** rather than **Models**, with its type
+as a badge.
+
+A draft model is not a model on its own either: you attach it to a model in a profile, in the **Draft model** field,
+or on the Benchmark and Tuning pages. Any regular model can also serve as a draft (`draft-simple`, a smaller model of
+the same family): the draft model list offers the detected drafts first, then the models.
 
 ## Model details
 
@@ -91,8 +104,8 @@ already filled in:
 - **Multimodal projector**: filled when exactly one projector in the same folder matches the model's name, for example
   `mmproj-Qwen3.8-27B-BF16.gguf` next to `Qwen3.8-27B-IQ3_S.gguf`.
 
-Add the `llama-server` arguments, then click **Create profile** to save it. Projectors have no **Create profile**
-button. **Copy path** copies the absolute path of the file, and **Delete** removes the model from the disk (see
+Add the `llama-server` arguments, then click **Create profile** to save it. Projectors and detected draft models have
+no **Create profile** button. **Copy path** copies the absolute path of the file, and **Delete** removes the model from the disk (see
 [Delete a model](#delete-a-model)).
 
 To have flags chosen for your hardware instead of writing them yourself, pick the model in [Tuning](/docs/tuning/).
@@ -108,12 +121,12 @@ To have flags chosen for your hardware instead of writing them yourself, pick th
 
 ## Delete a model
 
-**Delete**, in the details of a model or a projector, opens a confirmation that lists what goes:
+**Delete**, in the details of a model, a projector or a draft model, opens a confirmation that lists what goes:
 
 - every file of the model (all the parts of a split model), with their total size. They are deleted from the disk,
   not moved to a trash: this cannot be undone. Folders left empty, such as a Hugging Face download's `org/name`
   folder, are removed too; the models folder itself stays.
-- the profiles that use the file, as their model or as their projector. You choose: **Delete model and N profiles**
+- the profiles that use the file, as their model, their projector or their draft model. You choose: **Delete model and N profiles**
   deletes them too, **Delete model only** keeps them. A kept profile cannot start until you pick another file in it.
 
 Deleting is refused while the file is in use: by the running server (stop it first), by a benchmark or sweep in

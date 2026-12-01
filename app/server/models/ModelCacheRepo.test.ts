@@ -22,6 +22,7 @@ const summary = (path: string): ModelSummary => ({
   files: [path],
   fileBytes: 1234,
   kind: 'model',
+  draftType: null,
   arch: 'llama',
   name: 'Tiny',
   quant: 'Q4_K_M',
@@ -67,7 +68,7 @@ describe('ModelCacheRepo', () => {
     ),
   );
 
-  it.effect('a row written by the Nitro server reads back', () =>
+  it.effect('a row written by the Nitro server is read again, the same row with a draft type reads back (#174)', () =>
     fresh(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -80,6 +81,10 @@ describe('ModelCacheRepo', () => {
         yield* sql`INSERT INTO model_cache(path, stamp, summary_json, read_at)
           VALUES ('/m/n.gguf', '1731600000123.4567:1234', ${json}, 1731600000999)`;
         const repo = yield* ModelCacheRepo;
+        // Written before draft types: a miss, so the scan reads the file again and the row gets one.
+        const nitro = yield* repo.get('/m/n.gguf');
+        assert.deepStrictEqual(nitro, Option.none());
+        yield* sql`UPDATE model_cache SET summary_json = json_set(summary_json, '$.draftType', json('null'))`;
         const got = yield* repo.get('/m/n.gguf');
         assert.deepStrictEqual(
           got,

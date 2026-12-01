@@ -25,6 +25,8 @@ export interface EstimateInput {
   readonly hw: TuningHardware;
   readonly preset: PresetId;
   readonly mmprojBytes: number;
+  /** The draft model's file, on the first card with the compute buffers (its own KV cache is not modelled). */
+  readonly draftBytes: number;
   /** Values pinned by the user: the search finds the best placement under these constraints. */
   readonly pinned?: BenchParams | undefined;
   /** Pinned context (0 counts as none). */
@@ -91,7 +93,7 @@ const idsOf = (cards: ReadonlyArray<BenchDevice>): string =>
  * experts in RAM right away across all cards and accepts a RAM overflow (mmap: re-reads from NVMe).
  */
 export const estimate = (input: EstimateInput): Estimate => {
-  const { model, hw, mmprojBytes } = input;
+  const { model, hw, mmprojBytes, draftBytes } = input;
   const pinned: BenchParams = input.pinned ?? {};
   const pinnedCtx = positive(input.ctx) ? Option.some(input.ctx) : Option.none<number>();
   const preset = presetOf(input.preset);
@@ -156,7 +158,7 @@ export const estimate = (input: EstimateInput): Estimate => {
   /** -ts proportional to each card's budget, minus the buffers on the first one; none on a single card. */
   const tsOf = (cards: ReadonlyArray<BenchDevice>, ub: number): Option.Option<Array<number>> => {
     if (cards.length < 2) return Option.none();
-    const extras = computeBytes(model, ub) + mmprojBytes;
+    const extras = computeBytes(model, ub) + mmprojBytes + draftBytes;
     return Option.some(
       Arr.map(cards, (d, i) => Math.max(1, Math.round(Math.max(0, budgetBytes(d) - (i === 0 ? extras : 0)) / TS_UNIT))),
     );
@@ -176,6 +178,7 @@ export const estimate = (input: EstimateInput): Estimate => {
       kv: { k: p.ctk ?? kv, v: p.ctv ?? kv },
       ub: p.ub ?? ub,
       mmprojBytes,
+      draftBytes,
       ramAvailableBytes: hw.ramAvailableBytes,
     };
     const m = measurePlacement(pi);
@@ -326,6 +329,7 @@ export const estimate = (input: EstimateInput): Estimate => {
       kv: cache,
       ub: params.ub ?? 512,
       mmprojBytes,
+      draftBytes,
       ramAvailableBytes: hw.ramAvailableBytes,
     };
     const m = measurePlacement(pi);
