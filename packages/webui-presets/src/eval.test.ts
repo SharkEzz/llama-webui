@@ -69,6 +69,27 @@ describe('evaluate', () => {
   });
 
   it.each([
+    ['kvBytes(8192, f16)', 48 * 4 * 512 * 8192],
+    ['kvBytes(8192, q8_0) < kvBytes(8192, f16)', true],
+    ['kvBytes(0, f16)', 0],
+    ['computeBytes(512)', 512 * (2048 * 4 + 151936 * 4) + 256 * 1024 * 1024],
+    ['model.slidingWindow ?? 0', 0],
+    ['model.headCountKv', [4]],
+  ])('%s: the memory of the model (#176)', (source, expected) => {
+    assert.deepStrictEqual(value(source), expected);
+  });
+
+  it.each([
+    ['kvBytes(-1, f16)', 'kvBytes: expected a context from 0 to 16777216'],
+    ['kvBytes(1.5, f16)', 'kvBytes: expected a context from 0 to 16777216'],
+    ['kvBytes(16777217, f16)', 'kvBytes: expected a context from 0 to 16777216'],
+    ['computeBytes(0)', 'computeBytes: expected a micro-batch from 1 to 65536'],
+    ['computeBytes(65537)', 'computeBytes: expected a micro-batch from 1 to 65536'],
+  ])('%s fails with a diagnostic: the memory of the model (#176)', (source, message) => {
+    assert.strictEqual(failure(source).message, message);
+  });
+
+  it.each([
     ['sum(gpus map freeMib)', 0],
     ['all(gpus map p2p ?? false)', true],
     ['any(gpus map known(pcieGen))', false],

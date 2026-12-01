@@ -68,6 +68,14 @@ export const PresetContext = Schema.Struct({
     nextnLayers: Schema.Finite,
     moe: Schema.Boolean,
     recurrent: Schema.Boolean,
+    /** The shape of its attention, what its KV cache takes (`kvBytes`): null when the GGUF does not say. */
+    headCount: Schema.Finite,
+    headCountKv: Schema.Array(Schema.Finite),
+    keyLength: Schema.Finite,
+    valueLength: Schema.Finite,
+    fullAttentionInterval: Schema.NullOr(Schema.Finite),
+    slidingWindow: Schema.NullOr(Schema.Finite),
+    swaPattern: Schema.NullOr(Schema.Finite),
   }),
   estimate: EstimateView,
 });

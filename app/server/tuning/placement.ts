@@ -1,16 +1,19 @@
 import {
   type BenchDevice,
   type BenchParams,
+  computeBytes,
   deviceRole,
   type Fit,
   fmtBytes,
   gpuDevices,
+  type KvTypes,
+  kvLayerBytes,
   MiB,
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
-import { budgetBytes, computeBytes, type KvTypes, kvLayerBytes, recurrentBytes } from './memory.ts';
+import { budgetBytes, recurrentBytes } from './memory.ts';
 
 export interface PlacementInput {
   readonly model: ModelInfo;

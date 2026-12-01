@@ -127,6 +127,13 @@ describe('compile', () => {
     );
   });
 
+  it('kvBytes takes a cache type (#176)', () => {
+    assert.deepStrictEqual(
+      Arr.map(compile('preset "x"\nub = kvBytes(8192, wide)').diagnostics, (d) => d.message),
+      ['kvBytes: expected f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1, iq4_nl, q5_0 or q5_1'],
+    );
+  });
+
   it('a field that hides a root is named with the root (#176)', () => {
     assert.strictEqual(
       shadowing({ field: 'gpus', line: Option.none() }),

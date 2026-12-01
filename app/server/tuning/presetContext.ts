@@ -48,6 +48,13 @@ export const presetContext = (o: { readonly hw: TuningHardware; readonly model: 
       // As the estimator reads it: experts declared, and their tensors present
       moe: model.expertCount > 0 && Arr.some(model.tensors, (t) => EXPERTS.test(t.name)),
       recurrent: model.recurrent,
+      headCount: model.headCount,
+      headCountKv: model.headCountKv,
+      keyLength: model.keyLength,
+      valueLength: model.valueLength,
+      fullAttentionInterval: model.fullAttentionInterval,
+      slidingWindow: model.slidingWindow,
+      swaPattern: model.swaPattern,
     },
   };
 };

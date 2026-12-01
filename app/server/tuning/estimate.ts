@@ -2,11 +2,13 @@ import {
   type BenchDevice,
   type BenchParams,
   type CacheType,
+  computeBytes,
   type Estimate,
   type Fit,
   fmtBytes,
   GiB,
   gpuDevices,
+  type KvTypes,
   MiB,
   type Objective,
   type PresetId,
@@ -17,7 +19,7 @@ import {
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
-import { budgetBytes, computeBytes, type KvTypes } from './memory.ts';
+import { budgetBytes } from './memory.ts';
 import { fitOf, measurePlacement, type PlacementInput, type PlacementMeasure } from './placement.ts';
 
 export interface EstimateInput {

@@ -1,0 +1,8 @@
+# The memory of the model, on the context of the tests: 48 layers of 4 KV heads, 128 wide
+preset "memory"
+let budget = sum(gpus map budgetMib) * mib(1)
+let fits = range(1, 8) map it * 16384 where kvBytes(it, f16) + computeBytes(512) < budget / 8
+ctxTarget = first(fits sort by -it) ?? 4096
+kvPreferred = if kvBytes(65536, f16) > gib(8) then q8_0 else f16
+ub = if computeBytes(2048) < gib(2) then 2048 else 512
+score = pp

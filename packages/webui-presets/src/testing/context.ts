@@ -52,6 +52,13 @@ export const CONTEXT: PresetContext = {
     nextnLayers: 0,
     moe: true,
     recurrent: false,
+    headCount: 32,
+    headCountKv: [4],
+    keyLength: 128,
+    valueLength: 128,
+    fullAttentionInterval: null,
+    slidingWindow: null,
+    swaPattern: null,
   },
   estimate: {
     ok: true,

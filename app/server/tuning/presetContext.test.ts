@@ -53,4 +53,17 @@ describe('presetContext', () => {
     const Stage1 = PresetContext.mapFields(Struct.omit(['estimate']));
     assert.isTrue(Result.isSuccess(Schema.decodeResult(Stage1)(c)));
   });
+
+  it('the model carries the shape of its attention, what kvBytes measures (#176)', () => {
+    const model = { ...fakeModel({ layers: 4 }), slidingWindow: 1024, swaPattern: 3 };
+    const c = presetContext({ hw: hw3(), model });
+    assert.deepStrictEqual(
+      [c.model.headCount, c.model.headCountKv, c.model.keyLength, c.model.valueLength],
+      [32, [4, 4, 4, 4], 128, 128],
+    );
+    assert.deepStrictEqual(
+      [c.model.fullAttentionInterval, c.model.slidingWindow, c.model.swaPattern],
+      [model.fullAttentionInterval, 1024, 3],
+    );
+  });
 });

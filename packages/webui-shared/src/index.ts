@@ -114,6 +114,7 @@ export * from './dispose.ts';
 export * from './format.ts';
 export * from './hf.ts';
 export * from './logs.ts';
+export * from './memory.ts';
 export * from './models.ts';
 export * from './monitor.ts';
 export * from './presets.ts';

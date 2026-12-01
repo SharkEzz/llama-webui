@@ -84,6 +84,8 @@ const WORDS = [
   'any',
   'all',
   'range',
+  'kvBytes',
+  'computeBytes',
   'n',
   'flags',
   'availableBytes',
@@ -149,6 +151,8 @@ const CALLEES = [
   'any',
   'all',
   'range',
+  'kvBytes',
+  'computeBytes',
   'nope',
 ];
 const PIPES: ReadonlyArray<PipeOp> = ['where', 'map', 'sortBy'];

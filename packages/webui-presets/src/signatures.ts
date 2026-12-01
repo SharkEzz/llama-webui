@@ -1,6 +1,7 @@
+import { CACHE_TYPES } from '@llama-webui/shared';
 import { Array as Arr } from 'effect';
 import type { Stage } from './context.ts';
-import { BOOLEAN, EMPTY, listOf, NUMBER, optional, STRING, type Type } from './types.ts';
+import { BOOLEAN, EMPTY, listOf, NUMBER, optional, STRING, symbols, type Type } from './types.ts';
 
 /**
  * A parameter of a builtin: a type, any list, a value of the type of the items of the list given first, or a value of
@@ -54,4 +55,6 @@ export const SIGNATURES: Readonly<Record<string, Signature>> = {
     stage: 1,
     reads: 'gpus',
   },
+  kvBytes: { params: [n, { _tag: 'Type', type: symbols(CACHE_TYPES) }], result: NUMBER, stage: 1, reads: 'model' },
+  computeBytes: { params: [n], result: NUMBER, stage: 1, reads: 'model' },
 };

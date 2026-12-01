@@ -1,9 +1,9 @@
-import { around, type Diagnostic, deviceSets, GiB, MiB } from '@llama-webui/shared';
+import { around, CACHE_TYPES, computeBytes, type Diagnostic, deviceSets, GiB, kvBytes, MiB } from '@llama-webui/shared';
 import { Array as Arr, Option, Result } from 'effect';
 import type { Span } from './ast.ts';
 import type { PresetContext } from './context.ts';
-import { LIMITS } from './limits.ts';
-import { equals, isList, type Value } from './values.ts';
+import { CTX_MAX, LIMITS, UB_MAX } from './limits.ts';
+import { equals, isList, isSym, type Value } from './values.ts';
 
 /** What a builtin is given: its values (checked by the checker), the context, and the place of the call. */
 export interface CallSite {
@@ -75,4 +75,24 @@ export const BUILTINS: Readonly<Record<string, Builtin>> = {
     context.gpus === undefined
       ? failAt(span, 'gpus is not known yet')
       : Result.succeed(deviceSets({ current: strings(args[0]), gpus: context.gpus })),
+  // K and V of one type, at a context the objective could ask for
+  kvBytes: ({ args, context, span }) => {
+    const [ctxArg, typeArg = null] = args;
+    const ctx = num(ctxArg);
+    const type = Arr.findFirst(CACHE_TYPES, (t) => isSym(typeArg) && typeArg.name === t);
+    if (context.model === undefined) return failAt(span, 'model is not known yet');
+    if (!Number.isInteger(ctx) || ctx < 0 || ctx > CTX_MAX) {
+      return failAt(span, `kvBytes: expected a context from 0 to ${CTX_MAX}`);
+    }
+    if (Option.isNone(type)) return failAt(span, `kvBytes: expected ${Arr.join(CACHE_TYPES, ', ')}`);
+    return Result.succeed(kvBytes(context.model, { ctx, kv: { k: type.value, v: type.value } }));
+  },
+  computeBytes: ({ args, context, span }) => {
+    const ub = num(args[0]);
+    if (context.model === undefined) return failAt(span, 'model is not known yet');
+    if (!Number.isInteger(ub) || ub < 1 || ub > UB_MAX) {
+      return failAt(span, `computeBytes: expected a micro-batch from 1 to ${UB_MAX}`);
+    }
+    return Result.succeed(computeBytes(context.model, ub));
+  },
 };

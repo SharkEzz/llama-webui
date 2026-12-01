@@ -9,3 +9,7 @@ export const LIMITS = {
   /** Nodes evaluated by one resolution or one scored run, a builtin counting one more per item it reads or builds. */
   steps: 100_000,
 } as const;
+
+/** The largest context and micro-batch the objective accepts, and the memory builtins measure at. */
+export const CTX_MAX = 16_777_216;
+export const UB_MAX = 65_536;

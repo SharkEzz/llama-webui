@@ -1,0 +1,12 @@
+{
+  "objective": {
+    "ctxTarget": 49152,
+    "ctxMin": 8192,
+    "kvPreferred": "f16",
+    "ub": 2048,
+    "placement": "auto",
+    "ramOverflow": "refuse"
+  },
+  "space": {},
+  "score": "pp"
+}

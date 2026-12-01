@@ -12,6 +12,7 @@ import type { Expr, LetStatement, ObjectiveName, Program, Span } from './ast.ts'
 import type { Compiled } from './checker.ts';
 import { type EstimateView, type PresetContext, ROOT_STAGES, type Stage, type Stage1Context } from './context.ts';
 import { evaluate, steps } from './eval.ts';
+import { CTX_MAX, UB_MAX } from './limits.ts';
 import { scoreSource } from './score.ts';
 import { SIGNATURES } from './signatures.ts';
 import { isList, isRecord, isSym, type Value } from './values.ts';
@@ -140,8 +141,6 @@ const plain = (v: Value): unknown => {
   return v;
 };
 
-const CTX_MAX = 16_777_216;
-
 /** A whole number from `min` to `max`, or the message of the field. */
 const whole = (field: ObjectiveName, v: Value, min: number, max: number): Result.Result<number, string> => {
   if (typeof v !== 'number' || !Number.isInteger(v)) return Result.fail(`${field}: expected a whole number`);
@@ -184,7 +183,7 @@ const setField = (draft: Draft, field: ObjectiveName, v: Value): Result.Result<v
     case 'ctxMin':
       return Result.map(whole(field, v, 256, CTX_MAX), (n) => void (draft.ctxMin = n));
     case 'ub':
-      return Result.map(whole(field, v, 1, 65536), (n) => void (draft.ub = n));
+      return Result.map(whole(field, v, 1, UB_MAX), (n) => void (draft.ub = n));
     case 'kvPreferred':
       return Result.map(oneOf(field, v, ['f16', 'q8_0']), (n) => void (draft.kvPreferred = n));
     case 'placement':
