@@ -2,6 +2,7 @@
 import type { Diagnostic } from '@llama-webui/shared';
 import { type Ref, useImperativeHandle, useMemo, useRef } from 'react';
 import { CodeEditor, type CodeEditorHandle } from '@/components/code/CodeEditor';
+import { useFlags } from '@/lib/flags';
 import { presetToCode } from './presetCode';
 import { formatPreset, presetLanguage } from './presetLanguage';
 
@@ -27,7 +28,7 @@ export interface PresetCodeEditorProps {
   'aria-describedby'?: string;
 }
 
-/** The code editor with the preset language, the diagnostics in place and a margin. */
+/** The code editor with the preset language (what a word is on hover too), the diagnostics in place and a margin. */
 export function PresetCodeEditor({
   value,
   onChange,
@@ -49,7 +50,9 @@ export function PresetCodeEditor({
     }),
     [],
   );
-  const extensions = useMemo(() => presetLanguage(readOnly), [readOnly]);
+  // The help of a pin's or a flag's llama-server flag, on hover and in the completion
+  const { catalog } = useFlags();
+  const extensions = useMemo(() => presetLanguage(readOnly, catalog), [readOnly, catalog]);
   const shown = useMemo(() => presetToCode(value, diagnostics), [value, diagnostics]);
   return (
     <CodeEditor

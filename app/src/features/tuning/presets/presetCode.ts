@@ -1,6 +1,7 @@
 // What the code editor shows of a preset, as pure functions of its source.
-import { complete, formatSource, marks } from '@llama-webui/presets';
+import { type Compiled, compile, complete, formatSource, hoverAt, marks } from '@llama-webui/presets';
 import type { Diagnostic } from '@llama-webui/shared';
+import { Option } from 'effect';
 import type { CodeDiagnostic, ToneRange } from '@/components/code/ranges';
 import { accept, offsetOf } from './editor';
 
@@ -99,4 +100,31 @@ export const formatEdit = (
     changes: { from: 0, to: source.length, insert: formatted },
     cursor: statementStarts(formatted)[before] ?? formatted.length,
   };
+};
+
+/** What a hover shows: the place's range, its title in code, its doc and the help of the flag it stands for. */
+export interface PresetHover {
+  from: number;
+  to: number;
+  title: string;
+  doc: string | null;
+  help: string | null;
+}
+
+// The last source hovered, compiled once for the hovers that follow on it
+let last: Compiled | null = null;
+
+/** What the place at `pos` is, with the help `help` gives of its flag; null when there is nothing to tell. */
+export const presetHover = (source: string, pos: number, help: (flag: string) => string | null): PresetHover | null => {
+  if (last?.source !== source) last = compile(source);
+  return Option.match(hoverAt(last, pos), {
+    onNone: () => null,
+    onSome: (h) => ({
+      from: h.from,
+      to: h.to,
+      title: h.title,
+      doc: Option.getOrNull(h.doc),
+      help: Option.match(h.flag, { onNone: () => null, onSome: help }),
+    }),
+  });
 };

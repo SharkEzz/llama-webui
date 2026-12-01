@@ -1,7 +1,7 @@
 /// <reference types="vite/types/importMeta.d.ts" />
 import { compile, marks } from '@llama-webui/presets';
 import { assert, describe, it } from 'vitest';
-import { acceptEdit, formatEdit, presetCompletion, presetRanges, presetToCode } from './presetCode';
+import { acceptEdit, formatEdit, presetCompletion, presetHover, presetRanges, presetToCode } from './presetCode';
 
 const PROGRAMS = import.meta.glob<string>('../../../../../packages/webui-presets/src/testdata/syntax/*.preset', {
   query: '?raw',
@@ -94,5 +94,24 @@ describe('presetToCode on a compiled source', () => {
     const src = '﻿ub = 1\r\nscore = foo\r\n';
     const d = presetToCode(src, compile(src).diagnostics).find((c) => c.message.includes('foo'));
     assert.strictEqual(src.slice(d?.from, d?.to), 'foo');
+  });
+});
+
+describe('presetHover', () => {
+  const help = (flag: string) => (flag === '-ot' ? 'help of -ot' : null);
+
+  it('a hover resolves the flag help (#193)', () => {
+    const ot = presetHover('preset "x"\npin ot = []', 16, help);
+    assert.match(ot?.title ?? '', /^ot: /);
+    assert.strictEqual(ot?.help, 'help of -ot');
+    assert.isNull(ot?.doc);
+    const preset = presetHover('preset "x"\n', 0, help);
+    assert.deepInclude(preset, { from: 0, to: 6, title: 'preset', help: null });
+    assert.isString(preset?.doc);
+  });
+
+  it('nothing to tell is null, an unknown flag has no help (#193)', () => {
+    assert.isNull(presetHover('preset "x"\nub = 12', 16, help));
+    assert.deepInclude(presetHover('preset "x"\nflag "--jinja"', 18, help), { title: 'flag "--jinja"', help: null });
   });
 });
