@@ -5,7 +5,7 @@ Date: 2026-12-01. Issue #176, lot L3b (branch `feat/custom-presets`), task 8b of
 
 ## Intent
 
-Share a preset by a link (a file on GitHub, a gist, a personal site) without the community repository of L4. The
+Share a preset by a link (a file on GitHub, a gist) without the community repository of L4. The
 owner sets L4 aside: with few users, a curated repository would serve no one yet. A link is the lightest way to pass a
 preset from one person to another.
 
@@ -20,32 +20,35 @@ preset from one person to another.
 
 ## Approaches
 
-| Approach                                                               | Trade-off                                                                                                     |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **The server fetches, the browser reviews, import as a file** (chosen) | A new endpoint and a small HTTP service; every site works, through the environment's proxy, offline in tests. |
-| The browser fetches                                                    | No server code, but most sites refuse a cross-origin read: only GitHub's and gists' raw links would work.     |
-| One endpoint that fetches and imports                                  | Skips the review the owner wants before a preset comes in.                                                    |
+| Approach                                                               | Trade-off                                                                                                                                          |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The server fetches, the browser reviews, import as a file** (chosen) | A new endpoint and a small HTTP service; through the environment's proxy, offline in tests.                                                        |
+| The browser fetches                                                    | No server code (raw GitHub links allow a cross-origin read), but a web request in the page, outside the server's proxy, offline switch and limits. |
+| One endpoint that fetches and imports                                  | Skips the review the owner wants before a preset comes in.                                                                                         |
 
 ## Design
 
-- **Endpoint** `POST /api/tuning/presets/fetch`, payload `{ url }` (a `http:` or `https:` URL, 2048 characters at
-  most), success `{ url, source }` (`url`: the address actually read, after rewriting and redirects). Error
-  `PresetFetchFailed` (502, a message naming the cause: the status answered, too long, not text, unreachable, no answer
-  in 10 s). An invalid URL is the usual 400 `RequestInvalid`.
+- **Allowed links** (the owner's call, for this first version): the raw address, pasted as is, of a GitHub file or a
+  gist: `https:` on `raw.githubusercontent.com` or `gist.githubusercontent.com`, no user, no port. Nothing is
+  rewritten: a `github.com/…/blob/…` page or a `gist.github.com` page is refused like any other address. The rule is
+  `isPresetUrl` in the shared package, so the browser and the server refuse the same addresses, with the message
+  `Invalid URL: expected a raw GitHub or gist link (https://raw.githubusercontent.com/… or
+  https://gist.githubusercontent.com/…)`.
+- **Endpoint** `POST /api/tuning/presets/fetch`, payload `{ url }` (an allowed link, 2048 characters at most), success
+  `{ url, source }` (`url`: the address actually read, after redirects). Error `PresetFetchFailed` (502, a message
+  naming the cause: the status answered, a redirect elsewhere, too long, not text, unreachable, no answer in 10 s). A
+  refused address is the usual 400 `RequestInvalid`.
 - **Service** `PresetFetch` (`app/server/presets/PresetFetch.ts`) on the model of `HfHttp`: its own agents, the proxy of
-  the environment, `LLAMA_WEBUI_TEST_OFFLINE=1` failing every request. The fetch: 10 s in all, 3 redirects at most
-  (`http:`/`https:` only), no cookie, no token, no header of the app's own beyond a `User-Agent` without personal
-  data; reading stops past 262 144 bytes (refused as too long); a body that is not UTF-8 text (a NUL) is refused.
-- **Links rewritten** before the request: `https://github.com/<o>/<r>/blob/<ref>/<path>` →
-  `https://raw.githubusercontent.com/<o>/<r>/<ref>/<path>`; `https://gist.github.com/<u>/<id>` →
-  `https://gist.githubusercontent.com/<u>/<id>/raw`. Any other URL is read as given.
+  the environment, `LLAMA_WEBUI_TEST_OFFLINE=1` failing every request. The fetch: 10 s in all, 3 redirects at most,
+  each to an allowed link; no cookie, no token; reading stops past 262 144 bytes (refused as too long); a body that is
+  not UTF-8 text (a NUL, an invalid byte) is refused.
 - **Web**: Import… becomes a menu. _From a URL…_ opens a dialog with the address and **Fetch**; a failure shows its
   message under the field; a success opens the review of Task 8 with the URL in place of the file name, then
-  `sourceOf` (empty, 65 536 characters) and the allow-list as for a file. Import calls the existing
-  `importOne` endpoint (origin `file`, badge "imported").
-- **Owner's calls, stated**: a local copy, nothing stored. **My calls**: loopback and LAN addresses are allowed (a
-  preset on a NAS; the user types the address, and the guard keeps the endpoint to the app's own page); the 256 KiB
-  byte cap sits above the 65 536-character limit so that a long UTF-8 source is judged by the same rule as a file.
+  `sourceOf` (empty, 65 536 characters) and the allow-list as for a file. Import calls the existing `importOne`
+  endpoint (origin `file`, badge "imported").
+- **Owner's calls**: a local copy, nothing stored; raw GitHub and gist links only, pasted as is, nothing rewritten.
+  **My calls**: the 256 KiB byte cap sits above the 65 536-character limit so that a long UTF-8 source is judged by the
+  same rule as a file; a redirect is followed only to another allowed link.
 
 ## Left to the builder
 

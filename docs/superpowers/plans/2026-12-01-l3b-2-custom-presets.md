@@ -1194,7 +1194,8 @@ it('the review tells what a preset sets and whether it may come in (#176)', () =
 - Modify: `packages/webui-shared/src/presets.ts` (`PresetFetchRequest`, `PresetFetched`),
   `packages/webui-shared/src/api/PresetErrors.ts` (`PresetFetchFailed`), `packages/webui-shared/src/api/PresetsApi.ts`
   (`fetchOne`), `packages/webui-shared/src/index.ts` (exports)
-- Create: `app/server/presets/PresetFetch.ts`, `app/server/presets/PresetFetch.test.ts`
+- Create: `app/server/presets/PresetFetch.ts`, `app/server/presets/PresetFetch.test.ts`; modify
+  `packages/webui-shared/src/presets.test.ts` (`isPresetUrl`)
 - Modify: `app/server/presets/http.ts` (handler), `app/server/App.ts` and `app/server/testing/services.ts`
   (`PresetFetch.layer` in `Services` and `ServicesTest`), `app/server/contract/cases.ts` and `golden.json`
 - Modify: `app/src/lib/presets.ts` (`fetchPreset`), `app/src/features/tuning/presets/ImportPreset.tsx` (the menu, the
@@ -1210,9 +1211,12 @@ it('the review tells what a preset sets and whether it may come in (#176)', () =
 
 ```ts
 // packages/webui-shared/src/presets.ts
-/** An http: or https: URL, 2048 characters at most: `Invalid URL: expected an http or https address`. */
+/** A raw GitHub or gist link: `https:`, host raw.githubusercontent.com or gist.githubusercontent.com, no user, no port. */
+export const isPresetUrl: (url: string) => boolean;
+/** `{ url }`: 2048 characters at most and `isPresetUrl`, else `Invalid URL: expected a raw GitHub or gist link
+ *  (https://raw.githubusercontent.com/… or https://gist.githubusercontent.com/…)`. */
 export const PresetFetchRequest: Schema.Struct<{ url: /* PresetUrl */ }>;
-/** What a fetch read: the address actually read (rewritten, redirects followed) and its text, undecided. */
+/** What a fetch read: the address actually read (redirects followed) and its text, undecided. */
 export const PresetFetched: Schema.Struct<{ url: Schema.String; source: Schema.String }>;
 // PresetErrors.ts: 502, `{ message }`
 export class PresetFetchFailed extends Schema.TaggedError<…>()('PresetFetchFailed', { message: Schema.String }, …) {}
@@ -1220,13 +1224,15 @@ export class PresetFetchFailed extends Schema.TaggedError<…>()('PresetFetchFai
 //   { payload: PresetFetchRequest, success: PresetFetched, error: PresetFetchFailed })
 
 // app/server/presets/PresetFetch.ts
-/** A GitHub file page or a gist page as its raw address; any other URL as given. */
-export const rawUrl: (url: string) => string;
 export class PresetFetch extends Context.Service<PresetFetch, {
   readonly fetch: (url: string) => Effect.Effect<typeof PresetFetched.Type, PresetFetchFailed>;
 }>()('@llama-webui/app/server/presets/PresetFetch') {
   static readonly layer: Layer.Layer<PresetFetch>;                     // timeout 10 s
-  static readonly layerWith: (o: { readonly timeout: Duration.Input }) => Layer.Layer<PresetFetch>;
+  /** Tests: a shorter timeout, and the links allowed (a stub on 127.0.0.1); the layer is `isPresetUrl`, 10 s. */
+  static readonly layerWith: (o: {
+    readonly timeout: Duration.Input;
+    readonly allowed: (url: string) => boolean;
+  }) => Layer.Layer<PresetFetch>;
 }
 
 // app/src/lib/presets.ts
@@ -1235,27 +1241,33 @@ export const fetchPreset: (url: string) => Promise<typeof PresetFetched.Type>; /
 
 **Rules:**
 
-| Where      | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rawUrl`   | `https://github.com/<o>/<r>/blob/<ref>/<path>` → `https://raw.githubusercontent.com/<o>/<r>/<ref>/<path>` (query and fragment dropped); `https://gist.github.com/<u>/<id>` (a trailing `/` too) → `https://gist.githubusercontent.com/<u>/<id>/raw`. Anything else unchanged.                                                                                                                                                                                        |
-| The client | Its own agents (no keep-alive), the proxy of the environment (`proxyEnv`), `LLAMA_WEBUI_TEST_OFFLINE=1` → `offlineClient`. A GET with `Accept: text/plain, */*` and nothing else of the app's: no cookie, no token.                                                                                                                                                                                                                                                  |
-| The fetch  | 10 s for everything (redirects and body); 3 redirects at most (301 302 303 307 308, `Location` resolved against the URL, `http:`/`https:` only); a 2xx is read as a stream cut past 262 144 bytes; the bytes are UTF-8 (`TextDecoder` with `fatal`), without a NUL.                                                                                                                                                                                                  |
-| Failures   | `PresetFetchFailed`, message `Could not fetch the preset: ` then: `the server answered <status>` · `more than 3 redirects` · `a redirect leads outside http and https` · `it is longer than 256 KiB` · `it is not a text file` · `no answer in 10 s` · `<host> is unreachable (<cause>)`.                                                                                                                                                                            |
-| The web    | Import… is a menu: _From a file…_ (Task 8 unchanged), _From a URL…_. The URL dialog: a field (`type="url"`, autofocus), **Fetch** (disabled while empty or fetching, Enter with the IME guard), the failure's message under the field (a `RequestInvalid` says its message). A fetch then `sourceOf`: a failure is shown in the URL dialog (`<url> is empty`…); a success closes it and opens the review of Task 8 with the fetched `url` in place of the file name. |
+| Where      | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Links      | Pasted as is, never rewritten: `isPresetUrl` (shared) refuses everything else, a `github.com/…/blob/…` or `gist.github.com` page included. The web refuses the same before any request (the client's `RequestInvalid`).                                                                                                                                                                                                                                                                                                                                               |
+| The client | Its own agents (no keep-alive), the proxy of the environment (`proxyEnv`), `LLAMA_WEBUI_TEST_OFFLINE=1` → `offlineClient`. A GET with `Accept: text/plain, */*` and nothing else of the app's: no cookie, no token.                                                                                                                                                                                                                                                                                                                                                   |
+| The fetch  | 10 s for everything (redirects and body); 3 redirects at most (301 302 303 307 308, `Location` resolved against the URL, each to an allowed link); a 2xx is read as a stream cut past 262 144 bytes; the bytes are UTF-8 (`TextDecoder` with `fatal`), without a NUL.                                                                                                                                                                                                                                                                                                 |
+| Failures   | `PresetFetchFailed`, message `Could not fetch the preset: ` then: `the server answered <status>` · `more than 3 redirects` · `a redirect leads away from raw GitHub and gist links` · `it is longer than 256 KiB` · `it is not a text file` · `no answer in 10 s` · `<host> is unreachable (<cause>)`.                                                                                                                                                                                                                                                                |
+| The web    | Import… is a menu: _From a file…_ (Task 8 unchanged), _From a URL…_. The URL dialog: a field (`type="url"`, autofocus, placeholder `https://raw.githubusercontent.com/…`, a line under it: `A raw GitHub or gist link`), **Fetch** (disabled while empty or fetching, Enter with the IME guard), the failure's message under the field (a `RequestInvalid` says its message). A fetch then `sourceOf`: a failure is shown in the URL dialog (`<url> is empty`…); a success closes it and opens the review of Task 8 with the fetched `url` in place of the file name. |
 
 - [ ] **Step 1: Write the failing tests** (`app/server/presets/PresetFetch.test.ts`, live: `layer(…, { excludeTestServices: true })` or `it.live`, an `httpStub` per case, `PresetFetch.layerWith({ timeout: '300 millis' })`)
 
 ```ts
+// packages/webui-shared/src/presets.test.ts
 it.each([
-  ['https://github.com/o/r/blob/main/p/a.preset', 'https://raw.githubusercontent.com/o/r/main/p/a.preset'],
-  ['https://github.com/o/r/blob/v1.2/a.preset?plain=1#L3', 'https://raw.githubusercontent.com/o/r/v1.2/a.preset'],
-  ['https://gist.github.com/u/abc123', 'https://gist.githubusercontent.com/u/abc123/raw'],
-  ['https://gist.github.com/u/abc123/', 'https://gist.githubusercontent.com/u/abc123/raw'],
-  ['https://github.com/o/r', 'https://github.com/o/r'],
-  ['https://raw.githubusercontent.com/o/r/main/a.preset', 'https://raw.githubusercontent.com/o/r/main/a.preset'],
-  ['http://192.168.0.5/a.preset', 'http://192.168.0.5/a.preset'],
-])('a GitHub page or a gist is read at its raw address (#176)', (url, raw) => assert.strictEqual(rawUrl(url), raw));
+  ['https://raw.githubusercontent.com/o/r/main/p/a.preset', true],
+  ['https://gist.githubusercontent.com/u/abc123/raw/def/a.preset', true],
+  ['https://gist.githubusercontent.com/u/abc123/raw', true],
+  ['http://raw.githubusercontent.com/o/r/main/a.preset', false],
+  ['https://github.com/o/r/blob/main/a.preset', false],
+  ['https://gist.github.com/u/abc123', false],
+  ['https://raw.githubusercontent.com:8443/o/r/main/a.preset', false],
+  ['https://user@raw.githubusercontent.com/o/r/main/a.preset', false],
+  ['https://raw.githubusercontent.com.evil.example/a.preset', false],
+  ['http://192.168.0.5/a.preset', false],
+  ['not a url', false],
+])('only a raw GitHub or gist link is fetched (#176)', (url, ok) => assert.strictEqual(isPresetUrl(url), ok));
 
+// app/server/presets/PresetFetch.test.ts (allowed: a link on the stub's origin)
 it.live('a preset is read with its address, after its redirects (#176)', …);
 // stub: /a → 302 Location: /b, /b → 200 'preset "A"\nub = 512\n'; fetch(`${stub.url}/a`) gives
 // { url: `${stub.url}/b`, source: 'preset "A"\nub = 512\n' }; the request carried no cookie and no authorization.
@@ -1264,7 +1276,8 @@ it.live('a fetch that cannot give a preset says why (#176)', …);
 // each case's message, exactly:
 // 404 → 'Could not fetch the preset: the server answered 404'
 // /r → /r forever → 'Could not fetch the preset: more than 3 redirects' (and the stub saw 4 requests)
-// 302 Location: ftp://x/a → 'Could not fetch the preset: a redirect leads outside http and https'
+// 302 Location: https://example.com/a (not allowed) → 'Could not fetch the preset: a redirect leads away from raw
+//   GitHub and gist links' (and the stub saw 1 request)
 // 200 with 300 KiB, written slowly in 16 KiB chunks → 'Could not fetch the preset: it is longer than 256 KiB',
 //   answered before the stub finished writing (the stream was cut)
 // 200 'preset "A"\u0000' → 'Could not fetch the preset: it is not a text file'; 200 bytes [0xff, 0xfe, 0x41] → same
@@ -1272,29 +1285,32 @@ it.live('a fetch that cannot give a preset says why (#176)', …);
 //   (the message names the service's timeout: '10 s' only with the default; with layerWith it names its own)
 
 it.live('a fetch goes through the proxy of the environment, and offline it never leaves (#176)', …);
-// proxiedEnvironment(stub.url) and a non-loopback host (http://presets.invalid/a): the stub, as the proxy, gets the
-// absolute URL and answers the preset; with LLAMA_WEBUI_TEST_OFFLINE=1 (ConfigProvider), the stub sees no request
-// and the message starts 'Could not fetch the preset: presets.invalid is unreachable'.
+// with PresetFetch.layer (the real rule): proxiedEnvironment(stub.url), then
+// https://raw.githubusercontent.com/o/r/main/a.preset: the stub, as the proxy, gets `CONNECT raw.githubusercontent.com:443`
+// and refuses it (403): the message starts 'Could not fetch the preset: raw.githubusercontent.com is unreachable';
+// with LLAMA_WEBUI_TEST_OFFLINE=1 (ConfigProvider), the stub sees no request and the message starts the same way.
 ```
 
-Contract (`cases.ts`): a body without `url`, `url: "ftp://x"` and `url: "not a url"` answer 400 `RequestInvalid`
+Contract (`cases.ts`): a body without `url`, `url: "https://github.com/o/r/blob/main/a.preset"` and `url: "not a url"`
+answer 400 `RequestInvalid`
 (the matrix gives the broken bodies); a hand case `POST /api/tuning/presets/fetch (offline)` answers 502
 `PresetFetchFailed` as `GET /api/hf/search (offline)` answers its 502.
 
-- [ ] **Step 2: Run** `pnpm exec vitest run app/server/presets/PresetFetch.test.ts` — FAIL (`PresetFetch.ts` missing).
+- [ ] **Step 2: Run** `pnpm exec vitest run app/server/presets/PresetFetch.test.ts packages/webui-shared/src/presets.test.ts`
+      — FAIL (`PresetFetch.ts` and `isPresetUrl` missing).
 - [ ] **Step 3: Implement** the shared schemas and the error, `PresetFetch` (the redirects followed by hand, as
-      `HfClient.follow` does, on any origin: the request carries nothing to leak), the handler
+      `HfClient.follow` does, each to an allowed link), the handler
       (`.handle('fetchOne', ({ payload }) => fetch.fetch(payload.url))`), the layers in `Services` and `ServicesTest`.
-- [ ] **Step 4: Run** `pnpm exec vitest run app/server/presets/PresetFetch.test.ts` — PASS; then
+- [ ] **Step 4: Run** the same two files — PASS; then
       `UPDATE_GOLDEN=1 pnpm exec vitest run app/server/contract/contract.test.ts` and read the golden's diff: the new
       cases, `fetchOne` and its schemas in the OpenAPI document, nothing else.
 - [ ] **Step 5: Implement the web**: `fetchPreset`, the menu, `FetchPreset.tsx`; the review of `ImportPreset.tsx`
       takes `{ from: string; source: string }` (the file's name or the URL) so both sources open it.
 - [ ] **Step 6: Run** `pnpm lint && pnpm check` — clean; `pnpm exec vitest run --project web --project server` — PASS.
-- [ ] **Step 7: Try it** on the instance of Task 7 (7890): a local stub `python3 -m http.server` on a free port that is
-      not 7860, 7861 or 8080, in the scratchpad, serving the export of a preset and a file with `flag "--alias" = "x"`;
-      import the first by its URL (comes in as ` (copy)`, selected), the second refused in the review; a 404 URL
-      shows its message in the URL dialog; _From a file…_ still works.
+- [ ] **Step 7: Try it** on the instance of Task 7 (7890), with real raw links of this repository's pushed branch
+      `feat/custom-presets` (public): a shipped preset's test file imported (comes in, selected), the raw link of a
+      missing file shows `the server answered 404` in the URL dialog, a `github.com/…/blob/…` page is refused before
+      any request; _From a file…_ still works (the refusal of `flag "--alias"` is the same review, tried in Task 8).
 - [ ] **Step 8: Commit** `feat: A preset is imported from a URL after the same review as a file (#176)`
 
 ---
@@ -1323,7 +1339,7 @@ Contract (`cases.ts`): a body without `url`, `url: "ftp://x"` and `url: "not a u
 an operation inside another reads the inner item only, with `first(gpus sort by -totalMib)` as the way round); The
 link of a card (its speed is `pcieGenMax`, its lanes `pcieWidth`: an idle card lowers its generation, and a driver
 reports the card's own width, not the slot's); Who wins (decision 7, and the dialog of decision 14); The score and what a sweep keeps; Share a
-preset (Export, Import from a file or a URL — a GitHub or gist page works as is, the review, the allow-list as two tables, why `LLAMA_ARG_*` is refused, Duplicate to change
+preset (Export, Import from a file or a raw GitHub or gist link, the review, the allow-list as two tables, why `LLAMA_ARG_*` is refused, Duplicate to change
 an imported preset freely); Errors and warnings.
 
 - [ ] **Step 1: Write the pages.** Each example of the guide is a file of `testdata/syntax/`, which the package's
