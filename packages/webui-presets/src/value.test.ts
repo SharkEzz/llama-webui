@@ -64,6 +64,18 @@ describe('valueAt', () => {
     assert.include(v._tag === 'Failed' ? v.message : '', String(LIMITS.steps));
   });
 
+  it('each hover has its own step budget, two costly hovers of the same source both have a value (#193)', () => {
+    const costly = 'sum(range(1, 140) map sum(range(1, 140) map it))';
+    // More than half the budget: the two at once spend it
+    assert.strictEqual(Option.getOrThrow(at(`ub = ${costly} + ${costly}`))._tag, 'Failed');
+    const compiled = compile(`preset "x"\nlet a = ${costly}\nub = a`);
+    const st = Option.getOrThrow(Arr.last(compiled.program.statements));
+    if (st._tag !== 'Objective') throw new Error('expected the objective');
+    const hover = () => valueAt(compiled, { expr: st.expr, context: WITH });
+    assert.strictEqual(Option.getOrThrow(hover())._tag, 'Value');
+    assert.strictEqual(Option.getOrThrow(hover())._tag, 'Value');
+  });
+
   it('a size in bytes also shows in GiB (#193)', () => {
     const v = Option.getOrThrow(at('ub = ram.totalBytes'));
     assert.deepStrictEqual(v._tag === 'Value' ? v.bytes : Option.none(), Option.some('61.0 GiB'));

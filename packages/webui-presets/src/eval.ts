@@ -267,10 +267,16 @@ const stageIn = (e: Expr, lets: ReadonlyMap<string, Stage>): Stage => {
 export const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
   Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
 
+// The let stages of each program `stageOf` was asked about: a hover asks again for each place of the same source
+const knownStages = new WeakMap<Program, ReadonlyMap<string, Stage>>();
+
 /** The stage of each `let` of a program, in order: what its expression reads, `let`s before it followed. */
-const letStages = (program: Program): Map<string, Stage> => {
+const letStages = (program: Program): ReadonlyMap<string, Stage> => {
+  const known = knownStages.get(program);
+  if (known !== undefined) return known;
   const stages = new Map<string, Stage>();
   for (const st of letsOf(program)) stages.set(st.name, stageIn(st.expr, stages));
+  knownStages.set(program, stages);
   return stages;
 };
 

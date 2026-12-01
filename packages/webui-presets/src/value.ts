@@ -2,7 +2,7 @@
 import { fmtBytes } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec, Result, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import type { Expr, Statement } from './ast.ts';
+import type { Expr, Program } from './ast.ts';
 import type { Compiled } from './checker.ts';
 import type { EstimateView, Stage1Context } from './context.ts';
 import { evaluator, stageOf } from './eval.ts';
@@ -54,15 +54,25 @@ export const showValue = (value: Value): string => {
 const nameOf = (e: Expr): Option.Option<string> =>
   e._tag === 'Name' ? Option.some(e.name) : e._tag === 'Member' ? Option.some(e.field) : Option.none();
 
-/** The `let`s the checker kept: those whose expression typed, the first of each name. */
-const keptLets = (compiled: Compiled): ReadonlyArray<Statement> => {
+// The program of each source hovered, its let stages with it (`stageOf`): never its evaluator, whose step budget is
+// each hover's own
+const kept = new WeakMap<Compiled, Program>();
+
+/** The program with the `let`s the checker kept: those whose expression typed, the first of each name. */
+const keptLets = (compiled: Compiled): Program => {
+  const known = kept.get(compiled);
+  if (known !== undefined) return known;
   const seen = new Set<string>();
-  return Arr.filter(compiled.program.statements, (st) => {
-    if (st._tag !== 'Let') return true;
-    if (seen.has(st.name) || !compiled.letTypes.has(st.name)) return false;
-    seen.add(st.name);
-    return true;
-  });
+  const program = {
+    statements: Arr.filter(compiled.program.statements, (st) => {
+      if (st._tag !== 'Let') return true;
+      if (seen.has(st.name) || !compiled.letTypes.has(st.name)) return false;
+      seen.add(st.name);
+      return true;
+    }),
+  };
+  kept.set(compiled, program);
+  return program;
 };
 
 /** What `valueAt` evaluates: the expression, where, and the name its value is bound to when it is not its own. */
@@ -82,7 +92,7 @@ export const valueAt: {
   (o: ValueQuery): (compiled: Compiled) => Option.Option<ValueAt>;
   (compiled: Compiled, o: ValueQuery): Option.Option<ValueAt>;
 } = dual(2, (compiled: Compiled, o: ValueQuery): Option.Option<ValueAt> => {
-  const program = { statements: keptLets(compiled) };
+  const program = keptLets(compiled);
   const stage = stageOf(program, o.expr);
   if (stage === 3) return Option.none();
   const estimate = o.context.estimate;
