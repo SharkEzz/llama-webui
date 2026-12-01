@@ -1,7 +1,16 @@
 /// <reference types="vite/types/importMeta.d.ts" />
 import { compile, marks } from '@llama-webui/presets';
 import { assert, describe, it } from 'vitest';
-import { acceptEdit, formatEdit, presetCompletion, presetHover, presetRanges, presetToCode } from './presetCode';
+import { CONTEXT } from '../../../../../packages/webui-presets/src/testing/context.ts';
+import {
+  acceptEdit,
+  formatEdit,
+  presetCompletion,
+  presetHover,
+  type PresetValues,
+  presetRanges,
+  presetToCode,
+} from './presetCode';
 
 const PROGRAMS = import.meta.glob<string>('../../../../../packages/webui-presets/src/testdata/syntax/*.preset', {
   query: '?raw',
@@ -121,5 +130,50 @@ describe('presetHover', () => {
   it('nothing to tell is null, an unknown flag has no help (#193)', () => {
     assert.isNull(presetHover('preset "x"\nub = 12', 16, help));
     assert.deepInclude(presetHover('preset "x"\nflag "--jinja"', 18, help), { title: 'flag "--jinja"', help: null });
+  });
+});
+
+describe('presetHover values', () => {
+  const help = () => null;
+  const { estimate, ...machine } = CONTEXT;
+  const values = (more: Partial<PresetValues> = {}): PresetValues => ({
+    machine,
+    estimate,
+    evaluating: false,
+    ...more,
+  });
+  /** The hover's value at the `|` of `text`. */
+  const valueOf = (text: string, v: PresetValues | null) =>
+    presetHover(text.replace('|', ''), text.indexOf('|'), help, 1, v)?.value;
+
+  it('a hover shows the value on this machine (#193)', () => {
+    assert.deepStrictEqual(valueOf('preset "x"\nub = cou|nt(gpus)', values()), {
+      kind: 'value',
+      text: String(CONTEXT.gpus.length),
+      bytes: null,
+    });
+    assert.deepStrictEqual(valueOf('preset "x"\nub = ram.total|Bytes', values()), {
+      kind: 'value',
+      text: String(CONTEXT.ram.totalBytes),
+      bytes: '61.0 GiB',
+    });
+  });
+
+  it('no evaluation, no value (#193)', () => {
+    assert.isNull(valueOf('preset "x"\nub = cou|nt(gpus)', null));
+  });
+
+  it('an estimate of another draft is not used (#193)', () => {
+    const text = 'preset "x"\nflag "-np" = estimate.c|tx';
+    assert.deepStrictEqual(valueOf(text, values({ estimate: null, evaluating: true })), { kind: 'evaluating' });
+    assert.isNull(valueOf(text, values({ estimate: null })));
+    assert.deepStrictEqual(valueOf(text, values()), { kind: 'value', text: String(estimate.ctx), bytes: null });
+  });
+
+  it('a failure shows its message (#193)', () => {
+    assert.deepStrictEqual(valueOf('preset "x"\nub = 1 /| (count(gpus) - count(gpus))', values()), {
+      kind: 'failed',
+      message: 'division by zero',
+    });
   });
 });

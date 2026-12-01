@@ -9,8 +9,10 @@ interface Evaluated {
   readonly evaluation: PresetEvaluation | null;
   readonly evaluating: boolean;
   readonly error: string | null;
+  /** The source `evaluation` is of: the draft it was asked for, possibly changed since. */
+  readonly source: string | null;
 }
-const IDLE: Evaluated = { evaluation: null, evaluating: false, error: null };
+const IDLE: Evaluated = { evaluation: null, evaluating: false, error: null, source: null };
 
 /**
  * A source evaluated on this machine and the Tuning page's model (its projector, its draft model and its pins), 300 ms
@@ -32,10 +34,12 @@ export function useEvaluation({ source, held }: { readonly source: string; reado
         signal: controller.signal,
       }).then(
         (evaluation) => {
-          if (!controller.signal.aborted) setState({ evaluation, evaluating: false, error: null });
+          if (!controller.signal.aborted) setState({ evaluation, evaluating: false, error: null, source });
         },
         (e: unknown) => {
-          if (!controller.signal.aborted) setState({ evaluation: null, evaluating: false, error: errorMessage(e) });
+          if (!controller.signal.aborted) {
+            setState({ evaluation: null, evaluating: false, error: errorMessage(e), source: null });
+          }
         },
       );
     }, DELAY_MS);

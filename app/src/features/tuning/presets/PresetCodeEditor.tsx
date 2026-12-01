@@ -1,10 +1,10 @@
 // Loaded with CodeMirror when a preset field first renders.
 import type { Diagnostic } from '@llama-webui/shared';
-import { type Ref, useImperativeHandle, useMemo, useRef } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { CodeEditor, type CodeEditorHandle } from '@/components/code/CodeEditor';
 import { useFlags } from '@/lib/flags';
-import { presetToCode } from './presetCode';
-import { formatPreset, presetLanguage } from './presetLanguage';
+import { type PresetValues, presetToCode } from './presetCode';
+import { formatPreset, presetLanguage, setPresetValues } from './presetLanguage';
 
 /** What the preset editor can do to the field: put the focus in it, format it. */
 export interface PresetCodeHandle {
@@ -18,6 +18,8 @@ export interface PresetCodeEditorProps {
   value: string;
   onChange: (source: string) => void;
   diagnostics: ReadonlyArray<Diagnostic>;
+  /** What the last evaluation read, for the value a hover shows; none in the import preview. */
+  values?: PresetValues | null;
   readOnly?: boolean;
   rows?: number;
   fixed?: boolean;
@@ -32,6 +34,7 @@ export function PresetCodeEditor({
   value,
   onChange,
   diagnostics,
+  values = null,
   readOnly = false,
   ref,
   ...field
@@ -51,6 +54,11 @@ export function PresetCodeEditor({
   // The help of a pin's or a flag's llama-server flag, on hover and in the completion
   const { catalog } = useFlags();
   const extensions = useMemo(() => presetLanguage(readOnly, catalog), [readOnly, catalog]);
+  // What the hover reads when it opens: a new evaluation does not rebuild the language (the editor's view is made by
+  // the CodeEditor's own effect, which runs before this one)
+  useEffect(() => {
+    editor.current?.view()?.dispatch({ effects: setPresetValues.of(values) });
+  }, [values]);
   const shown = useMemo(() => presetToCode(value, diagnostics), [value, diagnostics]);
   return (
     <CodeEditor

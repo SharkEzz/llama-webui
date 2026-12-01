@@ -74,6 +74,9 @@ export const codeTheme = EditorView.theme({
   '.cm-preset-hover code': { fontFamily: 'var(--font-mono)' },
   '.cm-hover-title': { fontWeight: '500' },
   '.cm-hover-help': { color: 'var(--muted-foreground)', whiteSpace: 'pre-wrap' },
+  // A value can be a long list or string: it wraps anywhere rather than widening the tooltip
+  '.cm-hover-value': { overflowWrap: 'anywhere' },
+  '.cm-hover-failed': { color: 'var(--destructive)', overflowWrap: 'anywhere' },
   '.cm-diagnostic': { padding: '0.375rem 0.5rem', borderLeft: '3px solid transparent' },
   '.cm-diagnostic-error': { borderLeftColor: 'var(--destructive)' },
   '.cm-diagnostic-warning': { borderLeftColor: 'var(--warning)' },

@@ -1,6 +1,15 @@
 // What the code editor shows of a preset, as pure functions of its source.
-import { type Compiled, compile, complete, formatSource, hoverAt, marks } from '@llama-webui/presets';
-import type { Diagnostic } from '@llama-webui/shared';
+import {
+  type Compiled,
+  compile,
+  complete,
+  type Expr,
+  formatSource,
+  hoverAt,
+  marks,
+  valueAt,
+} from '@llama-webui/presets';
+import type { Diagnostic, EstimateView, PresetMachine } from '@llama-webui/shared';
 import { Option } from 'effect';
 import type { CodeDiagnostic, ToneRange } from '@/components/code/ranges';
 import { accept, offsetOf } from './editor';
@@ -102,30 +111,67 @@ export const formatEdit = (
   };
 };
 
-/** What a hover shows: the place's range, its title in code, its doc and the help of the flag it stands for. */
+/** What the last evaluation gives the hover: its machine, the estimate when it is of the current draft. */
+export interface PresetValues {
+  machine: PresetMachine;
+  estimate: EstimateView | null;
+  /** An evaluation is in flight: a value that waits for the estimate says so. */
+  evaluating: boolean;
+}
+
+/** The value a hover shows under its title: the place's on this machine, why it fails, or that it waits for the estimate. */
+export type HoverValue =
+  | { kind: 'value'; text: string; bytes: string | null }
+  | { kind: 'failed'; message: string }
+  | { kind: 'evaluating' };
+
+/** What a hover shows: the place's range, its title in code, its doc, the help of the flag it stands for, its value. */
 export interface PresetHover {
   from: number;
   to: number;
   title: string;
   doc: string | null;
   help: string | null;
+  value: HoverValue | null;
 }
 
 // The last source hovered, compiled once for the hovers that follow on it
 let last: Compiled | null = null;
 
+/** The value of the hovered expression on the machine of `values`; null without an evaluation or a value to show. */
+const hoverValue = (compiled: Compiled, expr: Option.Option<Expr>, values: PresetValues | null): HoverValue | null => {
+  if (values === null || Option.isNone(expr)) return null;
+  const context = { machine: values.machine, estimate: Option.fromNullishOr(values.estimate) };
+  return Option.match(valueAt(compiled, { expr: expr.value, context }), {
+    onNone: () => null,
+    onSome: (v): HoverValue | null => {
+      switch (v._tag) {
+        case 'Value':
+          return { kind: 'value', text: v.text, bytes: Option.getOrNull(v.bytes) };
+        case 'Failed':
+          return { kind: 'failed', message: v.message };
+        case 'NeedsEstimate':
+          return values.evaluating ? { kind: 'evaluating' } : null;
+      }
+    },
+  });
+};
+
 /**
- * What the place at `pos` is, with the help `help` gives of its flag; null when there is nothing to tell. `side` is
- * CodeMirror's: -1 when the pointer is left of `pos`, on the right half of the character before it.
+ * What the place at `pos` is, with the help `help` gives of its flag and its value on the machine of `values`; null
+ * when there is nothing to tell. `side` is CodeMirror's: -1 when the pointer is left of `pos`, on the right half of the
+ * character before it.
  */
 export const presetHover = (
   source: string,
   pos: number,
   help: (flag: string) => string | null,
   side: -1 | 1 = 1,
+  values: PresetValues | null = null,
 ): PresetHover | null => {
   if (last?.source !== source) last = compile(source);
-  return Option.match(hoverAt(last, side < 0 ? pos - 1 : pos), {
+  const compiled = last;
+  return Option.match(hoverAt(compiled, side < 0 ? pos - 1 : pos), {
     onNone: () => null,
     onSome: (h) => ({
       from: h.from,
@@ -133,6 +179,7 @@ export const presetHover = (
       title: h.title,
       doc: Option.getOrNull(h.doc),
       help: Option.match(h.flag, { onNone: () => null, onSome: help }),
+      value: hoverValue(compiled, h.expr, values),
     }),
   });
 };

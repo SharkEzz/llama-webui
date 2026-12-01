@@ -23,6 +23,7 @@ import { PRESET_GUIDE } from './guide';
 import { MachinePanel } from './MachinePanel';
 import { PresetBadges } from './PresetBadges';
 import { PresetCode, type PresetCodeHandle } from './PresetCode';
+import type { PresetValues } from './presetCode';
 import { useEvaluation } from './useEvaluation';
 
 const SAVE_TITLE = {
@@ -51,7 +52,15 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
   const held = preset.origin === 'file';
   const [draft, setDraft] = useState(preset.source);
   const compiled = useMemo(() => compile(draft), [draft]);
-  const { evaluation, evaluating, error } = useEvaluation({ source: draft, held });
+  const { evaluation, evaluating, error, source: evaluated } = useEvaluation({ source: draft, held });
+  // The hover's values: the machine of the last evaluation, its estimate only while the draft is the one evaluated
+  const values = useMemo(
+    (): PresetValues | null =>
+      evaluation === null
+        ? null
+        : { machine: evaluation.machine, estimate: evaluated === draft ? evaluation.around : null, evaluating },
+    [evaluation, evaluated, draft, evaluating],
+  );
   const hasModel = useTuning((s) => s.modelPath !== null);
   // What the server answered to the last Save: diagnostics of that very draft, or a problem shown above the footer
   const [refused, setRefused] = useState<{ readonly draft: string; readonly diagnostics: ReadonlyArray<Diagnostic> }>({
@@ -144,6 +153,7 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
                   setProblem(null);
                 }}
                 diagnostics={diagnostics}
+                values={values}
                 readOnly={shipped}
                 aria-label="Preset source"
                 aria-describedby={listId}

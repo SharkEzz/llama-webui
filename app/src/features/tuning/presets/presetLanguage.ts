@@ -1,11 +1,19 @@
 // The preset language for the code editor: colours, completion, what a word is on hover, Shift+Alt+F.
 import type { Completion, CompletionSource } from '@codemirror/autocomplete';
-import type { Extension } from '@codemirror/state';
+import { type Extension, StateEffect, StateField } from '@codemirror/state';
 import { type EditorView, hoverTooltip } from '@codemirror/view';
 import { describeFlag, type FlagCatalog, flagOf } from '@llama-webui/shared';
 import { completion, formatKey, pickSpec } from '@/components/code/keys';
 import { toneField } from '@/components/code/tones';
-import { acceptEdit, formatEdit, presetCompletion, presetHover, presetRanges } from './presetCode';
+import {
+  acceptEdit,
+  formatEdit,
+  type HoverValue,
+  presetCompletion,
+  presetHover,
+  presetRanges,
+  type PresetValues,
+} from './presetCode';
 
 /**
  * What may be typed at the cursor, everything the place takes when asked for (Ctrl+Space, Alt+I); a pick replaces the
@@ -57,10 +65,40 @@ const sentence = (text: string): HTMLElement => {
   return p;
 };
 
-/** What the word under the pointer is: its title in code, its doc, the help of the flag it stands for. */
+/** The line of a hover that tells the value on this machine, why it fails, or that it waits for the estimate. */
+const valueLine = (value: HoverValue): HTMLElement => {
+  const p = document.createElement('p');
+  if (value.kind === 'failed') {
+    p.className = 'cm-hover-failed';
+    p.textContent = value.message;
+    return p;
+  }
+  p.className = 'cm-hover-value';
+  if (value.kind === 'evaluating') {
+    p.textContent = 'evaluating…';
+    return p;
+  }
+  const code = document.createElement('code');
+  code.textContent = value.text;
+  p.append('On this machine: ', code);
+  if (value.bytes !== null) p.append(` (${value.bytes})`);
+  return p;
+};
+
+/** Gives the editor what the last evaluation read (`PresetCodeEditor`, at each evaluation). */
+export const setPresetValues = StateEffect.define<PresetValues | null>();
+
+/** What the last evaluation read, for the value a hover shows: none until one is given (the import preview). */
+const VALUES = StateField.define<PresetValues | null>({
+  create: () => null,
+  update: (values, tr) => tr.effects.reduce((v, e) => (e.is(setPresetValues) ? e.value : v), values),
+});
+
+/** What the word under the pointer is: its title in code, its value on this machine, its doc, its flag's help. */
 const presetHoverTooltip = (help: FlagHelp) =>
   hoverTooltip((view, pos, side) => {
-    const hover = presetHover(view.state.doc.toString(), pos, help, side);
+    const values = view.state.field(VALUES, false) ?? null;
+    const hover = presetHover(view.state.doc.toString(), pos, help, side, values);
     if (!hover) return null;
     return {
       pos: hover.from,
@@ -73,6 +111,7 @@ const presetHoverTooltip = (help: FlagHelp) =>
         title.className = 'cm-hover-title';
         title.textContent = hover.title;
         dom.append(title);
+        if (hover.value !== null) dom.append(valueLine(hover.value));
         if (hover.doc !== null) dom.append(sentence(hover.doc));
         if (hover.help !== null) {
           const p = document.createElement('p');
@@ -103,9 +142,12 @@ const FORMAT = formatKey(formatPreset);
 
 const COLOURS = toneField(presetRanges);
 
-/** The preset field's extension; read-only, colours and hover alone (no completion, no Format). */
+/**
+ * The preset field's extension; read-only, colours and hover alone (no completion, no Format). The values a hover shows
+ * are given by `setPresetValues`, kept across a change of the extension.
+ */
 export const presetLanguage = (readOnly: boolean, catalog: FlagCatalog | null): Extension => {
   const help = flagHelp(catalog);
-  const hover = presetHoverTooltip(help);
+  const hover = [VALUES, presetHoverTooltip(help)];
   return readOnly ? [COLOURS, hover] : [COLOURS, completion(presetSource(help)), FORMAT, hover];
 };
