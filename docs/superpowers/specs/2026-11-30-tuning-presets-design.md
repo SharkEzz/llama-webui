@@ -232,6 +232,9 @@ score = 0.7 * pp + 0.3 * tg
 - **Who wins**: a pin of the user over the preset's; for a flag, the preset's, then the page's other flags, then the
   recommendation's own, the last winning; for a variable, Settings, the source profile, the preset, then the page's.
   The page merges the preset's flags and variables into the sweep's spec, the benchmark and the created profile.
+- **The user's choice**: a dialog of the Tuning page lists every flag and variable the preset sets, what the page
+  already sets under that name and what runs; the user leaves out what the preset adds or forces what the page
+  replaces, name by name, until another preset is selected.
 - **Import of a file**: the server checks the allow-list (`allowlist.ts`: a table of rules, each a switch, a bounded
   integer, a bounded number or a closed list of words, so no flag that takes a path, a URL, a host or free text;
   variables by exact name; `LLAMA_ARG_*` refused; the evaluated values checked again at each evaluation). The UI

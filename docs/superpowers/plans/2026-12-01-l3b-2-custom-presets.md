@@ -80,7 +80,8 @@ settle.
    message written under its line inside the text would shift the colours off the text they cover.
 7. **Who wins**: for a flag, the preset's, then the page's "Other server flags", then the recommendation's own
    (`-c`, `--fit off`…), the last winning. For a variable: Settings, the source profile, the preset, then the page's
-   "Environment variables". For a parameter, a pin of the user wins over the preset's.
+   "Environment variables". For a parameter, a pin of the user wins over the preset's. The user overrides this
+   order flag by flag and variable by variable (decision 14).
 8. **The allow-list's first content** is the table of Task 1: switches, bounded integers, bounded numbers and closed
    word lists. No rule takes free text, so no flag that takes a path, a URL, a host, a template or a key can enter.
 9. **Export is the source**, a text file `<slug>.preset` (the format L4's repository holds). Import reads the same.
@@ -100,6 +101,17 @@ settle.
     other way, to choose at the review if preferred: the spec carries the user's pins, the server computes the
     estimate again when the sweep is created, merges and checks there (the estimate may then differ from the one
     shown when the free memory moved in between).
+
+14. **The user chooses, flag by flag and variable by variable, what a preset adds**, in a dialog that lists every
+    change the preset makes to the command line and the environment. Each line says what the preset sets, what the
+    page already sets under that name, and what runs: **added** (the preset's, nothing of the page's), **replaced by
+    yours** (the page's wins, the default), **left out** (the user removed it) or **forced** (the user made the
+    preset's win over the page's). An added line can be left out; a replaced one can be forced. The choices are the
+    page's state, kept by flag and variable name across new estimates (a dynamic preset that changes a value keeps
+    the choice made for its name), and cleared when another preset is selected. A choice for a name the preset no
+    longer sets does nothing. A flag or a variable the allow-list refuses to an imported preset cannot be forced: it
+    never reaches the page (duplicate the preset to free it). Pins are not in the dialog: a pin of the user already
+    replaces the preset's.
 
 ## Review Focus
 
@@ -536,10 +548,12 @@ shipped source byte for byte; `DELETE` answers 204 and a second one 404.
 - Produces (`tuning.ts`):
 
 ```ts
-/** What a preset sets beside its objective: the parameters it pins, its flags as arguments, its variables. */
+/** A flag a preset sets: its name as written, its value or null for a switch. */
+export const PresetFlag = Schema.Struct({ flag: Schema.String, value: Schema.NullOr(Schema.String) }); // identifier 'PresetFlag'
+/** What a preset sets beside its objective: the parameters it pins, its flags in source order, its variables. */
 export const PresetEmits = Schema.Struct({
   pins: BenchParams,
-  flags: Schema.Array(Schema.String),
+  flags: Schema.Array(PresetFlag),
   env: Schema.Record(Schema.String, Schema.String),
 }); // identifier 'PresetEmits'
 // Estimate: `preset: PresetRef` (was PresetId), and `emits: PresetEmits`
@@ -583,14 +597,14 @@ export const shippedUse: (id: PresetId) => PresetUse;
 
 **Rules:**
 
-| Where        | Rule                                                                                                                                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Order        | `resolveObjective` and `resolvePins`; then `estimate({ …, objective, pinned: { ...pins, ...input.pinned } })`; then `resolveEmits` and `resolveSpace` on the estimate; then `snapshot` for the score. |
-| The estimate | `emits` is `{ pins, flags, env }` as resolved (the pins as the preset set them, a user's pin over one or not). `serverArgs` stays the recommendation's own flags.                                     |
-| Held         | For a `held` preset, `refusedValues(emits)` goes to `refusals`, and the estimate is null.                                                                                                             |
-| Failures     | `recommend` fails when a diagnostic is an error or a refusal exists. A handler answers `PresetNotAllowed` when there is a refusal, else `PresetInvalid`.                                              |
-| A sweep      | `create` takes `presetSnapshot` before anything is written: a failure answers 422 and no row exists. Nothing else of the preset is read there: its flags and variables come in the spec (Task 5).     |
-| Parity       | `parity.test.ts` reads `recommend` through `shippedUse` and `Result.getOrThrow`, sets `emits` aside from what it compares, and asserts it is `{ pins: {}, flags: [], env: {} }`.                      |
+| Where        | Rule                                                                                                                                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order        | `resolveObjective` and `resolvePins`; then `estimate({ …, objective, pinned: { ...pins, ...input.pinned } })`; then `resolveEmits` and `resolveSpace` on the estimate; then `snapshot` for the score.      |
+| The estimate | `emits` is `{ pins, flags: entries, env }` as resolved (the pins as the preset set them, a user's pin over one or not; the flags from `Emits.entries`). `serverArgs` stays the recommendation's own flags. |
+| Held         | For a `held` preset, `refusedValues(emits)` goes to `refusals`, and the estimate is null.                                                                                                                  |
+| Failures     | `recommend` fails when a diagnostic is an error or a refusal exists. A handler answers `PresetNotAllowed` when there is a refusal, else `PresetInvalid`.                                                   |
+| A sweep      | `create` takes `presetSnapshot` before anything is written: a failure answers 422 and no row exists. Nothing else of the preset is read there: its flags and variables come in the spec (Task 5).          |
+| Parity       | `parity.test.ts` reads `recommend` through `shippedUse` and `Result.getOrThrow`, sets `emits` aside from what it compares, and asserts it is `{ pins: {}, flags: [], env: {} }`.                           |
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -602,7 +616,11 @@ it("a preset's pins sit under the user's, and what it sets comes with the estima
   const e = Result.getOrThrow(recommend({ ...input, software: NO_SOFTWARE, preset, pinned: { t: 8 } }));
   assert.strictEqual(e.params.t, 8);
   assert.strictEqual(e.params.sm, 'tensor');
-  assert.deepStrictEqual(e.emits, { pins: { t: 4, sm: 'tensor' }, flags: ['--jinja', '-np', '2'], env: { GGML_CUDA_P2P: '1' } });
+  assert.deepStrictEqual(e.emits, {
+    pins: { t: 4, sm: 'tensor' },
+    flags: [{ flag: '--jinja', value: null }, { flag: '-np', value: '2' }],
+    env: { GGML_CUDA_P2P: '1' },
+  });
   assert.strictEqual(e.preset, 'x');
 });
 it('a shipped preset sets nothing beside its objective (#176)', () => {
@@ -698,7 +716,7 @@ null. It writes nothing and keeps no estimate for the checks.
     model's `name` is the fixture's, no `estimate` key.
   - `'evaluate answers every part of a preset that resolves (#176)'`: the source of `agent` with
     `pin t = 4` and `flag "--jinja"` added gives `objective.ub` 2048, `pins` `{ t: 4 }`, `estimate.emits.flags`
-    `['--jinja']`, `estimate.space.ub` `[512, 2048]`, `score` `'0.6 * pp + 0.4 * tg'`, no diagnostic.
+    `[{ flag: '--jinja', value: null }]`, `estimate.space.ub` `[512, 2048]`, `score` `'0.6 * pp + 0.4 * tg'`, no diagnostic.
   - `'evaluate answers the diagnostics of a source that does not compile, and nothing else (#176)'`:
     `preset "x"\nub = nope(1)` gives one error on line 2 and four nulls.
   - `'evaluate holds a preset to the list when asked (#176)'`: `flag "--threads-batch" = 5000` with `held: true`
@@ -715,11 +733,12 @@ null. It writes nothing and keeps no estimate for the checks.
 
 ---
 
-### Task 5: The picker lists every preset, and what a preset sets is shown and applied
+### Task 5: The picker lists every preset, and what a preset sets is shown, chosen and applied
 
 **Files:**
 
-- Create: `app/src/lib/presets.ts`, `app/src/lib/presets.test.ts`
+- Create: `app/src/lib/presets.ts`, `app/src/lib/presets.test.ts`, `app/src/lib/presetEmits.ts`,
+  `app/src/lib/presetEmits.test.ts`, `app/src/features/tuning/PresetChanges.tsx` (the dialog)
 - Modify: `packages/webui-shared/src/args.ts` (`flagsUnder`), `src/args.test.ts`
 - Modify: `app/src/lib/tuning.ts`, `app/src/lib/tuning.test.ts`
 - Modify: `app/src/features/tuning/{TuningPage,PresetPicker,RecommendationCard,PlanTable}.tsx`, `actions.ts`
@@ -738,11 +757,50 @@ null. It writes nothing and keeps no estimate for the checks.
 export function flagsUnder(under: ReadonlyArray<string>, over: ReadonlyArray<string>, namesOf?: (flag: string) => ReadonlyArray<string>): { readonly args: Array<string>; readonly dropped: Array<string> };
 ```
 
+- Produces (`lib/presetEmits.ts`), pure, without the preset package:
+
+```ts
+/** What the user chose for one name: absent, the default (added, or replaced by the page's). */
+export type EmitChoice = 'leave-out' | 'force';
+export interface EmitChoices {
+  readonly flags: Readonly<Record<string, EmitChoice>>;
+  readonly env: Readonly<Record<string, EmitChoice>>;
+}
+/** One change a preset makes, as the dialog lists it. */
+export interface EmitLine {
+  readonly kind: 'flag' | 'env';
+  readonly name: string;
+  /** The preset's value: null for a switch. */
+  readonly value: string | null;
+  /** What the page sets under that name (`-np 2`, a variable's value), null when it sets nothing. */
+  readonly yours: string | null;
+  readonly status: 'added' | 'replaced' | 'left-out' | 'forced';
+}
+/**
+ * A preset's flags and variables applied to the page's, with the user's choices: the arguments and the variables
+ * that run, and one line per flag and variable of the preset, in its order (flags first).
+ */
+export const applyEmits: (o: {
+  readonly emits: PresetEmits;
+  readonly serverArgs: ReadonlyArray<string>;
+  readonly env: Readonly<Record<string, string>>;
+  readonly choices: EmitChoices;
+  readonly namesOf?: (flag: string) => ReadonlyArray<string>;
+}) => { readonly args: Array<string>; readonly env: Record<string, string>; readonly lines: ReadonlyArray<EmitLine> };
+```
+
+`args`: the preset's flags that are neither left out nor forced, then the page's flags without those a forced flag
+sets, then the forced flags (`flagsUnder` twice). `env`: the preset's variables neither left out nor forced, then
+the page's, then the forced ones. `force` on a line the page does not set is `added`; `leave-out` on a replaced
+line changes nothing that runs and shows `left-out`.
+
 - Produces (`lib/presets.ts`): the store `usePresets` (`presets`, `loaded`, `reload()`, registered by
   `debugStore('presets', …)`), `presetName(presets, slug): string` (the slug when it is not listed),
   `badgesOf(preset): ReadonlyArray<'dynamic' | 'imported' | 'invalid'>`, and `duplicatePreset(slug)`,
   `removePreset(slug)`, `savePreset(slug, source)`, `importPreset(source)`, each a `call` that reloads the list.
-- Produces (`lib/tuning.ts`): `preset: string`, `setPreset(slug: string)`;
+- Produces (`lib/tuning.ts`): `preset: string`, `setPreset(slug: string)` (clears the choices);
+  `emitChoices: EmitChoices`, `chooseEmit(kind: 'flag' | 'env', name: string, choice: EmitChoice | null)`,
+  `resetEmitChoices()`;
   `sweepSpecOf(state, modelPath, options?: { readonly presetName?: string; readonly namesOf?: (flag: string) =>
   ReadonlyArray<string> })`; `launch(options: { readonly presetName: string; readonly namesOf?: …; readonly
   stopServer?: boolean })`; `presetGone(slugs: ReadonlyArray<string>)`, which selects `chat` when the selected preset
@@ -752,10 +810,11 @@ export function flagsUnder(under: ReadonlyArray<string>, over: ReadonlyArray<str
 
 | Where                | Rule                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A sweep's spec       | `serverArgs`: `withCtx(flagsUnder(estimate.emits.flags, state.serverArgs, namesOf).args, estimate.ctx)`; `env`: `{ ...estimate.emits.env, ...state.env }`. Without an estimate: as today.                                                                                                                                                                                                                                       |
-| A created profile    | `args`: `mergeFlags(e.serverArgs, flagsUnder(e.emits.flags, serverArgs, namesOf).args, namesOf).args`; `env`: `{ ...origin?.env, ...e.emits.env, ...env }`. Its name takes `presetName`. `benchFromEstimate` passes the same flags and variables to the Benchmark page.                                                                                                                                                         |
+| A sweep's spec       | `serverArgs`: `withCtx(applied.args, estimate.ctx)`; `env`: `applied.env`, where `applied = applyEmits({ emits: estimate.emits, serverArgs: state.serverArgs, env: state.env, choices: state.emitChoices, namesOf })`. Without an estimate: as today.                                                                                                                                                                           |
+| A created profile    | `args`: `mergeFlags(e.serverArgs, applied.args, namesOf).args`; `env`: `{ ...origin?.env, ...applied.env }`. Its name takes `presetName`. `benchFromEstimate` passes the same flags and variables to the Benchmark page.                                                                                                                                                                                                        |
 | The picker           | One radio row per preset of `usePresets` (name, description, badges `dynamic`, `imported`, `invalid`), and a menu per row: **Edit** (a `local` or `file` preset) or **View source** (a shipped one), **Duplicate**, **Export** (a link to the export endpoint, `download`), **Delete…** (not shipped, a `ConfirmDialog`). Edit and View open the editor of Task 7; until then the item is disabled. Duplicate selects the copy. |
-| The recommendation   | When `estimate.emits` sets something, a block "From the preset": its pins as read-only badges (one the user pinned over is not listed), its flags, its variables (`KEY=value`), and "Replaced by your flags: …" from `flagsUnder(…).dropped`.                                                                                                                                                                                   |
+| The recommendation   | When `estimate.emits` sets something, a block "From the preset": its pins as read-only badges (one the user pinned over is not listed), then its flags and variables as `applyEmits` lines (a replaced or left-out one struck through), a count of what is replaced, left out or forced, and **Review changes…**, which opens the dialog.                                                                                       |
+| The dialog           | `PresetChanges.tsx`, a `Dialog` titled `Changes from “NAME”`: a table of the lines (Name, Preset, Yours, Runs), each with its control: an added line a `Switch` "Apply"; a replaced one a `Select` **Keep yours** / **Use the preset's**. A choice applies at once (the store), the plan and the sweep's spec follow. Footer: **Reset choices** (disabled with none) and **Done**. With no line, no button.                     |
 | A preset that leaves | After each `reload`, `presetGone` runs: a deleted preset selected on the page gives way to `chat`. An estimate's `PresetInvalid` or `PresetNotFound` shows as the estimate's error, as any other.                                                                                                                                                                                                                               |
 | Loading              | `TuningPage` loads the presets with the hardware; the picker shows nothing but its card until they are there.                                                                                                                                                                                                                                                                                                                   |
 
@@ -773,15 +832,59 @@ it('the flags under others come first, without those the others set by any name 
   assert.deepStrictEqual(flagsUnder([], ['--mlock']), { args: ['--mlock'], dropped: [] });
 });
 
+// app/src/lib/presetEmits.test.ts
+const EMITS = {
+  pins: {},
+  flags: [{ flag: '--jinja', value: null }, { flag: '--parallel', value: '4' }, { flag: '--numa', value: 'distribute' }],
+  env: { A: 'preset', B: 'preset' },
+};
+const NONE = { flags: {}, env: {} };
+const page = { serverArgs: ['-np', '2', '--mlock'], env: { B: 'page' }, namesOf };
+it("by default a preset's flags and variables sit under the page's, each line saying what runs (#176)", () => {
+  const r = applyEmits({ emits: EMITS, ...page, choices: NONE });
+  assert.deepStrictEqual(r.args, ['--jinja', '--numa', 'distribute', '-np', '2', '--mlock']);
+  assert.deepStrictEqual(r.env, { A: 'preset', B: 'page' });
+  assert.deepStrictEqual(Arr.map(r.lines, (l) => [l.kind, l.name, l.value, l.yours, l.status]), [
+    ['flag', '--jinja', null, null, 'added'],
+    ['flag', '--parallel', '4', '-np 2', 'replaced'],
+    ['flag', '--numa', 'distribute', null, 'added'],
+    ['env', 'A', 'preset', null, 'added'],
+    ['env', 'B', 'preset', 'page', 'replaced'],
+  ]);
+});
+it('the user leaves out what a preset adds and forces what the page replaces (#176)', () => {
+  const choices = { flags: { '--jinja': 'leave-out', '--parallel': 'force' }, env: { A: 'leave-out', B: 'force' } } as const;
+  const r = applyEmits({ emits: EMITS, ...page, choices });
+  assert.deepStrictEqual(r.args, ['--numa', 'distribute', '--mlock', '--parallel', '4']);
+  assert.deepStrictEqual(r.env, { B: 'preset' });
+  assert.deepStrictEqual(Arr.map(r.lines, (l) => l.status), ['left-out', 'forced', 'added', 'left-out', 'forced']);
+});
+it('a choice for a name the preset no longer sets does nothing, and forcing a line the page does not set adds it (#176)', () => {
+  const choices = { flags: { '--gone': 'leave-out', '--numa': 'force' }, env: { GONE: 'force' } } as const;
+  const r = applyEmits({ emits: EMITS, ...page, choices });
+  assert.deepStrictEqual(r.args, ['--jinja', '-np', '2', '--mlock', '--numa', 'distribute']);
+  assert.strictEqual(Arr.findFirst(r.lines, (l) => l.name === '--numa').pipe(Option.map((l) => l.status), Option.getOrNull), 'added');
+  assert.strictEqual(r.lines.length, 5);
+});
+
 // app/src/lib/tuning.test.ts
-it("a sweep's spec carries the preset's flags under the page's, and its variables under the page's (#176)", () => {
-  const estimate = { ...ESTIMATE, ctx: 8192, emits: { pins: {}, flags: ['--jinja', '--parallel', '4'], env: { A: 'preset', B: 'preset' } } };
+it("a sweep's spec carries the preset's flags and variables as the user chose them (#176)", () => {
+  const estimate = { ...ESTIMATE, ctx: 8192, emits: { pins: {}, flags: [{ flag: '--jinja', value: null }, { flag: '--parallel', value: '4' }], env: { A: 'preset', B: 'preset' } } };
   useTuning.setState({ estimate, serverArgs: ['-np', '2'], env: { B: 'page' }, preset: 'coding-agent' });
   const spec = sweepSpecOf(useTuning.getState(), '/m/a.gguf', { namesOf });
   // `withCtx` adds the estimate's context where it does today
   assert.deepStrictEqual(spec.serverArgs, withCtx(['--jinja', '-np', '2'], 8192));
   assert.deepStrictEqual(spec.env, { A: 'preset', B: 'page' });
   assert.strictEqual(spec.preset, 'coding-agent');
+  useTuning.getState().chooseEmit('flag', '--jinja', 'leave-out');
+  assert.deepStrictEqual(sweepSpecOf(useTuning.getState(), '/m/a.gguf', { namesOf }).serverArgs, withCtx(['-np', '2'], 8192));
+});
+it('choices survive a new estimate and are cleared by another preset (#176)', () => {
+  useTuning.getState().chooseEmit('env', 'A', 'leave-out');
+  useTuning.setState({ estimate: { ...ESTIMATE, emits: { pins: {}, flags: [], env: { A: 'other value' } } } });
+  assert.deepStrictEqual(useTuning.getState().emitChoices.env, { A: 'leave-out' });
+  useTuning.getState().setPreset('chat');
+  assert.deepStrictEqual(useTuning.getState().emitChoices, { flags: {}, env: {} });
 });
 it('a preset that is gone gives way to chat, one that is there stays (#176)', () => {
   useTuning.setState({ preset: 'mine' });
@@ -806,7 +909,10 @@ it('a preset shows what it is (#176)', () => {
 - [ ] **Step 3: Implement.** `PresetPicker`, `PlanTable` and `actions.ts` no longer import
       `builtinPresets`/`builtinPreset`: names come from `usePresets`.
 - [ ] **Step 4: Run** `pnpm exec vitest run --project web --project shared` — PASS. `pnpm lint && pnpm check`.
-- [ ] **Step 5: Commit** `feat: The Tuning page lists every preset and applies what a preset pins and sets (#176)`
+- [ ] **Step 5: Try it** on a development server of its own (Task 7, step 5): a preset that sets `--jinja`,
+      `-np 4` and a variable, the page's flags holding `-np 2`; the block, the dialog, each choice, the plan's
+      command line after each.
+- [ ] **Step 6: Commit** `feat: The Tuning page lists every preset, and the user chooses what a preset adds to the command line (#176)`
 
 ---
 
@@ -1085,7 +1191,7 @@ it('the review tells what a preset sets and whether it may come in (#176)', () =
 
 - Create: `site/content/docs/guides/presets.mdx` ("Write your own tuning preset"); modify `site/content/nav.ts`
 - Modify: `site/content/docs/tuning.mdx` (Presets: the picker's menu and badges, the editor, what a preset pins and
-  sets and who wins, import and export), `site/content/docs/sweeps.mdx` (a sweep carries its preset's flags and
+  sets and who wins, the dialog of its changes, import and export), `site/content/docs/sweeps.mdx` (a sweep carries its preset's flags and
   variables; it keeps its ranking when the preset is edited or deleted)
 - Modify: `site/content/developers/presets.mdx` (`allowlist`, `renamed`, `marks`, `complete`, `Emits.entries`; "How
   the server and the web app use it" rewritten), `developers/server/tuning.mdx` (`evaluatePreset`, `recommend`,
@@ -1102,7 +1208,7 @@ it('the review tells what a preset sets and whether it may come in (#176)', () =
 "What a preset reads here", unknown values with `??` and `known`); Lists (`where`, `map`, `sort by`, the builtins;
 an operation inside another reads the inner item only, with `first(gpus sort by -totalMib)` as the way round); The
 link of a card (its speed is `pcieGenMax`, its lanes `pcieWidth`: an idle card lowers its generation, and a driver
-reports the card's own width, not the slot's); Who wins (decision 7); The score and what a sweep keeps; Share a
+reports the card's own width, not the slot's); Who wins (decision 7, and the dialog of decision 14); The score and what a sweep keeps; Share a
 preset (Export, Import, the review, the allow-list as two tables, why `LLAMA_ARG_*` is refused, Duplicate to change
 an imported preset freely); Errors and warnings.
 
