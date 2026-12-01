@@ -1,0 +1,20 @@
+preset "Agent on many cards"
+description "Long prompts, and a larger context when the cards have room"
+
+# The free memory of the cards, in GiB
+let freeGib = sum(gpus map freeMib) / 1024
+let many = count(gpus) > 1
+
+ctxTarget   = if freeGib >= 40 then 131072 else 65536
+ctxMin      = 16384
+kvPreferred = q8_0
+ub          = 2048
+pin sm      = layer when many
+flag "--jinja"
+flag "--parallel" = 2
+env "GGML_CUDA_P2P" = 1 when many
+sweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []
+sweep dev   = deviceSets(estimate.dev)
+sweep ub    = [512, 2048]
+
+score = 0.6 * pp + 0.4 * tg

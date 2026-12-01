@@ -139,7 +139,8 @@ function Presets() {
       <div className="mb-6">
         <h3 className="text-[1.0625rem] font-semibold tracking-tight">Pick a goal</h3>
         <p className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-pretty text-muted-foreground">
-          Each preset sets the target context, the KV cache type and what the ranking favors.
+          Each preset sets the target context, the KV cache type and what the ranking favors. Duplicate one and edit it,
+          or write your own.
         </p>
       </div>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

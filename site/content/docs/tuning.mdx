@@ -78,7 +78,8 @@ and parameter count), **Size**, **Layers**, **Experts** (for example `8 active o
 ## Presets
 
 The **Preset** card sets the goal. It changes the context the estimator aims for, the KV cache type, the micro-batch
-size, and how [sweep](/docs/sweeps/) results are ranked.
+size, and how [sweep](/docs/sweeps/) results are ranked. A preset may also pin parameters, add `llama-server` flags and
+environment variables, and propose a sweep's search space. Five presets are shipped:
 
 | Preset                 | Shown as                                             | Context (target, minimum)    | KV cache       | `-ub`          | Sweeps rank by                              |
 | ---------------------- | ---------------------------------------------------- | ---------------------------- | -------------- | -------------- | ------------------------------------------- |
@@ -92,6 +93,46 @@ The target context is capped at the model's own maximum. All presets except **10
 RAM to fit in the available RAM. **100 GB model** works differently: it goes straight to all your cards with the MoE
 experts in RAM, and accepts a model larger than your RAM, re-read from disk. See
 [Run a 100 GB MoE model on consumer GPUs](/docs/guides/big-moe-models/).
+
+### Your own presets
+
+A preset is a short program, and you can write your own: see
+[Write your own tuning preset](/docs/guides/presets/). The **⋮** menu of each preset in the card has:
+
+- **View source** (a shipped preset) or **Edit** (yours): opens the editor, a panel over the page with the code on the
+  left and, on the right, **On this machine**: what the preset gives with the model and hardware selected here.
+- **Duplicate**: a copy named `<name> (copy)`, selected and opened in the editor. It is how you start a preset of your
+  own, and how you free an imported one.
+- **Export**: downloads its source as a `.preset` text file.
+- **Delete…** (not for a shipped preset): sweeps that used the preset keep their ranking. When the selected preset is
+  deleted, the page goes back to **Responsive chat**.
+
+**Import…** at the top of the card brings in a preset **From a file…** or **From a URL…** (a raw GitHub or gist link),
+after a review of its source and of what it sets. An imported preset may only set the flags and variables of an
+allow-list: see [Share a preset](/docs/guides/presets/#share-a-preset).
+
+Next to a preset's name, badges say what it is:
+
+| Badge        | Meaning                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| **dynamic**  | It reads the machine, the model or llama.cpp: what it sets changes with them                  |
+| **imported** | It came from a file or a URL, and stays held to the allow-list                                |
+| **invalid**  | Its source has an error (after an update of llama-webui, for example): fix it before using it |
+
+### What a preset sets
+
+A pin of the preset applies like one of yours, and a pin of yours wins over it. Under the recommendation, **From the
+preset** lists the preset's pins and its flags and variables; those your own fields replace are struck through. For a
+flag, the preset's come first, then the **Other server flags**, then the recommendation's own (`-c`, `--fit`…), and the
+last one wins. For a variable, those of Settings, then of the profile you started from, then the preset's, then the
+**Environment variables** field.
+
+**Review changes…** opens **Changes from “…”**, with the preset's name: one line per flag and variable the preset sets, with the
+preset's value, yours under that name, and what runs. A flag or variable the preset adds can be left out (**Apply**
+off); one your fields replace can take the preset's value (**Use the preset's**). **Reset choices** clears them. The
+choices are kept by name while the estimate changes, and cleared when you select another preset. What the card shows
+is what runs: the preset's flags and variables, as you chose them, go to the sweep, its server validation, the created
+profile and the benchmark.
 
 ## The recommendation
 

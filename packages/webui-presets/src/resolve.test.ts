@@ -30,8 +30,18 @@ const argsOf = (emits: ReturnType<typeof resolveEmits>) => {
   return { flags, env };
 };
 
-/** The programs the developer docs show (`site/content/developers/presets.mdx`), each from `testdata/syntax/`. */
-const DOC_EXAMPLES = ['example', 'pins', 'unknown', 'docs-lists', 'docs-score'];
+/**
+ * The programs the docs show, each from `testdata/syntax/`: the developer page (`site/content/developers/presets.mdx`)
+ * and the guide (`site/content/docs/guides/presets.mdx`, the `guide-*` files).
+ */
+const DOC_EXAMPLES = [
+  'example',
+  'pins',
+  'unknown',
+  'docs-lists',
+  'docs-score',
+  ...Arr.sort(Arr.filter(Rec.keys(SYNTAX), Str.startsWith('guide-')), Str.Order),
+];
 
 /** What a source resolves to on `CONTEXT`, as `testdata/resolve/*.expected.json` writes it. */
 const resolved = (source: string): unknown => {
@@ -56,6 +66,10 @@ const resolved = (source: string): unknown => {
 };
 
 describe('resolve', () => {
+  it('the guide shows its examples (#176)', () => {
+    assert.isAbove(DOC_EXAMPLES.length, 5);
+  });
+
   it.each(DOC_EXAMPLES)('the example %s of the docs compiles without an error and resolves (#176)', (name) => {
     const source = SYNTAX[name] ?? '';
     assert.isNotEmpty(source, name);

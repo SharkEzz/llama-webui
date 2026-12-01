@@ -1,0 +1,12 @@
+preset "Read the machine"
+description "The model, the RAM, the CPU and llama.cpp"
+
+let roomGib = ram.availableBytes / gib(1)
+
+ctxTarget   = min(model.contextLength, 131072)
+kvPreferred = if roomGib > 64 then f16 else q8_0
+pin t       = cpu.physicalCores
+flag "--jinja" when has("--jinja")
+flag "--numa" = "distribute" when cpu.numaNodes > 1
+flag "--swa-full" when known(model.slidingWindow) and versionAtLeast(6000)
+score = tg

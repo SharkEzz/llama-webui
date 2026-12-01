@@ -1,0 +1,12 @@
+preset "Fast links"
+description "Split by tensor only when every link is fast and peer to peer"
+
+# The speed of a link is its highest generation, its lanes its width
+let fast = all(gpus map (pcieGenMax ?? 3) >= 4 and (pcieWidth ?? 16) >= 8)
+let peer = all(gpus map p2p ?? false)
+# all() is true on an empty list: a machine without a card has no link to read
+let many = count(gpus) > 1
+
+pin sm = tensor when many and fast and peer
+env "GGML_CUDA_P2P" = 1 when many and peer
+score = tg

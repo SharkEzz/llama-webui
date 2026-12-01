@@ -1,13 +1,14 @@
 ---
 title: Preset language
-description: The @llama-webui/presets package, the small language the Tuning presets are written in, its statements and expressions, its three stages, what a preset reads and emits, its limits, its snapshots, and how the server and the web app use it.
+description: The @llama-webui/presets package, the small language the Tuning presets are written in, its statements and expressions, its three stages, what a preset reads and emits, what an imported preset may set, its limits, its snapshots, and how the server and the web app use it.
 ---
 
 A Tuning preset ("Responsive chat", "Agent & RAG"…) is a program of a small language, kept in
 `@llama-webui/presets` (`packages/webui-presets/`). The program says what the preset asks of the
 [estimator](/developers/server/tuning/), the parameters it pins and the flags and variables it adds, the search space
-a sweep explores around the estimate, and the score that ranks a sweep's runs. The five shipped presets are written in it. Nothing on screen lets a user write a preset yet:
-the language is what the server and the web app read the shipped presets through.
+a sweep explores around the estimate, and the score that ranks a sweep's runs. The five shipped presets are written in
+it, and so are the presets a user writes, duplicates or imports on the Tuning page
+([Write your own tuning preset](/docs/guides/presets/)): the server and the web app read every preset through it.
 
 ## The package
 
@@ -18,30 +19,35 @@ bundle (the web app), so it uses no `node:*` module outside its tests (`packages
 refuses one, and an import of `app/`). Its project extends `tsconfig.effect.json` with no override, so the server's
 Effect diagnostics apply to it. Its tests run in the Vitest project `presets`.
 
-| Module              | What it holds                                                                                                                                                                           |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lexer.ts`          | `lexLine()`: the tokens of one line, up to its comment.                                                                                                                                 |
-| `parser.ts`         | `parse()`: a program from its source, one statement per line; `parseExpr()`: one expression.                                                                                            |
-| `ast.ts`            | The tree: `Program`, `Statement` and `Expr` with their `Span`; `KEYWORDS` and `OBJECTIVES`.                                                                                             |
-| `types.ts`          | `Type` (number, boolean, string, symbols, list, record), `join()`, `accepts()` and `show()` (a type as a message names it).                                                             |
-| `context.ts`        | `PresetContext`, the Schema of what a preset reads, `Stage1Context` and `EstimateView`; `typeOfSchema()`; the stage of each root (`ROOT_STAGES`).                                       |
-| `signatures.ts`     | `SIGNATURES`: the parameters, result and stage of each builtin.                                                                                                                         |
-| `targets.ts`        | `OBJECTIVE_TARGETS` and `FIELD_TARGETS`: the type each statement accepts.                                                                                                               |
-| `checker.ts`        | `compile()`: a source to a `Compiled` (program, every diagnostic, `ok`, name, description, `reads`, `emits`, `dynamic`); `checkRunExpr()` for a score on its own; `scoreParts()`.       |
-| `values.ts`         | `Value` and `Sym`, the values of the language.                                                                                                                                          |
-| `builtins.ts`       | `BUILTINS`: what each builtin computes.                                                                                                                                                 |
-| `eval.ts`           | `evaluate()`: a checked expression in a `Scope` (the context so far, the run, the `let`s, the item, the step budget); `evaluator()`: a program's `let`s at a stage.                     |
-| `resolve.ts`        | `resolveObjective()` and `resolvePins()` (stage 1), `resolveSpace()` and `resolveEmits()` (stage 2), `snapshot()`, `estimateView()`.                                                    |
-| `score.ts`          | `scoreFn()`: a snapshot's score as a function of a run; `scoreSource()`: a program's score as a snapshot keeps it.                                                                      |
-| `inline.ts`         | `writeScore()`: a score with its `let`s written out and its frozen parts replaced by their value.                                                                                       |
-| `format.ts`         | `format()` and `formatExpr()`: a program or an expression as text, with only the parentheses it needs.                                                                                  |
-| `builtinPresets.ts` | `builtinPresets()` and `builtinPreset(id)`: the five shipped presets, compiled on first use.                                                                                            |
-| `legacy.ts`         | `LEGACY_SNAPSHOTS`: the frozen snapshot of each shipped preset, for the sweeps stored before snapshots.                                                                                 |
-| `limits.ts`         | `LIMITS`: the size a source may have and the steps a resolution may take; `CTX_MAX` and `UB_MAX`.                                                                                       |
-| `testing/`          | `sources.ts` (the programs of `src/testdata/`, read through `import.meta.glob`), `context.ts` (`CONTEXT`, a fixed machine and model), `generate.ts` (programs from a seeded generator). |
+| Module              | What it holds                                                                                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lexer.ts`          | `lexLine()`: the tokens of one line, up to its comment.                                                                                                                                                                                                      |
+| `parser.ts`         | `parse()`: a program from its source, one statement per line; `parseExpr()`: one expression.                                                                                                                                                                 |
+| `ast.ts`            | The tree: `Program`, `Statement` and `Expr` with their `Span`; `KEYWORDS` and `OBJECTIVES`.                                                                                                                                                                  |
+| `types.ts`          | `Type` (number, boolean, string, symbols, list, record), `join()`, `accepts()` and `show()` (a type as a message names it).                                                                                                                                  |
+| `context.ts`        | `PresetContext`, the Schema of what a preset reads, `Stage1Context` and `EstimateView`; `typeOfSchema()`; the stage of each root (`ROOT_STAGES`).                                                                                                            |
+| `signatures.ts`     | `SIGNATURES`: the parameters, result and stage of each builtin.                                                                                                                                                                                              |
+| `targets.ts`        | `OBJECTIVE_TARGETS` and `FIELD_TARGETS`: the type each statement accepts.                                                                                                                                                                                    |
+| `checker.ts`        | `compile()`: a source to a `Compiled` (program, every diagnostic, `ok`, name, description, `reads`, `emits`, `dynamic`); `checkRunExpr()` for a score on its own; `scoreParts()`.                                                                            |
+| `values.ts`         | `Value` and `Sym`, the values of the language.                                                                                                                                                                                                               |
+| `builtins.ts`       | `BUILTINS`: what each builtin computes.                                                                                                                                                                                                                      |
+| `eval.ts`           | `evaluate()`: a checked expression in a `Scope` (the context so far, the run, the `let`s, the item, the step budget); `evaluator()`: a program's `let`s at a stage.                                                                                          |
+| `resolve.ts`        | `resolveObjective()` and `resolvePins()` (stage 1), `resolveSpace()` and `resolveEmits()` (stage 2), `snapshot()`, `estimateView()`.                                                                                                                         |
+| `score.ts`          | `scoreFn()`: a snapshot's score as a function of a run; `scoreSource()`: a program's score as a snapshot keeps it.                                                                                                                                           |
+| `inline.ts`         | `writeScore()`: a score with its `let`s written out and its frozen parts replaced by their value.                                                                                                                                                            |
+| `format.ts`         | `format()` and `formatExpr()`: a program or an expression as text, with only the parentheses it needs.                                                                                                                                                       |
+| `allowlist.ts`      | What an imported preset may set: `ALLOWED_FLAGS` (each flag under every name of `--help`, with its rule), `ALLOWED_ENV`, `refusedNames()` (the names of a compiled source outside the list) and `refusedValues()` (the evaluated values outside their rule). |
+| `rename.ts`         | `renamed({ source, name })`: the source with the string of its `preset` statement replaced, every other character kept.                                                                                                                                      |
+| `marks.ts`          | `marks()`: the parts of a source an editor colors (`keyword`, `target`, `string`, `number`, `builtin`, `root`, `comment`), in UTF-16 offsets; `linesOf()` and `scanLine()`, which `complete()` reads too.                                                    |
+| `complete.ts`       | `complete({ source, offset })`: what may be typed at the cursor, with the span of the word it replaces.                                                                                                                                                      |
+| `builtinPresets.ts` | `builtinPresets()` and `builtinPreset(id)`: the five shipped presets, compiled on first use.                                                                                                                                                                 |
+| `legacy.ts`         | `LEGACY_SNAPSHOTS`: the frozen snapshot of each shipped preset, for the sweeps stored before snapshots.                                                                                                                                                      |
+| `limits.ts`         | `LIMITS`: the size a source may have and the steps a resolution may take; `CTX_MAX` and `UB_MAX`.                                                                                                                                                            |
+| `testing/`          | `sources.ts` (the programs of `src/testdata/`, read through `import.meta.glob`), `context.ts` (`CONTEXT`, a fixed machine and model), `generate.ts` (programs from a seeded generator).                                                                      |
 
 The schemas the language shares with the API live in `packages/webui-shared/src/presets.ts`: `Diagnostic`,
-`Objective` and `PresetSnapshot`. The KV cache and compute buffer formulas `kvBytes()` and `computeBytes()` read are
+`Objective`, `PresetSnapshot`, `PresetRefusal`, and the `Preset` and `PresetEvaluation` the API gives
+([Shared package](/developers/shared/)). The KV cache and compute buffer formulas `kvBytes()` and `computeBytes()` read are
 those of the estimator, in `packages/webui-shared/src/memory.ts`.
 
 ## The language
@@ -306,6 +312,10 @@ reads anything but the five roots of the run, scores every run `null`, and so do
 division by zero, a result that is not a finite number): the run is then unranked. A snapshot written before the score
 read `vramPeakMib` and `draftAcceptPct` reads `pp`, `tg` and `ctx` only, and ranks as it did.
 
+The sweeps stored before snapshots hold the shipped preset's id (`"preset": "chat"`). `LEGACY_SNAPSHOTS` gives each id
+the snapshot of the shipped preset when sweeps began to keep one, frozen: a later change of a shipped preset leaves
+these sweeps' ranking alone.
+
 ## What a preset reads and emits
 
 `compile()` also tells, for what will show a preset and apply it:
@@ -316,28 +326,88 @@ read `vramPeakMib` and `draftAcceptPct` reads `pp`, `tg` and `ctx` only, and ran
 - `dynamic`: whether the objective, a `pin`, a `flag` or an `env` reads the context (a `sweep` and the score do not
   count), so that what it sets depends on the machine.
 
-`resolvePins()` (stage 1) gives the pinned parameters as a `BenchParams`, and `resolveEmits()` (stage 2) the flags as
-arguments in source order (`['--jinja', '--numa', 'distribute']`) and the variables; a statement whose `when` is false
-sets nothing. Nothing in the app reads them yet: the shipped presets pin, flag and set nothing.
+`resolvePins()` (stage 1) gives the pinned parameters as a `BenchParams`, and `resolveEmits()` (stage 2) an `Emits`:
+the flags as arguments in source order (`['--jinja', '--numa', 'distribute']`), the same flags as `entries`, one
+`{ flag, value }` each (`value` `null` for a switch), and the variables; a statement whose `when` is false sets
+nothing. The estimate carries the pins, the `entries` and the variables (`PresetEmits`), and the web app applies them
+under the page's own ([Who wins](#who-wins)). The shipped presets pin, flag and set nothing.
 
-The sweeps stored before snapshots hold the shipped preset's id (`"preset": "chat"`). `LEGACY_SNAPSHOTS` gives each id
-the snapshot of the shipped preset when sweeps began to keep one, frozen: a later change of a shipped preset leaves
-these sweeps' ranking alone.
+## The allow-list
+
+A preset written or duplicated here sets any flag or variable, like a profile. A preset imported from a file or a
+link (origin `file`) is held to a closed list (`allowlist.ts`): the llama-server flags and the variables an imported
+preset may set, each by its exact name with the values it accepts.
+
+- A flag is a switch (`--jinja`, `--mlock`, `--no-mmap`…), an integer in a range (`-tb` 1 to 1024, `-np` −1 to 64…), a
+  number in a range (`--spec-draft-p-min`, 0 to 1) or one of a set of words (`--numa`: `distribute`, `isolate`,
+  `numactl`). Every name `llama-server --help` gives a flag is listed (`-np` and `--parallel`). Left out on purpose:
+  each flag that takes a path, a URL, a host, a port, a key, a template, JSON or free text, the sampling parameters,
+  and what llama-webui or a pin already sets (`--fit` among them).
+- A variable is one of six `GGML_CUDA_*` and `GGML_VK_*` switches, `0` or `1`. Every `LLAMA_ARG_*` is refused: each
+  one is a llama-server flag, and would set a flag the list leaves out.
+
+`refusedNames(compiled.emits)` reads the source alone: a name outside the list, in source order
+(`<name> is not a flag an imported preset can set`, `<name>: an imported preset cannot set a LLAMA_ARG_ variable (each
+one is a llama-server flag)`, `<name> is not a variable an imported preset can set`). The server checks it on import
+and on each save of an imported preset; the import review checks it in the browser. `refusedValues(emits)` reads an
+evaluation, since a value can depend on the machine: a value outside its rule (`<name> takes no value`,
+`<name> needs a value`, `<name>: expected …, got “…”`, `<name>: expected an integer from <min> to <max>, got “…”`).
+`evaluatePreset()` checks it each time an imported preset is evaluated, and an estimate with a refusal is `null`. Each
+refusal is a `PresetRefusal` `{ kind, name, message }`; a refusal of a save, an import or an estimate is the error
+`PresetNotAllowed` (422). A duplicate of an imported preset is a local one, free of the list.
+
+## Who wins
+
+When a run starts from the recommendation, the flags come in the order of a command line, the last one winning: the
+preset's, then the page's, then the recommendation's. The variables: Settings, then the source profile, then the
+preset's, then the page's. A parameter the user pins on the page beats the preset's `pin`. The user can change each
+flag and variable of the preset in the dialog of its changes (**Review changes…**): leave it out, or force it over the
+page's.
 
 ## How the server and the web app use it
 
-- **The estimate.** `recommend()` (`app/server/tuning/recommend.ts`) takes the compiled shipped preset of the
-  request, builds the stage 1 context (`software` included), resolves the objective, runs the estimator on it, then resolves the search
-  space on the estimate (`resolveSpace()` on `estimateView()`). The reply of `POST /api/tuning/estimate` carries that
-  `space`. A shipped preset that does not resolve is a defect of the preset, not of the request: it throws, and the
-  handler answers 500.
-- **The sweep.** `shippedSnapshot()` gives the snapshot of a shipped preset on this machine, model and llama.cpp:
+- **The store.** The `Presets` service (`app/server/presets/Presets.ts`) lists the shipped presets (`builtinPresets()`,
+  read-only) with those of the `tuning_presets` table (`PresetsRepo`, [Database](/developers/server/database/)),
+  each as a `Preset` with what `compile()` tells of it. It compiles a source before it stores it, gives a new preset a
+  slug from its name (`slugOf()`, `-2`, `-3`… when taken; it never changes) and refuses a name another preset has,
+  case ignored (`PresetNameTaken`). `importFile()` checks `refusedNames()` and stores the preset with origin `file`;
+  a name already taken becomes `<name> (copy)`, then `<name> (copy 2)`…, written into the source by `renamed()`.
+  `duplicate()` makes a local copy of any preset the same way. A shipped preset cannot be changed or deleted
+  (`PresetReadOnly`).
+- **The estimate.** `Presets.use(slug)` gives the compiled program of any preset, shipped or not, and whether it is
+  held to the allow-list. `evaluatePreset()` (`app/server/tuning/recommend.ts`) builds the stage 1 context (`software`
+  included), resolves the objective and the pins, runs the estimator with the user's pins over the preset's, then
+  resolves the flags, the variables and the search space on the estimate (`resolveEmits()` and `resolveSpace()` on
+  `estimateView()`), checks `refusedValues()` for a held preset and writes the snapshot's score: a
+  `PresetEvaluation`, each part `null` when it failed. `recommend()` gives the estimate of `POST /api/tuning/estimate`,
+  with its `space` and `emits`, or the error of the first stage that failed (`PresetInvalid` with every diagnostic,
+  `PresetNotAllowed` with every refusal): a preset that does not resolve on this machine is an error with its line,
+  never a 500 ([Tuning](/developers/server/tuning/#presets)).
+- **The sweep.** `presetSnapshot()` gives the snapshot of any preset on this machine, model and llama.cpp:
   `POST /api/tuning/plan` plans at its `ctxMin`, `POST /api/sweeps` stores it in the sweep's spec
-  ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)). `SweepsRepo` reads a stored id through
-  `LEGACY_SNAPSHOTS`, and `BenchRunner` ranks a sweep's runs with `scoreFn(spec.preset.score)`.
-- **The Tuning page.** The preset picker lists `builtinPresets()` with their name and description, the actions name a
-  preset with `builtinPreset(id).name`, "Start from the recommendation" takes the estimate's `space`, and the ranking
-  table scores the runs of a sweep with `scoreFn()` on the snapshot it stored, as the server does.
+  ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)), so that editing or deleting the preset
+  leaves the sweep's ranking alone. `SweepsRepo` reads a stored id through `LEGACY_SNAPSHOTS`, and `BenchRunner` ranks
+  a sweep's runs with `scoreFn(spec.preset.score)`.
+- **The API.** The group `presets` (`PresetsApi`, `app/server/presets/http.ts`) lists, creates, reads, replaces,
+  deletes, duplicates and exports the presets under `/api/tuning/presets` (the export is the source, as
+  `<slug>.preset`), imports a source (`POST /api/tuning/presets/import`), reads a raw GitHub or gist link for review
+  without saving it (`POST /api/tuning/presets/fetch`, by `PresetFetch`: `https` only, `raw.githubusercontent.com` or
+  `gist.githubusercontent.com`, three redirects to such links, 256 KiB of UTF-8 text, 10 s; `PresetFetchFailed`, 502),
+  gives the context a preset reads before the estimate (`GET /api/tuning/preset-context`, outside `/presets/` so that
+  no slug is shadowed: `context` is a shipped one) and evaluates a source that is not saved
+  (`POST /api/tuning/preset-evaluation`: a source that does not compile answers 200 with its diagnostics and every part
+  `null`).
+- **The Tuning page.** The preset picker lists every preset with its badges (dynamic, imported, invalid) and a menu
+  (edit or view, duplicate, export, delete). The editor (`features/tuning/presets/`, [Frontend](/developers/frontend/))
+  compiles the source in the browser on each keystroke, colors it with `marks()` and completes it with `complete()`,
+  and asks the server to evaluate it 300 ms after the last change: **On this machine** shows the objective, the pins,
+  the recommendation, the flags, the variables, the search space, the score and, for an imported preset, the refusals.
+  **Import…** reads a file, or **From a URL…** a link, and shows a review (what the preset sets, what it reads, its
+  source, its errors, what the allow-list refuses, by `compile()` and `refusedNames()` in the browser) before the
+  import. Under the recommendation, **Review changes…** opens the dialog of the preset's flags and variables
+  (`PresetChanges`, `applyEmits()` of `app/src/lib/presetEmits.ts`). "Start from the recommendation" takes the
+  estimate's `space`, and the ranking table scores the runs of a sweep with `scoreFn()` on the snapshot it stored, as
+  the server does.
 
 ### The shipped presets
 
@@ -359,8 +429,11 @@ Each one sweeps `ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8)
 - `src/testdata/` holds reference programs: `syntax/` (read by the parser, with the diagnostics of `errors.preset`),
   `check/` and `resolve/`, each `<name>.preset` next to the `<name>.expected.json` it gives (an error as
   `[line, column, message]`, a warning with `"warning"` after it). The parser, checker, evaluator, resolution, score
-  and formatter tests read them. Each program this page shows is in `syntax/`, and `resolve.test.ts` checks that it
-  compiles without an error and resolves on `CONTEXT`.
+  and formatter tests read them. Each program this page shows is in `syntax/`, and so is each example of the user guide
+  (`syntax/guide-*.preset`); `resolve.test.ts` (`DOC_EXAMPLES`) checks that each compiles without an error and resolves
+  on `CONTEXT`.
+- `allowlist.test.ts`, `rename.test.ts`, `marks.test.ts` and `complete.test.ts`: the list and its messages, a renamed
+  source, the colors of a source and what may be typed at each place.
 - `properties.test.ts` runs programs from `testing/generate.ts`, seeded by `mulberry32`: any text compiles and
   resolves (objective, pins, space, emits, snapshot, score) without throwing, and `format()` then `parse()` gives back
   the same program.

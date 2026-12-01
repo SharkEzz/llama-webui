@@ -1,0 +1,15 @@
+preset "Largest card first"
+description "where, map, sort by, and the largest card"
+
+# The cards of 16 GiB or more, and the free memory they add up to
+let big = gpus where totalMib >= 16000
+let freeGib = sum(big map freeMib) / 1024
+# The largest card: unknown on a machine without one
+let largest = first(gpus sort by -totalMib)
+# The cards as large as the largest: a let, read inside the operation
+let twins = gpus where totalMib == (largest.totalMib ?? 0)
+
+ctxTarget = if freeGib >= 40 then 131072 else 32768
+ub        = if (largest.totalMib ?? 0) >= 24000 then 2048 else 512
+pin sm    = tensor when count(twins) > 1
+score = tg

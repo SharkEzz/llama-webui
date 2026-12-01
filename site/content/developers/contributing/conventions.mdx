@@ -412,20 +412,21 @@ The app runs on Node.js (26.13 or later). The server is written with [Effect](ht
 and its `@effect/*` packages, pinned to one exact version), and reaches the platform through Effect's services rather
 than through `node:*` or other npm packages:
 
-| Need                     | Used                                                                                        | Where                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| HTTP server and routes   | `HttpApi` of `effect/http-api` on `NodeHttpServer` (`node:http`)                            | `packages/webui-shared/src/api/`, `app/server/<domain>/http.ts`, `app/server/http/` |
-| WebSocket                | The upgrade of `effect/http` (`Socket`)                                                     | `app/server/ws/WsHub.ts`                                                            |
-| Requests to llama-server | `LlamaHttp` (`node:http` through `@effect/platform-node`, no time limit on headers or body) | `app/server/llama/LlamaHttp.ts`: chat stream, benchmark trials, `/props`            |
-| Requests to Hugging Face | `HfHttp` (HTTP/1.1 on its own agents, the environment's proxy)                              | `app/server/hf/HfHttp.ts`: the Hub's API and the downloads                          |
-| SQLite                   | `SqlClient` of `@effect/sql-sqlite-node` (`node:sqlite`)                                    | `app/server/db/Db.ts`, the `*Repo.ts` of each domain                                |
-| Files and paths          | `FileSystem` and `Path`                                                                     | Collectors, hardware readers, models, downloads                                     |
-| Programs                 | `ChildProcess` of `effect/process`, `followProgram()` for one that lasts                    | `app/server/process/`: supervisor, bench, `nvidia-smi`, the NVML sampler            |
-| NVML                     | `node:ffi` in an Effect program run as a child process                                      | `app/server/collectors/nvml/`                                                       |
-| Configuration            | `Config` (`AppConfig`), `.env` parsed by `parseEnv()` of `node:util`                        | `app/server/config/`                                                                |
-| Pauses and repeats       | `Effect.sleep`, `Schedule`, `Effect.timeout`                                                | Everywhere: never a timer                                                           |
-| Front end, server bundle | Vite (`vite dev`, `vite build`), Rolldown for the server and the NVML sampler               | `app/vite.config.ts`, `app/build/server.ts`                                         |
-| Tests                    | Vitest, `@effect/vitest` for effects                                                        | Every `*.test.ts` but those of `packages/llamacpp-js/`                              |
+| Need                      | Used                                                                                                   | Where                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| HTTP server and routes    | `HttpApi` of `effect/http-api` on `NodeHttpServer` (`node:http`)                                       | `packages/webui-shared/src/api/`, `app/server/<domain>/http.ts`, `app/server/http/` |
+| WebSocket                 | The upgrade of `effect/http` (`Socket`)                                                                | `app/server/ws/WsHub.ts`                                                            |
+| Requests to llama-server  | `LlamaHttp` (`node:http` through `@effect/platform-node`, no time limit on headers or body)            | `app/server/llama/LlamaHttp.ts`: chat stream, benchmark trials, `/props`            |
+| Requests to Hugging Face  | `HfHttp` (HTTP/1.1 on its own agents, the environment's proxy)                                         | `app/server/hf/HfHttp.ts`: the Hub's API and the downloads                          |
+| Requests for a preset URL | `PresetFetch` (its own agents without keep-alive, the environment's proxy, 10 s, 3 redirects, 256 KiB) | `app/server/presets/PresetFetch.ts`: a raw GitHub or gist link, read for review     |
+| SQLite                    | `SqlClient` of `@effect/sql-sqlite-node` (`node:sqlite`)                                               | `app/server/db/Db.ts`, the `*Repo.ts` of each domain                                |
+| Files and paths           | `FileSystem` and `Path`                                                                                | Collectors, hardware readers, models, downloads                                     |
+| Programs                  | `ChildProcess` of `effect/process`, `followProgram()` for one that lasts                               | `app/server/process/`: supervisor, bench, `nvidia-smi`, the NVML sampler            |
+| NVML                      | `node:ffi` in an Effect program run as a child process                                                 | `app/server/collectors/nvml/`                                                       |
+| Configuration             | `Config` (`AppConfig`), `.env` parsed by `parseEnv()` of `node:util`                                   | `app/server/config/`                                                                |
+| Pauses and repeats        | `Effect.sleep`, `Schedule`, `Effect.timeout`                                                           | Everywhere: never a timer                                                           |
+| Front end, server bundle  | Vite (`vite dev`, `vite build`), Rolldown for the server and the NVML sampler                          | `app/vite.config.ts`, `app/build/server.ts`                                         |
+| Tests                     | Vitest, `@effect/vitest` for effects                                                                   | Every `*.test.ts` but those of `packages/llamacpp-js/`                              |
 
 The language service of Effect enforces it: `pnpm check` refuses a `node:*` import, `fetch`, a timer, `JSON` or
 `process.env` in the server ([Effect diagnostics](/developers/contributing/testing/#effect-diagnostics)). Four `node:*`

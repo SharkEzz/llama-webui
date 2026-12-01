@@ -32,7 +32,17 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `sidebarPrefs.ts` collapsed sidebar, kept by the browser
     - `features/` one folder per page
       - `home/` `/` entry: the first-run `setup/` checklist until finished, then the Dashboard
-      - `dashboard/`, `server/`, `profiles/`, `logs/`, `system/`, `topology/`, `models/` (with `hf/` for downloads), `chat/`, `bench/`, `tuning/`, `settings/`
+      - `dashboard/`, `server/`, `profiles/`, `logs/`, `system/`, `topology/`, `models/` (with `hf/` for downloads), `chat/`, `bench/`, `settings/`
+      - `tuning/` the Tuning page: `PresetPicker.tsx` (the goal: every preset, its badges and its menu), `RecommendationCard.tsx`, `PresetChanges.tsx` (the dialog of a preset's flags and variables), the sweeps
+        - `presets/` the presets made here
+          - `PresetEditor.tsx` the editor, a panel over the page: the source, then **On this machine**
+          - `PresetCode.tsx` the code field: its colors, its diagnostics underlined, its completion list
+          - `highlight.tsx` `highlightPreset()`: the source in its tones, from `marks()` of the language
+          - `editor.ts` the diagnostics shown, why Save is refused, a completion accepted
+          - `useEvaluation.ts` the source evaluated by the server 300 ms after its last change
+          - `MachinePanel.tsx` what the preset gives here, part by part; `ContextTree.tsx` "What a preset reads here"
+          - `ImportPreset.tsx` **Import…** and its review; `FetchPreset.tsx` **From a URL…**; `importFile.ts` what the review decides before any request
+          - `PresetBadges.tsx` dynamic, imported, invalid
       - `_placeholder/` the page shown for an unknown path
     - `lib/` the typed API client, WebSocket client, one zustand store per domain, formatting
     - `components/` components shared by several pages
@@ -152,23 +162,24 @@ A component reads a store through one selector per field or action (`useBench((s
 `useMemo`; the lint reports both ([React](/developers/contributing/conventions/#react)). `getState()` is for handlers,
 effects and the sync functions.
 
-| Module         | Store                                    | Fed by                                                                                                                                                                          |
-| -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ws.ts`        | `useWs`                                  | The socket: connection status and last message.                                                                                                                                 |
-| `server.ts`    | `useServer`                              | `server-state`; `GET /api/state` on connection. Also the start, switch, restart and stop actions.                                                                               |
-| `monitor.ts`   | `useMonitor`                             | `snapshot`, appended to a client-side history once a chart has asked for it (`wantHistory`); `GET /api/monitor/history` then, on connection and when the history shape changes. |
-| `logs.ts`      | `useLogs`                                | Once the Logs or Server page has been shown (`startLogsSync`): `hello` and `log`; `GET /api/logs?since=<seq>` then and on connection.                                           |
-| `topology.ts`  | `useTopology`                            | `placement`; `GET /api/topology` while the Topology page is shown (`watchTopology`), again on each connection.                                                                  |
-| `downloads.ts` | `useDownloads`                           | `download`, `download-progress`, `download-deleted`; the queue reloaded on connection. A finished download rescans the models.                                                  |
-| `bench.ts`     | `useBench`                               | `bench-progress`, `bench-run`, `bench-deleted`; the history reloaded on connection.                                                                                             |
-| `tuning.ts`    | `useTuning`                              | `sweep`, `sweep-progress`, `sweep-deleted`, and the `bench-*` messages of the open sweep; the sweeps reloaded on connection.                                                    |
-| `chat.ts`      | `useChat`                                | REST and the SSE stream of the open conversation.                                                                                                                               |
-| `health.ts`    | `useHealth`                              | `GET /api/health`, refreshed by `AppLayout` on every connection.                                                                                                                |
-| `theme.ts`     | `useTheme`                               | `localStorage` and the `theme` setting.                                                                                                                                         |
-| `models.ts`    | `useModels`                              | `GET /api/models`, on demand.                                                                                                                                                   |
-| `profiles.ts`  | `useProfiles`                            | `GET /api/profiles`, on demand.                                                                                                                                                 |
-| `flags.ts`     | `useFlags()` (hook over a private store) | `GET /api/flags`, read once: the flag catalogue of the configured `llama-server`.                                                                                               |
-| `settings.ts`  | `useSettingsEditor()` (hook, no store)   | `GET` and `PATCH /api/settings`, with per-field validation errors.                                                                                                              |
+| Module         | Store                                    | Fed by                                                                                                                                                                                                                                     |
+| -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ws.ts`        | `useWs`                                  | The socket: connection status and last message.                                                                                                                                                                                            |
+| `server.ts`    | `useServer`                              | `server-state`; `GET /api/state` on connection. Also the start, switch, restart and stop actions.                                                                                                                                          |
+| `monitor.ts`   | `useMonitor`                             | `snapshot`, appended to a client-side history once a chart has asked for it (`wantHistory`); `GET /api/monitor/history` then, on connection and when the history shape changes.                                                            |
+| `logs.ts`      | `useLogs`                                | Once the Logs or Server page has been shown (`startLogsSync`): `hello` and `log`; `GET /api/logs?since=<seq>` then and on connection.                                                                                                      |
+| `topology.ts`  | `useTopology`                            | `placement`; `GET /api/topology` while the Topology page is shown (`watchTopology`), again on each connection.                                                                                                                             |
+| `downloads.ts` | `useDownloads`                           | `download`, `download-progress`, `download-deleted`; the queue reloaded on connection. A finished download rescans the models.                                                                                                             |
+| `bench.ts`     | `useBench`                               | `bench-progress`, `bench-run`, `bench-deleted`; the history reloaded on connection.                                                                                                                                                        |
+| `tuning.ts`    | `useTuning`                              | `sweep`, `sweep-progress`, `sweep-deleted`, and the `bench-*` messages of the open sweep; the sweeps reloaded on connection.                                                                                                               |
+| `chat.ts`      | `useChat`                                | REST and the SSE stream of the open conversation.                                                                                                                                                                                          |
+| `health.ts`    | `useHealth`                              | `GET /api/health`, refreshed by `AppLayout` on every connection.                                                                                                                                                                           |
+| `theme.ts`     | `useTheme`                               | `localStorage` and the `theme` setting.                                                                                                                                                                                                    |
+| `models.ts`    | `useModels`                              | `GET /api/models`, on demand.                                                                                                                                                                                                              |
+| `presets.ts`   | `usePresets`                             | `GET /api/tuning/presets`, on demand and after each write (`savePreset`, `importPreset`, `duplicatePreset`, `removePreset`); a selected preset that is gone gives way to `chat`. `fetchPreset` reads a link for review and writes nothing. |
+| `profiles.ts`  | `useProfiles`                            | `GET /api/profiles`, on demand.                                                                                                                                                                                                            |
+| `flags.ts`     | `useFlags()` (hook over a private store) | `GET /api/flags`, read once: the flag catalogue of the configured `llama-server`.                                                                                                                                                          |
+| `settings.ts`  | `useSettingsEditor()` (hook, no store)   | `GET` and `PATCH /api/settings`, with per-field validation errors.                                                                                                                                                                         |
 
 ### Monitoring history
 
@@ -464,6 +475,12 @@ holds it for the components.
   test's `NOT_TEXT`. The logs of llama-server are only cleared of the home folder: at a verbose level they can hold a
   prompt.
 
+A preset's flags and variables reach a run through `applyEmits()` (`app/src/lib/presetEmits.ts`, no store): the
+preset's flags under the page's by `flagsUnder()` of the shared package, its variables under the page's, then what
+the user forced over both; it also gives one line per flag and variable, `added`, `replaced` (the page's value
+kept), `left-out` or `forced`. `PresetChanges` shows these lines with a control each, from **Review changes…** under
+the recommendation; a choice applies at once to the sweep, the benchmark and the created profile.
+
 ## Code highlighting
 
 Chat replies render as Markdown with react-markdown and remark-gfm (`features/chat/Markdown.tsx`); raw HTML in a reply
@@ -481,6 +498,17 @@ is shown as text. Code blocks go through `highlight()` in `app/src/lib/highlight
 streamed block changes on every frame. The argument editor does not use Shiki: `components/args/highlight.tsx`
 colors the arguments itself, using the flag catalogue read from `llama-server --help` (known, refused and unknown
 flags, quoted values), drawn under a transparent textarea by `components/CodeTextarea.tsx`.
+
+The preset editor (`features/tuning/presets/PresetCode.tsx`) does not use Shiki either. It compiles the source with
+`compile()` of [`@llama-webui/presets`](/developers/presets/) on each keystroke, in the browser; `highlightPreset()`
+(`highlight.tsx`) colors it with the language's own `marks()` (keywords, the field an
+objective statement, a `pin` or a `sweep` sets, strings, numbers, builtins, roots, comments) and underlines each diagnostic's span, an error in the destructive color, a warning in amber, under the
+same transparent textarea. `complete()` of the package gives what may be typed at the cursor (a statement at the
+start of a line, a field after `pin` or `sweep`, a field of a root after its dot, a `let` above, a root, a builtin,
+and `where`, `map` or `sort` inside a list operation; nothing in a string or a comment), shown in a list under the cursor's line: Tab,
+or the arrows then Enter, picks; Escape closes. The server evaluates the source on this machine and the page's model
+300 ms after the last change (`useEvaluation.ts`, `POST /api/tuning/preset-evaluation`), a request that a newer one
+replaced aborted; **On this machine** shows each part it resolved and the diagnostics it adds.
 
 `ArgsEditor` serves the profile's arguments and the Benchmark and Tuning flags. Its `issue` prop says why an argument
 is refused (a reserved flag by default; `serverArgIssue` or `benchArgIssue` for a run), and `catalog={false}` turns off

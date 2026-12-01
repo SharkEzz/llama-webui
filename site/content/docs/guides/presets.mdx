@@ -1,0 +1,390 @@
+---
+title: Write your own tuning preset
+description: Write a Tuning preset that reads your cards, your model and llama.cpp, pins parameters, adds flags and variables, proposes a sweep and ranks its runs, then share it as a file or a raw GitHub link.
+---
+
+A [Tuning](/docs/tuning/#presets) preset is a short program: it says what the estimator aims for, the parameters it
+pins, the `llama-server` flags and environment variables it adds, the search space a [sweep](/docs/sweeps/) explores,
+and how the sweep ranks its runs. The five shipped presets are written this way, and you can read their source.
+
+A preset of your own can read the machine and the model: "a larger context when the cards have 40 GiB free", "split
+by tensor only when every link is fast", "`--numa distribute` when the CPU has several NUMA nodes". Such a preset is
+**dynamic**: what it sets follows the machine it runs on.
+
+The language has no loop, no function of your own and no access to files or to the network. Every preset ends, and the
+editor checks it while you type.
+
+## Start from a copy
+
+<Steps>
+  <Step title="Duplicate a shipped preset">
+
+In the **Preset** card of the Tuning page, open the **⋮** menu of the preset closest to what you want and click
+**Duplicate**. The copy is named after it, `Agent & RAG (copy)`, is selected on the page and opens in the editor.
+A shipped preset can be read (**View source**) but not changed: **Duplicate to edit** in its editor does the same.
+
+  </Step>
+  <Step title="Edit it next to what it gives">
+
+The editor opens as a panel over the Tuning page. The code is on the left: it is coloured as you type, completes
+names (the statements, the fields of the machine, the builtins; arrows and **Tab** to choose), underlines each error
+where it is, and lists the errors and warnings under the code with their line and column (click one to go there).
+
+The **On this machine** panel, on the right, shows what the preset gives with the model and the hardware the Tuning
+page has selected, refreshed shortly after you stop typing: what it **Reads**, the **Objective**, its **Pins**, the
+**Recommendation** the estimator makes with them, its **Flags** and **Variables**, the **Search space** and the
+**Score** a sweep would keep. A part that fails says why. **What a preset reads here** opens the values of this
+machine and model, under the names the language reads them by. Pick a model on the Tuning page first: without one,
+the panel cannot evaluate the preset.
+
+  </Step>
+  <Step title="Save">
+
+**Save** stays disabled while the code has an error. The preset's name and description are its `preset` and
+`description` lines: rename it there (its name must be unique, case ignored). Once saved, the Tuning page uses the new
+version at once. **Cancel** asks before it drops your changes.
+
+  </Step>
+</Steps>
+
+## What a preset is made of
+
+```text title="Agent on many cards"
+preset "Agent on many cards"
+description "Long prompts, and a larger context when the cards have room"
+
+# The free memory of the cards, in GiB
+let freeGib = sum(gpus map freeMib) / 1024
+let many = count(gpus) > 1
+
+ctxTarget   = if freeGib >= 40 then 131072 else 65536
+ctxMin      = 16384
+kvPreferred = q8_0
+ub          = 2048
+pin sm      = layer when many
+flag "--jinja"
+flag "--parallel" = 2
+env "GGML_CUDA_P2P" = 1 when many
+sweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []
+sweep dev   = deviceSets(estimate.dev)
+sweep ub    = [512, 2048]
+
+score = 0.6 * pp + 0.4 * tg
+```
+
+One statement per line, `#` starts a comment, and each statement is written once.
+
+| Statement                  | What it sets                                                                                                     | Without it |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
+| `preset "…"`               | The name, required, up to 80 characters                                                                          |            |
+| `description "…"`          | The line shown under the name                                                                                    | Empty      |
+| `ctxTarget = …`            | The context the estimator aims for, a whole number, or `unlimited` for the largest that fits                     | 32,768     |
+| `ctxMin = …`               | The smallest context it accepts before it tries another placement; a sweep is planned and validated at it        | 8,192      |
+| `kvPreferred = …`          | The KV cache type it tries first: `f16` or `q8_0`                                                                | `q8_0`     |
+| `ub = …`                   | The micro-batch (`-ub`)                                                                                          | 512        |
+| `placement = …`            | `wide` spreads the model over every card, MoE experts in RAM (the **100 GB model** way)                          | `auto`     |
+| `ramOverflow = …`          | `allow` accepts weights beyond the available RAM, read again from disk                                           | `refuse`   |
+| `pin <field> = …`          | Fixes one parameter of the recommendation: `ngl`, `ncmoe`, `dev`, `ts`, `sm`, `fa`, `ctk`, `ctv`, `t`, `b`, `ub` | Not fixed  |
+| `flag "…"`, `flag "…" = …` | Adds a `llama-server` flag, written as on the command line, alone or with its value                              |            |
+| `env "…" = …`              | Adds an environment variable                                                                                     |            |
+| `sweep <field> = […]`      | The values a sweep tries for one field; `[]` adds nothing                                                        | Not swept  |
+| `score = …`                | How a sweep ranks its runs                                                                                       | `tg`       |
+| `let name = …`             | A name for a value, read by the lines below it                                                                   |            |
+
+The six first statements after `description` are the **objective**: what the estimator plans on. A `pin` is what you
+would otherwise pin by hand on the Tuning page, and a pin of yours wins over the preset's. A flag cannot be one that
+llama-webui sets itself, one a pin or a field covers (`-ngl`, `--threads`…), nor `-c`: the context comes from
+`ctxTarget` and `ctxMin`.
+
+`pin`, `flag`, `env` and `sweep` take an optional `when` at the end of the line: when its condition is false, the
+statement sets nothing.
+
+Values are numbers (`2048`, `0.6`), strings in double quotes, `true` and `false`, lists (`[512, 2048]`) and bare words
+that a statement accepts (`f16`, `q8_0`, `layer`, `tensor`, `on`, `unlimited`…). Expressions use `+ - * / %`,
+comparisons (`== != < <= > >=`), `and`, `or`, `not`, and `if … then … else …`.
+
+### What a statement may read
+
+A preset is evaluated in three steps, and each statement reads only what is known at its step:
+
+| Step | Statements             | Reads                                                                   |
+| ---- | ---------------------- | ----------------------------------------------------------------------- |
+| 1    | The objective, `pin`   | The machine (`devices`, `gpus`, `cpu`, `ram`), `model`, `software`      |
+| 2    | `flag`, `env`, `sweep` | Step 1, and `estimate`: what the estimator chose                        |
+| 3    | `score`                | Step 1, and the run: `pp`, `tg`, `ctx`, `vramPeakMib`, `draftAcceptPct` |
+
+The objective cannot read the estimate it decides (`ctxMin is set before the estimate: e reads estimate`), and the
+score cannot read the estimate either: a sweep ranks its runs long after it was planned. A `let` takes the step of what
+it reads.
+
+## Read this machine
+
+```text title="Read the machine"
+preset "Read the machine"
+description "The model, the RAM, the CPU and llama.cpp"
+
+let roomGib = ram.availableBytes / gib(1)
+
+ctxTarget   = min(model.contextLength, 131072)
+kvPreferred = if roomGib > 64 then f16 else q8_0
+pin t       = cpu.physicalCores
+flag "--jinja" when has("--jinja")
+flag "--numa" = "distribute" when cpu.numaNodes > 1
+flag "--swa-full" when known(model.slidingWindow) and versionAtLeast(6000)
+score = tg
+```
+
+| Name       | What it holds                                                                                                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gpus`     | The dedicated cards the estimator places the model on, in llama.cpp's order                                                                                                                                            |
+| `devices`  | Every device `llama-bench --list-devices` lists, with its `role`: `gpu`, `duplicate` (a card seen through two backends), `integrated` or `host`                                                                        |
+| A device   | `id` (`CUDA0`), `name`, `backend`, `totalMib`, `freeMib`, `otherUsedMib` (held by other programs), `budgetMib` (what the estimator may place on it), `role`, and its link: `pcieGen`, `pcieWidth`, `pcieGenMax`, `p2p` |
+| `cpu`      | `model`, `physicalCores`, `logicalThreads`, `numaNodes`, `flags` (`avx2`…)                                                                                                                                             |
+| `ram`      | `totalBytes`, `availableBytes`                                                                                                                                                                                         |
+| `model`    | `name`, `arch`, `quant`, `params`, `fileBytes`, `contextLength`, `blockCount`, `expertCount`, `expertUsedCount`, `moe`, `recurrent`, and the shape of its attention (`headCount`, `slidingWindow`…)                    |
+| `software` | llama.cpp's `build` and `commit`, its `backends`, the `flags` of its `--help`, and llama-webui's `version`                                                                                                             |
+| `estimate` | What the estimator chose: `ok`, `ctx`, `ncmoe`, `ub`, `t`, `b`, `kv`, `dev`, `ramOverflowBytes`, `verdict`                                                                                                             |
+
+Memory sizes carry their unit in their name: `freeMib` is in MiB, `availableBytes` in bytes; `gib(n)` and `mib(n)`
+give `n` GiB or MiB in bytes. In the editor, **What a preset reads here** shows each of them with this machine's
+value, and the completion lists the fields of what you typed before the dot.
+
+### Values that may be unknown
+
+Some values are not always known: a card's link when the monitor does not read it, the build when llama.cpp's
+`--version` cannot be read, the sliding window of a model that has none, `first()` of an empty list, and a run's
+`vramPeakMib` and `draftAcceptPct`. Using one where a value is needed is an error that says how to fix it:
+
+```text
+first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known
+```
+
+`x ?? 3` is `x` when it is known, otherwise `3`. `known(x)` tells whether `x` is known. `has("--jinja")` tells whether
+the configured llama.cpp lists the flag in its `--help`, and `versionAtLeast(6000)` whether its build number is known
+and at least 6000.
+
+## Lists
+
+```text title="Largest card first"
+preset "Largest card first"
+description "where, map, sort by, and the largest card"
+
+# The cards of 16 GiB or more, and the free memory they add up to
+let big = gpus where totalMib >= 16000
+let freeGib = sum(big map freeMib) / 1024
+# The largest card: unknown on a machine without one
+let largest = first(gpus sort by -totalMib)
+# The cards as large as the largest: a let, read inside the operation
+let twins = gpus where totalMib == (largest.totalMib ?? 0)
+
+ctxTarget = if freeGib >= 40 then 131072 else 32768
+ub        = if (largest.totalMib ?? 0) >= 24000 then 2048 else 512
+pin sm    = tensor when count(twins) > 1
+score = tg
+```
+
+- `LIST where CONDITION` keeps the items for which the condition is true.
+- `LIST map EXPRESSION` gives the expression for each item.
+- `LIST sort by EXPRESSION` sorts the items by it, smallest first: `sort by -totalMib` puts the largest first.
+
+Inside, `it` is the item, and the fields of a card are read by their bare name (`totalMib` is `it.totalMib`). They
+chain from the left (`gpus where totalMib >= 16000 map freeMib`); a condition that is an `if` or another operation
+takes parentheses.
+
+| Builtin                                                              | Gives                                                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `count(list)`, `sum(list)`                                           | The number of items, the sum of numbers (0 for `[]`)                                              |
+| `first(list)`                                                        | The first item, unknown when the list is empty                                                    |
+| `any(list)`, `all(list)`                                             | Whether one boolean is true (false for `[]`), whether all are (**true for `[]`**)                 |
+| `contains(list, value)`                                              | Whether the list holds the value                                                                  |
+| `min(a, b)`, `max(a, b)`, `clamp(x, lo, hi)`                         | The smaller, the larger, `x` held between two bounds                                              |
+| `round`, `floor`, `ceil`                                             | A whole number                                                                                    |
+| `range(a, b)`                                                        | The whole numbers from `a` to `b`, at most 1,024                                                  |
+| `around(n, step, spread)`                                            | `n - spread` to `n + spread` by `step`, without negatives: a sweep around the estimate            |
+| `deviceSets(dev)`                                                    | The sets of cards worth comparing in a sweep: `dev`, every card, the CUDA ones, the largest alone |
+| `kvBytes(ctx, type)`, `computeBytes(ub)`                             | The model's KV cache and compute buffers, in bytes, as the estimator counts them                  |
+| `gib(n)`, `mib(n)`, `has(flag)`, `versionAtLeast(build)`, `known(x)` | See above                                                                                         |
+
+### An operation inside another
+
+An operation inside another reads only its own item: the outer one is out of reach. In
+`gpus where count(gpus where totalMib > it.totalMib) == 0`, both `totalMib` and `it` are the inner card, so the
+condition is never true, and the editor warns that `totalMib` is the field of the innermost item there.
+
+Compute what you need from the outer list first, in a `let`, and read the `let` inside: `first(gpus sort by
+-totalMib)` is the largest card, and `twins` above keeps the cards of its size.
+
+## The link of a card
+
+```text title="Fast links"
+preset "Fast links"
+description "Split by tensor only when every link is fast and peer to peer"
+
+# The speed of a link is its highest generation, its lanes its width
+let fast = all(gpus map (pcieGenMax ?? 3) >= 4 and (pcieWidth ?? 16) >= 8)
+let peer = all(gpus map p2p ?? false)
+# all() is true on an empty list: a machine without a card has no link to read
+let many = count(gpus) > 1
+
+pin sm = tensor when many and fast and peer
+env "GGML_CUDA_P2P" = 1 when many and peer
+score = tg
+```
+
+A card's link comes from the [monitor](/docs/system/), and is unknown when it does not read the card:
+
+- `pcieGen` is the generation the link runs at right now. An idle card lowers it to save power, so it often reads 1
+  until the card works.
+- `pcieGenMax` is the highest generation the link reaches: read the speed of a link there.
+- `pcieWidth` is its number of lanes as the link runs: the width the card and its slot agreed on, so a ×16 card in a
+  ×4 slot reads 4. An idle card keeps its width. There is no maximum width: the one the driver gives is the card's own,
+  not its slot's, and would not tell how the link runs.
+- `p2p` is true when the driver allows peer-to-peer between this card and every other one.
+
+`??` binds more loosely than a comparison: write `(pcieGenMax ?? 3) >= 4`, with the parentheses.
+
+## Who wins
+
+What a preset sets meets what you set on the Tuning page:
+
+- **A parameter:** a pin of yours wins over the preset's.
+- **A flag:** the preset's flags come first, then your **Other server flags**, then the recommendation's own (`-c`,
+  `--fit off`…). When two set the same flag, under any of its names (`-np` and `--parallel`), the last one wins.
+- **A variable:** those of Settings, then of the profile you started from, then the preset's, then your **Environment
+  variables**, the last one winning.
+
+Under the recommendation, **From the preset** lists the preset's pins (those you did not pin over) and its flags and
+variables, struck through when yours replace them. **Review changes…** opens one line per flag and variable, with what
+the preset sets, what the page sets under that name, and what runs. Switch **Apply** off to leave out a flag or a
+variable the preset adds, or choose **Use the preset's** to make its value win over yours. Your choices are kept, by
+name, while the estimate changes, and cleared when you select another preset.
+
+What runs is what the page shows: the sweep, the server validation, the created profile and the benchmark all get the
+preset's flags and variables as you chose them.
+
+## The score and what a sweep keeps
+
+```text title="Prompt heavy"
+preset "Prompt heavy"
+description "Rank by prompt speed, less each GiB of VRAM a card holds"
+
+# max: no division by zero on a machine without a card
+let cards = max(count(gpus), 1)
+let peakGib = (vramPeakMib ?? 0) / 1024
+
+score = 0.7 * pp + 0.3 * tg - peakGib / cards
+```
+
+The score reads the run, `pp` and `tg` (prompt and generation speed in tokens per second), `ctx` (the sweep's context),
+`vramPeakMib` (the VRAM the run held at its peak, summed over its cards) and `draftAcceptPct` (the share of drafted tokens
+accepted with speculative decoding), and may read the machine and the model. A higher score ranks first, and a run whose
+score fails (a division by zero…) is left without a rank.
+
+When you start a sweep, it keeps its own copy of the preset: its name, its `ctxMin` and its score, with what the score
+reads of the machine written out as values. On three cards, the score above is kept as
+`0.7 * pp + 0.3 * tg - (vramPeakMib ?? 0) / 1024 / 3`. Editing the preset, or deleting it, never changes the ranking of
+a sweep that already ran. A score that can only be kept as a list is an error: reduce it to a number (`count`, `sum`,
+`first`…).
+
+## Share a preset
+
+**Export** in the **⋮** menu of a preset downloads its source as a text file, `coding-agent.preset` for
+**Coding agent**: the shipped presets too. Send it, or put it on GitHub.
+
+**Import…** at the top of the **Preset** card brings one in:
+
+- **From a file…** reads a `.preset` file.
+- **From a URL…** fetches a raw GitHub or gist link, as you paste it: `https://raw.githubusercontent.com/…` (the
+  **Raw** button of a file on GitHub) or `https://gist.githubusercontent.com/…` (the **Raw** button of a gist). No
+  other address is accepted, a GitHub page included. The server fetches it without any cookie or token, through the
+  proxy of its environment, follows at most 3 redirects to such links, and gives up after 10 seconds or past 256 KiB.
+
+Either way, nothing is saved before you review it. The review shows the preset's name and description, where it comes
+from, what it sets (its pins, flags, variables and swept fields), what it reads, and its source with its errors. **Import** stays
+disabled while the source has an error or a flag or a variable outside the allow-list. An imported preset whose name is
+taken gets ` (copy)`. It carries the **imported** badge and is a copy of its own: a later change of the file or the
+link does not reach it.
+
+### The allow-list
+
+A preset written by someone else could add any flag to your `llama-server`: one that loads another file, listens on
+another address or sends your prompts elsewhere. So an imported preset may only set the flags and variables below,
+each with the values it accepts. Its parameters, objective, sweeps and score are free: they only ever reach the
+estimator and the ranking.
+
+| Flags (every name of each)                                                                                                                                                                                                                                           | Values                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `--jinja`, `--swa-full`, `--kv-offload`, `--op-offload`, `--repack`, `--kv-unified`, `--context-shift`, `--warmup`, `--cont-batching`, `--cache-prompt`, `--cache-idle-slots`, `--mmproj-offload`, `--mlock`, `--mmap`, and the `--no-…` form of those that have one | No value                                      |
+| `--threads-batch`, `--spec-draft-threads`, `--spec-draft-threads-batch`                                                                                                                                                                                              | 1 to 1,024                                    |
+| `--prio`, `--prio-batch`                                                                                                                                                                                                                                             | -1 to 3                                       |
+| `--poll`                                                                                                                                                                                                                                                             | 0 to 100                                      |
+| `--poll-batch`, `--cpu-strict`, `--cpu-strict-batch`                                                                                                                                                                                                                 | 0 or 1                                        |
+| `--parallel`                                                                                                                                                                                                                                                         | -1 to 64                                      |
+| `--cache-reuse`                                                                                                                                                                                                                                                      | 0 to 65,536                                   |
+| `--cache-ram`                                                                                                                                                                                                                                                        | -1 to 1,048,576                               |
+| `--ctx-checkpoints`                                                                                                                                                                                                                                                  | 0 to 1,024                                    |
+| `--reasoning-budget`                                                                                                                                                                                                                                                 | -1 to 1,048,576                               |
+| `--image-min-tokens`, `--image-max-tokens`                                                                                                                                                                                                                           | 1 to 65,536                                   |
+| `--draft-max`, `--draft-min`                                                                                                                                                                                                                                         | 0 to 1,024                                    |
+| `--spec-draft-ngl`                                                                                                                                                                                                                                                   | 0 to 999                                      |
+| `--spec-draft-p-min`                                                                                                                                                                                                                                                 | 0 to 1                                        |
+| `--numa`                                                                                                                                                                                                                                                             | `distribute`, `isolate`, `numactl`            |
+| `--reasoning`                                                                                                                                                                                                                                                        | `on`, `off`, `auto`                           |
+| `--reasoning-format`                                                                                                                                                                                                                                                 | `none`, `auto`, `deepseek`, `deepseek-legacy` |
+| `--spec-draft-type-k`, `--spec-draft-type-v`                                                                                                                                                                                                                         | A KV cache type (`f16`, `q8_0`…)              |
+
+| Variable                          | Values |
+| --------------------------------- | ------ |
+| `GGML_CUDA_P2P`                   | 0 or 1 |
+| `GGML_CUDA_ENABLE_UNIFIED_MEMORY` | 0 or 1 |
+| `GGML_CUDA_NO_PINNED`             | 0 or 1 |
+| `GGML_CUDA_DISABLE_GRAPHS`        | 0 or 1 |
+| `GGML_CUDA_DISABLE_FUSION`        | 0 or 1 |
+| `GGML_VK_PREFER_HOST_MEMORY`      | 0 or 1 |
+
+Every `LLAMA_ARG_*` variable is refused: `llama-server` reads almost each of its flags from one of them
+(`LLAMA_ARG_MODEL`, `LLAMA_ARG_HOST`…), which would let a preset set through a variable what the list refuses as a
+flag.
+
+A value is checked each time the preset is evaluated, on your machine: `flag "--threads-batch" = cpu.logicalThreads * 1000`
+passes the review but is refused when it gives more than 1,024, and the recommendation then says so. An imported preset
+stays held to the list when you edit it. To change it freely, **Duplicate** it: the copy is yours, as free as a
+preset you wrote.
+
+```text title="Shared agent"
+preset "Shared agent"
+description "Only flags and variables of the allow-list"
+
+ctxTarget = 65536
+ctxMin    = 16384
+ub        = 2048
+flag "--jinja"
+flag "--parallel" = 2
+flag "--threads-batch" = cpu.logicalThreads
+env "GGML_CUDA_P2P" = 1 when count(gpus) > 1
+score = 0.6 * pp + 0.4 * tg
+```
+
+## Errors and warnings
+
+An **error** stops the preset: it cannot be saved, and a stored preset that has one (after an update of llama-webui,
+for example) shows **invalid** in the picker and cannot be used until it is fixed. A **warning** never stops it.
+
+| Message                                                                                  | What to do                                                                                               |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `… may be unknown: give it a value with ?? or test it with known`                        | Write `x ?? default`, or guard the statement with `when known(x)`                                        |
+| `ctxMin is set before the estimate: … reads estimate`                                    | The objective and the pins cannot read `estimate`; flags, variables and sweeps can                       |
+| `the score cannot read the estimate`                                                     | Read the run (`pp`, `tg`…) or the machine instead                                                        |
+| `… is a field of the outer item: an operation inside another cannot read the outer item` | Compute it in a `let` before the operation ([An operation inside another](#an-operation-inside-another)) |
+| `division by zero`                                                                       | Guard the divisor: `max(count(gpus), 1)`                                                                 |
+| `pin sm is already set on line 3`                                                        | Each statement once; combine the two with `if … then … else …`                                           |
+| `the preset takes more than 100000 steps to evaluate`                                    | A list operation over a long list, `range()` inside `map`: shorten the lists                             |
+| Warning `a is never read`                                                                | Remove the `let`, or use it                                                                              |
+| Warning `?? has no effect: tg is always known`                                           | Remove the `??`                                                                                          |
+
+Some errors only show on a given machine: a division by the number of cards fails where there is none, and a value
+outside the allow-list fails where it grows too large. The **On this machine** panel shows them for the hardware and
+model selected on the Tuning page; the recommendation shows them when the preset is used.
+
+The full reference of the language, with its limits, is in the developer documentation:
+[Preset language](/developers/presets/).

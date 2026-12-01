@@ -21,6 +21,12 @@ The sweep also takes the three fields of the **Model** card (see [Pick a model](
 command, and the **Environment variables** are given to every run, over those of Settings and of the profile you
 started from.
 
+A preset may add its own `llama-server` flags and environment variables (see
+[What a preset sets](/docs/tuning/#what-a-preset-sets)). The sweep carries them as the **From the preset** line of the
+recommendation shows them, with your choices of **Review changes…**: the flags go to the server validation and the
+profiles created from the sweep, the variables to every run. A preset may also propose the search space: **Start from
+the recommendation** fills in the values its `sweep` lines give.
+
 ### The base
 
 Every configuration starts from the **Base** flags. **Start from the recommendation** copies the recommended flags into
@@ -128,9 +134,16 @@ The sweep card keeps two rankings apart, never mixed: **Validation (server)**, o
 | **Peak VRAM**              | VRAM the run added, summed over the cards.                         |
 | **Duration**               | The whole run, model loading included.                             |
 
-The score depends on the preset (see [Presets](/docs/tuning/#presets)): generation speed for most of them,
-0.6 × prompt speed + 0.4 × generation speed for **Agent & RAG**. Successful runs are ranked by score; the others follow
-without a rank.
+The score depends on the preset (see [Presets](/docs/tuning/#presets)): generation speed for most of the shipped ones,
+0.6 × prompt speed + 0.4 × generation speed for **Agent & RAG**, and the `score` line of a preset of your own. Successful
+runs are ranked by score; the others follow without a rank, and so does a run whose score fails (a division by zero in
+the preset's formula, for example).
+
+A sweep keeps its own copy of its preset when it starts: its name, its minimum context and its score, with what the
+score reads of the machine and the model written out as values
+([The score and what a sweep keeps](/docs/guides/presets/#the-score-and-what-a-sweep-keeps)). Editing or deleting the
+preset afterwards never changes the ranking of a sweep, and the **Preset** column of the sweeps list keeps the name it
+had.
 
 Two runs whose gap is smaller than llama-bench's measurement noise (±10% for prompt speed, ±2% for generation speed)
 are a tie: both show `1=`. The star marks the best run among the validation runs if any succeeded, otherwise among the

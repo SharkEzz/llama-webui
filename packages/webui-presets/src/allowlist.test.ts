@@ -4,6 +4,7 @@ import { ALLOWED_FLAGS, ALLOWED_ENV, refusedNames, refusedValues } from './allow
 import { compile } from './checker.ts';
 import { resolveEmits } from './resolve.ts';
 import { CONTEXT } from './testing/context.ts';
+import { SYNTAX } from './testing/sources.ts';
 
 const names = (body: string) => Arr.map(refusedNames(compile(`preset "x"\n${body}`).emits), (r) => r.message);
 const values = (body: string) =>
@@ -24,6 +25,13 @@ describe('allowlist', () => {
         'LLAMA_ARG_ALIAS: an imported preset cannot set a LLAMA_ARG_ variable (each one is a llama-server flag)',
       ],
     );
+  });
+
+  it('the shared preset of the guide passes the allow-list (#176)', () => {
+    const preset = compile(SYNTAX['guide-share'] ?? '');
+    assert.isTrue(preset.ok);
+    assert.deepStrictEqual(refusedNames(preset.emits), []);
+    assert.deepStrictEqual(resolveEmits({ preset, context: CONTEXT }).pipe(Result.getOrThrow, refusedValues), []);
   });
 
   it('a refusal names its kind and its name (#176)', () => {

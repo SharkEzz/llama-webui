@@ -8,7 +8,7 @@ const BADGE: Record<PresetBadge, { label: string; title: string; className: stri
     title: 'Reads the machine or the model: what it sets changes with them',
     className: 'border-primary/40 text-primary',
   },
-  imported: { label: 'imported', title: 'Imported from a file', className: '' },
+  imported: { label: 'imported', title: 'Imported from a file or a URL', className: '' },
   invalid: {
     label: 'invalid',
     title: 'Its source has an error: it cannot be used until it is fixed',

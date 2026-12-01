@@ -1,0 +1,11 @@
+preset "Shared agent"
+description "Only flags and variables of the allow-list"
+
+ctxTarget = 65536
+ctxMin    = 16384
+ub        = 2048
+flag "--jinja"
+flag "--parallel" = 2
+flag "--threads-batch" = cpu.logicalThreads
+env "GGML_CUDA_P2P" = 1 when count(gpus) > 1
+score = 0.6 * pp + 0.4 * tg

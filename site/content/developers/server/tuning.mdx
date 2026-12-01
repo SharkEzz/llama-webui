@@ -10,28 +10,28 @@ searches for the placement a preset prefers. It also reviews the system settings
 [preset language](/developers/presets/) (`@llama-webui/presets`). For what users see, read
 [Tuning](/docs/tuning/).
 
-| File                                         | Role                                                                                                           |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `app/server/tuning/recommend.ts`             | `recommend()`: a shipped preset resolved, the estimate on its objective, its search space; `shippedSnapshot()` |
-| `app/server/tuning/presetContext.ts`         | `presetContext()`: the machine, the model and llama.cpp as a preset reads them (stage 1)                       |
-| `app/server/tuning/software.ts`              | `readSoftware`: the build, commit and `--help` flags of the configured llama.cpp                               |
-| `app/server/tuning/estimate.ts`              | `estimate()`: the search, the recommended flags, the "why" strings and the warnings                            |
-| `app/server/tuning/placement.ts`             | `measurePlacement()` and `fitOf()`: every tensor on a device or in RAM, then a verdict                         |
-| `app/server/tuning/memory.ts`                | Recurrent state, margins, budgets; the KV cache and compute buffers are in the shared `memory.ts`              |
-| `app/server/tuning/space.ts`                 | `planSweep()`: a sweep's items with their verdict                                                              |
-| `app/server/tuning/match.ts`                 | `matchGpus()`, `withLive()`, `retainedBusIds()`: the device list against the monitored cards                   |
-| `app/server/tuning/TuningHardware.ts`        | `TuningHardware`: devices, CPU, RAM                                                                            |
-| `app/server/tuning/models.ts`                | `loadModel()`, `mmprojBytes()` and `draftBytes()`: the parsed GGUF, the projector and draft sizes              |
-| `app/server/tuning/checks.ts`                | `runChecks()` and `summarize()`: the system checks                                                             |
-| `app/server/tuning/sysinfo.ts`               | `readSys()`: the `/proc`, `/sys` and log readings the checks need                                              |
-| `app/server/tuning/disk.ts`                  | `measureDiskSpeed()`: sequential read speed of the model's disk                                                |
-| `app/server/tuning/TuningMemo.ts`            | `TuningMemo`: the last estimate and disk measurement of each model, for the checks                             |
-| `app/server/tuning/http.ts`, `setup.ts`      | `TuningHandlers` and `SetupHandlers`                                                                           |
-| `app/server/hardware/CpuInfo.ts`, `cpu.ts`   | `CpuInfo` on `readCpuInfo()`: model, cores, threads, flags, NUMA nodes                                         |
-| `app/server/models/GgufReader.ts`, `gguf.ts` | `GgufReader`: GGUF header to `ModelInfo`, cached                                                               |
-| `app/server/models/sizes.ts`                 | `tensorBytes()`, `EXPERTS`                                                                                     |
-| `app/server/testing/tuning.ts`               | `fakeModel()` and `hw3()`, for tests                                                                           |
-| `packages/webui-shared/src/tuning.ts`        | `PRESET_IDS`, `NOISE`, `deviceRole()`, `gpuDevices()`, `Estimate`, `Fit`, `Check`…                             |
+| File                                         | Role                                                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `app/server/tuning/recommend.ts`             | `evaluatePreset()`: every stage of a preset beside what failed; `recommend()`, the estimate under it; `presetSnapshot()` |
+| `app/server/tuning/presetContext.ts`         | `presetContext()`: the machine, the model and llama.cpp as a preset reads them (stage 1)                                 |
+| `app/server/tuning/software.ts`              | `readSoftware`: the build, commit and `--help` flags of the configured llama.cpp                                         |
+| `app/server/tuning/estimate.ts`              | `estimate()`: the search, the recommended flags, the "why" strings and the warnings                                      |
+| `app/server/tuning/placement.ts`             | `measurePlacement()` and `fitOf()`: every tensor on a device or in RAM, then a verdict                                   |
+| `app/server/tuning/memory.ts`                | Recurrent state, margins, budgets; the KV cache and compute buffers are in the shared `memory.ts`                        |
+| `app/server/tuning/space.ts`                 | `planSweep()`: a sweep's items with their verdict                                                                        |
+| `app/server/tuning/match.ts`                 | `matchGpus()`, `withLive()`, `retainedBusIds()`: the device list against the monitored cards                             |
+| `app/server/tuning/TuningHardware.ts`        | `TuningHardware`: devices, CPU, RAM                                                                                      |
+| `app/server/tuning/models.ts`                | `loadModel()`, `mmprojBytes()` and `draftBytes()`: the parsed GGUF, the projector and draft sizes                        |
+| `app/server/tuning/checks.ts`                | `runChecks()` and `summarize()`: the system checks                                                                       |
+| `app/server/tuning/sysinfo.ts`               | `readSys()`: the `/proc`, `/sys` and log readings the checks need                                                        |
+| `app/server/tuning/disk.ts`                  | `measureDiskSpeed()`: sequential read speed of the model's disk                                                          |
+| `app/server/tuning/TuningMemo.ts`            | `TuningMemo`: the last estimate and disk measurement of each model, for the checks                                       |
+| `app/server/tuning/http.ts`, `setup.ts`      | `TuningHandlers` and `SetupHandlers`                                                                                     |
+| `app/server/hardware/CpuInfo.ts`, `cpu.ts`   | `CpuInfo` on `readCpuInfo()`: model, cores, threads, flags, NUMA nodes                                                   |
+| `app/server/models/GgufReader.ts`, `gguf.ts` | `GgufReader`: GGUF header to `ModelInfo`, cached                                                                         |
+| `app/server/models/sizes.ts`                 | `tensorBytes()`, `EXPERTS`                                                                                               |
+| `app/server/testing/tuning.ts`               | `fakeModel()` and `hw3()`, for tests                                                                                     |
+| `packages/webui-shared/src/tuning.ts`        | `PRESET_IDS`, `NOISE`, `deviceRole()`, `gpuDevices()`, `Estimate`, `Fit`, `Check`…                                       |
 
 The estimator, the placement, the memory model, `planSweep()` and the checks are pure functions: data in, result out,
 which is what the tests rely on. Only `TuningHardware`, `loadModel()`, `readSys()` and `measureDiskSpeed()` touch
@@ -132,8 +132,15 @@ link and peer-to-peer unknown (`null` for a preset).
 
 ### Presets
 
-A preset is a program of the [preset language](/developers/presets/). `recommend()` (`app/server/tuning/recommend.ts`)
-answers `POST /api/tuning/estimate`:
+A preset is a program of the [preset language](/developers/presets/), shipped (code, `builtinPresets()`) or made
+here (the `Presets` service, `app/server/presets/Presets.ts`, over the `tuning_presets` table). A request names it by
+its slug, and `Presets.use(slug)` gives a `PresetUse` `{ id, compiled, held }`: the compiled program, and `held` when
+its origin is `file` (imported), which holds its flags and variables to the allow-list
+([What a preset may set](/developers/presets/#the-allow-list)). An unknown slug is `PresetNotFound` (404), a stored
+source the language now refuses is `PresetInvalid` (422).
+
+`evaluatePreset(input)` (`app/server/tuning/recommend.ts`) runs every stage of a preset on a machine and a model, and
+keeps what resolved beside what did not (a `PresetEvaluation`, each part `null` when it failed):
 
 1. `presetContext({ hw, model, software })` (`presetContext.ts`) gives what the preset reads before the estimate:
    each device with its role, its budget, its PCIe link and peer-to-peer, the `gpus`, the CPU, the RAM, the model
@@ -142,15 +149,40 @@ answers `POST /api/tuning/estimate`:
    (`BenchHardware.build`, `b12119 (6f1e65437)`, both `null` when its `--version` cannot be read) and every name of
    every flag of its `--help` (`Flags.catalog`, none when it cannot be read); it never fails. `presetContext()` adds
    the distinct backends of the devices and llama-webui's `VERSION`.
-2. `resolveObjective()` evaluates the preset's objective statements on it: an `Objective`.
-3. `estimate()` searches on that objective.
-4. `resolveSpace()` evaluates the preset's `sweep` statements on the context and the estimate (`estimateView()`): the
-   `space` of the reply, which "Start from the recommendation" takes as it is.
+2. `resolveObjective()` and `resolvePins()` evaluate the objective statements and the `pin`s on it: an `Objective`
+   and a partial `BenchParams`.
+3. `estimate()` searches on that objective, the user's pins over the preset's (`{ ...pins, ...pinned }`).
+4. `resolveEmits()` and `resolveSpace()` evaluate the `flag`, `env` and `sweep` statements on the context and the
+   estimate (`estimateView()`). For a `held` preset, `refusedValues()` checks each evaluated value against its rule:
+   a value outside it is a refusal, and the estimate is `null`.
+5. `snapshot()` writes the score a sweep would keep.
 
-A shipped preset that does not resolve is a defect: `recommend()` throws, with the preset's id and its first
-diagnostic, and the request answers 500. `shippedSnapshot({ preset, hw, model, software })` gives the `PresetSnapshot` a
-sweep stores ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)); `POST /api/tuning/plan` plans
-at its `ctxMin`.
+The estimate of a preset that resolves carries its `space` ("Start from the recommendation" takes it as it is) and
+its `emits`: the pins, the flags as `{ flag, value }` entries in source order, and the variables. The page merges the
+flags and variables into the sweep's spec, the benchmark and the created profile.
+
+`recommend(input)` answers `POST /api/tuning/estimate`: the estimate, or why the preset does not resolve here
+(`unresolved()` of `Presets.ts`): a `PresetNotAllowed` (422, with every refusal) when the allow-list refuses a value,
+otherwise a `PresetInvalid` (422, `The preset has an error on line <n>: <message>`, with every diagnostic). A shipped
+preset fails the same way, so a defect of one shows as an error with its line rather than a crash.
+`presetSnapshot({ preset, hw, model, software })` gives the `PresetSnapshot` a sweep stores
+([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)); `POST /api/tuning/plan` plans at its
+`ctxMin`, and both it and `POST /api/sweeps` answer `PresetInvalid` when the snapshot fails.
+
+The errors of the presets live in `packages/webui-shared/src/api/PresetErrors.ts`:
+
+| Error               | Status | Message                                                   | Answered by                                                                                         |
+| ------------------- | ------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `PresetNotFound`    | 404    | `No preset “<slug>”`                                      | The estimate, the plan, a sweep's creation, and get, update, delete, duplicate, export              |
+| `PresetInvalid`     | 422    | `The preset has an error on line <n>: <message>`          | The estimate, the plan, a sweep's creation, create, import, update                                  |
+| `PresetNotAllowed`  | 422    | The first refusal's message, with `refusals`              | The estimate, import, and update of an imported preset (the plan and a sweep's creation declare it) |
+| `PresetNameTaken`   | 409    | `A preset named “<name>” already exists`                  | Create, update                                                                                      |
+| `PresetReadOnly`    | 409    | `“<name>” is a shipped preset: duplicate it to change it` | Update, delete                                                                                      |
+| `PresetFetchFailed` | 502    | `Could not fetch the preset: <why>`                       | `POST /api/tuning/presets/fetch`                                                                    |
+
+The service, its repository, its endpoints (`app/server/presets/http.ts`, group `presets` of the
+[HTTP reference](/developers/api/reference/)) and `PresetFetch` are described with the language, in
+[How the server and the web app use it](/developers/presets/#how-the-server-and-the-web-app-use-it).
 
 The estimator reads the six fields of the `Objective`:
 
@@ -487,7 +519,8 @@ The tests:
 - `app/server/tuning/estimate.test.ts`: the `big` preset on a MoE over 100 GB, a dense model on one card, a MoE split
   over the CUDA pair before its experts go to RAM, and pinned values, through `recommend()`; `space.test.ts`:
   `planSweep()`.
-- `recommend.test.ts` and `presetContext.test.ts`: a shipped preset's objective and space, the stage 1 context.
+- `recommend.test.ts` and `presetContext.test.ts`: a preset's objective, pins, space and emits, what `evaluatePreset()`
+  keeps when a stage fails, a held preset's refused values, and the stage 1 context.
 - `parity.test.ts`: the estimates, search spaces and rankings of the five presets on the cases of
   `app/server/testing/tuningCases.ts`, against `parity.golden.json`, written once before the presets moved into the
   language and never written again ([Tests](/developers/presets/#tests)).
@@ -520,8 +553,8 @@ cores, threads, flags, NUMA nodes) and the RAM.
   </Step>
   <Step title="Test against it">
 
-Call `recommend({ model: fakeModel({ … }), hw: yourFixture(), preset, mmprojBytes: 0, draftBytes: 0 })` or `measurePlacement()`, and
-assert on `params`, `ctx` and `fit.verdict`. Size the fake model so that the case you care about sits on one side of a
+Call `recommend({ model: fakeModel({ … }), hw: yourFixture(), preset: shippedUse('chat'), software: NO_SOFTWARE, mmprojBytes: 0, draftBytes: 0 })`
+(a `Result`: `Result.getOrThrow` it) or `measurePlacement()`, and assert on `params`, `ctx` and `fit.verdict`. Size the fake model so that the case you care about sits on one side of a
 budget: the existing tests do that with `otherBytesPerLayer` and `expertBytesPerLayer`.
 
   </Step>

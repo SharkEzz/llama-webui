@@ -61,6 +61,7 @@ export const NAV: NavSection[] = [
           { path: 'docs/guides/big-moe-models', title: 'Run a 100 GB MoE model' },
           { path: 'docs/guides/mixed-gpus', title: 'Split a model across mixed GPUs' },
           { path: 'docs/guides/find-best-flags', title: 'Find the best flags with a sweep' },
+          { path: 'docs/guides/presets', title: 'Write your own tuning preset' },
           { path: 'docs/guides/speculative-decoding', title: 'Speculative decoding and MTP' },
           { path: 'docs/guides/dram-bandwidth', title: 'Monitor DRAM bandwidth' },
         ],

@@ -1,0 +1,8 @@
+preset "Prompt heavy"
+description "Rank by prompt speed, less each GiB of VRAM a card holds"
+
+# max: no division by zero on a machine without a card
+let cards = max(count(gpus), 1)
+let peakGib = (vramPeakMib ?? 0) / 1024
+
+score = 0.7 * pp + 0.3 * tg - peakGib / cards
