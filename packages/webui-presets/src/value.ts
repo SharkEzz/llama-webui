@@ -65,42 +65,50 @@ const keptLets = (compiled: Compiled): ReadonlyArray<Statement> => {
   });
 };
 
+/** What `valueAt` evaluates: the expression, where, and the name its value is bound to when it is not its own. */
+export interface ValueQuery {
+  readonly expr: Expr;
+  readonly context: ValueContext;
+  /** A `let`'s name hovered where it is bound: a size in bytes by its name (`let freeBytes = …`), not the expression's. */
+  readonly name?: string | undefined;
+}
+
 /**
  * The value of `expr`, an expression of `compiled` the checker typed, on the machine and the estimate of `context`,
  * the `let`s the checker kept in scope and a fresh step budget. None when it reads the run; `NeedsEstimate` when it
  * reads the estimate and `context` has none.
  */
 export const valueAt: {
-  (o: { readonly expr: Expr; readonly context: ValueContext }): (compiled: Compiled) => Option.Option<ValueAt>;
-  (compiled: Compiled, o: { readonly expr: Expr; readonly context: ValueContext }): Option.Option<ValueAt>;
-} = dual(
-  2,
-  (compiled: Compiled, o: { readonly expr: Expr; readonly context: ValueContext }): Option.Option<ValueAt> => {
-    const program = { statements: keptLets(compiled) };
-    const stage = stageOf(program, o.expr);
-    if (stage === 3) return Option.none();
-    const estimate = o.context.estimate;
-    if (stage === 2 && Option.isNone(estimate)) return Option.some({ _tag: 'NeedsEstimate' });
-    const context = Option.match(estimate, {
-      onNone: () => o.context.machine,
-      onSome: (e) => ({ ...o.context.machine, estimate: e }),
-    });
-    const result = evaluator({ program, context, stage: Option.isSome(estimate) ? 2 : 1 }).result(o.expr);
-    return Option.some(
-      Result.match(result, {
-        onFailure: (d): ValueAt => ({ _tag: 'Failed', message: d.message }),
-        onSuccess: (v): ValueAt => ({
-          _tag: 'Value',
-          text: showValue(v),
-          bytes:
-            typeof v === 'number'
-              ? Option.map(
-                  Option.filter(nameOf(o.expr), (n) => Str.endsWith('Bytes')(n)),
-                  () => fmtBytes(v),
-                )
-              : Option.none(),
-        }),
+  (o: ValueQuery): (compiled: Compiled) => Option.Option<ValueAt>;
+  (compiled: Compiled, o: ValueQuery): Option.Option<ValueAt>;
+} = dual(2, (compiled: Compiled, o: ValueQuery): Option.Option<ValueAt> => {
+  const program = { statements: keptLets(compiled) };
+  const stage = stageOf(program, o.expr);
+  if (stage === 3) return Option.none();
+  const estimate = o.context.estimate;
+  if (stage === 2 && Option.isNone(estimate)) return Option.some({ _tag: 'NeedsEstimate' });
+  const context = Option.match(estimate, {
+    onNone: () => o.context.machine,
+    onSome: (e) => ({ ...o.context.machine, estimate: e }),
+  });
+  const result = evaluator({ program, context, stage: Option.isSome(estimate) ? 2 : 1 }).result(o.expr);
+  return Option.some(
+    Result.match(result, {
+      onFailure: (d): ValueAt => ({ _tag: 'Failed', message: d.message }),
+      onSuccess: (v): ValueAt => ({
+        _tag: 'Value',
+        text: showValue(v),
+        bytes:
+          typeof v === 'number'
+            ? Option.map(
+                Option.filter(
+                  Option.orElse(Option.fromUndefinedOr(o.name), () => nameOf(o.expr)),
+                  (n) => Str.endsWith('Bytes')(n),
+                ),
+                () => fmtBytes(v),
+              )
+            : Option.none(),
       }),
-    );
-  },
-);
+    }),
+  );
+});

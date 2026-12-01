@@ -161,6 +161,11 @@ describe('presetHover values', () => {
     });
   });
 
+  it('a let named in bytes shows its size where it is bound too (#193)', () => {
+    const value = valueOf('preset "x"\nlet free|Bytes = ram.totalBytes - 1\nub = freeBytes', values());
+    assert.deepStrictEqual(value, { kind: 'value', text: String(CONTEXT.ram.totalBytes - 1), bytes: '61.0 GiB' });
+  });
+
   it('no evaluation, no value (#193)', () => {
     assert.isNull(valueOf('preset "x"\nub = cou|nt(gpus)', null));
   });

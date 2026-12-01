@@ -57,6 +57,6 @@ export { type ScoreFn, scoreFn } from './score.ts';
 export { SIGNATURES, type Signature } from './signatures.ts';
 export type { Type } from './types.ts';
 export type { Sym, Value } from './values.ts';
-export { MAX_VALUE_CHARS, showValue, type ValueAt, type ValueContext, valueAt } from './value.ts';
+export { MAX_VALUE_CHARS, showValue, type ValueAt, type ValueContext, valueAt, type ValueQuery } from './value.ts';
 export { ALLOWED_ENV, ALLOWED_FLAGS, refusedNames, refusedValues, type Rule } from './allowlist.ts';
 export { renamed } from './rename.ts';

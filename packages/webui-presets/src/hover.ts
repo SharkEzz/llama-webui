@@ -27,6 +27,8 @@ export interface HoverInfo {
    * checker could not type it.
    */
   readonly expr: Option.Option<Expr>;
+  /** The name that value is bound to when it is not the expression's own: a `let`'s, hovered where it is bound. */
+  readonly name: Option.Option<string>;
 }
 
 /** A place found on a line: its columns (1-based, `end` excluded) and what it tells. */
@@ -37,6 +39,7 @@ interface Found {
   readonly doc: Option.Option<string>;
   readonly flag: Option.Option<string>;
   readonly expr: Option.Option<Expr>;
+  readonly name: Option.Option<string>;
 }
 
 const found = (
@@ -51,6 +54,7 @@ const found = (
   doc: Option.fromNullishOr(more.doc),
   flag: Option.fromNullishOr(more.flag),
   expr: more.expr ?? Option.none(),
+  name: Option.none(),
 });
 
 /** `e` when the checker typed it: an expression with a value to show. */
@@ -257,6 +261,7 @@ const wordsAt = (compiled: Compiled, st: Statement, column: number): Option.Opti
         ? Option.some({
             ...letFound(compiled, st, st.nameSpan.column, st.nameSpan.length),
             expr: valued(compiled, st.expr),
+            name: Option.some(st.name),
           })
         : Option.none();
     default:
@@ -288,6 +293,7 @@ export const hoverAt: {
         doc: f.doc,
         flag: f.flag,
         expr: f.expr,
+        name: f.name,
       }),
     );
   });

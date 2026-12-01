@@ -159,10 +159,14 @@ export interface PresetHover {
 let last: Compiled | null = null;
 
 /** The value of the hovered expression on the machine of `values`; null without an evaluation or a value to show. */
-const hoverValue = (compiled: Compiled, expr: Option.Option<Expr>, values: PresetValues | null): HoverValue | null => {
-  if (values === null || Option.isNone(expr)) return null;
+const hoverValue = (
+  compiled: Compiled,
+  hover: { readonly expr: Option.Option<Expr>; readonly name: Option.Option<string> },
+  values: PresetValues | null,
+): HoverValue | null => {
+  if (values === null || Option.isNone(hover.expr)) return null;
   const context = { machine: values.machine, estimate: Option.fromNullishOr(values.estimate) };
-  return Option.match(valueAt(compiled, { expr: expr.value, context }), {
+  return Option.match(valueAt(compiled, { expr: hover.expr.value, context, name: Option.getOrUndefined(hover.name) }), {
     onNone: () => null,
     onSome: (v): HoverValue | null => {
       switch (v._tag) {
@@ -199,7 +203,7 @@ export const presetHover = (
       title: h.title,
       doc: Option.getOrNull(h.doc),
       help: Option.match(h.flag, { onNone: () => null, onSome: help }),
-      value: hoverValue(compiled, h.expr, values),
+      value: hoverValue(compiled, h, values),
     }),
   });
 };
