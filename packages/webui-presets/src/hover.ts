@@ -21,6 +21,12 @@ export interface HoverInfo {
   readonly doc: Option.Option<string>;
   /** A flag of llama-server whose help the app adds (`-ot`, `--jinja`). */
   readonly flag: Option.Option<string>;
+  /**
+   * The expression whose value the hover shows (`valueAt`): the statement's for its name or field, the call for a
+   * builtin, the place itself otherwise; none for a statement word, inside a `where`/`map`/`sort by` body, or when the
+   * checker could not type it.
+   */
+  readonly expr: Option.Option<Expr>;
 }
 
 /** A place found on a line: its columns (1-based, `end` excluded) and what it tells. */
@@ -30,20 +36,26 @@ interface Found {
   readonly title: string;
   readonly doc: Option.Option<string>;
   readonly flag: Option.Option<string>;
+  readonly expr: Option.Option<Expr>;
 }
 
 const found = (
   column: number,
   length: number,
   title: string,
-  more: { readonly doc?: string; readonly flag?: string } = {},
+  more: { readonly doc?: string; readonly flag?: string; readonly expr?: Option.Option<Expr> } = {},
 ): Found => ({
   column,
   end: column + length,
   title,
   doc: Option.fromNullishOr(more.doc),
   flag: Option.fromNullishOr(more.flag),
+  expr: more.expr ?? Option.none(),
 });
+
+/** `e` when the checker typed it: an expression with a value to show. */
+const valued = (compiled: Compiled, e: Expr | null): Option.Option<Expr> =>
+  e !== null && compiled.types.has(e) ? Option.some(e) : Option.none();
 
 const holds = (column: number, from: number, length: number): boolean => column >= from && column < from + length;
 const inSpan = (column: number, span: Span): boolean => holds(column, span.column, span.length);
@@ -92,15 +104,40 @@ const children = (e: Expr): ReadonlyArray<Expr> => {
   }
 };
 
+/** An expression under the column, and whether it is inside a `where`, `map` or `sort by` body (no one value). */
+interface Under {
+  readonly expr: Expr;
+  readonly inBody: boolean;
+}
+
 /** The innermost expression whose span holds the column. */
-const innermost = (exprs: ReadonlyArray<Expr>, column: number): Option.Option<Expr> =>
+const innermost = (exprs: ReadonlyArray<Expr>, column: number, inBody = false): Option.Option<Under> =>
   Option.flatMap(
     Arr.findFirst(exprs, (e) => inSpan(column, e.span)),
-    (e) => Option.orElse(innermost(children(e), column), () => Option.some(e)),
+    (e) =>
+      Option.orElse(
+        e._tag === 'Pipe'
+          ? Option.orElse(innermost([e.list], column, inBody), () => innermost([e.body], column, true))
+          : innermost(children(e), column, inBody),
+        () => Option.some({ expr: e, inBody }),
+      ),
   );
 
 /** What an expression tells, the innermost one under the column. */
 const exprAt = (
+  compiled: Compiled,
+  statements: ReadonlyArray<Statement>,
+  under: Under,
+  column: number,
+): Option.Option<Found> =>
+  Option.map(described(compiled, statements, under.expr, column), (f) => ({
+    ...f,
+    // A field of the item and `it` are inside a body
+    expr: under.inBody ? Option.none() : valued(compiled, under.expr),
+  }));
+
+/** What an expression tells, without its value. */
+const described = (
   compiled: Compiled,
   statements: ReadonlyArray<Statement>,
   e: Expr,
@@ -177,6 +214,7 @@ const wordsAt = (compiled: Compiled, st: Statement, column: number): Option.Opti
       ? Option.some(
           found(span.column, st.field.length, `${st.field}: ${targetText(OBJECTIVE_TARGETS[st.field])}`, {
             doc: OBJECTIVE_DOCS[st.field],
+            expr: valued(compiled, st.expr),
           }),
         )
       : Option.none();
@@ -195,20 +233,31 @@ const wordsAt = (compiled: Compiled, st: Statement, column: number): Option.Opti
       return Option.some(
         found(st.fieldSpan.column, st.fieldSpan.length, `${st.field}: ${targetText(target)}`, {
           flag: fieldFlag(field.value),
+          expr: valued(compiled, st.expr),
         }),
       );
     }
     case 'Flag':
       return inSpan(column, st.nameSpan)
-        ? Option.some(found(st.nameSpan.column, st.nameSpan.length, `flag "${st.name}"`, { flag: st.name }))
+        ? Option.some(
+            found(st.nameSpan.column, st.nameSpan.length, `flag "${st.name}"`, {
+              flag: st.name,
+              expr: valued(compiled, st.expr),
+            }),
+          )
         : Option.none();
     case 'Env':
       return inSpan(column, st.nameSpan)
-        ? Option.some(found(st.nameSpan.column, st.nameSpan.length, `env "${st.name}"`))
+        ? Option.some(
+            found(st.nameSpan.column, st.nameSpan.length, `env "${st.name}"`, { expr: valued(compiled, st.expr) }),
+          )
         : Option.none();
     case 'Let':
       return inSpan(column, st.nameSpan)
-        ? Option.some(letFound(compiled, st, st.nameSpan.column, st.nameSpan.length))
+        ? Option.some({
+            ...letFound(compiled, st, st.nameSpan.column, st.nameSpan.length),
+            expr: valued(compiled, st.expr),
+          })
         : Option.none();
     default:
       return Option.none();
@@ -232,7 +281,14 @@ export const hoverAt: {
             Option.flatMap(innermost(exprsOf(st), column), (e) => exprAt(compiled, statements, e, column)),
           ),
       ),
-      (f) => ({ from: l.start + f.column - 1, to: l.start + f.end - 1, title: f.title, doc: f.doc, flag: f.flag }),
+      (f) => ({
+        from: l.start + f.column - 1,
+        to: l.start + f.end - 1,
+        title: f.title,
+        doc: f.doc,
+        flag: f.flag,
+        expr: f.expr,
+      }),
     );
   });
 });

@@ -2,6 +2,7 @@ import { Option, Record as Rec, String as Str } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { compile } from './checker.ts';
 import { OBJECTIVE_DOCS, ROOT_DOCS, STATEMENT_DOCS } from './docs.ts';
+import { formatExpr } from './format.ts';
 import { hoverAt } from './hover.ts';
 import { CHECK, SYNTAX } from './testing/sources.ts';
 
@@ -80,5 +81,25 @@ describe('hoverAt', () => {
         assert.doesNotThrow(() => hoverAt(compiled, offset));
       }
     }
+  });
+
+  it.each([
+    ['a let where bound', 'preset "x"\nlet n|n = count(gpus)\nub = nn', 'count(gpus)'],
+    ['a let read', 'preset "x"\nlet nn = 1\nub = n|n', 'nn'],
+    ['a flag name', 'preset "x"\nflag "-n|p" = count(gpus)', 'count(gpus)'],
+    ['a pin field', 'preset "x"\npin n|gl = 99', '99'],
+    ['an objective', 'preset "x"\nu|b = 512', '512'],
+    ['a builtin', 'preset "x"\nub = cou|nt(gpus)', 'count(gpus)'],
+    ['a member', 'preset "x"\nub = model.blockC|ount', 'model.blockCount'],
+    ['a root', 'preset "x"\nub = count(gp|us)', 'gpus'],
+    ['the whole pipe', 'preset "x"\nub = count(gpus whe|re totalMib > 0)', 'gpus where totalMib > 0'],
+    ['inside a pipe body', 'preset "x"\nub = count(gpus where totalM|ib > 0)', null],
+    ['an operator inside a pipe body', 'preset "x"\nub = count(gpus where totalMib >| 0)', null],
+    ['a statement word', 'preset "x"\np|in ngl = 99', null],
+    ['a flag without value', 'preset "x"\nflag "--ji|nja"', null],
+    ['untyped', 'preset "x"\nub = count(nop|e)', null],
+  ])('the expression a hover evaluates: %s (#193)', (_, text, expected) => {
+    const expr = Option.flatMap(at(text), (h) => h.expr);
+    assert.strictEqual(Option.match(expr, { onNone: () => null, onSome: formatExpr }), expected);
   });
 });
