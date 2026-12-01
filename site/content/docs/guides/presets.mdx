@@ -41,9 +41,10 @@ it.
 
 Under the title, **On this machine:** gives the value of what you hover, evaluated on this machine and the Tuning
 page's model, as the language writes it (a size in bytes also in GiB): the value of a `let`, a `pin`, a `sweep`, a
-`flag` or an objective when you hover its name, that of a call when you hover its builtin, that of a field when you
-hover it. A value that fails shows why, in red (`division by zero`). A value that reads `estimate` waits for the
-evaluation of what you just typed (**evaluating…**); one that reads the run (`tg`, `pp`, the `score`), a place inside a
+`flag`, an `env` or an objective when you hover its name, that of a call when you hover its builtin, that of a field
+when you hover it. A value that fails shows why, in red (`division by zero`). A value that reads `estimate` waits for
+the evaluation of what you just typed, which starts 300 ms after your last key (**evaluating…**), and needs a preset
+without errors: while one is left, it has no value. One that reads the run (`tg`, `pp`, the `score`), a place inside a
 `where`, `map` or `sort by`, or a preset read in the import review has no value. The page needs a model for any
 value.
 
