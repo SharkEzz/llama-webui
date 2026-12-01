@@ -90,6 +90,17 @@ settle.
 12. **The Tuning screenshots and a screenshot of the editor are taken after the review**, by the main session, once
     the owner frees the demo instance and the GPUs. The guide of Task 9 has no `<Screenshot>` of the editor until then.
 
+13. **The page, not the server, puts a preset's flags and variables into a sweep.** The server resolves them with
+    the estimate (and checks an imported preset's values against the allow-list there) and sends them in its reply;
+    the page merges them into the sweep's spec, the benchmark and the created profile. They depend on the estimate
+    the page shows, the user's pins included, which a sweep's request does not carry: what is shown is what runs. A
+    profile and a benchmark are created by the page in any case. The cost: a sweep created straight through the API
+    keeps its preset's score and minimum context, not its flags or variables, unless its spec holds them; and the
+    creation of a sweep checks no allow-list (its `serverArgs` and `env` are the caller's, as free as today). The
+    other way, to choose at the review if preferred: the spec carries the user's pins, the server computes the
+    estimate again when the sweep is created, merges and checks there (the estimate may then differ from the one
+    shown when the free memory moved in between).
+
 ## Review Focus
 
 1. **A stored preset the language now refuses, or a preset deleted while it is selected.** The list still answers
