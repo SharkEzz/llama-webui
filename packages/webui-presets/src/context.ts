@@ -9,6 +9,14 @@ export type Stage1Context = Omit<PresetContext, 'estimate'>;
 
 /** The roots of the run, read by the score only: the two last unknown on some runs. */
 export const RUN_ROOTS = ['pp', 'tg', 'ctx', 'vramPeakMib', 'draftAcceptPct'] as const;
+/** The type of each root of the run. */
+export const RUN_TYPES: Readonly<Record<(typeof RUN_ROOTS)[number], Type>> = {
+  pp: NUMBER,
+  tg: NUMBER,
+  ctx: NUMBER,
+  vramPeakMib: optional(NUMBER),
+  draftAcceptPct: optional(NUMBER),
+};
 
 /** The stage of each root: the machine and the model 1, the estimate 2, the run 3 (a literal is 0). */
 export const ROOT_STAGES: Readonly<Record<string, Stage>> = {

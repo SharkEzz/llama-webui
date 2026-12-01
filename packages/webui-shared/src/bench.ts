@@ -124,6 +124,9 @@ const FIELDS: ReadonlyArray<Field> = [
 /** Fixed field order (translation, cartesian product of a sweep, labels). */
 export const FIELD_ORDER: ReadonlyArray<Key> = Arr.map(FIELDS, (f) => f.key);
 const BY_FLAG = new Map(Arr.flatMap(FIELDS, (f) => Arr.map([f.short, ...f.long], (flag) => [flag, f] as const)));
+const SHORT = new Map(Arr.map(FIELDS, (f) => [f.key, f.short] as const));
+/** A field's short flag: `-ngl` for `ngl`. */
+export const fieldFlag = (key: Key): string => SHORT.get(key) ?? key;
 
 export const BenchKind = Schema.Literals(['bench', 'server']).annotate({
   identifier: 'BenchKind',

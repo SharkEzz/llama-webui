@@ -1,7 +1,9 @@
 import { Array as Arr, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { compile } from './checker.ts';
+import { complete } from './complete.ts';
 import { format } from './format.ts';
+import { marks } from './marks.ts';
 import { parse } from './parser.ts';
 import { resolveEmits, resolveObjective, resolvePins, resolveSpace, snapshot } from './resolve.ts';
 import { scoreFn } from './score.ts';
@@ -30,6 +32,23 @@ describe('properties', () => {
       assert.doesNotThrow(() => everything(text), undefined, undefined, text);
       const program = format(randomSyntax(seed));
       assert.doesNotThrow(() => everything(program), undefined, undefined, program);
+    }
+  });
+
+  it('marks and completions never throw, and marks stay in order within the text (#176)', () => {
+    for (const seed of SEEDS) {
+      for (const text of [randomText(seed), format(randomSyntax(seed))]) {
+        let end = 0;
+        for (const m of marks(text)) {
+          assert.isTrue(m.from >= end && m.from < m.to && m.to <= text.length, text);
+          end = m.to;
+        }
+        for (const i of Arr.range(0, 19)) {
+          const offset = Math.floor((i * text.length) / 19);
+          const c = complete({ source: text, offset });
+          assert.isTrue(c.from <= offset && offset <= c.to, `${text} @${offset}`);
+        }
+      }
     }
   });
 

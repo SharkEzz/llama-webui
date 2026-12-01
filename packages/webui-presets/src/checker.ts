@@ -9,7 +9,7 @@ import {
   type Span,
   type Statement,
 } from './ast.ts';
-import { PresetContext, ROOT_STAGES, RUN_ROOTS, type Stage, typeOfSchema } from './context.ts';
+import { PresetContext, ROOT_STAGES, RUN_ROOTS, RUN_TYPES, type Stage, typeOfSchema } from './context.ts';
 import { formatExpr } from './format.ts';
 import { parse } from './parser.ts';
 import { SIGNATURES } from './signatures.ts';
@@ -70,14 +70,6 @@ export interface Compiled {
   /** The objective, a pin, a flag or a variable reads the context. */
   readonly dynamic: boolean;
 }
-
-const RUN: Readonly<Record<string, Type>> = {
-  pp: NUMBER,
-  tg: NUMBER,
-  ctx: NUMBER,
-  vramPeakMib: optional(NUMBER),
-  draftAcceptPct: optional(NUMBER),
-};
 
 /** Every symbol a type lists, in it or in its fields and items. */
 const symbolsOf = (t: Type): ReadonlyArray<string> => {
@@ -710,7 +702,7 @@ const initial = (withContext: boolean): State => {
     ...Arr.flatMap(Rec.values(OBJECTIVE_TARGETS), (ts) => Arr.flatMap(ts, symbolsOf)),
     ...Arr.flatMap(Rec.values(FIELD_TARGETS), symbolsOf),
   ]);
-  const roots = withContext ? { ...fields, ...RUN } : RUN;
+  const roots = withContext ? { ...fields, ...RUN_TYPES } : RUN_TYPES;
   return {
     roots,
     known,
