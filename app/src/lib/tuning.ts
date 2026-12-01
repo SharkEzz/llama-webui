@@ -1,4 +1,3 @@
-import { builtinPreset } from '@llama-webui/presets';
 import {
   benchArgIssue,
   type BenchDevice,
@@ -94,7 +93,11 @@ interface TuningState {
   setIncludeUnfit: (v: boolean) => void;
   setRun: (patch: Partial<TuningState['run']>) => void;
   suggestSpace: () => void;
-  launch: (stopServer?: boolean) => Promise<'ok' | 'confirm' | 'error'>;
+  /**
+   * `presetName` names a sweep that has no name. It comes from the page: this store does not import the preset
+   * language, which the Dashboard and the System page, readers of its checks, would then load.
+   */
+  launch: (presetName: string, stopServer?: boolean) => Promise<'ok' | 'confirm' | 'error'>;
   loadSweeps: () => Promise<void>;
   open: (id: number | null) => Promise<void>;
   cancelSweep: (id: number) => Promise<void>;
@@ -193,12 +196,16 @@ type SweepForm = Pick<
   | 'includeUnfit'
 >;
 
-/** The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. */
-export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
+/**
+ * The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. A sweep
+ * without a name takes its model, `presetName` and the date; a plan, which does not read the name, passes no preset.
+ */
+export function sweepSpecOf(state: SweepForm, modelPath: string, presetName?: string): SweepSpec {
+  const model = modelName(modelPath);
   return {
     name:
       state.run.name.trim() ||
-      `${modelName(modelPath)} · ${builtinPreset(state.preset).name} · ${formatShortDate(new Date())}`,
+      (presetName === undefined ? model : `${model} · ${presetName} · ${formatShortDate(new Date())}`),
     modelPath,
     mmprojPath: state.mmprojPath,
     draftPath: state.draftPath,
@@ -422,7 +429,7 @@ export const useTuning = create<TuningState>()((set, get) => {
       schedulePlan();
     },
 
-    async launch(stopServer = false) {
+    async launch(presetName, stopServer = false) {
       set({ launching: true });
       using _launching = defer(() => set({ launching: false }));
       const { modelPath, texts } = get();
@@ -430,7 +437,7 @@ export const useTuning = create<TuningState>()((set, get) => {
       if (!modelPath || invalidTexts(texts).length > 0) return 'error';
       return await guarded(async () => {
         const r = await call((api) =>
-          api.sweeps.create({ payload: { spec: sweepSpecOf(get(), modelPath), stopServer } }),
+          api.sweeps.create({ payload: { spec: sweepSpecOf(get(), modelPath, presetName), stopServer } }),
         );
         set({ run: { ...get().run, name: '' } });
         await get().open(r.sweep.id);

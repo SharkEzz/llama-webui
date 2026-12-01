@@ -57,6 +57,13 @@ test('a sweep carries the typed server flags, llama-bench flags and variables (#
   });
 });
 
+test('a sweep without a name is named after its model, its preset and the date (#176)', () => {
+  const state = { ...useTuning.getState(), run: { name: '  ', p: 512, n: 128, r: 3 } };
+  expect(sweepSpecOf(state, '/m/a.gguf', 'Responsive chat').name).toMatch(/^a · Responsive chat · \S/);
+  // A plan does not read the name: any valid one
+  expect(sweepSpecOf(state, '/m/a.gguf').name).toBe('a');
+});
+
 test('a field keeps its last valid value while its text does not parse or holds a refused flag (#175)', () => {
   // The plan is requested on a timer
   vi.useFakeTimers();
@@ -93,7 +100,7 @@ test('no sweep is launched while a field of the Model card has an error (#175)',
     env: { A: '1' },
     texts: { serverArgs: '', benchArgs: '', env: 'A=1\nCUDA_VISIBLE_DEVICES', specType: '' },
   });
-  await expect(useTuning.getState().launch()).resolves.toBe('error');
+  await expect(useTuning.getState().launch('Responsive chat')).resolves.toBe('error');
   expect(fetched).not.toHaveBeenCalled();
 });
 
@@ -116,7 +123,10 @@ function recordRequests() {
 
 test('a sweep and its estimate carry the draft model (#174)', async () => {
   const state = { ...useTuning.getState(), draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' };
-  expect(sweepSpecOf(state, '/m/a.gguf')).toMatchObject({ draftPath: '/m/mtp-a.gguf', specType: 'draft-mtp' });
+  expect(sweepSpecOf(state, '/m/a.gguf')).toMatchObject({
+    draftPath: '/m/mtp-a.gguf',
+    specType: 'draft-mtp',
+  });
   // The estimate and the plan are requested on a timer
   vi.useFakeTimers();
   const { seen } = recordRequests();
@@ -150,7 +160,7 @@ test('no sweep is launched while the spec type has an error (#174)', async () =>
   expect(useTuning.getState().specType).toBe('draft-mtp');
   expect(invalidTexts(useTuning.getState().texts)).toEqual(['specType']);
   fetched.mockClear();
-  await expect(useTuning.getState().launch()).resolves.toBe('error');
+  await expect(useTuning.getState().launch('Responsive chat')).resolves.toBe('error');
   expect(fetched).not.toHaveBeenCalled();
 });
 

@@ -1,3 +1,4 @@
+import { builtinPreset } from '@llama-webui/presets';
 import type { FitVerdict } from '@llama-webui/shared';
 import { CircleAlert, CircleCheck, Play, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
@@ -45,7 +46,8 @@ export function PlanTable() {
   const [confirm, setConfirm] = useState(false);
 
   const launch = async (stopServer = false) => {
-    if ((await useTuning.getState().launch(stopServer)) === 'confirm') setConfirm(true);
+    const tuning = useTuning.getState();
+    if ((await tuning.launch(builtinPreset(tuning.preset).name, stopServer)) === 'confirm') setConfirm(true);
   };
 
   if (error) return <p className="text-sm text-destructive">{error}</p>;
