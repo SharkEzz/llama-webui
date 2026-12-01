@@ -1,65 +1,19 @@
 import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
-import { Diagnostic, Preset, PresetInput, PresetRefusal } from '../presets.ts';
+import { Preset, PresetEvaluateRequest, PresetEvaluation, PresetInput, PresetMachine } from '../presets.ts';
 import { PresetRef } from '../tuning.ts';
-
-/** No preset has this slug: `No preset “<slug>”`. */
-export class PresetNotFound extends Schema.TaggedError<PresetNotFound, { readonly PresetNotFound: unique symbol }>()(
-  'PresetNotFound',
-  { message: Schema.String },
-  { httpApiStatus: 404, description: 'PresetNotFound: No preset, shipped or made here, has this slug.' },
-) {}
-
-/** Another preset has this name, case ignored: `A preset named “<name>” already exists`. */
-export class PresetNameTaken extends Schema.TaggedError<PresetNameTaken, { readonly PresetNameTaken: unique symbol }>()(
-  'PresetNameTaken',
-  { message: Schema.String },
-  {
-    httpApiStatus: 409,
-    description: 'PresetNameTaken: Another preset, a shipped one included, has this name (case ignored).',
-  },
-) {}
-
-/** A change to a shipped preset: `“<name>” is a shipped preset: duplicate it to change it`. */
-export class PresetReadOnly extends Schema.TaggedError<PresetReadOnly, { readonly PresetReadOnly: unique symbol }>()(
-  'PresetReadOnly',
-  { message: Schema.String },
-  {
-    httpApiStatus: 409,
-    description: 'PresetReadOnly: A shipped preset cannot be changed or deleted; duplicate it to change it.',
-  },
-) {}
-
-/** A source with an error: `The preset has an error on line <n>: <message>`, with every diagnostic. */
-export class PresetInvalid extends Schema.TaggedError<PresetInvalid, { readonly PresetInvalid: unique symbol }>()(
-  'PresetInvalid',
-  { message: Schema.String, diagnostics: Schema.Array(Diagnostic) },
-  {
-    httpApiStatus: 422,
-    description:
-      'PresetInvalid: The source has an error (the message names the first one); `diagnostics` lists every error and warning with its place.',
-  },
-) {}
-
-/** An imported preset sets a flag or a variable outside the allow-list: the first refusal's message, with every refusal. */
-export class PresetNotAllowed extends Schema.TaggedError<
-  PresetNotAllowed,
-  { readonly PresetNotAllowed: unique symbol }
->()(
-  'PresetNotAllowed',
-  { message: Schema.String, refusals: Schema.Array(PresetRefusal) },
-  {
-    httpApiStatus: 422,
-    description:
-      'PresetNotAllowed: An imported preset sets a flag or an environment variable the allow-list of imported presets refuses; `refusals` lists each one.',
-  },
-) {}
-
-/** What an estimate, a plan or a sweep answers when its preset does not resolve. */
-export const PresetErrors = [PresetNotFound, PresetInvalid, PresetNotAllowed] as const;
+import { PresetInvalid, PresetNameTaken, PresetNotAllowed, PresetNotFound, PresetReadOnly } from './PresetErrors.ts';
+import { ModelLoadErrors } from './TuningApi.ts';
 
 const Created = Preset.pipe(HttpApiSchema.status(201));
 const params = { slug: PresetRef };
+
+/** The query of the context: the model, and its projector and draft model when the profile has them. */
+export const PresetContextQuery = Schema.Struct({
+  model: Schema.String,
+  mmproj: Schema.optionalKey(Schema.String),
+  draft: Schema.optionalKey(Schema.String),
+});
 
 /** The tuning presets: the shipped ones and those made or imported here. */
 export class PresetsApi extends HttpApiGroup.make('presets')
@@ -91,6 +45,28 @@ export class PresetsApi extends HttpApiGroup.make('presets')
         summary: 'Import a tuning preset',
         description:
           'Saves a preset file of origin `file`, held to the allow-list of imported presets (flags from a closed list, variables by exact name, every `LLAMA_ARG_*` refused). A taken name becomes `<name> (copy)`, `<name> (copy 2)`…',
+      }),
+    ),
+    HttpApiEndpoint.get('context', '/api/tuning/preset-context', {
+      query: PresetContextQuery,
+      success: PresetMachine,
+      error: ModelLoadErrors,
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Read what a preset reads',
+        description:
+          'Outside `/api/tuning/presets/` so that no slug (`context` is a shipped one) is shadowed. Returns what a preset reads before the estimate on this machine and a model (with its projector and draft model): the devices, the cards, the CPU, the RAM, the model and the configured llama.cpp and llama-webui. The model is loaded as an estimate loads it, and answers the same errors.',
+      }),
+    ),
+    HttpApiEndpoint.post('evaluate', '/api/tuning/preset-evaluation', {
+      payload: PresetEvaluateRequest,
+      success: PresetEvaluation,
+      error: ModelLoadErrors,
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Evaluate a preset source',
+        description:
+          'Outside `/api/tuning/presets/` so that no slug is shadowed. Resolves a source on this machine and a model, nothing written: its diagnostics and refusals, then its objective, its pins, the estimate with what it sets, and the score a sweep would keep, each null when it fails. A source that does not compile answers 200 with its diagnostics; only the model answers an error.',
       }),
     ),
     HttpApiEndpoint.get('get', '/api/tuning/presets/:slug', {
@@ -149,6 +125,6 @@ export class PresetsApi extends HttpApiGroup.make('presets')
     OpenApi.annotations({
       title: 'Tuning presets',
       description:
-        'Tuning presets written in the preset language: the five shipped ones (read-only) and those made or imported here, with CRUD, duplication, import under the allow-list and export as `.preset` files.',
+        'Tuning presets written in the preset language: the five shipped ones (read-only) and those made or imported here, with CRUD, duplication, import under the allow-list, export as `.preset` files, and their evaluation on this machine and a model.',
     }),
   ) {}

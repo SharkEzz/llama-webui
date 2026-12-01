@@ -4,7 +4,7 @@ import { BenchRun } from '../bench.ts';
 import { Sweep, SweepLive, SweepSpec } from '../sweep.ts';
 import { BenchStartErrors } from './BenchApi.ts';
 import { IdParam } from './params.ts';
-import { PresetErrors } from './PresetsApi.ts';
+import { PresetErrors } from './PresetErrors.ts';
 import { ModelLoadErrors } from './TuningApi.ts';
 
 /** No sweep has this id: `Sweep not found`. */

@@ -2083,6 +2083,56 @@
       ]
     }
   },
+  "GET /api/tuning/preset-context": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "fields": [
+      "cpu",
+      "devices",
+      "gpus",
+      "model",
+      "ram",
+      "software"
+    ]
+  },
+  "POST /api/tuning/preset-evaluation": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "fields": [
+      "diagnostics",
+      "estimate",
+      "objective",
+      "pins",
+      "refusals",
+      "score"
+    ]
+  },
+  "POST /api/tuning/preset-evaluation (an error in the source)": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "diagnostics": [
+        {
+          "message": "unknown function “nope”",
+          "severity": "error",
+          "line": 2,
+          "column": 6,
+          "length": 7
+        }
+      ],
+      "refusals": [],
+      "objective": null,
+      "pins": null,
+      "estimate": null,
+      "score": null
+    }
+  },
   "GET /api/setup": {
     "status": 200,
     "headers": {
@@ -4687,6 +4737,98 @@
       "message": "No preset “import”"
     }
   },
+  "HEAD /api/tuning/preset-context (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/tuning/preset-context (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/tuning/preset-context (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/tuning/preset-context (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/tuning/preset-context (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/tuning/preset-evaluation (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/tuning/preset-evaluation (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/tuning/preset-evaluation (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/tuning/preset-evaluation (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/tuning/preset-evaluation (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
   "HEAD /api/tuning/presets/:slug (not an endpoint)": {
     "status": 404,
     "headers": {
@@ -6919,6 +7061,80 @@
     }
   },
   "POST /api/tuning/presets/import (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/tuning/preset-evaluation (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/preset-evaluation (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/preset-evaluation (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/preset-evaluation (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/preset-evaluation (text/plain)": {
     "status": 415,
     "headers": {
       "content-type": "application/json"

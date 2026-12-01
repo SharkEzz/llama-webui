@@ -1,8 +1,8 @@
 // The schemas the preset language (`@llama-webui/presets`) shares with the API: its diagnostics, what a preset asks
 // of the estimator and what a sweep keeps of its preset.
-import { pipe, Schema, String as Str } from 'effect';
-import { BenchParams } from './bench.ts';
-import { Estimate } from './tuning.ts';
+import { pipe, Schema, String as Str, Struct } from 'effect';
+import { BenchParams, CACHE_TYPES } from './bench.ts';
+import { Estimate, EstimateRequest, FitVerdict } from './tuning.ts';
 
 /** The longest source of a preset, in characters. */
 export const PRESET_SOURCE_MAX = 65_536;
@@ -120,6 +120,132 @@ export const PresetEvaluation = Schema.Struct({
     'A preset resolved on this machine and a model: its diagnostics and refusals, then what resolved (the objective, the pins, the estimate with what the preset sets, the score a sweep would keep), each null when it failed.',
 });
 export type PresetEvaluation = typeof PresetEvaluation.Type;
+
+/** What a device is to the estimator: a card of its own, the same card seen by a second backend, an iGPU, the host. */
+export const DEVICE_ROLES = ['gpu', 'duplicate', 'integrated', 'host'] as const;
+
+const Device = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  backend: Schema.String,
+  totalMib: Schema.Finite,
+  freeMib: Schema.Finite,
+  /** 0 when unknown. */
+  otherUsedMib: Schema.Finite,
+  /** What the estimator may place on the device. */
+  budgetMib: Schema.Finite,
+  role: Schema.Literals(DEVICE_ROLES),
+  /**
+   * The card's PCIe link, from the monitor: its generation and width as it runs when the context is read, and the
+   * highest generation it reaches (an idle card lowers its generation, not its width: the speed of a link is
+   * `pcieGenMax`, its lanes `pcieWidth`). Null when it does not read the card.
+   */
+  pcieGen: Schema.NullOr(Schema.Finite),
+  pcieWidth: Schema.NullOr(Schema.Finite),
+  pcieGenMax: Schema.NullOr(Schema.Finite),
+  /** Whether the driver allows peer-to-peer with every other card: null when the monitor does not tell. */
+  p2p: Schema.NullOr(Schema.Boolean),
+});
+
+/** What the estimate chose, each field as it sets a flag: 0 (and `dev` `[]`) when the flags do not set it. */
+const EstimateView = Schema.Struct({
+  ok: Schema.Boolean,
+  ctx: Schema.Finite,
+  ncmoe: Schema.Finite,
+  ub: Schema.Finite,
+  t: Schema.Finite,
+  b: Schema.Finite,
+  ramOverflowBytes: Schema.Finite,
+  kv: Schema.Literals(CACHE_TYPES),
+  dev: Schema.Array(Schema.String),
+  verdict: FitVerdict,
+});
+
+/**
+ * What a preset reads: the machine (`devices`, `gpus`, `cpu`, `ram`), the model and the estimate. The checker's types
+ * come from this Schema (`typeOfSchema`); every memory size has its unit in its name.
+ */
+export const PresetContext = Schema.Struct({
+  devices: Schema.Array(Device),
+  /** The devices whose role is `gpu`, in the same order. */
+  gpus: Schema.Array(Device),
+  cpu: Schema.Struct({
+    model: Schema.String,
+    physicalCores: Schema.Finite,
+    logicalThreads: Schema.Finite,
+    numaNodes: Schema.Finite,
+    flags: Schema.Array(Schema.String),
+  }),
+  ram: Schema.Struct({ totalBytes: Schema.Finite, availableBytes: Schema.Finite }),
+  model: Schema.Struct({
+    name: Schema.String,
+    arch: Schema.String,
+    quant: Schema.String,
+    params: Schema.Finite,
+    fileBytes: Schema.Finite,
+    contextLength: Schema.Finite,
+    blockCount: Schema.Finite,
+    embeddingLength: Schema.Finite,
+    vocabSize: Schema.Finite,
+    expertCount: Schema.Finite,
+    expertUsedCount: Schema.Finite,
+    nextnLayers: Schema.Finite,
+    moe: Schema.Boolean,
+    recurrent: Schema.Boolean,
+    /** The shape of its attention, what its KV cache takes (`kvBytes`): null when the GGUF does not say. */
+    headCount: Schema.Finite,
+    headCountKv: Schema.Array(Schema.Finite),
+    keyLength: Schema.Finite,
+    valueLength: Schema.Finite,
+    fullAttentionInterval: Schema.NullOr(Schema.Finite),
+    slidingWindow: Schema.NullOr(Schema.Finite),
+    swaPattern: Schema.NullOr(Schema.Finite),
+  }),
+  /**
+   * The configured llama.cpp and llama-webui: llama.cpp's build number and commit (null when its `--version` cannot be
+   * read), the distinct backends of the devices in their order, every name of every flag of its `--help` (none when
+   * it cannot be read), llama-webui's version.
+   */
+  software: Schema.Struct({
+    build: Schema.NullOr(Schema.Finite),
+    commit: Schema.NullOr(Schema.String),
+    backends: Schema.Array(Schema.String),
+    flags: Schema.Array(Schema.String),
+    version: Schema.String,
+  }),
+  estimate: EstimateView,
+}).annotate({
+  identifier: 'PresetContext',
+  description:
+    'What a preset reads: the devices (with their role, budget and PCIe link), the cards among them, the CPU, the RAM, the model, the configured llama.cpp and llama-webui, and what the estimate chose.',
+});
+export type PresetContext = typeof PresetContext.Type;
+
+/** What a preset reads before the estimate: its objective and its pins read nothing else. */
+export const PresetMachine = PresetContext.mapFields(Struct.omit(['estimate'])).annotate({
+  identifier: 'PresetMachine',
+  description:
+    'What a preset reads before the estimate, on this machine and a model: the devices, the cards, the CPU, the RAM, the model and the configured llama.cpp and llama-webui.',
+});
+export type PresetMachine = typeof PresetMachine.Type;
+
+/** A source to evaluate on this machine and a model, nothing written. */
+export const PresetEvaluateRequest = Schema.Struct({
+  source: PresetInput.fields.source,
+  /** Held to the allow-list, as an imported preset is. */
+  held: Schema.optionalKey(Schema.Boolean),
+  modelPath: EstimateRequest.fields.modelPath,
+  mmprojPath: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  draftPath: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  pinned: Schema.optionalKey(BenchParams),
+}).annotate({
+  identifier: 'PresetEvaluateRequest',
+  description:
+    'A preset source to evaluate on this machine and a model (with its projector and draft model), held to the allow-list of imported presets when `held` is true, under the parameters the user pins.',
+  message: 'Expected object',
+  messageUnexpectedKey: 'unknown key',
+});
+export type PresetEvaluateRequest = typeof PresetEvaluateRequest.Type;
 
 const SLUG_MAX = 48;
 

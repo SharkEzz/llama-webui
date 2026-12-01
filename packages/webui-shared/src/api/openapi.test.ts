@@ -57,6 +57,10 @@ const EXPECTED_MODELS = [
   'PresetInput',
   'Diagnostic',
   'PresetRefusal',
+  'PresetMachine',
+  'PresetEvaluateRequest',
+  'PresetEvaluation',
+  'PresetEmits',
 ] as const;
 
 const isNonEmptyText = (value: unknown): boolean => Predicate.isString(value) && Str.isNonEmpty(Str.trim(value));
@@ -91,7 +95,7 @@ describe('OpenAPI specification completeness', () => {
         if (!isNonEmptyText(op.description)) missingDescription.push(label);
       }
     }
-    expect(count).toBe(75);
+    expect(count).toBe(77);
     expect(missingSummary).toEqual([]);
     expect(missingDescription).toEqual([]);
   });

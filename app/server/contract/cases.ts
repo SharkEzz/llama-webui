@@ -526,6 +526,28 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
     'POST /api/sweeps (a preset that fails here)',
     json('POST', '/api/sweeps', sweep(ctx.model, 'failing')),
   );
+  add('read', 'GET /api/tuning/preset-context', bare('GET', `/api/tuning/preset-context?model=${query(ctx.model)}`), {
+    machine: true,
+  });
+  add(
+    'read',
+    'POST /api/tuning/preset-evaluation',
+    json(
+      'POST',
+      '/api/tuning/preset-evaluation',
+      JSON.stringify({ modelPath: ctx.model, source: 'preset "Evaluated"\npin t = 4\nflag "--jinja"\n' }),
+    ),
+    { machine: true },
+  );
+  add(
+    'read',
+    'POST /api/tuning/preset-evaluation (an error in the source)',
+    json(
+      'POST',
+      '/api/tuning/preset-evaluation',
+      JSON.stringify({ modelPath: ctx.model, source: 'preset "x"\nub = nope(1)' }),
+    ),
+  );
   add('read', 'GET /api/setup', bare('GET', '/api/setup'), { machine: true });
 
   // The Hub: no token, offline (every call to the Hub fails before it leaves: `fetch failed`).

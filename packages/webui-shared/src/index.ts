@@ -80,8 +80,8 @@ export {
   PresetNotAllowed,
   PresetNotFound,
   PresetReadOnly,
-  PresetsApi,
-} from './api/PresetsApi.ts';
+} from './api/PresetErrors.ts';
+export { PresetContextQuery, PresetsApi } from './api/PresetsApi.ts';
 export { IdParam, SeqParam } from './api/params.ts';
 export { RequestErrors } from './api/RequestErrors.ts';
 export {

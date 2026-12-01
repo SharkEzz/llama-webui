@@ -12,7 +12,7 @@ import {
 } from '../tuning.ts';
 import { BenchRunning } from './BenchApi.ts';
 import { ModelFileNotFound, ModelNotFound, ModelPathRefused, ModelUnreadable } from './ModelsApi.ts';
-import { PresetErrors } from './PresetsApi.ts';
+import { PresetErrors } from './PresetErrors.ts';
 
 /** A model path that is not absolute or not a `.gguf`: `Expected an absolute path to a .gguf file`. */
 export class ModelPathInvalid extends Schema.TaggedError<
