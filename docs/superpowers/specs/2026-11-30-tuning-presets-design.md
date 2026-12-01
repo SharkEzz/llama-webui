@@ -163,7 +163,8 @@ score = 0.7 * pp + 0.3 * tg
   `placement`, `ramOverflow`), `pin`, `flag`, `env`, `sweep`, `score`. `pin`, `flag`, `env` and `sweep` take an
   optional guard at the end of the line (`pin sm = tensor when count(gpus) > 1`): false, the statement sets nothing.
   A flag's and a variable's name is a literal string, its value a number or a string; `flag "--jinja"` alone emits
-  the flag without a value. `placement = wide` and `ramOverflow = allow`
+  the flag without a value. A flag's value is an argument of its own, held to the rules of a flag's name: it cannot
+  be a flag a preset cannot set (`flag "--jinja" = "--model"` is refused). `placement = wide` and `ramOverflow = allow`
   replace what the estimator keys on `big`; `sweep ub = [512, 2048]` what the client keys on `agent`;
   `ctxTarget = unlimited` replaces `Infinity`.
 - **Types**: number, boolean, string, symbol (a bare word checked against the target's literals: `f16`, `tensor`),
@@ -186,7 +187,8 @@ score = 0.7 * pp + 0.3 * tg
   with a warning. From loosest to tightest: `if`; the list operations; `??`; `or`; `and`; `not`; comparisons; `+ -`;
   `* / %`; unary `-`; `.field` and calls.
 - **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, the GGUF reader's model with its own field
-  names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` and `p2p`
+  names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` (the link as it runs: an idle card
+  lowers its generation), `pcieGenMax`, `pcieWidthMax` (the most the card and its slot allow) and `p2p`
   (true when the driver reports `ok` towards every other card). `software` holds what the app reads today: llama.cpp's
   build and commit, the backends, the flags the binary accepts, llama-webui's version (the root, `has` and
   `versionAtLeast` come with L3b).
@@ -292,7 +294,8 @@ page (`site/src/landing/`), the Tuning screenshots.
   the same exposure as a preset file, existing behaviour, out of scope, to open as an issue.
 - A non-monotonic score makes the noise band of `rankRuns` negative (`sweep.ts:252-257`): clamp it at zero.
 - The PCIe topology fields of the context: `pcieGen`, `pcieWidth` and `p2p` per card, unknown when the monitor does
-  not read the card (decided 2026-12-01).
+  not read the card (decided 2026-12-01); `pcieGenMax` and `pcieWidthMax` added at the review of L3b part 1, the
+  current generation of an idle NVIDIA card being 1.
 - The length limit of GitHub's `value` parameter and the delay of the Pages CDN: measured in L4.
 
 ## Verification

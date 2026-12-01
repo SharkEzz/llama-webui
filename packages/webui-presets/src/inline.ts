@@ -29,7 +29,7 @@ export const scoreOf = (program: Program): Expr =>
 
 /**
  * The score of a checked program, written out top down with one step budget: a frozen part becomes its value; an `if`
- * whose condition is frozen becomes its branch; `and` and `or` whose left side is frozen become the boolean it decides,
+ * whose condition is frozen, or decided by its frozen parts, becomes its branch; `and` and `or` whose left side is frozen become the boolean it decides,
  * or their right side; `??` whose left side is frozen becomes its value, or its right side when it is unknown. What is
  * written is weighed as it is written: past `LIMITS.sourceChars` nodes and characters, or `MAX_DEPTH` levels, it stops
  * with a diagnostic, never building a huge tree.
@@ -111,14 +111,18 @@ export const writeScore = (o: {
         return { ...e, object: w(e.object) };
       case 'Unary':
         return { ...e, operand: w(e.operand) };
-      case 'If':
+      case 'If': {
         if (frozen.has(e.cond)) {
           return Option.match(valueOf(e.cond), {
             onNone: () => score,
             onSome: (c) => write(c === true ? e.ifTrue : e.ifFalse, depth),
           });
         }
-        return { ...e, cond: w(e.cond), ifTrue: w(e.ifTrue), ifFalse: w(e.ifFalse) };
+        // A condition its frozen parts decide (`true or tg > 10`) leaves its branch too
+        const cond = w(e.cond);
+        if (cond._tag === 'Boolean') return write(cond.value ? e.ifTrue : e.ifFalse, depth);
+        return { ...e, cond, ifTrue: w(e.ifTrue), ifFalse: w(e.ifFalse) };
+      }
       case 'Binary': {
         if (frozen.has(e.left) && (e.op === 'and' || e.op === 'or' || e.op === '??')) {
           const left = valueOf(e.left);

@@ -376,9 +376,14 @@ export const BenchDevice = Schema.Struct({
    * estimator deducts it from the budget. Missing: unknown (card not matched to the monitor, or not read).
    */
   otherUsedMib: Schema.optionalKey(Schema.Finite),
-  /** The PCIe generation and width of the card's link, from the monitor. Missing: unknown (card not read). */
+  /**
+   * The PCIe generation and width of the card's link, from the monitor: as it runs now (an idle card lowers its
+   * generation to save power), and the most the card and its slot allow. Missing: unknown (card not read).
+   */
   pcieGen: Schema.optionalKey(Schema.Finite),
   pcieWidth: Schema.optionalKey(Schema.Finite),
+  pcieGenMax: Schema.optionalKey(Schema.Finite),
+  pcieWidthMax: Schema.optionalKey(Schema.Finite),
   /**
    * Whether the driver allows peer-to-peer with every other card the monitor reads. Missing: unknown (card not read,
    * a single card, or a collector that does not tell).
@@ -387,7 +392,7 @@ export const BenchDevice = Schema.Struct({
 }).annotate({
   identifier: 'BenchDevice',
   description:
-    'Compute device reported by llama-bench --list-devices, enriched with live VRAM usage in MiB and, for a card the monitor reads, its PCIe link and peer-to-peer.',
+    'Compute device reported by llama-bench --list-devices, enriched with live VRAM usage in MiB and, for a card the monitor reads, its PCIe link (current and maximal) and peer-to-peer.',
 }) satisfies Schema.Codec<LlamaBenchDevice & { readonly otherUsedMib?: number }>;
 export type BenchDevice = typeof BenchDevice.Type;
 

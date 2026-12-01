@@ -16,9 +16,14 @@ const Device = Schema.Struct({
   /** What the estimator may place on the device. */
   budgetMib: Schema.Finite,
   role: Schema.Literals(DEVICE_ROLES),
-  /** The PCIe generation and width of the card's link, from the monitor: null when it does not read the card. */
+  /**
+   * The PCIe generation and width of the card's link, from the monitor: as it runs when the context is read (an idle
+   * card lowers its generation), and the most the card and its slot allow. Null when it does not read the card.
+   */
   pcieGen: Schema.NullOr(Schema.Finite),
   pcieWidth: Schema.NullOr(Schema.Finite),
+  pcieGenMax: Schema.NullOr(Schema.Finite),
+  pcieWidthMax: Schema.NullOr(Schema.Finite),
   /** Whether the driver allows peer-to-peer with every other card: null when the monitor does not tell. */
   p2p: Schema.NullOr(Schema.Boolean),
 });

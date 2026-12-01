@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import type { GpuSample } from '@llama-webui/shared';
+import type { BenchDevice, GpuSample } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec } from 'effect';
 import { fakeModel, hw3, NO_SOFTWARE } from '../testing/tuning.ts';
 import { matchGpus, retainedBusIds, withLive } from './match.ts';
@@ -98,14 +98,23 @@ describe('withLive', () => {
   it('a matched card takes its PCIe link and its peer-to-peer from the monitor (#176)', () => {
     const [a, b] = gpus();
     const live = withLive(hw3().devices, [
-      { ...(a as GpuSample), pcieGen: 4, pcieWidth: 16, p2p: [{ busId: '0000:02:00.0', status: 'ok' }] },
-      { ...(b as GpuSample), pcieGen: null, p2p: [{ busId: '0000:01:00.0', status: 'topology' }] },
+      {
+        ...(a as GpuSample),
+        // An idle card: its link runs at generation 1, below the 5 it allows
+        pcieGen: 1,
+        pcieWidth: 8,
+        pcieGenMax: 5,
+        pcieWidthMax: 16,
+        p2p: [{ busId: '0000:02:00.0', status: 'ok' }],
+      },
+      { ...(b as GpuSample), pcieGen: null, pcieGenMax: null, p2p: [{ busId: '0000:01:00.0', status: 'topology' }] },
     ]);
     // CUDA0, CUDA1, and Vulkan0, the iGPU the monitor does not read
     const [x, y, z] = live;
-    assert.deepStrictEqual([x?.pcieGen, x?.pcieWidth, x?.p2p], [4, 16, true]);
-    assert.deepStrictEqual([y?.pcieGen, y?.pcieWidth, y?.p2p], [undefined, undefined, false]);
-    assert.deepStrictEqual([z?.pcieGen, z?.pcieWidth, z?.p2p], [undefined, undefined, undefined]);
+    const link = (d: BenchDevice | undefined) => [d?.pcieGen, d?.pcieWidth, d?.pcieGenMax, d?.pcieWidthMax, d?.p2p];
+    assert.deepStrictEqual(link(x), [1, 8, 5, 16, true]);
+    assert.deepStrictEqual(link(y), [undefined, undefined, undefined, undefined, false]);
+    assert.deepStrictEqual(link(z), [undefined, undefined, undefined, undefined, undefined]);
     // A card without peers (a single card) leaves p2p out
     const [single] = withLive(hw3().devices, [{ ...(a as GpuSample), pcieGen: 5 }]);
     assert.deepStrictEqual([single?.pcieGen, 'p2p' in (single ?? {})], [5, false]);

@@ -109,8 +109,12 @@ describe('resolve', () => {
     ['score = if contains(gpus map backend, "CUDA") then tg else pp', 'tg'],
     ['score = tg - count(devices) + -1 * count(gpus)', 'tg - 7 + -3'],
     ['score = if has("--nope") or tg > 10 then tg else pp', 'if tg > 10 then tg else pp'],
-    ['score = if has("--jinja") or tg > 10 then tg else pp', 'if true then tg else pp'],
-    ['score = if has("--nope") and tg > 10 then tg else pp', 'if false then tg else pp'],
+    ['score = if has("--jinja") or tg > 10 then tg else pp', 'tg'],
+    ['score = if has("--nope") and tg > 10 then tg else pp', 'pp'],
+    [
+      'score = if tg > 10 then tg else (if has("--jinja") or tg > 5 then pp else 1 / count([]))',
+      'if tg > 10 then tg else pp',
+    ],
     ['score = sum(gpus map totalMib map it / 1000) * tg', '48.178 * tg'],
     ['score = sum([pp, tg] map it * count(gpus))', 'sum([pp, tg] map it * 3)'],
     ['score = if tg > 1 and cpu.model == "AMD Ryzen 5 9600X" then tg else pp', 'if tg > 1 and true then tg else pp'],
@@ -249,6 +253,24 @@ describe('resolve', () => {
       '--alias: a value cannot hold a control character',
       'NOTE: a value cannot hold a control character',
     ]);
+  });
+
+  it("a flag's value cannot be a flag a preset cannot set, a variable's value is free (#176)", () => {
+    const odd = { ...CONTEXT, model: { ...CONTEXT.model, name: '--model' } };
+    const preset = compile(
+      'preset "x"\nflag "--jinja" = model.name\nflag "--verbose" = "--ctx-size=4096"\nflag "--alias" = "-ngl"\nflag "--temp" = -1\nenv "NOTE" = model.name',
+    );
+    const r = resolveEmits({ preset, context: odd });
+    assert.deepStrictEqual(Result.isFailure(r) ? Arr.map(r.failure, (d) => d.message) : [], [
+      '--jinja: its value cannot be a flag (--model is managed by llama-webui (use the profile fields))',
+      '--verbose: its value cannot be a flag (--ctx-size: the context is set by ctxTarget and ctxMin)',
+      '--alias: its value cannot be a flag (-ngl: use the -ngl field)',
+    ]);
+    const fine = compile('preset "x"\nflag "--temp" = -1\nflag "--numa" = "distribute"\nenv "NOTE" = "--model"');
+    assert.deepStrictEqual(Result.getOrThrow(resolveEmits({ preset: fine, context: CONTEXT })), {
+      flags: ['--temp', '-1', '--numa', 'distribute'],
+      env: { NOTE: '--model' },
+    });
   });
 
   it('a guard that fails fails its statement, and a preset that does not compile pins and emits nothing (#176)', () => {

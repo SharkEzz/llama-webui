@@ -38,6 +38,8 @@ describe('the context', () => {
     const t = typeOfSchema(PresetContext.ast);
     assert.deepStrictEqual(fieldOf(t, 'gpus', 'pcieGen'), { _tag: 'Optional', of: { _tag: 'Number' } });
     assert.deepStrictEqual(fieldOf(t, 'gpus', 'pcieWidth'), { _tag: 'Optional', of: { _tag: 'Number' } });
+    assert.deepStrictEqual(fieldOf(t, 'gpus', 'pcieGenMax'), { _tag: 'Optional', of: { _tag: 'Number' } });
+    assert.deepStrictEqual(fieldOf(t, 'gpus', 'pcieWidthMax'), { _tag: 'Optional', of: { _tag: 'Number' } });
     assert.deepStrictEqual(fieldOf(t, 'devices', 'p2p'), { _tag: 'Optional', of: { _tag: 'Boolean' } });
     assert.deepStrictEqual(typeOfSchema(Schema.String.pipe(Schema.NullOr, Schema.NullOr).ast), {
       _tag: 'Optional',

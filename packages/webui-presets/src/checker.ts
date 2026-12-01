@@ -1,5 +1,5 @@
 import { type Diagnostic, ENV_NAME, FIELD_ORDER, serverArgIssue } from '@llama-webui/shared';
-import { Array as Arr, Option, Order, Record as Rec, Result } from 'effect';
+import { Array as Arr, Option, Order, Record as Rec, Result, String as Str } from 'effect';
 import {
   type Expr,
   type ObjectiveName,
@@ -454,12 +454,19 @@ const VALUE: Target = [NUMBER, STRING];
 
 const FLAG_NAME = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;
 
-/** Why a preset cannot set the flag `name`: its form, the context, a flag a profile refuses or a field covers. */
-const flagIssue = (flag: string): Option.Option<string> => {
-  if (!FLAG_NAME.test(flag)) return Option.some('a flag is written as on the command line: "--jinja"');
+/**
+ * Why a preset cannot put `arg` on the command line, as a flag or as a flag's value (`--model`, `--model=x`): the
+ * context, a flag a profile refuses or a field covers.
+ */
+export const argIssue = (arg: string): Option.Option<string> => {
+  const flag = Arr.headNonEmpty(Str.split(arg, '='));
   if (flag === '-c' || flag === '--ctx-size') return Option.some(`${flag}: the context is set by ctxTarget and ctxMin`);
-  return serverArgIssue(flag);
+  return serverArgIssue(arg);
 };
+
+/** Why a preset cannot set the flag `name`: its form, or what refuses it on the command line (`argIssue`). */
+const flagIssue = (flag: string): Option.Option<string> =>
+  FLAG_NAME.test(flag) ? argIssue(flag) : Option.some('a flag is written as on the command line: "--jinja"');
 
 const envIssue = (variable: string): Option.Option<string> =>
   ENV_NAME.test(variable) ? Option.none() : Option.some(`invalid variable name “${variable}”`);

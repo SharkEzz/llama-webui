@@ -28,6 +28,8 @@ export const presetContext = (o: {
     role: deviceRole(d, hw.devices),
     pcieGen: d.pcieGen ?? null,
     pcieWidth: d.pcieWidth ?? null,
+    pcieGenMax: d.pcieGenMax ?? null,
+    pcieWidthMax: d.pcieWidthMax ?? null,
     p2p: d.p2p ?? null,
   }));
   return {

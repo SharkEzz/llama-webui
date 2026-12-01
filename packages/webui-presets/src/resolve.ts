@@ -11,7 +11,7 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Option, Order, Record as Rec, Result, Schema } from 'effect';
 import type { Expr, ObjectiveName, Span, Statement } from './ast.ts';
-import type { Compiled } from './checker.ts';
+import { argIssue, type Compiled } from './checker.ts';
 import type { EstimateView, PresetContext, Stage1Context } from './context.ts';
 import { type Evaluator, evaluator } from './eval.ts';
 import { CTX_MAX, UB_MAX } from './limits.ts';
@@ -178,9 +178,12 @@ const argument = (
 ): Result.Result<string, Diagnostic> => {
   if (typeof v !== 'number' && typeof v !== 'string') return Result.fail(at(span, 'expected a number or a string'));
   const text = String(v);
-  return CONTROL.test(text)
-    ? Result.fail(at(span, `${st.name}: a value cannot hold a control character`))
-    : Result.succeed(text);
+  if (CONTROL.test(text)) return Result.fail(at(span, `${st.name}: a value cannot hold a control character`));
+  // A flag's value is an argument of its own: it cannot be a flag the preset could not set by name
+  return Option.match(st._tag === 'Flag' ? argIssue(text) : Option.none(), {
+    onNone: () => Result.succeed(text),
+    onSome: (issue) => Result.fail(at(span, `${st.name}: its value cannot be a flag (${issue})`)),
+  });
 };
 
 /** Stage 2: the flags as arguments, in source order (`['--jinja', '--numa', 'distribute']`), and the variables. */
