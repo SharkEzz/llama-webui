@@ -36,6 +36,11 @@ export function PresetPicker() {
     setEditing((e) => ({ slug, session: (e?.session ?? 0) + 1, open: true }));
   };
   const inEditor = editing && presets.find((p) => p.slug === editing.slug);
+  /** Duplicate a preset, then open the copy in the editor. */
+  const duplicateToEdit = (slug: string) =>
+    void duplicate(slug).then((copy) => {
+      if (copy) edit(copy.slug);
+    });
   return (
     <GlassCard title="Preset" icon={Target} actions={<ImportPreset />}>
       {loaded && (
@@ -65,7 +70,7 @@ export function PresetPicker() {
                   </span>
                   {p.description && <span className="text-xs text-muted-foreground">{p.description}</span>}
                 </label>
-                <PresetMenu preset={p} onEdit={() => edit(p.slug)} />
+                <PresetMenu preset={p} onEdit={() => edit(p.slug)} onDuplicate={() => duplicateToEdit(p.slug)} />
               </div>
             );
           })}
@@ -77,11 +82,7 @@ export function PresetPicker() {
           preset={inEditor}
           open={editing.open}
           onClose={() => setEditing({ ...editing, open: false })}
-          onDuplicate={() =>
-            void duplicate(inEditor.slug).then((copy) => {
-              if (copy) edit(copy.slug);
-            })
-          }
+          onDuplicate={() => duplicateToEdit(inEditor.slug)}
         />
       )}
     </GlassCard>
@@ -101,8 +102,8 @@ const duplicate = (slug: string) =>
     },
   );
 
-/** Edit or view, duplicate, export and delete one preset. */
-function PresetMenu({ preset, onEdit }: { preset: Preset; onEdit: () => void }) {
+/** Edit or view, duplicate (the copy opens in the editor), export and delete one preset. */
+function PresetMenu({ preset, onEdit, onDuplicate }: { preset: Preset; onEdit: () => void; onDuplicate: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const shipped = preset.origin === 'shipped';
   const remove = () =>
@@ -131,7 +132,7 @@ function PresetMenu({ preset, onEdit }: { preset: Preset; onEdit: () => void }) 
               </>
             )}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void duplicate(preset.slug)}>
+          <DropdownMenuItem onClick={onDuplicate}>
             <Copy /> Duplicate
           </DropdownMenuItem>
           <DropdownMenuItem
