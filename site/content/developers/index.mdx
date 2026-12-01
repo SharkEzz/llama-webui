@@ -15,7 +15,7 @@ llama-webui is a pnpm monorepo: three workspaces for the app and one for the web
 process: its server, written with [Effect](https://effect.website) in `app/server/`, serves the REST API, the `/ws` WebSocket
 and the web UI on one port (7860 by default), supervises one `llama-server`, samples the hardware, runs benchmarks and
 sweeps, relays chat generations and stores everything in a SQLite file; its React client is in `app/src/`.
-`packages/` holds the libraries: `packages/webui-shared/` (the `@llama-webui/shared` package) has the Effect schemas, the definition of the API and the pure functions both sides use, and `packages/llamacpp-js/` everything that talks to
+`packages/` holds the libraries: `packages/webui-shared/` (the `@llama-webui/shared` package) has the Effect schemas, the definition of the API and the pure functions both sides use, `packages/webui-presets/` (`@llama-webui/presets`) the language the Tuning presets are written in, and `packages/llamacpp-js/` everything that talks to
 llama.cpp (its HTTP API, its metrics, the output of its binaries), written to be published on its own. `site/` is this
 website, which imports no code of the app.
 [Development setup](/developers/getting-started/#repository-layout) shows the layout in detail.
@@ -66,6 +66,7 @@ on Node.js like the app's.
 
 - [Web app](/developers/frontend/): `app/src/` structure, stores, the WebSocket client, formatting and errors.
 - [Shared package](/developers/shared/): what `@llama-webui/shared` exports and why.
+- [Preset language](/developers/presets/): the language the Tuning presets are written in, its stages and its limits.
 - [llamacpp-js](/developers/llamacpp-js/): the llama.cpp client library, its entry points and its rules.
 
 ### API reference

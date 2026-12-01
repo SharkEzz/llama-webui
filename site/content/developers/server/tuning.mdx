@@ -6,28 +6,31 @@ description: How the estimator reads GGUF metadata and hardware, models the memo
 The tuning module recommends `llama-server` flags for a model on this machine without running anything. It reads the
 GGUF header, the devices `llama-bench` lists and the RAM, computes what each device would hold for a set of flags, and
 searches for the placement a preset prefers. It also reviews the system settings that affect llama.cpp. It lives in
-`app/server/tuning/`, with the presets and result types in `packages/webui-shared/src/tuning.ts`. For what users see, read
+`app/server/tuning/`, with the result types in `packages/webui-shared/src/tuning.ts`; the presets are programs of the
+[preset language](/developers/presets/) (`@llama-webui/presets`). For what users see, read
 [Tuning](/docs/tuning/).
 
-| File                                         | Role                                                                                               |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `app/server/tuning/estimate.ts`              | `estimate()`: the search, the recommended flags, the "why" strings and the warnings                |
-| `app/server/tuning/placement.ts`             | `measurePlacement()` and `fitOf()`: every tensor on a device or in RAM, then a verdict             |
-| `app/server/tuning/memory.ts`                | KV cache per layer, recurrent state, compute buffers, margins                                      |
-| `app/server/tuning/space.ts`                 | `planSweep()`: a sweep's items with their verdict                                                  |
-| `app/server/tuning/match.ts`                 | `matchGpus()`, `withLiveMemory()`, `retainedBusIds()`: the device list against the monitored cards |
-| `app/server/tuning/TuningHardware.ts`        | `TuningHardware`: devices, CPU, RAM                                                                |
-| `app/server/tuning/models.ts`                | `loadModel()`, `mmprojBytes()` and `draftBytes()`: the parsed GGUF, the projector and draft sizes  |
-| `app/server/tuning/checks.ts`                | `runChecks()` and `summarize()`: the system checks                                                 |
-| `app/server/tuning/sysinfo.ts`               | `readSys()`: the `/proc`, `/sys` and log readings the checks need                                  |
-| `app/server/tuning/disk.ts`                  | `measureDiskSpeed()`: sequential read speed of the model's disk                                    |
-| `app/server/tuning/TuningMemo.ts`            | `TuningMemo`: the last estimate and disk measurement of each model, for the checks                 |
-| `app/server/tuning/http.ts`, `setup.ts`      | `TuningHandlers` and `SetupHandlers`                                                               |
-| `app/server/hardware/CpuInfo.ts`, `cpu.ts`   | `CpuInfo` on `readCpuInfo()`: model, cores, threads, flags, NUMA nodes                             |
-| `app/server/models/GgufReader.ts`, `gguf.ts` | `GgufReader`: GGUF header to `ModelInfo`, cached                                                   |
-| `app/server/models/sizes.ts`                 | `tensorBytes()`, `EXPERTS`                                                                         |
-| `app/server/testing/tuning.ts`               | `fakeModel()` and `hw3()`, for tests                                                               |
-| `packages/webui-shared/src/tuning.ts`        | `PRESETS`, `NOISE`, `deviceRole()`, `gpuDevices()`, `Estimate`, `Fit`, `Check`…                    |
+| File                                         | Role                                                                                                           |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `app/server/tuning/recommend.ts`             | `recommend()`: a shipped preset resolved, the estimate on its objective, its search space; `shippedSnapshot()` |
+| `app/server/tuning/presetContext.ts`         | `presetContext()`: the machine and the model as a preset reads them (stage 1)                                  |
+| `app/server/tuning/estimate.ts`              | `estimate()`: the search, the recommended flags, the "why" strings and the warnings                            |
+| `app/server/tuning/placement.ts`             | `measurePlacement()` and `fitOf()`: every tensor on a device or in RAM, then a verdict                         |
+| `app/server/tuning/memory.ts`                | KV cache per layer, recurrent state, compute buffers, margins                                                  |
+| `app/server/tuning/space.ts`                 | `planSweep()`: a sweep's items with their verdict                                                              |
+| `app/server/tuning/match.ts`                 | `matchGpus()`, `withLiveMemory()`, `retainedBusIds()`: the device list against the monitored cards             |
+| `app/server/tuning/TuningHardware.ts`        | `TuningHardware`: devices, CPU, RAM                                                                            |
+| `app/server/tuning/models.ts`                | `loadModel()`, `mmprojBytes()` and `draftBytes()`: the parsed GGUF, the projector and draft sizes              |
+| `app/server/tuning/checks.ts`                | `runChecks()` and `summarize()`: the system checks                                                             |
+| `app/server/tuning/sysinfo.ts`               | `readSys()`: the `/proc`, `/sys` and log readings the checks need                                              |
+| `app/server/tuning/disk.ts`                  | `measureDiskSpeed()`: sequential read speed of the model's disk                                                |
+| `app/server/tuning/TuningMemo.ts`            | `TuningMemo`: the last estimate and disk measurement of each model, for the checks                             |
+| `app/server/tuning/http.ts`, `setup.ts`      | `TuningHandlers` and `SetupHandlers`                                                                           |
+| `app/server/hardware/CpuInfo.ts`, `cpu.ts`   | `CpuInfo` on `readCpuInfo()`: model, cores, threads, flags, NUMA nodes                                         |
+| `app/server/models/GgufReader.ts`, `gguf.ts` | `GgufReader`: GGUF header to `ModelInfo`, cached                                                               |
+| `app/server/models/sizes.ts`                 | `tensorBytes()`, `EXPERTS`                                                                                     |
+| `app/server/testing/tuning.ts`               | `fakeModel()` and `hw3()`, for tests                                                                           |
+| `packages/webui-shared/src/tuning.ts`        | `PRESET_IDS`, `NOISE`, `deviceRole()`, `gpuDevices()`, `Estimate`, `Fit`, `Check`…                             |
 
 The estimator, the placement, the memory model, `planSweep()` and the checks are pure functions: data in, result out,
 which is what the tests rely on. Only `TuningHardware`, `loadModel()`, `readSys()` and `measureDiskSpeed()` touch
@@ -36,8 +39,8 @@ the system, through Effect's `FileSystem` and `ChildProcess`. The endpoints are 
 
 ## Inputs
 
-An estimate takes an `EstimateInput`: the model (`ModelInfo`), the hardware (`TuningHardware`), a preset, the
-projector's size in bytes (`mmprojBytes`), the draft model's (`draftBytes`), and optionally values the user pinned (`pinned`, a partial `BenchParams`) and a pinned
+An estimate takes an `EstimateInput`: the model (`ModelInfo`), the hardware (`TuningHardware`), the preset's id and its
+`Objective` (what the preset asks of the estimator, [Presets](#presets)), the projector's size in bytes (`mmprojBytes`), the draft model's (`draftBytes`), and optionally values the user pinned (`pinned`, a partial `BenchParams`) and a pinned
 context (`ctx`).
 
 ### GGUF metadata
@@ -122,19 +125,46 @@ An unmatched device (iGPU, unknown vendor, no Monitor sample) keeps the list's v
 
 ### Presets
 
-`PRESETS` in `packages/webui-shared/src/tuning.ts`:
+A preset is a program of the [preset language](/developers/presets/). `recommend()` (`app/server/tuning/recommend.ts`)
+answers `POST /api/tuning/estimate`:
 
-| Id        | Label              | `ctxTarget`                      | `ctxMin` | `kvPreferred` | `ub`  | `score`                     |
-| --------- | ------------------ | -------------------------------- | -------- | ------------- | ----- | --------------------------- |
-| `chat`    | Responsive chat    | 32,768                           | 8,192    | `f16`         | 512   | `tgTps`                     |
-| `agent`   | Agent & RAG        | 65,536                           | 16,384   | `q8_0`        | 2,048 | `0.6 × ppTps + 0.4 × tgTps` |
-| `context` | Max context        | Infinity (the largest that fits) | 8,192    | `q8_0`        | 512   | `ctx × 1e6 + tgTps`         |
-| `fit`     | Make the model fit | 8,192                            | 8,192    | `q8_0`        | 512   | `tgTps`                     |
-| `big`     | 100 GB model       | 32,768                           | 8,192    | `q8_0`        | 512   | `tgTps`                     |
+1. `presetContext({ hw, model })` (`presetContext.ts`) gives what the preset reads before the estimate: each device
+   with its role and its budget, the `gpus`, the CPU, the RAM and the model.
+2. `resolveObjective()` evaluates the preset's objective statements on it: an `Objective`.
+3. `estimate()` searches on that objective.
+4. `resolveSpace()` evaluates the preset's `sweep` statements on the context and the estimate (`estimateView()`): the
+   `space` of the reply, which "Start from the recommendation" takes as it is.
 
-The estimator uses the context, cache and `-ub` settings; `score` ranks sweep results
-([Ranking](/developers/server/bench/#ranking)). `NOISE = { pp: 0.1, tg: 0.02 }` is `llama-bench`'s relative
-measurement noise, below which two sweep results are a tie.
+A shipped preset that does not resolve is a defect: `recommend()` throws, with the preset's id and its first
+diagnostic, and the request answers 500. `shippedSnapshot({ preset, hw, model })` gives the `PresetSnapshot` a
+sweep stores ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)); `POST /api/tuning/plan` plans
+at its `ctxMin`.
+
+The estimator reads the six fields of the `Objective`:
+
+| Field         | Values                        | Used for                                                            |
+| ------------- | ----------------------------- | ------------------------------------------------------------------- |
+| `ctxTarget`   | a whole number or `unlimited` | The context it aims for; `unlimited` is the largest that fits       |
+| `ctxMin`      | a whole number                | The least context it accepts                                        |
+| `kvPreferred` | `f16` or `q8_0`               | The KV cache types tried first                                      |
+| `ub`          | a whole number                | `-ub`, then 512 when it differs                                     |
+| `placement`   | `auto` or `wide`              | `wide`: experts in RAM and the rest over every card, from the start |
+| `ramOverflow` | `refuse` or `allow`           | `allow`: a candidate may need more RAM than is available (`mmap`)   |
+
+The five shipped presets (`builtinPresets.ts` in the package):
+
+| Id        | Name               | `ctxTarget` | `ctxMin` | `kvPreferred` | `ub`  | `placement`, `ramOverflow` | `score`               |
+| --------- | ------------------ | ----------- | -------- | ------------- | ----- | -------------------------- | --------------------- |
+| `chat`    | Responsive chat    | 32,768      | 8,192    | `f16`         | 512   | `auto`, `refuse`           | `tg`                  |
+| `agent`   | Agent & RAG        | 65,536      | 16,384   | `q8_0`        | 2,048 | `auto`, `refuse`           | `0.6 * pp + 0.4 * tg` |
+| `context` | Max context        | `unlimited` | 8,192    | `q8_0`        | 512   | `auto`, `refuse`           | `ctx * 1000000 + tg`  |
+| `fit`     | Make the model fit | 8,192       | 8,192    | `q8_0`        | 512   | `auto`, `refuse`           | `tg`                  |
+| `big`     | 100 GB model       | 32,768      | 8,192    | `q8_0`        | 512   | `wide`, `allow`            | `tg`                  |
+
+`score` ranks sweep results ([Ranking](/developers/server/bench/#ranking)). Each preset sweeps `-ncmoe` around the
+estimate's (`around(estimate.ncmoe, 4, 8)`, when it sets one) and the device sets (`deviceSets(estimate.dev)`), and
+`agent` `-ub` over `[512, 2048]`. `NOISE = { pp: 0.1, tg: 0.02 }` is `llama-bench`'s relative measurement noise,
+below which two sweep results are a tie.
 
 ## The memory model
 
@@ -239,16 +269,16 @@ in a fixed order and keeps the first configuration that passes `fitOf()`, then e
   there are two or more), each card alone, then all of them, without duplicates. The widest set is the one with the
   most cards.
 - **Families**, in order:
-  - every preset except `big`: `gpu` (the whole model) on each device set, then `moe-cpu` on the widest set (MoE only),
+  - placement `auto`: `gpu` (the whole model) on each device set, then `moe-cpu` on the widest set (MoE only),
     `partial` on the widest set, and `cpu`;
-  - `big`: `moe-cpu` (MoE only) and `partial` on the widest set, then `cpu`.
+  - placement `wide` (`big`): `moe-cpu` (MoE only) and `partial` on the widest set, then `cpu`.
 - **KV cache types.** When `-fa off` is pinned: `f16`, then `f8_e4m3` as the fallback (half the size, and unlike
   `q8_0` it needs no flash attention), `f16` alone when both `-ctk` and `-ctv` are pinned. `f8_e4m3` is only tried on
   a family whose cards are all CUDA (or on the CPU family): Vulkan has no FP8 KV cache. Otherwise `f16` when a pinned
-  `-ctk` is `f16` and `q8_0` for any other pinned type; `f16` then `q8_0` when the preset prefers `f16`, `q8_0` alone
+  `-ctk` is `f16` and `q8_0` for any other pinned type; `f16` then `q8_0` when the objective prefers `f16`, `q8_0` alone
   when it prefers `q8_0`.
-- **`-ub`.** The pinned value; otherwise the preset's, then 512 when it differs.
-- **Context.** From the preset's target (capped at the model's `contextLength`, rounded down to a multiple of 1,024)
+- **`-ub`.** The pinned value; otherwise the objective's, then 512 when it differs.
+- **Context.** From the objective's `ctxTarget` (capped at the model's `contextLength`, rounded down to a multiple of 1,024)
   down to `ctxMin` in steps of `CTX_STEP = 4096`, or the pinned context alone.
 
 A family turns into flags this way:
@@ -263,19 +293,19 @@ A family turns into flags this way:
 Every candidate also gets `-fa on` (unless `-fa off` is pinned), `-ctk` and `-ctv` set to the cache type, `-t` (the
 physical cores), `-b` (`DEFAULT_BATCH = 2048`) and `-ub`. `-ts` gives each card its budget, minus the compute buffers,
 the projector and the draft model on the first card, in units of 256 MiB (at least 1). Pinned values are applied on top of every
-candidate, so they always win. A candidate passes when its verdict is not `no` and the RAM it needs is available; the
-`big` preset accepts RAM overflow, read again from disk through `mmap`.
+candidate, so they always win. A candidate passes when its verdict is not `no` and the RAM it needs is available; an objective with
+`ramOverflow = allow` (`big`) accepts RAM overflow, read again from disk through `mmap`.
 
 ### Search order
 
-For every preset except `context`, or when a context is pinned:
+When `ctxTarget` is a number, or when a context is pinned:
 
 1. Each `gpu` family at the target context and the first cache type: the first `fits` wins; failing that, the first
    `tight` one. One card with headroom thus wins over a split, and a split with headroom over a tight single card.
 2. Otherwise every family in order and, for each one, every cache type, every context from the largest down and every
    `-ub`: the first candidate that passes wins. The context goes down before the estimator moves to the next family.
 
-For `context`, `largest()` binary-searches a family for the largest context, in multiples of 1,024, between `ctxMin`
+When it is `unlimited` (`context`), `largest()` binary-searches a family for the largest context, in multiples of 1,024, between `ctxMin`
 and the model's maximum. The estimator compares the `gpu` families and the family right after them (`moe-cpu` for a
 MoE, `partial` otherwise) and keeps the largest context; a placement that moves experts or layers to RAM can therefore
 win when it frees room for a longer context. When none of these fits, it goes on through the remaining families until
@@ -291,7 +321,7 @@ and one row per flag with a "why" string. The rows are built from the final flag
 
 | Flag                | Why                                                                                                                                                                                                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-ncmoe`            | `experts of the first N layers in RAM (…)`; with `big`: `…; attention, norms and remaining experts on <cards>`                                                                                                                                                      |
+| `-ncmoe`            | `experts of the first N layers in RAM (…)`; with a `wide` placement (`big`): `…; attention, norms and remaining experts on <cards>`                                                                                                                                 |
 | `-ngl`              | `all`: `… of weights fit in … usable`, or `all layers on GPU, except the experts above` with `-ncmoe`; a number: `N of L layers fit, the rest in RAM`; `0`: `not a single layer fits: everything in RAM`                                                            |
 | `-dev`              | `single card: no PCIe hop`, or `N cards, <first> gets the compute buffers`                                                                                                                                                                                          |
 | `-ts`               | `split by the usable VRAM of each card`                                                                                                                                                                                                                             |
@@ -436,7 +466,12 @@ The tests:
 - `app/server/tuning/placement.test.ts`: device roles, `-ncmoe`, `-ot` against `-ngl`, `-ts` slices, the default
   devices, the `fits` / `tight` / `no` thresholds, and RAM overflow as `tight`.
 - `app/server/tuning/estimate.test.ts`: the `big` preset on a MoE over 100 GB, a dense model on one card, a MoE split
-  over the CUDA pair before its experts go to RAM, and pinned values; `space.test.ts`: `planSweep()`.
+  over the CUDA pair before its experts go to RAM, and pinned values, through `recommend()`; `space.test.ts`:
+  `planSweep()`.
+- `recommend.test.ts` and `presetContext.test.ts`: a shipped preset's objective and space, the stage 1 context.
+- `parity.test.ts`: the estimates, search spaces and rankings of the five presets on the cases of
+  `app/server/testing/tuningCases.ts`, against `parity.golden.json`, written once before the presets moved into the
+  language and never written again ([Tests](/developers/presets/#tests)).
 - `memory.test.ts`, `match.test.ts`: the memory formulas, the pairing of devices with monitored cards.
 - `checks.test.ts` and `sysinfo.test.ts`: checks on fixed `SysReadings`, and the readings from fake `/proc` and `/sys`
   folders.
@@ -464,7 +499,7 @@ cores, threads, flags, NUMA nodes) and the RAM.
   </Step>
   <Step title="Test against it">
 
-Call `estimate({ model: fakeModel({ … }), hw: yourFixture(), preset, mmprojBytes: 0, draftBytes: 0 })` or `measurePlacement()`, and
+Call `recommend({ model: fakeModel({ … }), hw: yourFixture(), preset, mmprojBytes: 0, draftBytes: 0 })` or `measurePlacement()`, and
 assert on `params`, `ctx` and `fit.verdict`. Size the fake model so that the case you care about sits on one side of a
 budget: the existing tests do that with `otherBytesPerLayer` and `expertBytesPerLayer`.
 

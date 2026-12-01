@@ -104,6 +104,7 @@ export const NAV: NavSection[] = [
         pages: [
           { path: 'developers/frontend', title: 'Web app' },
           { path: 'developers/shared', title: 'Shared package' },
+          { path: 'developers/presets', title: 'Preset language' },
           { path: 'developers/llamacpp-js', title: 'llamacpp-js' },
         ],
       },

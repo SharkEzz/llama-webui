@@ -1,0 +1,221 @@
+---
+title: Preset language
+description: The @llama-webui/presets package, the small language the Tuning presets are written in, its three stages, what a preset reads, its limits, and how the server and the web app use it.
+---
+
+A Tuning preset ("Responsive chat", "Agent & RAG"…) is a program of a small language, kept in
+`@llama-webui/presets` (`packages/webui-presets/`). The program says three things: what the preset asks of the
+[estimator](/developers/server/tuning/), the search space a sweep explores around the estimate, and the score that
+ranks a sweep's runs. The five shipped presets are written in it. Nothing on screen lets a user write a preset yet:
+the language is what the server and the web app read the shipped presets through.
+
+## The package
+
+The package is `private` and exports its TypeScript sources directly (`"exports": { ".": "./src/index.ts" }`), like
+the [shared package](/developers/shared/). It depends on `effect` and `@llama-webui/shared` only, and the shared
+package never imports it. Everything in it is pure and synchronous: it runs in Node (the server) and in the browser
+bundle (the web app), so it uses no `node:*` module outside its tests (`packages/webui-presets/oxlint.config.ts`
+refuses one, and an import of `app/`). Its project extends `tsconfig.effect.json` with no override, so the server's
+Effect diagnostics apply to it. Its tests run in the Vitest project `presets`.
+
+| Module              | What it holds                                                                                                                                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexer.ts`          | `lexLine()`: the tokens of one line, up to its comment.                                                                                                                                 |
+| `parser.ts`         | `parse()`: a program from its source, one statement per line; `parseExpr()`: one expression.                                                                                            |
+| `ast.ts`            | The tree: `Program`, `Statement` and `Expr` with their `Span`; `KEYWORDS` and `OBJECTIVES`.                                                                                             |
+| `types.ts`          | `Type` (number, boolean, string, symbols, list, record), `join()`, `accepts()` and `show()` (a type as a message names it).                                                             |
+| `context.ts`        | `PresetContext`, the Schema of what a preset reads, `Stage1Context` and `EstimateView`; `typeOfSchema()`; the stage of each root (`ROOT_STAGES`).                                       |
+| `signatures.ts`     | `SIGNATURES`: the parameters, result and stage of each builtin.                                                                                                                         |
+| `targets.ts`        | `OBJECTIVE_TARGETS` and `FIELD_TARGETS`: the type each statement accepts.                                                                                                               |
+| `checker.ts`        | `compile()`: a source to a `Compiled` (program, every diagnostic, `ok`, name, description); `checkRunExpr()` for a score on its own.                                                    |
+| `values.ts`         | `Value` and `Sym`, the values of the language.                                                                                                                                          |
+| `builtins.ts`       | `BUILTINS`: what each builtin computes.                                                                                                                                                 |
+| `eval.ts`           | `evaluate()`: a checked expression in a `Scope` (the context so far, the run, the `let`s).                                                                                              |
+| `resolve.ts`        | `resolveObjective()` (stage 1), `resolveSpace()` (stage 2), `snapshot()`, `estimateView()`.                                                                                             |
+| `score.ts`          | `scoreFn()`: a snapshot's score as a function of a run; `scoreSource()`: a program's score with its `let`s written out.                                                                 |
+| `format.ts`         | `format()` and `formatExpr()`: a program or an expression as text, with only the parentheses it needs.                                                                                  |
+| `builtinPresets.ts` | `builtinPresets()` and `builtinPreset(id)`: the five shipped presets, compiled on first use.                                                                                            |
+| `legacy.ts`         | `LEGACY_SNAPSHOTS`: the frozen snapshot of each shipped preset, for the sweeps stored before snapshots.                                                                                 |
+| `limits.ts`         | `LIMITS`: the size a source may have.                                                                                                                                                   |
+| `testing/`          | `sources.ts` (the programs of `src/testdata/`, read through `import.meta.glob`), `context.ts` (`CONTEXT`, a fixed machine and model), `generate.ts` (programs from a seeded generator). |
+
+The schemas the language shares with the API live in `packages/webui-shared/src/presets.ts`: `Diagnostic`,
+`Objective` and `PresetSnapshot`.
+
+## The language
+
+```text title="packages/webui-presets/src/testdata/syntax/example.preset"
+preset "Coding agent"
+description "Long prompts on a machine with several cards"
+
+let many = count(gpus) > 1
+
+ctxTarget   = if many then 131072 else 32768   # a comment
+kvPreferred = if ram.availableBytes > gib(48) then f16 else q8_0
+ub          = 2048
+sweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []
+sweep ub    = [512, 2048]
+
+score = 0.7 * pp + 0.3 * tg
+```
+
+One statement per line; `#` starts a comment. `\r\n` line ends, tabs, a byte order mark and a missing final newline
+read the same as plain text, so a pasted preset means what it says.
+
+### Statements
+
+| Statement             | Accepts                                                    | When it is missing     |
+| --------------------- | ---------------------------------------------------------- | ---------------------- |
+| `preset "…"`          | The name (required)                                        | A diagnostic           |
+| `description "…"`     | A string                                                   | An empty description   |
+| `let name = …`        | Any value, read by the lines below it                      |                        |
+| `ctxTarget = …`       | A whole number from 0 to 16,777,216, or `unlimited`        | 32,768                 |
+| `ctxMin = …`          | A whole number from 256 to 16,777,216, at most `ctxTarget` | 8,192                  |
+| `kvPreferred = …`     | `f16` or `q8_0`                                            | `q8_0`                 |
+| `ub = …`              | A whole number from 1 to 65,536                            | 512                    |
+| `placement = …`       | `auto`, or `wide` (the model spread over every card)       | `auto`                 |
+| `ramOverflow = …`     | `refuse`, or `allow` (experts read again from disk)        | `refuse`               |
+| `sweep <field> = […]` | A list of values of one `BenchParams` field                | The field is not swept |
+| `score = …`           | A number that reads the run only                           | `tg`                   |
+
+The six objective statements make the `Objective` the estimator plans on
+([Inputs](/developers/server/tuning/#inputs)). A `sweep` names a field of `BenchParams` (`ngl`, `ot`, `ncmoe`, `dev`,
+`ts`, `sm`, `fa`, `ctk`, `ctv`, `t`, `b`, `ub`) and takes a list of its values (`FIELD_TARGETS`: numbers for `ngl`,
+a list of strings for `dev` and `ot`, symbols for `sm`, `fa`, `ctk` and `ctv`); its values are then checked with the
+rules of `SweepSpace`, and `[]` adds no dimension. Each statement is written once, each `let` name once, and a `let`
+cannot take the name of a root, a builtin or a keyword.
+
+### Expressions
+
+- **Values:** numbers (`512`, `0.6`, `2.5e-7`), strings in double quotes (`\"` and `\\` inside), `true` and `false`,
+  lists of one type (`[512, 2048]`, `[]`), and symbols: the bare words a statement or a field accepts (`f16`, `q8_0`,
+  `unlimited`, `wide`, `allow`, `on`, `off`…). A word that names no `let`, no root and no accepted symbol is a
+  diagnostic.
+- **Reading:** a root (`gpus`, `ram`, `estimate`, `pp`…) and its fields (`ram.availableBytes`, `model.moe`).
+- **Operators**, loosest first: `if … then … else …`, `or`, `and`, `not`, the comparisons (`==`, `!=`, `<`, `<=`, `>`,
+  `>=`), `+` and `-`, `*`, `/` and `%`, unary `-`, then `.`. Binary operators group from the left: `1 - 2 - 3` is
+  `(1 - 2) - 3`. `==` and `!=` compare two values of one type.
+- **Builtins:**
+
+| Builtin                   | Gives                                                                                                                         |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `count(list)`             | Its length                                                                                                                    |
+| `contains(list, value)`   | Whether the list holds the value                                                                                              |
+| `min(a, b)`, `max(a, b)`  | The smaller, the larger                                                                                                       |
+| `round`, `floor`, `ceil`  | A whole number                                                                                                                |
+| `clamp(x, low, high)`     | `x` within `low` and `high`                                                                                                   |
+| `gib(n)`, `mib(n)`        | `n` GiB or MiB in bytes                                                                                                       |
+| `around(n, step, spread)` | `n - spread` to `n + spread` by `step`, negatives dropped (`around` of the shared package)                                    |
+| `deviceSets(dev)`         | The card sets worth comparing: `dev`, every dedicated card, the CUDA ones, the largest alone; none when fewer than two differ |
+
+### Stages
+
+A preset is evaluated in three stages, and each statement may read only what is known at its stage:
+
+| Stage | Statements    | Reads                                                  |
+| ----- | ------------- | ------------------------------------------------------ |
+| 1     | The objective | The machine (`devices`, `gpus`, `cpu`, `ram`), `model` |
+| 2     | `sweep`       | Stage 1 and `estimate`                                 |
+| 3     | `score`       | The run only: `pp`, `tg`, `ctx` and numbers            |
+
+A `let` takes the stage of what it reads, and `deviceSets()` reads `gpus`. A statement that reads too late is a
+diagnostic that names the read, such as `ctxMin is set before the estimate: e reads estimate`. The score reads the run alone so that a sweep can rank its runs later, on any machine,
+from the text it stored ([Snapshots](#snapshots)).
+
+## The context
+
+`PresetContext` (`context.ts`) is the Schema of what a preset reads, and the checker takes its types from it
+(`typeOfSchema()`): a field added to the Schema is a field the language reads. Every memory size has its unit in its
+name.
+
+| Root              | Fields                                                                                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `devices`         | Each device of `llama-bench --list-devices`: `id`, `name`, `backend`, `totalMib`, `freeMib`, `otherUsedMib` (0 when unknown), `budgetMib` (what the estimator may place on it), `role` (`gpu`, `duplicate`, `integrated`, `host`) |
+| `gpus`            | The devices whose role is `gpu`, in the same order                                                                                                                                                                                |
+| `cpu`             | `model`, `physicalCores`, `logicalThreads`, `numaNodes`, `flags`                                                                                                                                                                  |
+| `ram`             | `totalBytes`, `availableBytes`                                                                                                                                                                                                    |
+| `model`           | `name`, `arch`, `quant`, `params`, `fileBytes`, `contextLength`, `blockCount`, `embeddingLength`, `vocabSize`, `expertCount`, `expertUsedCount`, `nextnLayers`, `moe`, `recurrent`                                                |
+| `estimate`        | `ok`, `ctx`, `ncmoe`, `ub`, `t`, `b`, `ramOverflowBytes`, `kv`, `dev`, `verdict`: each flag as the estimate sets it, 0 (or `dev` `[]`) when it does not                                                                           |
+| `pp`, `tg`, `ctx` | The run's prompt and generation speeds (tokens per second) and the sweep's context                                                                                                                                                |
+
+The server builds stage 1 with `presetContext({ hw, model })` (`app/server/tuning/presetContext.ts`): each device with
+its role (`deviceRole()`) and its budget, and `model.moe` true when the model declares experts and has their tensors,
+as the estimator reads it. `estimateView()` turns an estimate into the `estimate` root.
+
+## Diagnostics and limits
+
+A problem is a `Diagnostic`: its message, its 1-based line and column, and the length of the text it covers. The
+parser reports a line that does not read once and goes on with the next line. The checker reports wrong types, reads
+of a later stage, unknown names and a statement written twice; `compile()` returns every diagnostic in source order,
+and a preset is `ok` when there is none. The resolution adds what only the values show: a division by zero, a result
+that is not a finite number, an objective out of its range, `ctxMin` above `ctxTarget`, an `around()` of more than
+1,024 values. A `let` that fails is reported once, and the statements that read it are skipped.
+
+`LIMITS` (`limits.ts`) bounds what a source may weigh, each beyond its limit being one diagnostic rather than a stack
+overflow:
+
+| Limit         | Value  | Counts                                                                                               |
+| ------------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| `sourceChars` | 65,536 | Characters of a source                                                                               |
+| `depth`       | 64     | Levels of nesting: parentheses, lists, calls, `if`, `not`, unary minus, and each operator of a chain |
+| `listLength`  | 1,024  | Values of a list                                                                                     |
+
+The language has no loop: these limits also bound the work of evaluating a preset.
+
+## Snapshots
+
+A sweep keeps what it needs of its preset to be read later, whatever becomes of the preset: a `PresetSnapshot`
+`{ id, name, ctxMin, score }`. `snapshot()` resolves the objective for `ctxMin` and writes the score out as a source of
+its own, each `let` it reads replaced by its expression (`scoreSource()`, then `formatExpr()`). A score that is longer
+than `LIMITS.sourceChars`, or nests deeper than the parser reads, once written out, fails the snapshot.
+
+`scoreFn(source)` reads a snapshot's score back as a function of a run (`{ pp, tg, ctx }`). A source that does not
+parse, or that reads anything but `pp`, `tg` and `ctx`, scores every run `null`, and so does a run whose score fails
+(a division by zero): the run is then unranked.
+
+The sweeps stored before snapshots hold the shipped preset's id (`"preset": "chat"`). `LEGACY_SNAPSHOTS` gives each id
+the snapshot of the shipped preset when sweeps began to keep one, frozen: a later change of a shipped preset leaves
+these sweeps' ranking alone.
+
+## How the server and the web app use it
+
+- **The estimate.** `recommend()` (`app/server/tuning/recommend.ts`) takes the compiled shipped preset of the
+  request, builds the stage 1 context, resolves the objective, runs the estimator on it, then resolves the search
+  space on the estimate (`resolveSpace()` on `estimateView()`). The reply of `POST /api/tuning/estimate` carries that
+  `space`. A shipped preset that does not resolve is a defect of the preset, not of the request: it throws, and the
+  handler answers 500.
+- **The sweep.** `shippedSnapshot()` gives the snapshot of a shipped preset on this machine and model:
+  `POST /api/tuning/plan` plans at its `ctxMin`, `POST /api/sweeps` stores it in the sweep's spec
+  ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)). `SweepsRepo` reads a stored id through
+  `LEGACY_SNAPSHOTS`, and `BenchRunner` ranks a sweep's runs with `scoreFn(spec.preset.score)`.
+- **The Tuning page.** The preset picker lists `builtinPresets()` with their name and description, the actions name a
+  preset with `builtinPreset(id).name`, "Start from the recommendation" takes the estimate's `space`, and the ranking
+  table scores the runs of a sweep with `scoreFn()` on the snapshot it stored, as the server does.
+
+### The shipped presets
+
+`builtinPresets.ts` writes the five presets in the order of `PRESET_IDS`:
+
+| Id        | Name               | `ctxTarget` | `ctxMin` | `kvPreferred` | `ub`  | Also                                      | `score`               |
+| --------- | ------------------ | ----------- | -------- | ------------- | ----- | ----------------------------------------- | --------------------- |
+| `chat`    | Responsive chat    | 32,768      | 8,192    | `f16`         | 512   |                                           | `tg`                  |
+| `agent`   | Agent & RAG        | 65,536      | 16,384   | `q8_0`        | 2,048 | `sweep ub = [512, 2048]`                  | `0.6 * pp + 0.4 * tg` |
+| `context` | Max context        | `unlimited` | 8,192    | `q8_0`        | 512   |                                           | `ctx * 1000000 + tg`  |
+| `fit`     | Make the model fit | 8,192       | 8,192    | `q8_0`        | 512   |                                           | `tg`                  |
+| `big`     | 100 GB model       | 32,768      | 8,192    | `q8_0`        | 512   | `placement = wide`, `ramOverflow = allow` | `tg`                  |
+
+Each one sweeps `ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []` and
+`dev = deviceSets(estimate.dev)`.
+
+## Tests
+
+- `src/testdata/` holds reference programs: `syntax/` (read by the parser, with the diagnostics of `errors.preset`),
+  `check/` and `resolve/`, each `<name>.preset` next to the `<name>.expected.json` it gives. The parser, checker,
+  evaluator, resolution, score and formatter tests read them.
+- `properties.test.ts` runs programs from `testing/generate.ts`, seeded by `mulberry32`: any text compiles and
+  resolves without throwing, and `format()` then `parse()` gives back the same program.
+- `builtinPresets.test.ts`: the five presets compile without a diagnostic, resolve to the objectives they had in
+  TypeScript, sweep no device without a card, and `LEGACY_SNAPSHOTS` equals their snapshots today.
+- `app/server/tuning/parity.test.ts` compares the estimates, search spaces and rankings of the five presets on the
+  cases of `app/server/testing/tuningCases.ts` with `parity.golden.json`, written once before the presets moved into
+  the language. A difference is a defect of the code: the golden is never written again.

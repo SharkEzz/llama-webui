@@ -118,6 +118,13 @@ type are in `draft_path` and `spec_type`, no longer in its arguments: a version 
 database and starts the profile without them, with no message. Nothing is lost, the later version finds them again;
 copy the data directory before trying a newer version you may go back from.
 
+A row's JSON can change shape without a migration. A sweep's `spec_json` now holds the snapshot of its preset
+(`"preset": { "id", "name", "ctxMin", "score" }`, [Snapshots](/developers/presets/#snapshots)) where it held the
+preset's id (`"preset": "chat"`). This version reads both: an id reads as the frozen snapshot of that shipped preset
+(`LEGACY_SNAPSHOTS`), and the row is not rewritten. An earlier version does not read a sweep created by this one: the
+spec does not decode there, and a read that meets it (the list of sweeps included) answers 500. Delete such sweeps, or
+go back to a copy of the data directory, before going back to an earlier version.
+
 ### Write a migration
 
 1. Add an entry at the end of `MIGRATIONS`, keyed with the next number (`'0019_<name>'`) and a comment giving its
@@ -187,7 +194,8 @@ columns with `Schema.fromJsonString`; they fail with the domain's tagged errors:
   results cleared (`requeueInterrupted()`, for a resumed sweep), and `list()` returns one-off runs by default
   (`sweep: 'none'`), 200 at most. A stored spec is decoded with `StoredBenchSpec`, the lenient form that still reads
   the rows of earlier versions; stats that do not decode are dropped with a warning.
-- `SweepsRepo` computes each sweep's item counts and best run from `bench_runs` when it reads it.
+- `SweepsRepo` computes each sweep's item counts and best run from `bench_runs` when it reads it, and decodes its
+  `spec_json` with `StoredSweepSpec`, a stored preset id read as its frozen snapshot.
 - `DownloadsRepo.next` returns an item left `downloading` (stopped by a restart) before the oldest `queued` one.
 
 ### Interrupted work at startup
