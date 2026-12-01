@@ -1,4 +1,4 @@
-import type { BenchDevice } from '@llama-webui/shared';
+import type { BenchDevice, Estimate, TuningHardware } from '@llama-webui/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { invalidTexts, otSuggestions, replacedProfileParams, sweepSpecOf, useTuning } from './tuning';
 
@@ -152,4 +152,35 @@ test('no sweep is launched while the spec type has an error (#174)', async () =>
   fetched.mockClear();
   await expect(useTuning.getState().launch()).resolves.toBe('error');
   expect(fetched).not.toHaveBeenCalled();
+});
+
+const ESTIMATE: Estimate = {
+  ok: true,
+  reason: null,
+  preset: 'agent',
+  params: { ngl: 'all', ncmoe: 8, dev: ['CUDA0'] },
+  ctx: 16384,
+  kv: 'q8_0',
+  serverArgs: [],
+  rows: [],
+  fit: { verdict: 'fits', vram: [], ramBytes: 0, ramAvailableBytes: 0, reason: null },
+  ramOverflowBytes: 0,
+  diskReadBytesPerToken: 0,
+  warnings: [],
+  space: { ncmoe: [0, 4, 8, 12, 16] },
+};
+const HW: TuningHardware = {
+  devices: [dev('CUDA0', 'NVIDIA GeForce RTX 4090', 24000)],
+  devicesError: null,
+  cpu: { model: 'cpu', physicalCores: 8, logicalThreads: 16, flags: [], numaNodes: 1 },
+  ramTotalBytes: 0,
+  ramAvailableBytes: 0,
+};
+
+test('“Start from the recommendation” takes the search space of the estimate', () => {
+  vi.useFakeTimers();
+  useTuning.setState({ estimate: { ...ESTIMATE, space: { ub: [512, 2048] } }, hardware: HW });
+  useTuning.getState().suggestSpace();
+  expect(useTuning.getState().space).toEqual({ ub: [512, 2048] });
+  expect(useTuning.getState().base).toEqual(ESTIMATE.params);
 });

@@ -1,3 +1,4 @@
+import { builtinPreset } from '@llama-webui/presets';
 import {
   benchArgIssue,
   type BenchDevice,
@@ -14,7 +15,6 @@ import {
   type PlanResult,
   type PresetId,
   type Profile,
-  presetOf,
   serverArgIssue,
   shellQuote,
   specTypeFor,
@@ -23,7 +23,6 @@ import {
   type SweepLive,
   type SweepSpace,
   type SweepSpec,
-  suggestedSpace,
   type TuningHardware,
   withCtx,
 } from '@llama-webui/shared';
@@ -199,7 +198,7 @@ export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
   return {
     name:
       state.run.name.trim() ||
-      `${modelName(modelPath)} · ${presetOf(state.preset).label} · ${formatShortDate(new Date())}`,
+      `${modelName(modelPath)} · ${builtinPreset(state.preset).name} · ${formatShortDate(new Date())}`,
     modelPath,
     mmprojPath: state.mmprojPath,
     draftPath: state.draftPath,
@@ -416,9 +415,10 @@ export const useTuning = create<TuningState>()((set, get) => {
     },
 
     suggestSpace() {
-      const { estimate, hardware, preset } = get();
-      if (!estimate || !hardware) return;
-      set({ base: estimate.params, space: suggestedSpace(estimate, hardware, preset) });
+      const { estimate } = get();
+      if (!estimate) return;
+      // The preset's search space, resolved by the server with the estimate
+      set({ base: estimate.params, space: estimate.space });
       schedulePlan();
     },
 

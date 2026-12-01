@@ -1,3 +1,4 @@
+import { builtinPreset } from '@llama-webui/presets';
 import {
   type BenchParams,
   CACHE_TYPES,
@@ -7,7 +8,6 @@ import {
   flagOf,
   mergeFlags,
   type Profile,
-  presetOf,
   profileModelPath,
 } from '@llama-webui/shared';
 import { toast } from 'sonner';
@@ -42,7 +42,7 @@ export async function profileFromEstimate(
   const mmproj = mmprojPath ? profileModelPath(mmprojPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const draft = draftPath ? profileModelPath(draftPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const origin = profileId !== null ? useProfiles.getState().profiles.find((p) => p.id === profileId) : undefined;
-  const base = `${stem(modelPath)} — ${presetOf(e.preset).label}`;
+  const base = `${stem(modelPath)} — ${builtinPreset(e.preset).name}`;
   for (let n = 1; n < 50; n++) {
     try {
       const p = await createProfile({

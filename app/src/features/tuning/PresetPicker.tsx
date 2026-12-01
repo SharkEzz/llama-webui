@@ -1,4 +1,4 @@
-import { PRESETS } from '@llama-webui/shared';
+import { builtinPresets } from '@llama-webui/presets';
 import { Target } from 'lucide-react';
 import { useId } from 'react';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -13,7 +13,7 @@ export function PresetPicker() {
   return (
     <GlassCard title="Preset" icon={Target}>
       <div role="radiogroup" aria-label="Preset" className="flex flex-col gap-1">
-        {PRESETS.map((p) => {
+        {builtinPresets().map((p) => {
           const active = p.id === preset;
           return (
             // Native (hidden) radios: Tab enters the group, arrows switch presets.
@@ -31,8 +31,8 @@ export function PresetPicker() {
                 checked={active}
                 onChange={() => useTuning.getState().setPreset(p.id)}
               />
-              <span className="text-sm font-medium">{p.label}</span>
-              <span className="text-xs text-muted-foreground">{p.hint}</span>
+              <span className="text-sm font-medium">{p.name}</span>
+              <span className="text-xs text-muted-foreground">{p.description}</span>
             </label>
           );
         })}

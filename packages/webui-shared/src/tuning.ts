@@ -10,81 +10,6 @@ export const PresetId = Schema.Literals(PRESET_IDS).annotate({
 });
 export type PresetId = typeof PresetId.Type;
 
-export interface Preset {
-  readonly id: PresetId;
-  readonly label: string;
-  /** One-line explanation. */
-  readonly hint: string;
-  /** Target context; Infinity = the largest that fits. */
-  readonly ctxTarget: number;
-  /** The estimate never goes below this. */
-  readonly ctxMin: number;
-  readonly kvPreferred: 'f16' | 'q8_0';
-  readonly ub: number;
-  /** Higher = better. */
-  readonly score: (r: { readonly ppTps: number; readonly tgTps: number; readonly ctx: number }) => number;
-}
-
-export const PRESETS: ReadonlyArray<Preset> = [
-  {
-    id: 'chat',
-    label: 'Responsive chat',
-    hint: 'generation throughput first, 32k context',
-    ctxTarget: 32768,
-    ctxMin: 8192,
-    kvPreferred: 'f16',
-    ub: 512,
-    score: (r) => r.tgTps,
-  },
-  {
-    id: 'agent',
-    label: 'Agent & RAG',
-    hint: 'long prompts: prompt processing and generation',
-    ctxTarget: 65536,
-    ctxMin: 16384,
-    kvPreferred: 'q8_0',
-    ub: 2048,
-    score: (r) => 0.6 * r.ppTps + 0.4 * r.tgTps,
-  },
-  {
-    id: 'context',
-    label: 'Max context',
-    hint: 'the largest context that fits, then generation',
-    ctxTarget: Number.POSITIVE_INFINITY,
-    ctxMin: 8192,
-    kvPreferred: 'q8_0',
-    ub: 512,
-    score: (r) => r.ctx * 1e6 + r.tgTps,
-  },
-  {
-    id: 'fit',
-    label: 'Make the model fit',
-    hint: 'get it to start and reply, even slowly',
-    ctxTarget: 8192,
-    ctxMin: 8192,
-    kvPreferred: 'q8_0',
-    ub: 512,
-    score: (r) => r.tgTps,
-  },
-  {
-    id: 'big',
-    label: '100 GB model',
-    hint: 'MoE experts in RAM, attention and norms on all cards',
-    ctxTarget: 32768,
-    ctxMin: 8192,
-    kvPreferred: 'q8_0',
-    ub: 512,
-    score: (r) => r.tgTps,
-  },
-];
-
-/** The preset of an id (every id of `PresetId` has one). */
-export const presetOf = (id: PresetId): Preset =>
-  Option.getOrThrowWith(
-    Arr.findFirst(PRESETS, (p) => p.id === id),
-    () => new Error(`unknown preset: ${id}`),
-  );
-
 /** llama-bench's relative measurement noise (J5: pp ±8–15% from run to run, tg < 1%). Below it, two configs are a tie. */
 export const NOISE = { pp: 0.1, tg: 0.02 } as const;
 
@@ -360,17 +285,3 @@ export const deviceSets = (o: {
   );
   return sets.length > 1 ? sets : [];
 };
-
-/** Space suggested around the recommendation: neighboring -ncmoe (MoE), GPU sets, -ub for the agent preset. */
-export const suggestedSpace: {
-  (hw: TuningHardware, preset: PresetId): (e: Estimate) => SweepSpace;
-  (e: Estimate, hw: TuningHardware, preset: PresetId): SweepSpace;
-} = dual(3, (e: Estimate, hw: TuningHardware, preset: PresetId): SweepSpace => {
-  const space: { -readonly [K in keyof SweepSpace]: SweepSpace[K] } = {};
-  const n = e.params.ncmoe;
-  if (n !== undefined && n > 0) space.ncmoe = around({ n, step: 4, span: 8 });
-  const dev = deviceSets({ current: e.params.dev ?? [], gpus: gpuDevices(hw.devices) });
-  if (dev.length > 0) space.dev = dev;
-  if (preset === 'agent') space.ub = [512, 2048];
-  return space;
-});
