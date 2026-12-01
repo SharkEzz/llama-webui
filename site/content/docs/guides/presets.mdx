@@ -26,13 +26,22 @@ A shipped preset can be read (**View source**) but not changed: **Duplicate to e
   </Step>
   <Step title="Edit it next to what it gives">
 
-The editor opens as a panel over the Tuning page. The code is on the left, with line numbers: it is coloured as you
-type, completes names in a list at the cursor while you type a word or after a dot (the statements, the fields of the
-machine, the builtins): **Tab** takes the highlighted name or the first one, the arrows then **Enter** pick another,
-**Escape** closes the list. Each error is underlined where it is, in red, and each warning in amber, with a dot in the
-margin of its line; its message shows when you hover the word or the dot, and above the cursor once you move it into
-the problem. The errors and warnings are also listed under the code with their line and column (click one to select
-it in the code).
+The editor opens as a panel over the Tuning page, with a link to this guide under its title. The code is on the left,
+with line numbers: it is coloured as you type, completes names in a list at the cursor while you type a word or after a
+dot (the statements, the fields of the machine, the builtins), and lists everything that may be typed where the cursor
+is, even with nothing typed, when you press <Kbd>Ctrl</Kbd> + <Kbd>Space</Kbd> or <Kbd>Alt</Kbd> + <Kbd>I</Kbd> (the
+system may keep Ctrl + Space to switch the input source, on macOS or with ibus or fcitx on Linux: Alt + I does the
+same). Beside the highlighted name, its doc, and for a field or a flag the help of llama-server. **Tab** takes the
+highlighted name or the first one, the arrows then **Enter** pick another, **Escape** closes the list.
+
+Hover a word to see what it is: a statement or an objective with its doc, a pinned or swept field with what it takes
+and the help of its llama-server flag, a builtin with its signature, a root of the machine with its fields, a `let`
+with its type and its expression, any other expression with its type. A shipped preset shows the same when you read
+it.
+
+Each error is underlined where it is, in red, and each warning in amber, with a dot in the margin of its line; its
+message shows when you hover the word or the dot, and above the cursor once you move it into the problem. A screen
+reader reads the count of errors and warnings with the code.
 
 **Format** (or <Kbd>Shift</Kbd> + <Kbd>Alt</Kbd> + <Kbd>F</Kbd> in the code) rewrites the preset in the language's style: one space around each
 operator and after each comma, at most one blank line in a row, one at the end. It keeps your comments and leaves a

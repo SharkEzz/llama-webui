@@ -200,11 +200,11 @@ Range: the span of the word or node matched. A rule with a doc and no type keeps
     `presetCompletion('preset "x"\nub = ', 16)` is null; `presetCompletion('description "', 13, true)` is null.
 - [ ] **Step 2:** Run both files → FAIL.
 - [ ] **Step 3:** Implement as in Interfaces. Ctrl+Space is CodeMirror's default `completionKeymap` (already on):
-  check it still fires in `app/src/components/code/keys.ts` (the custom `KEYS` must not swallow it). Export
-  `OPEN_COMPLETION_KEYS: ReadonlyArray<KeyBinding> = [{ key: 'Alt-i', run: startCompletion }]` (every platform: no
-  `mac` field) and add it to `KEYS`; export `COMPLETION_KEYS_HINT = 'Ctrl+Space or Alt+I'` for the UI. A
-  `keys.test.ts` case `'Alt+I opens the list on every platform (#192)'` asserts the binding's `key` is `'Alt-i'`, it
-  has no `mac`, and its `run` is `startCompletion` (the key tests here are pure: no view in Node).
+      check it still fires in `app/src/components/code/keys.ts` (the custom `KEYS` must not swallow it). Export
+      `OPEN_COMPLETION_KEYS: ReadonlyArray<KeyBinding> = [{ key: 'Alt-i', run: startCompletion }]` (every platform: no
+      `mac` field) and add it to `KEYS`; export `COMPLETION_KEYS_HINT = 'Ctrl+Space or Alt+I'` for the UI. A
+      `keys.test.ts` case `'Alt+I opens the list on every platform (#192)'` asserts the binding's `key` is `'Alt-i'`, it
+      has no `mac`, and its `run` is `startCompletion` (the key tests here are pure: no view in Node).
 - [ ] **Step 4:** `pnpm exec vitest run --project presets --project web` → PASS.
 - [ ] **Step 5:** Commit `feat: Ctrl+Space lists what may be typed anywhere in a preset, each item with its doc (#192)`.
 
