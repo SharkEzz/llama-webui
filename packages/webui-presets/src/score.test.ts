@@ -19,4 +19,9 @@ describe('scoreFn', () => {
     assert.isNull(scoreFn('1e308 * tg * 10')(RUN));
     assert.isNull(scoreFn('')(RUN));
   });
+
+  it('a run that is not a finite number scores null (#176)', () => {
+    assert.isNull(scoreFn('tg')({ pp: 1, tg: Number.NaN, ctx: 1 }));
+    assert.isNull(scoreFn('if pp > 0 then tg else 0')({ pp: 1, tg: Number.POSITIVE_INFINITY, ctx: 1 }));
+  });
 });

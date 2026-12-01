@@ -1,7 +1,7 @@
 import type { Diagnostic } from '@llama-webui/shared';
 import { Result } from 'effect';
 import { assert, describe, it } from 'vitest';
-import { compileChecked } from './checker.ts';
+import { compile } from './checker.ts';
 import type { PresetContext } from './context.ts';
 import { evaluate, type RunView } from './eval.ts';
 import { CONTEXT, HOST_ONLY, NO_GPU } from './testing/context.ts';
@@ -9,7 +9,7 @@ import type { Value } from './values.ts';
 
 /** `source` as the value of a `let`, evaluated on `context` (and the run). */
 const result = (source: string, context: Partial<PresetContext> = CONTEXT, run?: RunView) => {
-  const c = compileChecked(`preset "x"\nlet v = ${source}`);
+  const c = compile(`preset "x"\nlet v = ${source}`);
   assert.deepStrictEqual(c.diagnostics, [], source);
   const st = c.program.statements[1];
   if (st?._tag !== 'Let') throw new Error('expected the let');
@@ -78,7 +78,7 @@ describe('evaluate', () => {
 
   it('reads the run, and the lets of its scope', () => {
     assert.strictEqual(value('0.5 * pp + tg', CONTEXT, { pp: 1000, tg: 50, ctx: 8192 }), 550);
-    const c = compileChecked('preset "x"\nlet n = 2\nlet v = n * ctx');
+    const c = compile('preset "x"\nlet n = 2\nlet v = n * ctx');
     const st = c.program.statements[2];
     if (st?._tag !== 'Let') throw new Error('expected the let');
     const r = evaluate({
@@ -90,7 +90,7 @@ describe('evaluate', () => {
 
   it('a root the scope does not hold is a diagnostic, not a throw', () => {
     assert.strictEqual(failure('tg + 1').message, 'tg is not known yet');
-    const c = compileChecked('preset "x"\nlet v = count(gpus)');
+    const c = compile('preset "x"\nlet v = count(gpus)');
     const st = c.program.statements[1];
     if (st?._tag !== 'Let') throw new Error('expected the let');
     const r = evaluate({ expr: st.expr, scope: { context: {}, lets: new Map() } });

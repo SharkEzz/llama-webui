@@ -1,12 +1,9 @@
-import { around, type Diagnostic, deviceSets } from '@llama-webui/shared';
+import { around, type Diagnostic, deviceSets, GiB, MiB } from '@llama-webui/shared';
 import { Array as Arr, Result } from 'effect';
 import type { Span } from './ast.ts';
 import type { PresetContext } from './context.ts';
 import { LIMITS } from './limits.ts';
 import { equals, isList, type Value } from './values.ts';
-
-const GiB = 1024 ** 3;
-const MiB = 1024 ** 2;
 
 /** What a builtin is given: its values (checked by the checker), the context, and the place of the call. */
 export interface CallSite {

@@ -12,46 +12,57 @@ const at = (span: Span, message: string): Diagnostic => ({ message, ...span });
 const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
   Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
 
-/** How many nodes `e` has once its `let`s are written out, counted without writing them (they may nest). */
-const weight = (e: Expr, lets: ReadonlyMap<string, Expr>, memo: Map<string, number>): number => {
-  const w = (x: Expr): number => weight(x, lets, memo);
+/** What an expression weighs once its `let`s are written out: its nodes and its levels of nesting. */
+interface Size {
+  readonly weight: number;
+  readonly depth: number;
+}
+
+const LEAF: Size = { weight: 1, depth: 1 };
+
+/** A node over its parts: one more node, one more level than the deepest of them. */
+const over = (parts: ReadonlyArray<Size>): Size => ({
+  weight: 1 + Arr.reduce(parts, 0, (n, p) => n + p.weight),
+  depth: 1 + Arr.reduce(parts, 0, (n, p) => Math.max(n, p.depth)),
+});
+
+/** The size of `e`, a `let` it reads counting for its own size (`lets`): nothing is written out to count it. */
+const sizeOf = (e: Expr, lets: ReadonlyMap<string, Size>): Size => {
+  const s = (x: Expr): Size => sizeOf(x, lets);
   switch (e._tag) {
-    case 'Name': {
-      const local = lets.get(e.name);
-      if (local === undefined) return 1;
-      const known = memo.get(e.name);
-      if (known !== undefined) return known;
-      const n = w(local);
-      memo.set(e.name, n);
-      return n;
-    }
+    case 'Name':
+      return lets.get(e.name) ?? LEAF;
     case 'String':
-      return e.value.length + 2;
+      return { weight: e.value.length + 2, depth: 1 };
     case 'Call':
-      return 1 + Arr.reduce(e.args, 0, (n, x) => n + w(x));
+      return over(Arr.map(e.args, s));
     case 'List':
-      return 1 + Arr.reduce(e.items, 0, (n, x) => n + w(x));
+      return over(Arr.map(e.items, s));
     case 'Member':
-      return 1 + w(e.object);
+      return over([s(e.object)]);
     case 'Unary':
-      return 1 + w(e.operand);
+      return over([s(e.operand)]);
     case 'Binary':
-      return 1 + w(e.left) + w(e.right);
+      return over([s(e.left), s(e.right)]);
     case 'If':
-      return 1 + w(e.cond) + w(e.ifTrue) + w(e.ifFalse);
+      return over([s(e.cond), s(e.ifTrue), s(e.ifFalse)]);
     default:
-      return 1;
+      return LEAF;
   }
 };
 
-/** `e` with each `let` it reads replaced by its expression, itself written out. */
+/**
+ * The levels beyond which the parser refuses an expression whatever its form: each level of the tree is one of the
+ * parser's, but for a comparison, and two comparisons never follow each other without one.
+ */
+const MAX_DEPTH = 2 * LIMITS.depth + 1;
+
+/** `e` with each `let` it reads replaced by its expression (`lets`: each already written out). */
 const inline = (e: Expr, lets: ReadonlyMap<string, Expr>): Expr => {
   const i = (x: Expr): Expr => inline(x, lets);
   switch (e._tag) {
-    case 'Name': {
-      const local = lets.get(e.name);
-      return local === undefined ? e : i(local);
-    }
+    case 'Name':
+      return lets.get(e.name) ?? e;
     case 'Call':
       return { ...e, args: Arr.map(e.args, i) };
     case 'List':
@@ -75,12 +86,25 @@ const TG: Expr = { _tag: 'Name', name: 'tg', span: { line: 1, column: 1, length:
 export const scoreSource = (program: Program): Result.Result<string, Diagnostic> => {
   const score = Arr.findFirst(program.statements, (st) => st._tag === 'Score');
   const expr = Option.match(score, { onNone: () => TG, onSome: (st) => st.expr });
-  const lets = new Map(Arr.map(letsOf(program), (st) => [st.name, st.expr] as const));
+  // Each `let` is sized and written out once, in order (it reads only those above it): a chain of them is never
+  // walked in depth, and a `let` read twice is one tree, not two
+  const sizes = new Map<string, Size>();
+  const lets = new Map<string, Expr>();
+  for (const st of letsOf(program)) {
+    sizes.set(st.name, sizeOf(st.expr, sizes));
+    lets.set(st.name, inline(st.expr, lets));
+  }
+  const size = sizeOf(expr, sizes);
   const tooLong = at(
     expr.span,
     `the score is longer than ${LIMITS.sourceChars} characters once its lets are written out`,
   );
-  if (weight(expr, lets, new Map()) > LIMITS.sourceChars) return Result.fail(tooLong);
+  if (size.weight > LIMITS.sourceChars) return Result.fail(tooLong);
+  if (size.depth > MAX_DEPTH) {
+    return Result.fail(
+      at(expr.span, `once its lets are written out, nested too deeply: at most ${LIMITS.depth} levels`),
+    );
+  }
   const text = formatExpr(inline(expr, lets));
   if (text.length > LIMITS.sourceChars) return Result.fail(tooLong);
   // Written out, a score may nest deeper than the parser reads: the snapshot must read back
@@ -102,6 +126,7 @@ export const scoreFn = (source: string): ScoreFn => {
   if (checkRunExpr(expr).length > 0) return unranked;
   return (run) => {
     const r = evaluate({ expr, scope: { context: {}, run, lets: new Map() } });
-    return Result.isSuccess(r) && typeof r.success === 'number' ? r.success : null;
+    // A run that is not a finite number (never one the bench stores) has no score either
+    return Result.isSuccess(r) && typeof r.success === 'number' && Number.isFinite(r.success) ? r.success : null;
   };
 };

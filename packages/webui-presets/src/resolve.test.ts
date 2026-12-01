@@ -54,6 +54,18 @@ describe('resolve', () => {
     assert.match(Result.isFailure(r) ? (r.failure[0]?.message ?? '') : '', /longer than 65536 characters/);
   });
 
+  it('a score that reads a long chain of lets fails instead of overflowing the stack (#176)', () => {
+    const lets = Arr.join(
+      Arr.makeBy(2000, (i) => `let a${i + 1} = a${i} + 1`),
+      '\n',
+    );
+    const p = compile(`preset "x"\nlet a0 = tg\n${lets}\nscore = a2000\n`);
+    assert.deepStrictEqual(p.diagnostics, []);
+    const r = snapshot({ id: 'x', preset: p, context: CONTEXT });
+    assert.isTrue(Result.isFailure(r));
+    assert.match(Result.isFailure(r) ? (r.failure[0]?.message ?? '') : '', /nested too deeply/);
+  });
+
   it('a preset that does not compile fails with its own diagnostics', () => {
     const p = compile('preset "x"\nub = nope');
     assert.deepStrictEqual(resolveObjective({ preset: p, context: CONTEXT }), Result.fail(p.diagnostics));

@@ -46,15 +46,6 @@ export interface Compiled {
   readonly description: string;
 }
 
-/** A compiled program with what the checker learnt of it, for the evaluator and the resolution (not exported). */
-export interface Checked extends Compiled {
-  readonly annotations: ReadonlyMap<Expr, Annotation>;
-}
-
-/** The highest stage an expression reads (0 for a literal). */
-export const stageOf = (a: Annotation): Stage =>
-  Arr.reduce(a.reads, 0 as Stage, (max, r) => (r.stage > max ? r.stage : max));
-
 const RUN: Readonly<Record<string, Type>> = { pp: NUMBER, tg: NUMBER, ctx: NUMBER };
 
 /** Every symbol a type lists, in it or in its fields and items. */
@@ -76,7 +67,6 @@ interface State {
   readonly roots: Readonly<Record<string, Type>>;
   readonly known: ReadonlySet<string>;
   readonly lets: Map<string, { readonly line: number; readonly annotation: Annotation | null }>;
-  readonly annotations: Map<Expr, Annotation>;
   readonly diagnostics: Array<Diagnostic>;
   /** The statement being checked already has its diagnostic: one per statement, like one per line of the parser. */
   failed: boolean;
@@ -96,11 +86,7 @@ const mergeReads = (annotations: ReadonlyArray<Annotation>): ReadonlyArray<Read>
     (out, r) => (Arr.some(out, (o) => o.stage === r.stage) ? out : Arr.append(out, r)),
   );
 
-const annotate = (s: State, e: Expr, type: Type, parts: ReadonlyArray<Annotation>): Annotation => {
-  const a: Annotation = { type, reads: mergeReads(parts) };
-  s.annotations.set(e, a);
-  return a;
-};
+const annotate = (type: Type, parts: ReadonlyArray<Annotation>): Annotation => ({ type, reads: mergeReads(parts) });
 
 const mismatch = (expected: Target): string => `expected ${either(Arr.map(expected, show))}`;
 
@@ -121,19 +107,19 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
   if (local !== undefined) {
     if (local.annotation === null) return null;
     const reads = Arr.map(local.annotation.reads, (r) => ({ ...r, span: e.span, via: Option.some(e.name) }));
-    return annotate(s, e, local.annotation.type, [{ type: local.annotation.type, reads }]);
+    return annotate(local.annotation.type, [{ type: local.annotation.type, reads }]);
   }
   const root = s.roots[e.name];
   if (root !== undefined) {
     const read: Read = { stage: ROOT_STAGES[e.name] ?? 0, root: e.name, span: e.span, via: Option.none() };
-    return annotate(s, e, root, [{ type: root, reads: [read] }]);
+    return annotate(root, [{ type: root, reads: [read] }]);
   }
   const wanted = Option.match(expected, {
     onNone: () => false,
     onSome: (ts) => Arr.some(ts, (t) => t._tag === 'Symbols' && Arr.contains(t.names, e.name)),
   });
   return wanted || s.known.has(e.name)
-    ? annotate(s, e, symbols([e.name]), [])
+    ? annotate(symbols([e.name]), [])
     : report(s, `unknown name or value “${e.name}”`, e.span);
 };
 
@@ -169,7 +155,7 @@ const call = (s: State, e: Expr & { readonly _tag: 'Call' }): Annotation | null 
             reads: [{ stage: sig.stage, root: sig.reads, span: e.span, via: Option.some(e.callee) }],
           },
         ];
-  return annotate(s, e, sig.result, [...args, ...own]);
+  return annotate(sig.result, [...args, ...own]);
 };
 
 const list = (s: State, e: Expr & { readonly _tag: 'List' }, expected: Option.Option<Target>): Annotation | null => {
@@ -191,7 +177,7 @@ const list = (s: State, e: Expr & { readonly _tag: 'List' }, expected: Option.Op
     type = joined.value;
     items.push(a);
   }
-  return annotate(s, e, e.items.length === 0 ? EMPTY : listOf(type), items);
+  return annotate(e.items.length === 0 ? EMPTY : listOf(type), items);
 };
 
 const binary = (s: State, e: Expr & { readonly _tag: 'Binary' }): Annotation | null => {
@@ -200,7 +186,7 @@ const binary = (s: State, e: Expr & { readonly _tag: 'Binary' }): Annotation | n
     case 'or': {
       const l = check(s, e.left, [BOOLEAN]);
       const r = l === null ? null : check(s, e.right, [BOOLEAN]);
-      return l === null || r === null ? null : annotate(s, e, BOOLEAN, [l, r]);
+      return l === null || r === null ? null : annotate(BOOLEAN, [l, r]);
     }
     case '==':
     case '!=': {
@@ -210,13 +196,13 @@ const binary = (s: State, e: Expr & { readonly _tag: 'Binary' }): Annotation | n
       if (a === null) return null;
       if (!isScalar(a.type)) return report(s, `${e.op} compares two numbers, booleans, strings or symbols`, e.opSpan);
       const b = check(s, second, [a.type]);
-      return b === null ? null : annotate(s, e, BOOLEAN, [a, b]);
+      return b === null ? null : annotate(BOOLEAN, [a, b]);
     }
     default: {
       const l = check(s, e.left, [NUMBER]);
       const r = l === null ? null : check(s, e.right, [NUMBER]);
       const compares = e.op === '<' || e.op === '<=' || e.op === '>' || e.op === '>=';
-      return l === null || r === null ? null : annotate(s, e, compares ? BOOLEAN : NUMBER, [l, r]);
+      return l === null || r === null ? null : annotate(compares ? BOOLEAN : NUMBER, [l, r]);
     }
   }
 };
@@ -224,11 +210,11 @@ const binary = (s: State, e: Expr & { readonly _tag: 'Binary' }): Annotation | n
 function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation | null {
   switch (e._tag) {
     case 'Number':
-      return annotate(s, e, NUMBER, []);
+      return annotate(NUMBER, []);
     case 'String':
-      return annotate(s, e, STRING, []);
+      return annotate(STRING, []);
     case 'Boolean':
-      return annotate(s, e, BOOLEAN, []);
+      return annotate(BOOLEAN, []);
     case 'Name':
       return name(s, e, expected);
     case 'Call':
@@ -241,12 +227,12 @@ function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation |
       const field = object.type._tag === 'Record' ? object.type.fields[e.field] : undefined;
       return field === undefined
         ? report(s, `${formatExpr(e.object)} has no field ${e.field}`, e.span)
-        : annotate(s, e, field, [object]);
+        : annotate(field, [object]);
     }
     case 'Unary': {
       const type = e.op === 'not' ? BOOLEAN : NUMBER;
       const operand = check(s, e.operand, [type]);
-      return operand === null ? null : annotate(s, e, type, [operand]);
+      return operand === null ? null : annotate(type, [operand]);
     }
     case 'Binary':
       return binary(s, e);
@@ -263,7 +249,7 @@ function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation |
         : join(t.type, f.type);
       return Option.match(type, {
         onNone: () => report(s, `the branches of if have one type, not ${show(t.type)} and ${show(f.type)}`, e.span),
-        onSome: (joined) => annotate(s, e, joined, [cond, t, f]),
+        onSome: (joined) => annotate(joined, [cond, t, f]),
       });
     }
   }
@@ -358,7 +344,6 @@ const bySpan = Order.combine(
   Order.mapInput(Order.Number, (d: Diagnostic) => d.column),
 );
 
-/** A program checked (types, stages, names written once) internally, with what the checker learnt of it. */
 /** A checker's state with the roots of the context and of the run, or of the run alone. */
 const initial = (withContext: boolean): State => {
   const context = typeOfSchema(PresetContext.ast);
@@ -369,7 +354,7 @@ const initial = (withContext: boolean): State => {
     ...Arr.flatMap(Rec.values(FIELD_TARGETS), symbolsOf),
   ]);
   const roots = withContext ? { ...fields, ...RUN } : RUN;
-  return { roots, known, lets: new Map(), annotations: new Map(), diagnostics: [], failed: false };
+  return { roots, known, lets: new Map(), diagnostics: [], failed: false };
 };
 
 /** A score on its own (a snapshot's): a number that reads the run only. Its diagnostics, none when it checks. */
@@ -384,7 +369,8 @@ export const checkRunExpr = (expr: Expr): ReadonlyArray<Diagnostic> => {
   return s.diagnostics;
 };
 
-export const compileChecked = (source: string): Checked => {
+/** A preset's source compiled: its program, every diagnostic (syntax, types, stages, names written once), its name and description. */
+export const compile = (source: string): Compiled => {
   const { program, diagnostics: syntax } = parse(source);
   const s = initial(true);
   const seen: Seen = new Map();
@@ -406,9 +392,5 @@ export const compileChecked = (source: string): Checked => {
     ok: diagnostics.length === 0,
     name: Option.match(preset, { onNone: () => '', onSome: (p) => p.name }),
     description: Option.match(description, { onNone: () => '', onSome: (d) => d.text }),
-    annotations: s.annotations,
   };
 };
-
-/** A preset's source compiled: its program, every diagnostic, its name and description. */
-export const compile = (source: string): Compiled => compileChecked(source);

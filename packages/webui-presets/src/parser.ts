@@ -304,7 +304,7 @@ const state = (tokens: ReadonlyArray<Token>, line: number): State => {
 
 /** The source without its byte order mark, or one diagnostic when it is beyond `LIMITS.sourceChars`. */
 const prepared = (source: string): Result.Result<string, Diagnostic> => {
-  const text = Str.startsWith('﻿')(source) ? Str.slice(1)(source) : source;
+  const text = Str.startsWith('\uFEFF')(source) ? Str.slice(1)(source) : source;
   return text.length > LIMITS.sourceChars
     ? Result.fail({
         message: `the source is longer than ${LIMITS.sourceChars} characters`,

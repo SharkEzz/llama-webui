@@ -119,8 +119,8 @@ A preset is evaluated in three stages, and each statement may read only what is 
 | 3     | `score`       | The run only: `pp`, `tg`, `ctx` and numbers            |
 
 A `let` takes the stage of what it reads, and `deviceSets()` reads `gpus`. A statement that reads too late is a
-diagnostic that names the read, such as `ctxMin is set before the estimate: e reads estimate`. The score reads the run alone so that a sweep can rank its runs later, on any machine,
-from the text it stored ([Snapshots](#snapshots)).
+diagnostic that names the read, such as `ctxMin is set before the estimate: e reads estimate`. The score reads the run
+alone so that a sweep can rank its runs later, on any machine, from the text it stored ([Snapshots](#snapshots)).
 
 ## The context
 
@@ -171,7 +171,7 @@ than `LIMITS.sourceChars`, or nests deeper than the parser reads, once written o
 
 `scoreFn(source)` reads a snapshot's score back as a function of a run (`{ pp, tg, ctx }`). A source that does not
 parse, or that reads anything but `pp`, `tg` and `ctx`, scores every run `null`, and so does a run whose score fails
-(a division by zero): the run is then unranked.
+(a division by zero, a result that is not a finite number): the run is then unranked.
 
 The sweeps stored before snapshots hold the shipped preset's id (`"preset": "chat"`). `LEGACY_SNAPSHOTS` gives each id
 the snapshot of the shipped preset when sweeps began to keep one, frozen: a later change of a shipped preset leaves
