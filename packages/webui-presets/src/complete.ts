@@ -2,7 +2,7 @@ import { FIELD_ORDER, fieldFlag } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec, Result, String as Str } from 'effect';
 import { OBJECTIVES, STATEMENT_WORDS } from './ast.ts';
 import { PresetContext, ROOT_STAGES, RUN_TYPES, typeOfSchema } from './context.ts';
-import { shown, signatureText } from './docs.ts';
+import { IT_DOC, OBJECTIVE_DOCS, ROOT_DOCS, shown, signatureText, STATEMENT_DOCS } from './docs.ts';
 import type { Token } from './lexer.ts';
 import { isOp, isWord, linesOf, scanLine } from './marks.ts';
 import { SIGNATURES } from './signatures.ts';
@@ -11,6 +11,10 @@ import { bare, type Type } from './types.ts';
 interface Item {
   readonly label: string;
   readonly detail: string;
+  /** One sentence on the name: a statement, an objective, a root, a builtin, `it`. */
+  readonly doc?: string;
+  /** The flag of llama-server a field stands for (`-ot`), whose help the app adds. */
+  readonly flag?: string;
 }
 
 export interface Completion {
@@ -32,19 +36,25 @@ const typed = (fields: Readonly<Record<string, Type>>): ReadonlyArray<Item> =>
   Arr.map(Rec.toEntries(fields), ([label, t]) => ({ label, detail: shown(t) }));
 
 const LINE_START: ReadonlyArray<Item> = [
-  ...Arr.map(STATEMENT_WORDS, (label) => ({ label, detail: 'statement' })),
-  ...Arr.map(OBJECTIVES, (label) => ({ label, detail: 'objective' })),
+  ...Arr.map(STATEMENT_WORDS, (label) => ({ label, detail: 'statement', doc: STATEMENT_DOCS[label] })),
+  ...Arr.map(OBJECTIVES, (label) => ({ label, detail: 'objective', doc: OBJECTIVE_DOCS[label] })),
 ];
-const FIELDS: ReadonlyArray<Item> = Arr.map(FIELD_ORDER, (label) => ({ label, detail: fieldFlag(label) }));
+const FIELDS: ReadonlyArray<Item> = Arr.map(FIELD_ORDER, (label) => ({
+  label,
+  detail: fieldFlag(label),
+  flag: fieldFlag(label),
+}));
 const ROOTS: ReadonlyArray<Item> = Arr.map(Rec.keys(ROOT_STAGES), (label) => ({
   label,
   detail: Option.match(Option.fromNullishOr(ROOT_TYPES[label]), { onNone: () => 'root', onSome: shown }),
+  doc: ROOT_DOCS[label] ?? '',
 }));
 const BUILTINS: ReadonlyArray<Item> = Arr.map(Rec.toEntries(SIGNATURES), ([label, sig]) => ({
   label,
   detail: signatureText(sig, label),
+  doc: sig.doc,
 }));
-const IN_PIPE: ReadonlyArray<Item> = [{ label: 'it', detail: 'item' }, ...typed(DEVICE)];
+const IN_PIPE: ReadonlyArray<Item> = [{ label: 'it', detail: 'item', doc: IT_DOC }, ...typed(DEVICE)];
 
 /** The names the `let`s of `lines` bind, in order. */
 const letsOf = (lines: ReadonlyArray<{ readonly text: string; readonly number: number }>): ReadonlyArray<Item> =>

@@ -20,23 +20,35 @@ export const presetToCode = (source: string, diagnostics: ReadonlyArray<Diagnost
 export const presetRanges = (source: string): ToneRange[] =>
   marks(source).map((m) => ({ from: m.from, to: m.to, tone: m.kind }));
 
+/** An item of the completion list, with what its info shows. */
+export interface PresetOption {
+  label: string;
+  detail: string;
+  doc?: string | undefined;
+  /** The llama-server flag a field stands for, whose help the info adds. */
+  flag?: string | undefined;
+}
+
 /**
- * What may be typed at `pos`: only while a word is typed or right after a dot, and not when the word typed is already
- * the only item.
+ * What may be typed at `pos`. As one types: only while a word is typed or right after a dot, and not when the word typed
+ * is already the only item; asked for (`explicit`, Ctrl+Space or Alt+I): everything the place takes. Never inside a
+ * string or a comment.
  */
 export const presetCompletion = (
   source: string,
   pos: number,
-): { from: number; to: number; options: { label: string; detail: string }[] } | null => {
+  explicit = false,
+): { from: number; to: number; options: PresetOption[] } | null => {
   const completion = complete({ source, offset: pos });
   const typed = source.slice(completion.from, completion.to);
-  if (typed === '' && source[pos - 1] !== '.') return null;
   const [only, ...others] = completion.items;
-  if (!only || (others.length === 0 && only.label === typed)) return null;
+  if (!only) return null;
+  if (!explicit && typed === '' && source[pos - 1] !== '.') return null;
+  if (!explicit && others.length === 0 && only.label === typed) return null;
   return {
     from: completion.from,
     to: completion.to,
-    options: completion.items.map((i) => ({ label: i.label, detail: i.detail })),
+    options: completion.items.map((i) => ({ label: i.label, detail: i.detail, doc: i.doc, flag: i.flag })),
   };
 };
 

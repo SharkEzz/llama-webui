@@ -44,6 +44,8 @@ export const ROOT_DOCS: Readonly<Record<string, string>> = {
   draftAcceptPct: 'The share of drafted tokens accepted with speculative decoding; it may be unknown.',
 };
 
+export const IT_DOC = 'The item of the innermost `where`, `map` or `sort by`.';
+
 /** A type as the completion and the hover show it: `show` without its article (`number`, `list of numbers`). */
 export const shown = (t: Type): string => Str.replace(/^an? /, '')(show(t));
 

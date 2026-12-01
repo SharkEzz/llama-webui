@@ -1,6 +1,7 @@
 import { Array as Arr, Option, String as Str } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { complete } from './complete.ts';
+import { ROOT_DOCS, STATEMENT_DOCS } from './docs.ts';
 
 const at = (text: string) =>
   complete({ source: Str.replace('|', '')(text), offset: Option.getOrThrow(Str.indexOf('|')(text)) });
@@ -39,11 +40,22 @@ describe('complete', () => {
     assert.deepStrictEqual(Arr.findFirst(at('sweep n|').items, (i) => i.label === 'ngl').pipe(Option.getOrThrow), {
       label: 'ngl',
       detail: '-ngl',
+      flag: '-ngl',
     });
   });
 
   it('a let on its own line or after the cursor is not offered (#176)', () => {
     assert.notInclude(labels('let big = bi|'), 'big');
     assert.notInclude(labels('ub = bi|\nlet big = 1'), 'big');
+  });
+
+  it('items carry their doc, a field its flag (#193)', () => {
+    const item = (text: string, label: string) =>
+      Option.getOrThrow(Arr.findFirst(at(text).items, (i) => i.label === label));
+    assert.match(item('preset "x"\nub = cou|', 'count').doc ?? '', /^The number of items/);
+    assert.strictEqual(item('preset "x"\nub = gp|', 'gpus').doc, ROOT_DOCS.gpus);
+    assert.strictEqual(item('preset "x"\np|', 'pin').doc, STATEMENT_DOCS.pin);
+    assert.strictEqual(item('preset "x"\npin o|', 'ot').flag, '-ot');
+    assert.isDefined(item('preset "x"\nub = count(gpus where i|', 'it').doc);
   });
 });

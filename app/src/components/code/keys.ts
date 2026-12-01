@@ -9,6 +9,7 @@ import {
   moveCompletionSelection,
   pickedCompletion,
   selectedCompletionIndex,
+  startCompletion,
 } from '@codemirror/autocomplete';
 import { defaultKeymap, historyKeymap } from '@codemirror/commands';
 import { type ChangeSpec, type Extension, Prec, type TransactionSpec } from '@codemirror/state';
@@ -32,10 +33,19 @@ const pick: Command = (view) => {
   return acceptCompletion(view);
 };
 
+/**
+ * Alt+I opens the list on every platform, beside CodeMirror's Ctrl+Space: the system often takes Ctrl+Space (the input
+ * source on macOS, ibus or fcitx on Linux), and CodeMirror binds Alt+I on macOS only.
+ */
+export const OPEN_COMPLETION_KEYS: ReadonlyArray<KeyBinding> = [{ key: 'Alt-i', run: startCompletion }];
+/** The keys that open the list, as a field's hint names them. */
+export const COMPLETION_KEYS_HINT = 'Ctrl+Space or Alt+I';
+
 const KEYS = Prec.highest(
   keymap.of([
     { key: 'Tab', run: pick },
     { key: 'Escape', run: closeCompletion, stopPropagation: true },
+    ...OPEN_COMPLETION_KEYS,
   ]),
 );
 

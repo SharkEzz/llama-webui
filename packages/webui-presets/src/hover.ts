@@ -5,7 +5,7 @@ import { Array as Arr, Option, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { type Expr, type Span, STATEMENT_WORDS, type Statement } from './ast.ts';
 import type { Compiled } from './checker.ts';
-import { OBJECTIVE_DOCS, ROOT_DOCS, shown, signatureText, STATEMENT_DOCS } from './docs.ts';
+import { IT_DOC, OBJECTIVE_DOCS, ROOT_DOCS, shown, signatureText, STATEMENT_DOCS } from './docs.ts';
 import { formatExpr } from './format.ts';
 import { linesOf } from './marks.ts';
 import { SIGNATURES } from './signatures.ts';
@@ -22,8 +22,6 @@ export interface HoverInfo {
   /** A flag of llama-server whose help the app adds (`-ot`, `--jinja`). */
   readonly flag: Option.Option<string>;
 }
-
-const IT_DOC = 'The item of the innermost `where`, `map` or `sort by`.';
 
 /** A place found on a line: its columns (1-based, `end` excluded) and what it tells. */
 interface Found {

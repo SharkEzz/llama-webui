@@ -1,7 +1,7 @@
-import { pickedCompletion } from '@codemirror/autocomplete';
+import { pickedCompletion, startCompletion } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { assert, describe, it } from 'vitest';
-import { EDITING_KEYS, isFormatKey, pickSpec } from './keys';
+import { COMPLETION_KEYS_HINT, EDITING_KEYS, isFormatKey, OPEN_COMPLETION_KEYS, pickSpec } from './keys';
 
 const keys = { altKey: true, shiftKey: true, ctrlKey: false, metaKey: false };
 
@@ -38,5 +38,15 @@ describe('pickSpec', () => {
     assert.strictEqual(tr.annotation(pickedCompletion), picked);
     assert.isTrue(tr.isUserEvent('input.complete'));
     assert.isTrue(tr.scrollIntoView);
+  });
+});
+
+describe('OPEN_COMPLETION_KEYS', () => {
+  it('Alt+I opens the list on every platform (#193)', () => {
+    const [altI] = OPEN_COMPLETION_KEYS;
+    assert.strictEqual(altI?.key, 'Alt-i');
+    assert.isUndefined(altI?.mac);
+    assert.strictEqual(altI?.run, startCompletion);
+    assert.strictEqual(COMPLETION_KEYS_HINT, 'Ctrl+Space or Alt+I');
   });
 });

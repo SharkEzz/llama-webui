@@ -36,6 +36,26 @@ describe('presetRanges', () => {
 });
 
 describe('presetCompletion', () => {
+  const labels = (source: string, pos: number, explicit?: boolean) =>
+    presetCompletion(source, pos, explicit)?.options.map((o) => o.label) ?? null;
+
+  it('an explicit request lists everything at the place (#193)', () => {
+    assert.includeMembers(labels('preset "x"\n', 11, true) ?? [], ['pin', 'ctxTarget']);
+    assert.includeMembers(labels('preset "x"\nub = ', 16, true) ?? [], ['gpus', 'count']);
+    assert.isNull(labels('preset "x"\nub = ', 16));
+    assert.isNull(labels('description "', 13, true));
+    assert.isNull(labels('preset "x" # ', 13, true));
+    assert.deepStrictEqual(labels('preset "x"\nlet', 14, true), ['let']);
+  });
+
+  it('an item carries its doc and its flag (#193)', () => {
+    const options = presetCompletion('preset "x"\npin o', 16)?.options ?? [];
+    const ot = options.find((o) => o.label === 'ot');
+    assert.strictEqual(ot?.flag, '-ot');
+    const pin = presetCompletion('preset "x"\npi', 13)?.options.find((o) => o.label === 'pin');
+    assert.match(pin?.doc ?? '', /parameter/);
+  });
+
   it('the list opens on a typed word or after a dot, not on the only matching word (#176)', () => {
     assert.include(presetCompletion('le', 2)?.options.map((o) => o.label) ?? [], 'let');
     assert.isNotNull(presetCompletion('let a = model.', 14));

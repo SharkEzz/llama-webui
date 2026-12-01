@@ -6,20 +6,27 @@ import { completion, formatKey, pickSpec } from '@/components/code/keys';
 import { toneField } from '@/components/code/tones';
 import { acceptEdit, formatEdit, presetCompletion, presetRanges } from './presetCode';
 
-/** What may be typed at the cursor; a pick replaces the whole word and moves the cursor in one change (#189). */
+/**
+ * What may be typed at the cursor, everything the place takes when asked for (Ctrl+Space, Alt+I); a pick replaces the
+ * whole word and moves the cursor in one change (#189).
+ */
 const presetSource: CompletionSource = (ctx) => {
-  const result = presetCompletion(ctx.state.doc.toString(), ctx.pos);
+  const result = presetCompletion(ctx.state.doc.toString(), ctx.pos, ctx.explicit);
   if (!result) return null;
   return {
     from: result.from,
     to: result.to,
     filter: false,
-    options: result.options.map((o): Completion => ({
-      label: o.label,
-      detail: o.detail,
-      apply: (view, picked, from, to) =>
-        view.dispatch(pickSpec(acceptEdit(view.state.doc.toString(), from, to, o.label), picked)),
-    })),
+    options: result.options.map((o): Completion => {
+      const option: Completion = {
+        label: o.label,
+        detail: o.detail,
+        apply: (view, picked, from, to) =>
+          view.dispatch(pickSpec(acceptEdit(view.state.doc.toString(), from, to, o.label), picked)),
+      };
+      if (o.doc !== undefined) option.info = o.doc;
+      return option;
+    }),
   };
 };
 
