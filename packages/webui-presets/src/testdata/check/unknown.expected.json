@@ -1,0 +1,14 @@
+{
+  "diagnostics": [
+    [4, 6, "gen may be unknown: give it a value with ?? or test it with known"],
+    [5, 16, "first(gpus).p2p may be unknown: give it a value with ?? or test it with known"],
+    [6, 13, "first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known"],
+    [7, 14, "first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known"],
+    [8, 32, "expected a number"],
+    [9, 9, "first(gpus) has no field nope"],
+    [10, 11, "?? has no effect: 1 is always known", "warning"],
+    [11, 9, "known has no effect: cpu.model is always known", "warning"],
+    [13, 15, "first([[1]]) may be unknown: give it a value with ?? or test it with known"],
+    [14, 15, "first([[0, 1]]) may be unknown: give it a value with ?? or test it with known"]
+  ]
+}

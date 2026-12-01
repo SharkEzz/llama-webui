@@ -1,7 +1,10 @@
 import { Array as Arr, Option, Record as Rec } from 'effect';
 import { dual } from 'effect/Function';
 
-/** The type of a value of the language. `Empty` is the type of `[]`, which any list accepts. */
+/**
+ * The type of a value of the language. `Empty` is the type of `[]`, which any list accepts. `Optional` is a value that
+ * may be unknown (`null`): never nested, an optional of an optional is that optional.
+ */
 export type Type =
   | { readonly _tag: 'Number' }
   | { readonly _tag: 'Boolean' }
@@ -9,7 +12,8 @@ export type Type =
   | { readonly _tag: 'Symbols'; readonly names: ReadonlyArray<string> }
   | { readonly _tag: 'List'; readonly of: Type }
   | { readonly _tag: 'Empty' }
-  | { readonly _tag: 'Record'; readonly fields: Readonly<Record<string, Type>> };
+  | { readonly _tag: 'Record'; readonly fields: Readonly<Record<string, Type>> }
+  | { readonly _tag: 'Optional'; readonly of: Type };
 
 export const NUMBER: Type = { _tag: 'Number' };
 export const BOOLEAN: Type = { _tag: 'Boolean' };
@@ -17,6 +21,10 @@ export const STRING: Type = { _tag: 'String' };
 export const EMPTY: Type = { _tag: 'Empty' };
 export const symbols = (names: ReadonlyArray<string>): Type => ({ _tag: 'Symbols', names });
 export const listOf = (of: Type): Type => ({ _tag: 'List', of });
+/** A value of type `of` that may be unknown. */
+export const optional = (of: Type): Type => (of._tag === 'Optional' ? of : { _tag: 'Optional', of });
+/** The type under an optional, any other type as it is. */
+export const bare = (t: Type): Type => (t._tag === 'Optional' ? t.of : t);
 
 /** A number, a boolean, a string or a symbol: what `==` compares. */
 export const isScalar = (t: Type): boolean =>
@@ -37,6 +45,7 @@ export const join: {
   (b: Type): (a: Type) => Option.Option<Type>;
   (a: Type, b: Type): Option.Option<Type>;
 } = dual(2, (a: Type, b: Type): Option.Option<Type> => {
+  if (a._tag === 'Optional' || b._tag === 'Optional') return Option.map(join(bare(a), bare(b)), optional);
   if (a._tag === 'Empty' && (b._tag === 'Empty' || b._tag === 'List')) return Option.some(b);
   if (b._tag === 'Empty' && a._tag === 'List') return Option.some(a);
   if (a._tag === 'Symbols' && b._tag === 'Symbols') return Option.some(symbols(Arr.union(a.names, b.names)));
@@ -46,11 +55,13 @@ export const join: {
   return a._tag === b._tag ? Option.some(a) : Option.none();
 });
 
-/** Whether a value of type `actual` may stand where `expected` is asked. */
+/** Whether a value of type `actual` may stand where `expected` is asked: only an optional accepts an optional. */
 export const accepts: {
   (actual: Type): (expected: Type) => boolean;
   (expected: Type, actual: Type): boolean;
 } = dual(2, (expected: Type, actual: Type): boolean => {
+  if (expected._tag === 'Optional') return accepts(expected.of, bare(actual));
+  if (actual._tag === 'Optional') return false;
   switch (expected._tag) {
     case 'Symbols':
       return actual._tag === 'Symbols' && Arr.every(actual.names, (n) => Arr.contains(expected.names, n));
@@ -89,6 +100,8 @@ export const show = (t: Type): string => {
       return 'an empty list';
     case 'Record':
       return 'a record';
+    case 'Optional':
+      return `${show(t.of)} that may be unknown`;
   }
 };
 

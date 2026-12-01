@@ -1,29 +1,31 @@
 import { Array as Arr, String as Str } from 'effect';
 import type { BinaryOp, Expr, Program, Statement } from './ast.ts';
 
-// Binding strength of each form, loosest first: `if`, `or`, `and`, `not`, comparisons, sums, products, unary minus,
-// member access, and the forms that need no parentheses (literals, names, calls, lists).
+// Binding strength of each form, loosest first: `if`, `??`, `or`, `and`, `not`, comparisons, sums, products, unary
+// minus, member access, and the forms that need no parentheses (literals, names, calls, lists).
 const IF = 0;
-const NOT = 3;
-const COMPARE = 4;
-const NEG = 7;
-const POSTFIX = 8;
-const ATOM = 9;
+const COALESCE = 1;
+const NOT = 4;
+const COMPARE = 5;
+const NEG = 8;
+const POSTFIX = 9;
+const ATOM = 10;
 
 const BINARY: Readonly<Record<BinaryOp, number>> = {
-  or: 1,
-  and: 2,
+  '??': COALESCE,
+  or: 2,
+  and: 3,
   '==': COMPARE,
   '!=': COMPARE,
   '<': COMPARE,
   '<=': COMPARE,
   '>': COMPARE,
   '>=': COMPARE,
-  '+': 5,
-  '-': 5,
-  '*': 6,
-  '/': 6,
-  '%': 6,
+  '+': 6,
+  '-': 6,
+  '*': 7,
+  '/': 7,
+  '%': 7,
 };
 
 const strength = (e: Expr): number => {
@@ -75,6 +77,8 @@ const written = (e: Expr): string => {
     }
     case 'Binary': {
       const s = BINARY[e.op];
+      // `??` is right-associative: its left side needs parentheses at the same strength
+      if (e.op === '??') return `${at(e.left, s + 1)} ?? ${at(e.right, s)}`;
       // Left-associative: the right side needs parentheses at the same strength; a comparison does not chain.
       const left = at(e.left, s === COMPARE ? s + 1 : s);
       return `${left} ${e.op} ${at(e.right, s + 1)}`;

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 import { PresetContext } from '@llama-webui/presets';
+import type { BenchDevice } from '@llama-webui/shared';
 import { Array as Arr, Option, Result, Schema, Struct } from 'effect';
 import { fakeModel, hw3 } from '../testing/tuning.ts';
 import { budgetBytes } from './memory.ts';
@@ -26,6 +27,19 @@ describe('presetContext', () => {
       model: fakeModel(),
     });
     assert.strictEqual(busy.devices[0]?.otherUsedMib, 1024);
+  });
+
+  it('a device the monitor does not read has an unknown link and peer-to-peer (#176)', () => {
+    const [a, b] = hw3().devices;
+    const devices = [{ ...(a as BenchDevice), pcieGen: 4, pcieWidth: 8, p2p: true }, b as BenchDevice];
+    const c = presetContext({ hw: { ...hw3(), devices }, model: fakeModel() });
+    assert.deepStrictEqual(
+      Arr.map(c.devices, (d) => [d.pcieGen, d.pcieWidth, d.p2p]),
+      [
+        [4, 8, true],
+        [null, null, null],
+      ],
+    );
   });
 
   it('the model is a MoE when it has expert tensors, and the context decodes with its schema', () => {

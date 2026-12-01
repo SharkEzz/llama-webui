@@ -13,8 +13,10 @@ import {
   either,
   isScalar,
   join,
+  bare,
   listOf,
   NUMBER,
+  optional,
   show,
   STRING,
   symbols,
@@ -103,14 +105,25 @@ const annotate = (type: Type, parts: ReadonlyArray<Annotation>): Annotation => (
 
 const mismatch = (expected: Target): string => `expected ${either(Arr.map(expected, show))}`;
 
+const isList = (t: Type): boolean => t._tag === 'List' || t._tag === 'Empty';
+
+/** What is said of a value that may be unknown where a known one is wanted. */
+const mayBeUnknown = (e: Expr): string =>
+  `${formatExpr(e)} may be unknown: give it a value with ?? or test it with known`;
+
 /** Whether `e` is a word that names no `let` and no root: a symbol. */
 const isSymbol = (s: State, e: Expr): boolean => e._tag === 'Name' && !s.lets.has(e.name) && !Rec.has(s.roots, e.name);
 
-/** `e` checked against `expected` (any of its types): the mismatch is reported with `message`. */
+/**
+ * `e` checked against `expected` (any of its types): the mismatch is reported with `message`, a value that may be
+ * unknown where its known type would do with `mayBeUnknown`.
+ */
 const check = (s: State, e: Expr, expected: Target, message = mismatch(expected)): Annotation | null => {
   const a = synth(s, e, Option.some(expected));
   if (a === null) return null;
-  return Arr.some(expected, (t) => accepts(t, a.type)) ? a : report(s, message, e.span);
+  if (Arr.some(expected, (t) => accepts(t, a.type))) return a;
+  const unknowable = a.type._tag === 'Optional' && Arr.some(expected, (t) => accepts(t, bare(a.type)));
+  return report(s, unknowable ? mayBeUnknown(e) : message, e.span);
 };
 
 const infer = (s: State, e: Expr): Annotation | null => synth(s, e, Option.none());
@@ -130,7 +143,11 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
   }
   const wanted = Option.match(expected, {
     onNone: () => false,
-    onSome: (ts) => Arr.some(ts, (t) => t._tag === 'Symbols' && Arr.contains(t.names, e.name)),
+    onSome: (ts) =>
+      Arr.some(ts, (t) => {
+        const under = bare(t);
+        return under._tag === 'Symbols' && Arr.contains(under.names, e.name);
+      }),
   });
   return wanted || s.known.has(e.name)
     ? annotate(symbols([e.name]), [])
@@ -150,8 +167,12 @@ const call = (s: State, e: Expr & { readonly _tag: 'Call' }): Annotation | null 
     if (param._tag === 'Type') a = check(s, arg, [param.type], `${e.callee}: expected ${show(param.type)}`);
     else if (param._tag === 'AnyList') {
       a = infer(s, arg);
-      if (a !== null && a.type._tag !== 'List' && a.type._tag !== 'Empty') {
-        a = report(s, `${e.callee}: expected a list`, arg.span);
+      if (a?.type._tag === 'Optional' && isList(a.type.of)) a = report(s, mayBeUnknown(arg), arg.span);
+      else if (a !== null && !isList(a.type)) a = report(s, `${e.callee}: expected a list`, arg.span);
+    } else if (param._tag === 'MaybeUnknown') {
+      a = infer(s, arg);
+      if (a !== null && a.type._tag !== 'Optional') {
+        warn(s, `${e.callee} has no effect: ${formatExpr(arg)} is always known`, e.span);
       }
     } else {
       const first = args[0]?.type;
@@ -160,22 +181,26 @@ const call = (s: State, e: Expr & { readonly _tag: 'Call' }): Annotation | null 
     if (a === null) return null;
     args.push(a);
   }
+  const result = typeof sig.result === 'function' ? sig.result(args[0]?.type ?? EMPTY) : sig.result;
   const own: ReadonlyArray<Annotation> =
     sig.reads === undefined
       ? []
       : [
           {
-            type: sig.result,
+            type: result,
             reads: [{ stage: sig.stage, root: sig.reads, span: e.span, via: Option.some(e.callee) }],
           },
         ];
-  return annotate(sig.result, [...args, ...own]);
+  return annotate(result, [...args, ...own]);
 };
 
 const list = (s: State, e: Expr & { readonly _tag: 'List' }, expected: Option.Option<Target>): Annotation | null => {
   const of = Option.flatMap(expected, (ts) =>
     Option.liftPredicate(
-      Arr.filterMap(ts, (t) => (t._tag === 'List' ? Result.succeed(t.of) : Result.failVoid)),
+      Arr.filterMap(ts, (t) => {
+        const under = bare(t);
+        return under._tag === 'List' ? Result.succeed(under.of) : Result.failVoid;
+      }),
       Arr.isReadonlyArrayNonEmpty,
     ),
   );
@@ -194,8 +219,32 @@ const list = (s: State, e: Expr & { readonly _tag: 'List' }, expected: Option.Op
   return annotate(e.items.length === 0 ? EMPTY : listOf(type), items);
 };
 
-const binary = (s: State, e: Expr & { readonly _tag: 'Binary' }): Annotation | null => {
+/** `a ?? b`: `b` is checked against the type under `a`'s optional; the result is that type, optional when `b` is. */
+const coalesce = (
+  s: State,
+  e: Expr & { readonly _tag: 'Binary' },
+  expected: Option.Option<Target>,
+): Annotation | null => {
+  const l = synth(s, e.left, Option.map(expected, Arr.map(optional)));
+  if (l === null) return null;
+  if (l.type._tag !== 'Optional') warn(s, `?? has no effect: ${formatExpr(e.left)} is always known`, e.opSpan);
+  const under = bare(l.type);
+  const r = synth(s, e.right, Option.some([optional(under)]));
+  if (r === null) return null;
+  return Option.match(join(under, r.type), {
+    onNone: () => report(s, `expected ${show(under)}`, e.right.span),
+    onSome: (type) => annotate(type, [l, r]),
+  });
+};
+
+const binary = (
+  s: State,
+  e: Expr & { readonly _tag: 'Binary' },
+  expected: Option.Option<Target>,
+): Annotation | null => {
   switch (e.op) {
+    case '??':
+      return coalesce(s, e, expected);
     case 'and':
     case 'or': {
       const l = check(s, e.left, [BOOLEAN]);
@@ -208,6 +257,7 @@ const binary = (s: State, e: Expr & { readonly _tag: 'Binary' }): Annotation | n
       const [first, second] = isSymbol(s, e.left) && !isSymbol(s, e.right) ? [e.right, e.left] : [e.left, e.right];
       const a = infer(s, first);
       if (a === null) return null;
+      if (a.type._tag === 'Optional' && isScalar(a.type.of)) return report(s, mayBeUnknown(first), first.span);
       if (!isScalar(a.type)) return report(s, `${e.op} compares two numbers, booleans, strings or symbols`, e.opSpan);
       const b = check(s, second, [a.type]);
       return b === null ? null : annotate(BOOLEAN, [a, b]);
@@ -238,10 +288,11 @@ function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation |
     case 'Member': {
       const object = infer(s, e.object);
       if (object === null) return null;
-      const field = object.type._tag === 'Record' ? object.type.fields[e.field] : undefined;
-      return field === undefined
-        ? report(s, `${formatExpr(e.object)} has no field ${e.field}`, e.span)
-        : annotate(field, [object]);
+      // A field read through a record that may be unknown may be unknown
+      const record = bare(object.type);
+      const field = record._tag === 'Record' ? record.fields[e.field] : undefined;
+      if (field === undefined) return report(s, `${formatExpr(e.object)} has no field ${e.field}`, e.span);
+      return annotate(object.type._tag === 'Optional' ? optional(field) : field, [object]);
     }
     case 'Unary': {
       const type = e.op === 'not' ? BOOLEAN : NUMBER;
@@ -249,7 +300,7 @@ function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation |
       return operand === null ? null : annotate(type, [operand]);
     }
     case 'Binary':
-      return binary(s, e);
+      return binary(s, e, expected);
     case 'If': {
       const cond = check(s, e.cond, [BOOLEAN]);
       const branch = (b: Expr) =>
@@ -337,7 +388,8 @@ const statement = (s: State, seen: Seen, st: Statement): void => {
       const target = listOf(FIELD_TARGETS[field.value]);
       const a = synth(s, st.expr, Option.some([target]));
       if (a === null) return;
-      if (a.type._tag !== 'List' && a.type._tag !== 'Empty') report(s, 'sweep takes a list', st.expr.span);
+      if (a.type._tag === 'Optional') report(s, mayBeUnknown(st.expr), st.expr.span);
+      else if (a.type._tag !== 'List' && a.type._tag !== 'Empty') report(s, 'sweep takes a list', st.expr.span);
       else if (!accepts(target, a.type)) report(s, `expected ${show(target)}`, st.expr.span);
       else Option.map(highest(a, [3]), (r) => report(s, `sweep is set before the run: ${reason(r)}`, r.span));
       return;

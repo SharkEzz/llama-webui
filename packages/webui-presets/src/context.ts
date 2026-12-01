@@ -1,6 +1,6 @@
 import { CACHE_TYPES, FitVerdict } from '@llama-webui/shared';
 import { Array as Arr, Record as Rec, Result, Schema, SchemaAST } from 'effect';
-import { BOOLEAN, listOf, NUMBER, STRING, symbols, type Type } from './types.ts';
+import { BOOLEAN, listOf, NUMBER, optional, STRING, symbols, type Type } from './types.ts';
 
 /** What a device is to the estimator: a card of its own, the same card seen by a second backend, an iGPU, the host. */
 export const DEVICE_ROLES = ['gpu', 'duplicate', 'integrated', 'host'] as const;
@@ -16,6 +16,11 @@ const Device = Schema.Struct({
   /** What the estimator may place on the device. */
   budgetMib: Schema.Finite,
   role: Schema.Literals(DEVICE_ROLES),
+  /** The PCIe generation and width of the card's link, from the monitor: null when it does not read the card. */
+  pcieGen: Schema.NullOr(Schema.Finite),
+  pcieWidth: Schema.NullOr(Schema.Finite),
+  /** Whether the driver allows peer-to-peer with every other card: null when the monitor does not tell. */
+  p2p: Schema.NullOr(Schema.Boolean),
 });
 
 /** What the estimate chose, each field as it sets a flag: 0 (and `dev` `[]`) when the flags do not set it. */
@@ -89,14 +94,20 @@ export const ROOT_STAGES: Readonly<Record<string, Stage>> = {
 export type Stage = 0 | 1 | 2 | 3;
 
 /**
- * The type of a value of the schema `ast`: a string, a number, a boolean, a union of string literals (symbols), an
- * array (list) or a struct (record). Any other node is a mistake of `PresetContext`, not of a preset: it throws.
+ * The type of a value of the schema `ast`: a string, a number, a boolean, a union of string literals (symbols), a
+ * type or null (optional), an array (list) or a struct (record). Any other node is a mistake of `PresetContext`, not
+ * of a preset: it throws.
  */
 export const typeOfSchema = (ast: SchemaAST.AST): Type => {
   if (SchemaAST.isString(ast)) return STRING;
   if (SchemaAST.isNumber(ast)) return NUMBER;
   if (SchemaAST.isBoolean(ast)) return BOOLEAN;
   if (SchemaAST.isUnion(ast)) {
+    const known = Arr.filter(ast.types, (t) => !SchemaAST.isNull(t));
+    const [only] = known;
+    if (known.length < ast.types.length && known.length === 1 && only !== undefined) {
+      return optional(typeOfSchema(only));
+    }
     const names = Arr.filterMap(ast.types, (t) =>
       SchemaAST.isLiteral(t) && typeof t.literal === 'string' ? Result.succeed(t.literal) : Result.failVoid,
     );

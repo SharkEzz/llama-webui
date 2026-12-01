@@ -1,16 +1,21 @@
 import { Array as Arr } from 'effect';
 import type { Stage } from './context.ts';
-import { listOf, NUMBER, STRING, type Type } from './types.ts';
+import { BOOLEAN, EMPTY, listOf, NUMBER, optional, STRING, type Type } from './types.ts';
 
-/** A parameter of a builtin: a type, any list, or a value of the type of the items of the list given first. */
+/**
+ * A parameter of a builtin: a type, any list, a value of the type of the items of the list given first, or a value of
+ * any type that may be unknown (a warning when it never is).
+ */
 export type Param =
   | { readonly _tag: 'Type'; readonly type: Type }
   | { readonly _tag: 'AnyList' }
-  | { readonly _tag: 'ItemOfFirst' };
+  | { readonly _tag: 'ItemOfFirst' }
+  | { readonly _tag: 'MaybeUnknown' };
 
 export interface Signature {
   readonly params: ReadonlyArray<Param>;
-  readonly result: Type;
+  /** The type of a call, or a function of the type of its first value (`first` gives an item of its list). */
+  readonly result: Type | ((first: Type) => Type);
   /** The stage of a call, at least: `deviceSets` reads `gpus`. */
   readonly stage: Stage;
   /** The root the builtin reads, named by a stage diagnostic. */
@@ -23,7 +28,13 @@ const numeric = (arity: number): Signature => ({ params: Arr.replicate(n, arity)
 /** The builtins: their parameters, their result and their stage. */
 export const SIGNATURES: Readonly<Record<string, Signature>> = {
   count: { params: [{ _tag: 'AnyList' }], result: NUMBER, stage: 0 },
-  contains: { params: [{ _tag: 'AnyList' }, { _tag: 'ItemOfFirst' }], result: { _tag: 'Boolean' }, stage: 0 },
+  first: {
+    params: [{ _tag: 'AnyList' }],
+    result: (list) => optional(list._tag === 'List' ? list.of : EMPTY),
+    stage: 0,
+  },
+  known: { params: [{ _tag: 'MaybeUnknown' }], result: BOOLEAN, stage: 0 },
+  contains: { params: [{ _tag: 'AnyList' }, { _tag: 'ItemOfFirst' }], result: BOOLEAN, stage: 0 },
   min: numeric(2),
   max: numeric(2),
   round: numeric(1),

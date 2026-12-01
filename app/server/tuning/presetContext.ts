@@ -17,6 +17,9 @@ export const presetContext = (o: { readonly hw: TuningHardware; readonly model: 
     otherUsedMib: d.otherUsedMib ?? 0,
     budgetMib: budgetBytes(d) / MiB,
     role: deviceRole(d, hw.devices),
+    pcieGen: d.pcieGen ?? null,
+    pcieWidth: d.pcieWidth ?? null,
+    p2p: d.p2p ?? null,
   }));
   return {
     devices,

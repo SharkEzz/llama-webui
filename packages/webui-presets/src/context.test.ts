@@ -31,7 +31,18 @@ describe('the context', () => {
   });
 
   it('a schema node the language has no type for is a mistake of the context', () => {
-    assert.throws(() => typeOfSchema(Schema.NullOr(Schema.String).ast), /no type for/);
+    assert.throws(() => typeOfSchema(Schema.Unknown.ast), /no type for/);
+  });
+
+  it('a field that may be null is optional, and a device has its link and its peer-to-peer (#176)', () => {
+    const t = typeOfSchema(PresetContext.ast);
+    assert.deepStrictEqual(fieldOf(t, 'gpus', 'pcieGen'), { _tag: 'Optional', of: { _tag: 'Number' } });
+    assert.deepStrictEqual(fieldOf(t, 'gpus', 'pcieWidth'), { _tag: 'Optional', of: { _tag: 'Number' } });
+    assert.deepStrictEqual(fieldOf(t, 'devices', 'p2p'), { _tag: 'Optional', of: { _tag: 'Boolean' } });
+    assert.deepStrictEqual(typeOfSchema(Schema.String.pipe(Schema.NullOr, Schema.NullOr).ast), {
+      _tag: 'Optional',
+      of: { _tag: 'String' },
+    });
   });
 
   it('every field of BenchParams has a target type, and each symbol it lists decodes with the field', () => {

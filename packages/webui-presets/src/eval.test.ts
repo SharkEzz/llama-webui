@@ -35,6 +35,23 @@ const failure = (source: string): Diagnostic => {
 
 describe('evaluate', () => {
   it.each([
+    ['first(gpus).pcieGen ?? 3', 5],
+    ['first(gpus).p2p ?? false', true],
+    ['known(first(gpus).pcieWidth)', true],
+    ['first(devices).id ?? "none"', 'CUDA0'],
+  ])('%s on the development machine (#176)', (source, expected) => {
+    assert.deepStrictEqual(value(source), expected);
+  });
+
+  it.each([
+    ['first(gpus).pcieGen ?? 3', 3],
+    ['known(first(gpus))', false],
+    ['first(gpus).pcieGen ?? first(gpus).pcieWidth ?? 1', 1],
+  ])('%s without a card (#176)', (source, expected) => {
+    assert.deepStrictEqual(value(source, NO_GPU), expected);
+  });
+
+  it.each([
     ['1 + 2 * 3', 7],
     ['(1 + 2) * 3', 9],
     ['7 % 4', 3],

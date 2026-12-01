@@ -67,6 +67,8 @@ const arithmetic = (op: Binary['op'], a: number, b: number, span: Span): Evaluat
 
 const binary = (scope: Scope, e: Binary): Evaluated =>
   Result.flatMap(walk(scope, e.left), (left) => {
+    // `??` reads its right side only when its left side is unknown
+    if (e.op === '??') return left === null ? walk(scope, e.right) : Result.succeed(left);
     // `and` and `or` read their right side only when it decides
     if (e.op === 'and' && left === false) return Result.succeed(false);
     if (e.op === 'or' && left === true) return Result.succeed(true);
@@ -102,6 +104,8 @@ function walk(scope: Scope, e: Expr): Evaluated {
       return all(scope, e.items);
     case 'Member':
       return Result.flatMap(walk(scope, e.object), (object) => {
+        // A field read through an unknown record is unknown
+        if (object === null) return Result.succeed(null);
         const field = isRecord(object) ? object[e.field] : undefined;
         return field === undefined ? failAt(e.span, `${e.field} is not known`) : Result.succeed(field);
       });

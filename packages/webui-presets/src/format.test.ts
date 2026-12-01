@@ -17,6 +17,14 @@ describe('format', () => {
     assert.strictEqual(formatExpr(expr('"a \\"b\\" \\\\ c"')), '"a \\"b\\" \\\\ c"');
   });
 
+  it('?? binds looser than or and groups to the right (#176)', () => {
+    assert.strictEqual(formatExpr(expr('(a ?? 0) + 1')), '(a ?? 0) + 1');
+    assert.strictEqual(formatExpr(expr('a ?? (b ?? c)')), 'a ?? b ?? c');
+    assert.strictEqual(formatExpr(expr('(a ?? b) ?? c')), '(a ?? b) ?? c');
+    assert.strictEqual(formatExpr(expr('a or b ?? c and d')), 'a or b ?? c and d');
+    assert.strictEqual(formatExpr(expr('a ?? (if b then 1 else 2)')), 'a ?? (if b then 1 else 2)');
+  });
+
   it('writes one statement per line and ends with a newline, without the comments', () => {
     assert.strictEqual(
       format(parse('# x\npreset   "p"  # y\n\nub=512\nsweep ub=[1,2]').program),

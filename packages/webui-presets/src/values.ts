@@ -7,8 +7,11 @@ export interface Sym {
   readonly name: string;
 }
 
-/** A value of the language. A field of the context that the checker types as symbols holds its name as a string. */
-export type Value = number | boolean | string | Sym | ReadonlyArray<Value> | { readonly [field: string]: Value };
+/**
+ * A value of the language. A field of the context that the checker types as symbols holds its name as a string; `null`
+ * is the unknown value (a card's link the monitor does not read, the first item of an empty list).
+ */
+export type Value = number | boolean | string | null | Sym | ReadonlyArray<Value> | { readonly [field: string]: Value };
 
 export const sym = (name: string): Sym => ({ _tag: 'Symbol', name });
 

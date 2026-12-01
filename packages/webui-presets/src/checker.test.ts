@@ -65,6 +65,43 @@ describe('compile', () => {
     assert.strictEqual(compile('preset "x"\nub = "a"').diagnostics[0]?.severity, 'error');
   });
 
+  it.each([
+    [
+      'ub = first(gpus).pcieGen',
+      'first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known',
+      'error',
+    ],
+    [
+      'placement = if first(gpus).p2p then wide else auto',
+      'first(gpus).p2p may be unknown: give it a value with ?? or test it with known',
+      'error',
+    ],
+    [
+      'ub = if first(gpus).pcieGen == 4 then 1 else 2',
+      'first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known',
+      'error',
+    ],
+    [
+      'ub = -first(gpus).pcieGen',
+      'first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known',
+      'error',
+    ],
+    ['ub = first(gpus).pcieGen ?? "a"', 'expected a number', 'error'],
+    ['ub = first(gpus).nope ?? 1', 'first(gpus) has no field nope', 'error'],
+    ['let a = 1 ?? 2\nub = a', '?? has no effect: 1 is always known', 'warning'],
+    [
+      'let k = known(cpu.model)\nplacement = if k then wide else auto',
+      'known has no effect: cpu.model is always known',
+      'warning',
+    ],
+  ])('%s: a value that may be unknown (#176)', (line, message, severity) => {
+    const d = compile(`preset "x"\n${line}`).diagnostics;
+    assert.deepStrictEqual(
+      Arr.map(d, (x) => [x.message, x.severity]),
+      [[message, severity]],
+    );
+  });
+
   it('each reference program gives its diagnostics, at their place', () => {
     assert.isAbove(Rec.size(CHECK), 9);
     Arr.forEach(Rec.toEntries(CHECK), ([name, source]) => {

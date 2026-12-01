@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest';
 import type { GpuSample } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec } from 'effect';
 import { fakeModel, hw3 } from '../testing/tuning.ts';
-import { matchGpus, retainedBusIds, withLiveMemory } from './match.ts';
+import { matchGpus, retainedBusIds, withLive } from './match.ts';
 import { recommend } from './recommend.ts';
 
 const MiB = 1024 ** 2;
@@ -60,14 +60,14 @@ describe('matchGpus', () => {
   });
 });
 
-describe('withLiveMemory', () => {
+describe('withLive', () => {
   it('VRAM used by another process shrinks the budget, the managed server’s own does not (#26)', () => {
     // 8.7 GiB dense model: fits on one 16 GiB card, not next to 8 GiB of another process.
     const model = fakeModel({ layers: 36, otherBytesPerLayer: 250 * MiB });
     const run = (g: Array<GpuSample>) =>
       recommend({
         model,
-        hw: { ...hw3(), devices: withLiveMemory(hw3().devices, g) },
+        hw: { ...hw3(), devices: withLive(hw3().devices, g) },
         preset: 'chat',
         mmprojBytes: 0,
         draftBytes: 0,
@@ -75,7 +75,7 @@ describe('withLiveMemory', () => {
 
     assert.deepStrictEqual(run(gpus()).params.dev, ['CUDA0']);
     // 8 GiB taken on CUDA0 by something else: the model moves off it.
-    const busy = withLiveMemory(hw3().devices, gpus({ cuda0Used: 8 * GiB }));
+    const busy = withLive(hw3().devices, gpus({ cuda0Used: 8 * GiB }));
     const cuda0 = Arr.findFirst(busy, (d) => d.id === 'CUDA0');
     assert.isAbove(Option.getOrThrow(cuda0).otherUsedMib ?? 0, 7000);
     assert.notInclude(run(gpus({ cuda0Used: 8 * GiB })).params.dev ?? [], 'CUDA0');
@@ -84,18 +84,30 @@ describe('withLiveMemory', () => {
   });
 
   it('a device the monitor does not know keeps the list values (#26)', () => {
-    assert.deepStrictEqual(withLiveMemory(hw3().devices, []), hw3().devices);
+    assert.deepStrictEqual(withLive(hw3().devices, []), hw3().devices);
   });
 
   it('a suspended card keeps the list values', () => {
     const [a, b, c] = gpus({ cuda0Used: 8 * GiB });
-    const devices = withLiveMemory(hw3().devices, [
-      { ...(a as GpuSample), suspended: true },
-      b as GpuSample,
-      c as GpuSample,
-    ]);
+    const devices = withLive(hw3().devices, [{ ...(a as GpuSample), suspended: true }, b as GpuSample, c as GpuSample]);
     assert.deepStrictEqual(devices[0], hw3().devices[0]);
     assert.notDeepEqual(devices[1], hw3().devices[1]);
+  });
+
+  it('a matched card takes its PCIe link and its peer-to-peer from the monitor (#176)', () => {
+    const [a, b] = gpus();
+    const live = withLive(hw3().devices, [
+      { ...(a as GpuSample), pcieGen: 4, pcieWidth: 16, p2p: [{ busId: '0000:02:00.0', status: 'ok' }] },
+      { ...(b as GpuSample), pcieGen: null, p2p: [{ busId: '0000:01:00.0', status: 'topology' }] },
+    ]);
+    // CUDA0, CUDA1, and Vulkan0, the iGPU the monitor does not read
+    const [x, y, z] = live;
+    assert.deepStrictEqual([x?.pcieGen, x?.pcieWidth, x?.p2p], [4, 16, true]);
+    assert.deepStrictEqual([y?.pcieGen, y?.pcieWidth, y?.p2p], [undefined, undefined, false]);
+    assert.deepStrictEqual([z?.pcieGen, z?.pcieWidth, z?.p2p], [undefined, undefined, undefined]);
+    // A card without peers (a single card) leaves p2p out
+    const [single] = withLive(hw3().devices, [{ ...(a as GpuSample), pcieGen: 5 }]);
+    assert.deepStrictEqual([single?.pcieGen, 'p2p' in (single ?? {})], [5, false]);
   });
 });
 

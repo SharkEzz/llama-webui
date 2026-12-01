@@ -8,7 +8,7 @@ export type Token =
   | { readonly _tag: 'Word'; readonly text: string; readonly span: Span }
   | { readonly _tag: 'Op'; readonly text: string; readonly span: Span };
 
-const OPS2 = ['==', '!=', '<=', '>='];
+const OPS2 = ['==', '!=', '<=', '>=', '??'];
 const OPS1 = ['<', '>', '+', '-', '*', '/', '%', '(', ')', '[', ']', ',', '.', '='];
 const SPACE = /[ \t\r]/;
 const DIGIT = /[0-9]/;

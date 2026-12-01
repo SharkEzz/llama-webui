@@ -8,7 +8,7 @@ import { expandHome } from '../config/Home.ts';
 import { CpuInfo } from '../hardware/CpuInfo.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
-import { withLiveMemory } from './match.ts';
+import { withLive } from './match.ts';
 
 /** The machine the estimator plans on. */
 export class TuningHardware extends Context.Service<
@@ -51,7 +51,7 @@ export class TuningHardware extends Context.Service<
           const mem = live ?? parseMeminfo(text ?? '');
           const list = yield* bench.devices(benchBinary(expanded));
           const hardware: Hardware = {
-            devices: withLiveMemory(list.devices, snapshot?.allGpus ?? []),
+            devices: withLive(list.devices, snapshot?.allGpus ?? []),
             devicesError: list.error,
             cpu: yield* cpuInfo.read,
             ramTotalBytes: mem?.totalBytes ?? 0,

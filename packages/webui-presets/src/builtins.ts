@@ -1,5 +1,5 @@
 import { around, type Diagnostic, deviceSets, GiB, MiB } from '@llama-webui/shared';
-import { Array as Arr, Result } from 'effect';
+import { Array as Arr, Option, Result } from 'effect';
 import type { Span } from './ast.ts';
 import type { PresetContext } from './context.ts';
 import { LIMITS } from './limits.ts';
@@ -33,6 +33,8 @@ const finite =
 /** The builtins, by name (their types and stages: `signatures.ts`). */
 export const BUILTINS: Readonly<Record<string, Builtin>> = {
   count: ({ args }) => Result.succeed(list(args[0]).length),
+  first: ({ args }) => Result.succeed(Arr.head(list(args[0])).pipe(Option.getOrNull)),
+  known: ({ args }) => Result.succeed(args[0] !== null && args[0] !== undefined),
   contains: ({ args }) => {
     const item = args[1];
     return Result.succeed(item !== undefined && Arr.some(list(args[0]), (x) => equals(x, item)));

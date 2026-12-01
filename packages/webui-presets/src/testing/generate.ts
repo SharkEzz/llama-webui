@@ -72,11 +72,36 @@ const WORDS = [
   'gib',
   'around',
   'deviceSets',
+  'first',
+  'known',
+  'pcieGen',
   'n',
   'flags',
   'availableBytes',
 ];
-const SYMBOLS = ['=', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%', '(', ')', '[', ']', ',', '.', '#'];
+const SYMBOLS = [
+  '=',
+  '==',
+  '!=',
+  '<',
+  '<=',
+  '>',
+  '>=',
+  '+',
+  '-',
+  '*',
+  '/',
+  '%',
+  '(',
+  ')',
+  '[',
+  ']',
+  ',',
+  '.',
+  '#',
+  '??',
+  '?',
+];
 const NUMBERS = ['0', '1', '2.5', '1e6', '1e+21', '1e400', '0.001', '512', '1.', '.5', '007', '1e'];
 const STRINGS = ['"a"', '"CUDA0"', '"é \\" \\\\"', '"', '"unterminated', '""'];
 const SPACES = [' ', ' ', '  ', '\t', '\n', '\r\n', '\n\n'];
@@ -101,9 +126,9 @@ export const randomText = (seed: number): string => {
 
 const SPAN: Span = { line: 1, column: 1, length: 0 };
 const NAMES = ['n', 'gpus', 'tg', 'ctx', 'estimate', 'f16', 'unlimited', 'x_1', 'cpu', 'wide'];
-const FIELDS = ['ncmoe', 'model', 'flags', 'ctx', 'dev', 'x'];
-const CALLEES = ['count', 'contains', 'min', 'clamp', 'around', 'deviceSets', 'nope'];
-const OPS: ReadonlyArray<BinaryOp> = ['or', 'and', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%'];
+const FIELDS = ['ncmoe', 'model', 'flags', 'ctx', 'dev', 'x', 'pcieGen', 'p2p'];
+const CALLEES = ['count', 'contains', 'min', 'clamp', 'around', 'deviceSets', 'first', 'known', 'nope'];
+const OPS: ReadonlyArray<BinaryOp> = ['??', 'or', 'and', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%'];
 const VALUES = [0, 1, 2.5, 1e21, 0.001, 123_456_789, 1e-7, 1024];
 const CHARS = ['a', 'é', ' ', '"', '\\', '#', '=', 'Z', '\t'];
 

@@ -210,9 +210,19 @@ const not = (s: State): Expr | null => {
 const and = (s: State) => leftAssoc(s, ['and'], not);
 const or = (s: State) => leftAssoc(s, ['or'], and);
 
+/** `a ?? b ?? c`, right associative: `a ?? (b ?? c)`. Each `??` is one more level of nesting. */
+const coalesce = (s: State): Expr | null => {
+  const left = or(s);
+  const t = peek(s);
+  if (left === null || t === undefined || !isOp(t, ['??'])) return left;
+  s.pos += 1;
+  const right = nested(s, () => coalesce(s));
+  return right === null ? null : binary('??', left, right, t.span);
+};
+
 function expr(s: State): Expr | null {
   const t = peek(s);
-  if (t === undefined || !isWord(t, 'if')) return or(s);
+  if (t === undefined || !isWord(t, 'if')) return coalesce(s);
   s.pos += 1;
   return nested(s, () => {
     const cond = expr(s);

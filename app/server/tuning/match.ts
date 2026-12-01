@@ -74,11 +74,12 @@ export const retainedBusIds = ({ devices, gpus, dev }: RetainedOptions): Array<s
 };
 
 /**
- * The devices with their live memory: `freeMib` from the monitor (the list's is a snapshot of its first read) and
- * `otherUsedMib`, the VRAM used by other processes than the managed llama-server (whose own share is given back to
- * the estimator: it would be freed by a restart). Unmatched devices keep the list's values.
+ * The devices with what the monitor reads live of their card: `freeMib` (the list's is a snapshot of its first read)
+ * and `otherUsedMib`, the VRAM used by other processes than the managed llama-server (whose own share is given back
+ * to the estimator: it would be freed by a restart); `pcieGen` and `pcieWidth` when the card's are read, and `p2p`
+ * when it has peers (true when the driver allows every one). Unmatched devices keep the list's values.
  */
-export const withLiveMemory: {
+export const withLive: {
   (gpus: ReadonlyArray<GpuSample>): (devices: ReadonlyArray<BenchDevice>) => Array<BenchDevice>;
   (devices: ReadonlyArray<BenchDevice>, gpus: ReadonlyArray<GpuSample>): Array<BenchDevice>;
 } = dual(2, (devices: ReadonlyArray<BenchDevice>, gpus: ReadonlyArray<GpuSample>): Array<BenchDevice> => {
@@ -87,10 +88,14 @@ export const withLiveMemory: {
     const g = matched.get(d.id);
     if (g === undefined || g.suspended === true || g.vramTotalBytes <= 0) return d;
     const liveFreeMib = (g.vramTotalBytes - g.vramUsedBytes) / MiB;
+    const peers = g.p2p ?? [];
     return {
       ...d,
       freeMib: Math.round(Math.max(0, Math.min(d.totalMib, liveFreeMib))),
       otherUsedMib: Math.round(Math.max(0, d.totalMib - liveFreeMib - g.procVramBytes / MiB)),
+      ...(typeof g.pcieGen === 'number' ? { pcieGen: g.pcieGen } : {}),
+      ...(typeof g.pcieWidth === 'number' ? { pcieWidth: g.pcieWidth } : {}),
+      ...(Arr.isReadonlyArrayNonEmpty(peers) ? { p2p: Arr.every(peers, (p) => p.status === 'ok') } : {}),
     };
   });
 });

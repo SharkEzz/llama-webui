@@ -5,7 +5,10 @@ import type { PresetContext } from '../context.ts';
 const GiB = 1024 ** 3;
 
 type Device = PresetContext['devices'][number];
-const device = (id: string, name: string, totalMib: number, role: Device['role']): Device => ({
+type Link = Pick<Device, 'pcieGen' | 'pcieWidth' | 'p2p'>;
+const UNREAD: Link = { pcieGen: null, pcieWidth: null, p2p: null };
+
+const device = (id: string, name: string, totalMib: number, role: Device['role'], link = UNREAD): Device => ({
   id,
   name,
   backend: id.replace(/\d+$/, ''),
@@ -14,12 +17,13 @@ const device = (id: string, name: string, totalMib: number, role: Device['role']
   otherUsedMib: 0,
   budgetMib: role === 'gpu' ? totalMib - 512 : 0,
   role,
+  ...link,
 });
 
-/** The cards of `hw3()` (two CUDA cards, their Vulkan copies, the iGPU, an AMD card, the host). */
+/** The cards of `hw3()` (two CUDA cards, their Vulkan copies, the iGPU, an AMD card, the host): NVML reads the CUDA cards. */
 const DEVICES: ReadonlyArray<Device> = [
-  device('CUDA0', 'NVIDIA GeForce RTX 5070 Ti', 15933, 'gpu'),
-  device('CUDA1', 'NVIDIA GeForce RTX 5060 Ti', 15941, 'gpu'),
+  device('CUDA0', 'NVIDIA GeForce RTX 5070 Ti', 15933, 'gpu', { pcieGen: 5, pcieWidth: 16, p2p: true }),
+  device('CUDA1', 'NVIDIA GeForce RTX 5060 Ti', 15941, 'gpu', { pcieGen: 4, pcieWidth: 8, p2p: true }),
   device('Vulkan0', 'AMD Ryzen 5 9600X 6-Core Processor (RADV RAPHAEL_MENDOCINO)', 32103, 'integrated'),
   device('Vulkan1', 'NVIDIA GeForce RTX 5070 Ti', 16303, 'duplicate'),
   device('Vulkan2', 'NVIDIA GeForce RTX 5060 Ti', 16311, 'duplicate'),

@@ -1,0 +1,17 @@
+# Values that may be unknown: a card's PCIe link and peer-to-peer, the first item of a list
+preset "unknown"
+let gen = first(gpus).pcieGen
+ub = gen
+placement = if first(gpus).p2p then wide else auto
+ctxMin = if first(gpus).pcieGen == 4 then 1 else 2
+ctxTarget = -first(gpus).pcieGen
+let a = first(gpus).pcieGen ?? "a"
+let b = first(gpus).nope ?? 1
+let c = 1 ?? 2
+let k = known(cpu.model)
+ramOverflow = if k then allow else refuse
+let n = count(first([[1]]))
+sweep ncmoe = first([[0, 1]])
+let deep = first(devices).pcieGen ?? first(devices).pcieWidth ?? 1
+sweep t = [deep]
+score = c * pp

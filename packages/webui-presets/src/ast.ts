@@ -39,7 +39,8 @@ export const OBJECTIVES = ['ctxTarget', 'ctxMin', 'kvPreferred', 'ub', 'placemen
 export type ObjectiveName = (typeof OBJECTIVES)[number];
 
 export type CompareOp = '==' | '!=' | '<' | '<=' | '>' | '>=';
-export type BinaryOp = 'or' | 'and' | CompareOp | '+' | '-' | '*' | '/' | '%';
+/** `??` gives its left side unless it is unknown, then its right side. */
+export type BinaryOp = '??' | 'or' | 'and' | CompareOp | '+' | '-' | '*' | '/' | '%';
 export type UnaryOp = '-' | 'not';
 
 export interface NumberLit {
