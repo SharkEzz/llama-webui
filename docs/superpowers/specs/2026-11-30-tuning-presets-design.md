@@ -103,6 +103,12 @@ Calls made while designing, open to correction:
 
 ## L3: the preset language and custom presets (#176)
 
+L3 ships in two pull requests (decided 2026-12-01). **L3a**: the package, the five shipped presets written in the
+language, the estimator, the search space and the ranking running through it with results strictly equal to before;
+nothing changes on screen (`docs/superpowers/plans/2026-12-01-l3a-preset-language.md`). **L3b**: custom presets (the
+table, `PresetsApi`, the picker and the editor, a preset's pins, flags and variables applied, file import and export
+with the allow-list, the user guide).
+
 ### The package `@llama-webui/presets`
 
 `packages/webui-presets/`, private, written with Effect, run by the browser and by the server.
@@ -152,18 +158,24 @@ score = 0.7 * pp + 0.3 * tg
   list, and the closed records of the context.
 - **Staged evaluation**, enforced by the checker, breaks the cycle objective → estimator → search space:
 
-| Stage | Reads                                    | Statements             |
-| ----- | ---------------------------------------- | ---------------------- |
-| 1     | `devices gpus cpu ram model software`    | the objective, `pin`   |
-| 2     | stage 1 and `estimate`                   | `flag`, `env`, `sweep` |
-| 3     | stage 2 and the run (`pp`, `tg`, `ctx`…) | `score`                |
+| Stage | Reads                                   | Statements             |
+| ----- | --------------------------------------- | ---------------------- |
+| 1     | `devices gpus cpu ram model software`   | the objective, `pin`   |
+| 2     | stage 1 and `estimate`                  | `flag`, `env`, `sweep` |
+| 3     | stage 1 and the run (`pp`, `tg`, `ctx`) | `score`                |
 
-- **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, `ModelSummary`, `Estimate`). `software` holds
-  what the app reads today: llama.cpp's build and commit, the backends, the flags the binary accepts, llama-webui's
-  version.
-- **Helpers**: `budgetMib`, `kvBytes`, `computeBytes` (the memory helpers), `role` (`deviceRole`), `around` and
-  `deviceSets` (extracted from `suggestedSpace`, `app/src/lib/tuning.ts:126-146`), and `count sum min max first
-  contains any all round floor ceil clamp range gib mib has versionAtLeast`.
+- **The score does not read `estimate`**: a sweep's request does not carry the estimate, and the snapshot is taken
+  when the sweep is created. The snapshot's score is the preset's `score` with every part that does not read the run
+  replaced by its value.
+- **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, the GGUF reader's model with its own field
+  names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` and `p2p`
+  (true when the driver reports `ok` towards every other card). `software` holds what the app reads today: llama.cpp's
+  build and commit, the backends, the flags the binary accepts, llama-webui's version (loaded from L3b on).
+- **Unknown values**: a field that may be missing (the PCIe fields of a card the monitor does not read, the build) has
+  an optional type; `x ?? default` and `known(x)` are the only ways to use it.
+- **Helpers**: `kvBytes`, `computeBytes` (the memory helpers), `around` and `deviceSets` (extracted from
+  `suggestedSpace`, `app/src/lib/tuning.ts:126-146`), and `count sum min max first contains any all round floor ceil
+  clamp range gib mib has versionAtLeast known`.
 - **Totality**: a `let` sees only the names before it, `range` is capped, evaluation has a step budget; a division by
   zero is a diagnostic, never an exception.
 
@@ -171,8 +183,9 @@ score = 0.7 * pp + 0.3 * tg
 
 - `estimate()` takes the resolved objective instead of a `PresetId`. The preset's pins sit under the user's.
 - A sweep's request carries the preset's identifier; what is stored is a snapshot, the score included as a source that
-  only reads the run. `StoredSweepSpec.preset` is the union of the old literal and the snapshot; an old literal ranks
-  by the frozen `legacy` table.
+  only reads the run. `StoredSweepSpec.preset` is always a snapshot; the old literal is accepted in the database's
+  `spec_json` only, where `SweepsRepo` turns it into the frozen snapshot of the `legacy` table. A score that fails on
+  a run leaves it unranked.
 - Migration `0019_tuning_presets` (`slug`, `name`, `source`, `origin`, `upstream_*`). The shipped presets stay code,
   their slugs reserved.
 - `PresetsApi` under `/api/tuning/presets`: list, get, create, update, remove, duplicate, export, import, `context`,
@@ -251,7 +264,8 @@ page (`site/src/landing/`), the Tuning screenshots.
 - A profile imported from a file keeps any flag and any variable, with no review step (`POST /api/profiles/import`):
   the same exposure as a preset file, existing behaviour, out of scope, to open as an issue.
 - A non-monotonic score makes the noise band of `rankRuns` negative (`sweep.ts:252-257`): clamp it at zero.
-- Which PCIe topology fields the context exposes: chosen in L3 (the monitor is a stub in the tests).
+- The PCIe topology fields of the context: `pcieGen`, `pcieWidth` and `p2p` per card, unknown when the monitor does
+  not read the card (decided 2026-12-01).
 - The length limit of GitHub's `value` parameter and the delay of the Pages CDN: measured in L4.
 
 ## Verification
