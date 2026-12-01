@@ -111,7 +111,8 @@ through it with results strictly equal to before; nothing changes on screen
 completes the language described below (`pin`, `flag`, `env`, list operations, unknown values, the PCIe fields, the
 memory helpers, `software`) and adds custom presets (the table, `PresetsApi`, the picker and the editor, file import
 and export with the allow-list, the user guide). L3b is one pull request, stacked on L3a's, written as two plans: the
-language (`docs/superpowers/plans/2026-12-01-l3b-1-preset-language.md`), then custom presets.
+language (`docs/superpowers/plans/2026-12-01-l3b-1-preset-language.md`), then custom presets
+(`docs/superpowers/plans/2026-12-01-l3b-2-custom-presets.md`).
 
 Decided on 2026-12-01 for L3b: the score reads the machine and the model, frozen when the sweep is created, and the
 run's VRAM peak and draft acceptance; a `let` is evaluated when it is read; the editor of a custom preset is a large
@@ -125,7 +126,7 @@ model and the hardware the page has selected.
 - **Dependencies**: `effect` (`catalog:`) and `@llama-webui/shared` (`workspace:*`). The direction is one way:
   `webui-shared` never imports it (`no-restricted-imports` in `packages/webui-shared/oxlint.config.ts`).
 - **What stays in `webui-shared`**, because the API definition lives there: the data schemas of the domain
-  (`src/presets.ts`: the stored preset, a diagnostic, `ResolvedPreset`, the sweep's snapshot) and the group
+  (`src/presets.ts`: the stored preset, a diagnostic, `PresetEvaluation`, the sweep's snapshot) and the group
   `src/api/PresetsApi.ts`. `rankRuns` and `scoreOf` (`sweep.ts:221-264`) take the score as a function, which the caller
   compiles from the snapshot with the package. The pure memory helpers the language exposes move from
   `app/server/tuning/memory.ts` to `webui-shared`.
@@ -216,25 +217,39 @@ score = 0.7 * pp + 0.3 * tg
   only reads the run. `StoredSweepSpec.preset` is always a snapshot; the old literal is accepted in the database's
   `spec_json` only, where `SweepsRepo` turns it into the frozen snapshot of the `legacy` table. A score that fails on
   a run leaves it unranked.
-- Migration `0019_tuning_presets` (`slug`, `name`, `source`, `origin`, `upstream_*`). The shipped presets stay code,
-  their slugs reserved.
-- `PresetsApi` under `/api/tuning/presets`: list, get, create, update, remove, duplicate, export, import, `context`,
-  `evaluate`. Errors: `PresetNotFound` 404, `PresetNameTaken` 409, `PresetReadOnly` 409, `PresetInvalid` 422 with its
-  diagnostics, `PresetNotAllowed` 422 with the flags and variables outside the allow-list.
-- **Import of a file**: the server checks the allow-list (`allowlist.ts`: a table `{flag, type, bounds}` with no flag
-  that takes a path, a URL or a host; variables by exact name; `LLAMA_ARG_*` refused; the evaluated values validated
-  again). The UI then shows the source and the flags and variables the preset emits before the user accepts it. The
-  table's first content is settled in the lot's review.
-- The client parses, checks and evaluates stage 1 and the score on each keystroke; the server evaluates stage 2,
-  takes the snapshot and checks every save.
+- **A preset is named by its slug** in every request and in a snapshot. The shipped presets stay code, their five
+  slugs reserved; a custom preset's slug comes from its name when it is created and never changes. Its name is the
+  `preset "…"` line of its source, unique with case ignored.
+- Migration `0019_tuning_presets` (`slug`, `name`, `source`, `origin`, the two dates). Origins: `shipped`, `local`,
+  `file`; L4 adds `community` and its `upstream_*` columns with its own migration.
+- `PresetsApi` under `/api/tuning/presets`: list, get, create, update, remove, duplicate, export (the source, a
+  `.preset` text file), import, `context`, `evaluate`. Errors: `PresetNotFound` 404, `PresetNameTaken` 409,
+  `PresetReadOnly` 409, `PresetInvalid` 422 with its diagnostics, `PresetNotAllowed` 422 with the flags and variables
+  outside the allow-list. An estimate, a plan and a sweep's creation answer the first, the fourth and the fifth too.
+- **Resolution**: one function of the server (`evaluatePreset`) runs every stage and gives a `PresetEvaluation`, each
+  part null when it failed (it replaces the `ResolvedPreset` first planned). The estimate's reply carries what the
+  preset sets (`emits`: its pins, its flags, its variables).
+- **Who wins**: a pin of the user over the preset's; for a flag, the preset's, then the page's other flags, then the
+  recommendation's own, the last winning; for a variable, Settings, the source profile, the preset, then the page's.
+  The page merges the preset's flags and variables into the sweep's spec, the benchmark and the created profile.
+- **Import of a file**: the server checks the allow-list (`allowlist.ts`: a table of rules, each a switch, a bounded
+  integer, a bounded number or a closed list of words, so no flag that takes a path, a URL, a host or free text;
+  variables by exact name; `LLAMA_ARG_*` refused; the evaluated values checked again at each evaluation). The UI
+  shows the source and what the preset sets before the user accepts it. An imported preset stays held to the list
+  when it is edited; its duplicate is a local preset, free. The table's first content is settled in the review of
+  the lot's plan (`docs/superpowers/plans/2026-12-01-l3b-2-custom-presets.md`, Task 1).
+- The client compiles the source on each keystroke (diagnostics, colours, completion, what the preset reads and
+  sets); the server resolves it (`evaluate`, shortly after the last change), takes the snapshot and checks every
+  save.
 - Server: `app/server/presets/{PresetsRepo,Presets,http}.ts`, added to `ApiRoutes`, `Services` and `ServicesTest`.
 
 ### UI
 
-`PresetPicker.tsx` (the "dynamic" and "community" badges, Edit, Duplicate) and `PresetEditor.tsx` on `CodeTextarea`
-(highlighting, completion from the builtins and the context's schema, errors under the line, the "On this machine"
-panel, the list of what the preset reads), opened as a large panel over the Tuning page, on the model and the
-hardware the page has selected. "Start from the recommendation" uses the resolved search space.
+`PresetPicker.tsx` (the "dynamic", "imported" and, with L4, "community" badges; Edit or View source, Duplicate,
+Export, Delete, Import) and `PresetEditor.tsx` on `CodeTextarea` (highlighting, completion from the builtins and the
+context's schema, errors underlined in place and listed under the code, the "On this machine" panel, the list of
+what the preset reads, the tree of what it can read here), opened as a large panel over the Tuning page, on the
+model and the hardware the page has selected. "Start from the recommendation" uses the resolved search space.
 
 ### Tests
 
