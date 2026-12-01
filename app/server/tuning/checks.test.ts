@@ -3,8 +3,9 @@ import type { Check, Estimate, GpuSample } from '@llama-webui/shared';
 import { Array as Arr, Option, String as Str } from 'effect';
 import { fakeModel, hw3 } from '../testing/tuning.ts';
 import { type CheckContext, genericOf, runChecks, type SysReadings, summarize } from './checks.ts';
-import { estimate, locksMemory } from './estimate.ts';
+import { locksMemory } from './estimate.ts';
 import { retainedBusIds } from './match.ts';
+import { recommend } from './recommend.ts';
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
@@ -80,7 +81,7 @@ const on = (g: GpuSample, o: Partial<CheckContext> = {}, r: Partial<SysReadings>
 
 /** An estimate that spills into RAM (a partial offload, --load-mode mmap+mlock recommended). */
 const spilling = (): Estimate =>
-  estimate({
+  recommend({
     model: fakeModel({ layers: 60, otherBytesPerLayer: 500 * MiB }),
     hw: hw3(),
     preset: 'chat',
@@ -269,7 +270,7 @@ describe('runChecks', () => {
     const cpu = { ...hw3().cpu, numaNodes: 2 };
     assert.strictEqual(stateOf(ctx(), 'cpu.numa'), 'ok');
     assert.strictEqual(stateOf(ctx({ cpu }), 'cpu.numa'), 'warn');
-    const e = estimate({
+    const e = recommend({
       model: fakeModel({ layers: 36, otherBytesPerLayer: 120 * MiB }),
       hw: { ...hw3(), cpu },
       preset: 'chat',

@@ -12,10 +12,10 @@ import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { runChecks, summarize } from './checks.ts';
 import { measureDiskSpeed } from './disk.ts';
-import { estimate } from './estimate.ts';
 import { loadTuningInputs } from './inputs.ts';
 import { retainedBusIds } from './match.ts';
 import { checkPathForm, loadModel } from './models.ts';
+import { recommend } from './recommend.ts';
 import { planSweep } from './space.ts';
 import { readSys } from './sysinfo.ts';
 import { TuningHardware } from './TuningHardware.ts';
@@ -120,7 +120,7 @@ export const TuningHandlers = HttpApiBuilder.group(
       .handle('estimate', ({ payload }) =>
         Effect.gen(function* () {
           const { model, mmproj, draft, hw } = yield* inputs(payload);
-          const result = estimate({
+          const result = recommend({
             model,
             hw,
             preset: payload.preset,

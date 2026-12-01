@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest';
 import type { GpuSample } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec } from 'effect';
 import { fakeModel, hw3 } from '../testing/tuning.ts';
-import { estimate } from './estimate.ts';
 import { matchGpus, retainedBusIds, withLiveMemory } from './match.ts';
+import { recommend } from './recommend.ts';
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
@@ -65,7 +65,7 @@ describe('withLiveMemory', () => {
     // 8.7 GiB dense model: fits on one 16 GiB card, not next to 8 GiB of another process.
     const model = fakeModel({ layers: 36, otherBytesPerLayer: 250 * MiB });
     const run = (g: Array<GpuSample>) =>
-      estimate({
+      recommend({
         model,
         hw: { ...hw3(), devices: withLiveMemory(hw3().devices, g) },
         preset: 'chat',

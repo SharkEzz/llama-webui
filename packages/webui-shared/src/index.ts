@@ -122,6 +122,7 @@ export * from './server.ts';
 export * from './settings.ts';
 export * from './setup.ts';
 export * from './shell.ts';
+export * from './space.ts';
 export * from './sweep.ts';
 export * from './topology.ts';
 export * from './tuning.ts';

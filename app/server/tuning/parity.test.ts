@@ -3,14 +3,15 @@
 // code, never a reason to write it again.
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, layer } from '@effect/vitest';
-import { type BenchRun, PRESET_IDS, type PresetId, rankRuns, suggestedSpace } from '@llama-webui/shared';
+import { type BenchRun, PRESET_IDS, type PresetId, rankRuns } from '@llama-webui/shared';
 import { Array as Arr, Config, Effect, FileSystem, Path, Record as Rec, Schema } from 'effect';
 import { RANKING_RUNS, TUNING_CASES } from '../testing/tuningCases.ts';
-import { type EstimateInput, estimate } from './estimate.ts';
+import type { EstimateInput } from './estimate.ts';
+import { recommend } from './recommend.ts';
 
-const recommendation = (input: Omit<EstimateInput, 'preset'>, preset: PresetId) => {
-  const e = estimate({ ...input, preset });
-  return { estimate: e, space: suggestedSpace(e, input.hw, preset) };
+const recommendation = (input: Omit<EstimateInput, 'preset' | 'objective'>, preset: PresetId) => {
+  const { space, ...estimate } = recommend({ ...input, preset });
+  return { estimate, space };
 };
 const ranking = (runs: ReadonlyArray<BenchRun>, preset: PresetId, ctx: number) =>
   Arr.map(rankRuns(runs, { preset, ctx }), (r) => ({ id: r.run.id, score: r.score, rank: r.rank, tie: r.tie }));

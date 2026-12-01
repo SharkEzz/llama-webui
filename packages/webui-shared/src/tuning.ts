@@ -2,7 +2,7 @@ import { Array as Arr, Option, Order, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { BenchDevice, BenchParams, CACHE_TYPES } from './bench.ts';
 import { CpuInfo } from './monitor.ts';
-import type { SweepSpace } from './sweep.ts';
+import { SweepSpace } from './space.ts';
 
 export const PRESET_IDS = ['chat', 'agent', 'context', 'fit', 'big'] as const;
 export const PresetId = Schema.Literals(PRESET_IDS).annotate({
@@ -155,6 +155,7 @@ export const Estimate = Schema.Struct({
   /** Bytes read from disk per generated token when RAM overflows (0 otherwise). */
   diskReadBytesPerToken: Schema.Finite,
   warnings: Schema.Array(Schema.String),
+  space: SweepSpace.annotateKey({ description: "The preset's search space around the recommendation." }),
 }).annotate({
   identifier: 'Estimate',
   description: 'Recommended llama-server configuration, memory fit breakdown and RAM overflow projection.',

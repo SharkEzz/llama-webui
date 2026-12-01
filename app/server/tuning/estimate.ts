@@ -8,8 +8,8 @@ import {
   GiB,
   gpuDevices,
   MiB,
+  type Objective,
   type PresetId,
-  presetOf,
   type Recommendation,
   serverArgs,
   type TuningHardware,
@@ -24,6 +24,8 @@ export interface EstimateInput {
   readonly model: ModelInfo;
   readonly hw: TuningHardware;
   readonly preset: PresetId;
+  /** What the preset asks for (`recommend` resolves it). */
+  readonly objective: Objective;
   readonly mmprojBytes: number;
   /** The draft model's file, on the first card with the compute buffers (its own KV cache is not modelled). */
   readonly draftBytes: number;
@@ -89,17 +91,21 @@ const idsOf = (cards: ReadonlyArray<BenchDevice>): string =>
 
 /**
  * Rule-based recommendation (adapted from llama-tui's estimator): CUDA cards then Vulkan (duplicates and iGPU excluded),
- * `-ncmoe` for MoEs that overflow, partial `-ngl` for dense models, then CPU only. The “100 GB model” preset puts the
- * experts in RAM right away across all cards and accepts a RAM overflow (mmap: re-reads from NVMe).
+ * `-ncmoe` for MoEs that overflow, partial `-ngl` for dense models, then CPU only, under the preset's objective. A
+ * `wide` placement puts the experts in RAM right away across all cards; `ramOverflow = allow` accepts a RAM overflow
+ * (mmap: re-reads from NVMe).
  */
-export const estimate = (input: EstimateInput): Estimate => {
+export const estimate = (input: EstimateInput): Omit<Estimate, 'space'> => {
   const { model, hw, mmprojBytes, draftBytes } = input;
   const pinned: BenchParams = input.pinned ?? {};
   const pinnedCtx = positive(input.ctx) ? Option.some(input.ctx) : Option.none<number>();
-  const preset = presetOf(input.preset);
+  const { objective } = input;
+  // `unlimited`: the largest context that fits
+  const ctxTarget = objective.ctxTarget === 'unlimited' ? Number.POSITIVE_INFINITY : objective.ctxTarget;
+  const wide = objective.placement === 'wide';
   const L = model.blockCount;
   const isMoe = model.expertCount > 0 && Arr.some(model.tensors, (t) => EXPERTS.test(t.name));
-  const allowOverflow = input.preset === 'big';
+  const allowOverflow = objective.ramOverflow === 'allow';
   const threads = pinned.t ?? Math.max(1, hw.cpu.physicalCores);
   const batch = pinned.b ?? DEFAULT_BATCH;
   const noFa = pinned.fa === 'off';
@@ -129,7 +135,7 @@ export const estimate = (input: EstimateInput): Estimate => {
     s.length > a.length ? s : a,
   );
   const kinds: Array<Kind> = [];
-  if (input.preset === 'big' && Arr.isReadonlyArrayNonEmpty(widest)) {
+  if (wide && Arr.isReadonlyArrayNonEmpty(widest)) {
     if (isMoe) kinds.push({ name: 'moe-cpu', cards: widest });
     kinds.push({ name: 'partial', cards: widest });
   } else if (Arr.isReadonlyArrayNonEmpty(widest)) {
@@ -146,14 +152,14 @@ export const estimate = (input: EstimateInput): Estimate => {
       : ['f16', 'f8_e4m3']
     : pinned.ctk !== undefined
       ? [pinned.ctk === 'f16' ? 'f16' : 'q8_0']
-      : preset.kvPreferred === 'f16'
+      : objective.kvPreferred === 'f16'
         ? ['f16', 'q8_0']
         : ['q8_0'];
   const firstKv: Kv = kvs[0] ?? 'q8_0';
   const ubs: ReadonlyArray<number> =
-    pinned.ub !== undefined ? [pinned.ub] : preset.ub === 512 ? [512] : [preset.ub, 512];
-  const modelCtx = model.contextLength !== 0 ? model.contextLength : preset.ctxMin;
-  const ctxMax = Math.max(preset.ctxMin, Math.floor(modelCtx / 1024) * 1024);
+    pinned.ub !== undefined ? [pinned.ub] : objective.ub === 512 ? [512] : [objective.ub, 512];
+  const modelCtx = model.contextLength !== 0 ? model.contextLength : objective.ctxMin;
+  const ctxMax = Math.max(objective.ctxMin, Math.floor(modelCtx / 1024) * 1024);
 
   /** -ts proportional to each card's budget, minus the buffers on the first one; none on a single card. */
   const tsOf = (cards: ReadonlyArray<BenchDevice>, ub: number): Option.Option<Array<number>> => {
@@ -241,17 +247,17 @@ export const estimate = (input: EstimateInput): Estimate => {
   const ctxList = (): Arr.NonEmptyReadonlyArray<number> => {
     if (Option.isSome(pinnedCtx)) return [pinnedCtx.value];
     const out: Array<number> = [];
-    for (let c = Math.min(preset.ctxTarget, ctxMax); c > preset.ctxMin; c -= CTX_STEP) out.push(c);
-    return Arr.append(out, preset.ctxMin);
+    for (let c = Math.min(ctxTarget, ctxMax); c > objective.ctxMin; c -= CTX_STEP) out.push(c);
+    return Arr.append(out, objective.ctxMin);
   };
 
   /** The largest context (multiple of 1024) that fits with this family. */
   const largest = (k: Kind, kv: Kv): Option.Option<Tried> => {
     for (const ub of ubs) {
-      const low = fitKind(k, preset.ctxMin, kv, ub);
+      const low = fitKind(k, objective.ctxMin, kv, ub);
       if (Option.isNone(low)) continue;
       let lo = low.value;
-      let a = preset.ctxMin;
+      let a = objective.ctxMin;
       let b = ctxMax;
       const top = fitKind(k, b, kv, ub);
       if (Option.isSome(top)) return top;
@@ -272,7 +278,7 @@ export const estimate = (input: EstimateInput): Estimate => {
     Option.isSome(b) && (Option.isNone(a) || b.value.ctx > a.value.ctx) ? b : a;
 
   const search = (): Option.Option<Tried> => {
-    if (preset.ctxTarget === Number.POSITIVE_INFINITY && Option.isNone(pinnedCtx)) {
+    if (ctxTarget === Number.POSITIVE_INFINITY && Option.isNone(pinnedCtx)) {
       // A fallback cache type only wins with a larger context: when the preferred one cannot reach the model's.
       let found = Option.none<Tried>();
       for (const kv of kvs) {
@@ -312,7 +318,7 @@ export const estimate = (input: EstimateInput): Estimate => {
 
   if (Option.isNone(found)) {
     // Nothing fits: still show the simplest configuration, without validating it.
-    const ctx = input.ctx ?? preset.ctxMin;
+    const ctx = input.ctx ?? objective.ctxMin;
     const params: BenchParams = {
       ...(Arr.isReadonlyArrayNonEmpty(widest)
         ? { ngl: 'all' as const, dev: Arr.map(widest, (d) => d.id) }
@@ -344,7 +350,7 @@ export const estimate = (input: EstimateInput): Estimate => {
     return {
       ok: false,
       reason,
-      preset: preset.id,
+      preset: input.preset,
       params,
       ctx,
       kv: cache.k,
@@ -388,7 +394,7 @@ export const estimate = (input: EstimateInput): Estimate => {
     row(
       '-ncmoe',
       String(ncmoe.value),
-      input.preset === 'big'
+      wide
         ? `${firstLayers(ncmoe.value)} in RAM; attention, norms and remaining experts on ${cards}`
         : `${firstLayers(ncmoe.value)} in RAM (${fmtBytes(m.cpuExpertsBytes)})`,
     );
@@ -477,7 +483,7 @@ export const estimate = (input: EstimateInput): Estimate => {
   return {
     ok: true,
     reason: null,
-    preset: preset.id,
+    preset: input.preset,
     params,
     ctx,
     kv,

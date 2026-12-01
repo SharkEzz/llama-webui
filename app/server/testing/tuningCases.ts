@@ -7,7 +7,7 @@ import { fakeModel, hw3 } from './tuning.ts';
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
 
-type CaseInput = Omit<EstimateInput, 'preset'>;
+type CaseInput = Omit<EstimateInput, 'preset' | 'objective'>;
 
 /** A case's input: the machine of `hw3()`, no projector and no draft unless `o` says otherwise. */
 const input = (o: Partial<CaseInput> & Pick<CaseInput, 'model'>): CaseInput => ({
