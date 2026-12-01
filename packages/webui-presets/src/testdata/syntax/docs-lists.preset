@@ -1,0 +1,13 @@
+preset "Lists"
+description "where, map and sort by, it, and the builtins over lists"
+# The cards of 16 GiB or more, largest first, and the free memory they add up to
+let big = gpus where totalMib >= 16000 sort by -totalMib
+let freeGib = sum(big map freeMib) / 1024
+# A card's link may be unknown: ?? gives it a value
+let fastLinks = all(gpus map (it.pcieGen ?? 3) >= 4)
+let anyP2p = any(gpus map p2p ?? false)
+ctxTarget = if freeGib >= 40 then 131072 else 32768
+ub = if fastLinks and count(big) > 1 then 2048 else 512
+sweep ub = [512, 2048] when anyP2p
+sweep t = range(1, 4) map round(it * cpu.physicalCores / 4)
+score = tg

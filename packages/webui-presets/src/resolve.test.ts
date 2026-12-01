@@ -7,7 +7,7 @@ import type { Stage1Context } from './context.ts';
 import { resolveEmits, resolveObjective, resolvePins, resolveSpace, snapshot } from './resolve.ts';
 import { scoreFn } from './score.ts';
 import { CONTEXT, NO_GPU } from './testing/context.ts';
-import { EXAMPLE, PINS, RESOLVE, RESOLVE_EXPECTED } from './testing/sources.ts';
+import { EXAMPLE, PINS, RESOLVE, RESOLVE_EXPECTED, SYNTAX } from './testing/sources.ts';
 
 /** The failures of a source: of the objective, the pins, the space, the emits, then of the snapshot. */
 const failures = (source: string): ReadonlyArray<Diagnostic> => {
@@ -23,6 +23,9 @@ const failures = (source: string): ReadonlyArray<Diagnostic> => {
   const snap = snapshot({ id: 'x', preset, context: CONTEXT });
   return Result.isFailure(snap) ? snap.failure : [];
 };
+
+/** The programs the developer docs show (`site/content/developers/presets.mdx`), each from `testdata/syntax/`. */
+const DOC_EXAMPLES = ['example', 'pins', 'unknown', 'docs-lists', 'docs-score'];
 
 /** What a source resolves to on `CONTEXT`, as `testdata/resolve/*.expected.json` writes it. */
 const resolved = (source: string): unknown => {
@@ -47,6 +50,16 @@ const resolved = (source: string): unknown => {
 };
 
 describe('resolve', () => {
+  it.each(DOC_EXAMPLES)('the example %s of the docs compiles without an error and resolves (#176)', (name) => {
+    const source = SYNTAX[name] ?? '';
+    assert.isNotEmpty(source, name);
+    assert.deepStrictEqual(
+      Arr.filter(compile(source).diagnostics, (d) => d.severity === 'error'),
+      [],
+    );
+    assert.deepStrictEqual(failures(source), []);
+  });
+
   it('a snapshot keeps the score with its lets written out', () => {
     const p = compile('preset "x"\nctxMin = 4096\nlet fast = tg * 2\nlet w = 0.7\nscore = w * pp + (1 - w) * fast');
     assert.deepStrictEqual(Result.getOrThrow(snapshot({ id: 'x', preset: p, context: CONTEXT })), {

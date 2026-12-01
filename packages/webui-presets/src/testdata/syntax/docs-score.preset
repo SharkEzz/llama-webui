@@ -1,0 +1,7 @@
+preset "Score"
+description "A score that reads the machine, the model and llama.cpp, and the run's VRAM peak and draft acceptance"
+let cards = count(gpus)
+let long = model.contextLength >= 131072
+# Each GiB of VRAM the run held at its peak costs one token per second
+let peakGib = (vramPeakMib ?? 0) / 1024
+score = if long and has("--jinja") then tg * cards - peakGib else tg * (1 + (draftAcceptPct ?? 0) / 100)

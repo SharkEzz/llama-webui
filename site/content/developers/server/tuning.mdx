@@ -13,12 +13,13 @@ searches for the placement a preset prefers. It also reviews the system settings
 | File                                         | Role                                                                                                           |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `app/server/tuning/recommend.ts`             | `recommend()`: a shipped preset resolved, the estimate on its objective, its search space; `shippedSnapshot()` |
-| `app/server/tuning/presetContext.ts`         | `presetContext()`: the machine and the model as a preset reads them (stage 1)                                  |
+| `app/server/tuning/presetContext.ts`         | `presetContext()`: the machine, the model and llama.cpp as a preset reads them (stage 1)                       |
+| `app/server/tuning/software.ts`              | `readSoftware`: the build, commit and `--help` flags of the configured llama.cpp                               |
 | `app/server/tuning/estimate.ts`              | `estimate()`: the search, the recommended flags, the "why" strings and the warnings                            |
 | `app/server/tuning/placement.ts`             | `measurePlacement()` and `fitOf()`: every tensor on a device or in RAM, then a verdict                         |
-| `app/server/tuning/memory.ts`                | KV cache per layer, recurrent state, compute buffers, margins                                                  |
+| `app/server/tuning/memory.ts`                | Recurrent state, margins, budgets; the KV cache and compute buffers are in the shared `memory.ts`              |
 | `app/server/tuning/space.ts`                 | `planSweep()`: a sweep's items with their verdict                                                              |
-| `app/server/tuning/match.ts`                 | `matchGpus()`, `withLiveMemory()`, `retainedBusIds()`: the device list against the monitored cards             |
+| `app/server/tuning/match.ts`                 | `matchGpus()`, `withLive()`, `retainedBusIds()`: the device list against the monitored cards                   |
 | `app/server/tuning/TuningHardware.ts`        | `TuningHardware`: devices, CPU, RAM                                                                            |
 | `app/server/tuning/models.ts`                | `loadModel()`, `mmprojBytes()` and `draftBytes()`: the parsed GGUF, the projector and draft sizes              |
 | `app/server/tuning/checks.ts`                | `runChecks()` and `summarize()`: the system checks                                                             |
@@ -83,8 +84,8 @@ and at least one tensor matches.
 
 - `devices`: the cached `llama-bench --list-devices` output of the `binary` setting's folder (`BenchHardware`, see
   [Hardware and the device list](/developers/server/bench/#hardware-and-the-device-list)), with its live memory:
-  `withLiveMemory(devices, gpus)` (`app/server/tuning/match.ts`) sets `freeMib` and `otherUsedMib` from the
-  Monitor's `allGpus` (see below).
+  `withLive(devices, gpus)` (`app/server/tuning/match.ts`) sets `freeMib`, `otherUsedMib` and the card's PCIe link
+  and peer-to-peer from the Monitor's `allGpus` (see below).
 - `devicesError`: why the list is not trusted (`llama-bench --list-devices` crashed, a GPU listed without memory),
   `null` otherwise; the devices are then the last good list.
 - `cpu`: `CpuInfo` (`app/server/hardware/CpuInfo.ts`, on `readCpuInfo()`), read once for the server, shared with the
@@ -115,28 +116,36 @@ placement and for the estimator.
 `--list-devices` has no PCI address, and its free memory is a snapshot of its first read. `matchGpus(devices, gpus)`
 pairs each device with a card of the Monitor: NVIDIA cards by name (CUDA and NVML use the same one), AMD cards by VRAM
 total within 2% (the pci.ids name differs from the driver's), identical cards in bus order, the Vulkan copy with the
-same card as its native device. Hidden cards are left out. For a matched card, `withLiveMemory()` sets:
+same card as its native device. Hidden cards are left out. For a matched card, `withLive()` sets:
 
 - `freeMib`: the card's free VRAM now (total − used, from NVML or sysfs);
 - `otherUsedMib`: what other processes than the managed llama-server hold, `totalMib − free − procVramBytes`. The
-  managed server's own VRAM (`procVramBytes`) is given back: a restart with the new flags would free it.
+  managed server's own VRAM (`procVramBytes`) is given back: a restart with the new flags would free it;
+- `pcieGen` and `pcieWidth`: the card's PCIe link, when the Monitor reads it;
+- `p2p`: when the card has peers, true when the driver allows peer-to-peer with every one of them.
 
-An unmatched device (iGPU, unknown vendor, no Monitor sample) keeps the list's values and no `otherUsedMib`.
+An unmatched device (iGPU, unknown vendor, no Monitor sample) keeps the list's values: no `otherUsedMib`, and its
+link and peer-to-peer unknown (`null` for a preset).
 
 ### Presets
 
 A preset is a program of the [preset language](/developers/presets/). `recommend()` (`app/server/tuning/recommend.ts`)
 answers `POST /api/tuning/estimate`:
 
-1. `presetContext({ hw, model })` (`presetContext.ts`) gives what the preset reads before the estimate: each device
-   with its role and its budget, the `gpus`, the CPU, the RAM and the model.
+1. `presetContext({ hw, model, software })` (`presetContext.ts`) gives what the preset reads before the estimate:
+   each device with its role, its budget, its PCIe link and peer-to-peer, the `gpus`, the CPU, the RAM, the model
+   (with the shape of its attention, which `kvBytes()` reads) and `software`. `loadTuningInputs` reads `software`
+   with `readSoftware` (`software.ts`): the build number and commit of the `binary` setting's llama.cpp
+   (`BenchHardware.build`, `b12119 (6f1e65437)`, both `null` when its `--version` cannot be read) and every name of
+   every flag of its `--help` (`Flags.catalog`, none when it cannot be read); it never fails. `presetContext()` adds
+   the distinct backends of the devices and llama-webui's `VERSION`.
 2. `resolveObjective()` evaluates the preset's objective statements on it: an `Objective`.
 3. `estimate()` searches on that objective.
 4. `resolveSpace()` evaluates the preset's `sweep` statements on the context and the estimate (`estimateView()`): the
    `space` of the reply, which "Start from the recommendation" takes as it is.
 
 A shipped preset that does not resolve is a defect: `recommend()` throws, with the preset's id and its first
-diagnostic, and the request answers 500. `shippedSnapshot({ preset, hw, model })` gives the `PresetSnapshot` a
+diagnostic, and the request answers 500. `shippedSnapshot({ preset, hw, model, software })` gives the `PresetSnapshot` a
 sweep stores ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)); `POST /api/tuning/plan` plans
 at its `ctxMin`.
 
@@ -168,28 +177,35 @@ below which two sweep results are a tie.
 
 ## The memory model
 
-`app/server/tuning/memory.ts` holds the formulas. Every size is in bytes.
+The formulas of the KV cache and the compute buffers live in the shared package
+(`packages/webui-shared/src/memory.ts`), on a structural model (`KvModel`, `ComputeModel`) that the server's
+`ModelInfo` and a preset's `model` both satisfy: the [preset language](/developers/presets/)'s `kvBytes()` and
+`computeBytes()` read the same numbers as the estimator. The recurrent state, the margin and a device's budget stay
+in `app/server/tuning/memory.ts`. Every size is in bytes.
 
 - **KV cache element.** `KV_BYTES` gives the bytes per element of each cache type: `f32` 4, `f16` and `bf16` 2,
   `q8_0` 1.0625, `f8_e4m3` 1, `q5_1` 0.75, `q5_0` 0.6875, `q4_1` 0.625, `q4_0` and `iq4_nl` 0.5625.
 - **Layers with a KV cache.** `holdsKv(m, i)` is false for the MTP layers (the last `nextnLayers`), for every layer of
   a recurrent model without `fullAttentionInterval`, and, when `fullAttentionInterval` is set, for every layer that is
   not the last of its interval.
-- **KV cache of a layer.** `kvLayerBytes(m, i, ctx, kv)` is the layer's KV heads × (`keyLength` × the K type's size +
+- **KV cache of a layer.** `kvLayerBytes(m, { layer, ctx, kv })` is the layer's KV heads × (`keyLength` × the K type's size +
   `valueLength` × the V type's size) × tokens. A sliding-window layer only holds `min(ctx, slidingWindow)` tokens; one
   layer in every `swaPattern` is a full-attention layer. The pattern comes from the GGUF, else from
   `SWA_PATTERN_DEFAULT` (`gpt-oss`: 2), else 6.
 - **Recurrent state.** `recurrentBytes(m)` is `ssmStateBytesPerSeq`: per sequence, whatever the context. The GGUF reader
   computes it as the recurrent layers × (`inner_size` × `state_size` + `conv_kernel` × `inner_size`) × 4.
+- **Whole KV cache.** `kvBytes(m, { ctx, kv })` sums `kvLayerBytes()` over every layer.
 - **Compute buffers and margin.**
 
-```ts title="app/server/tuning/memory.ts"
+```ts title="packages/webui-shared/src/memory.ts"
 /** Compute buffers of the main GPU for a micro-batch of `ub` tokens. */
 export const computeBytes: {
-  (ub: number): (m: ModelInfo) => number;
-  (m: ModelInfo, ub: number): number;
-} = dual(2, (m: ModelInfo, ub: number): number => ub * (m.embeddingLength * 4 + m.vocabSize * 4) + 256 * MiB);
+  (ub: number): (m: ComputeModel) => number;
+  (m: ComputeModel, ub: number): number;
+} = dual(2, (m: ComputeModel, ub: number): number => ub * (m.embeddingLength * 4 + m.vocabSize * 4) + 256 * MiB);
+```
 
+```ts title="app/server/tuning/memory.ts"
 /** VRAM kept free on a card: CUDA/Vulkan context, fragmentation. */
 export const marginBytes = (totalBytes: number): number => 512 * MiB + 0.04 * totalBytes;
 ```
@@ -472,7 +488,9 @@ The tests:
 - `parity.test.ts`: the estimates, search spaces and rankings of the five presets on the cases of
   `app/server/testing/tuningCases.ts`, against `parity.golden.json`, written once before the presets moved into the
   language and never written again ([Tests](/developers/presets/#tests)).
-- `memory.test.ts`, `match.test.ts`: the memory formulas, the pairing of devices with monitored cards.
+- `memory.test.ts` (with `packages/webui-shared/src/memory.test.ts` for the KV cache and the compute buffers),
+  `match.test.ts`: the memory formulas, the pairing of devices with monitored cards and their live readings.
+- `software.test.ts`: the build, commit and flags of the configured llama.cpp, unknown or empty when unreadable.
 - `checks.test.ts` and `sysinfo.test.ts`: checks on fixed `SysReadings`, and the readings from fake `/proc` and `/sys`
   folders.
 - `TuningHardware.test.ts`, `reads.test.ts`, `setup.test.ts`: the hardware, `loadModel()`, `mmprojBytes()` and `draftBytes()`, and the

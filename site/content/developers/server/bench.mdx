@@ -435,13 +435,15 @@ the server is restarted once, and a failed restart is appended to the error of t
 
 ### Ranking
 
-`rankRuns(runs, { score, ctx })` sorts the successful runs by their score (`scoreOf()`) and gives them a rank; the
+`rankRuns(runs, { score, ctx })` sorts the successful runs by their score (`scoreOf()`, which gives the score a
+`ScoredRun`: the run's `pp` and `tg` speeds, `ctx`, `vramPeakMib`, the sum of its cards' peaks or `null` when no card
+was read, and `draftAcceptPct`) and gives them a rank; the
 other runs follow, unranked, in their original order, and so does a run whose score is `null`. `score` is the sweep's
 stored score read back by `scoreFn(spec.preset.score)` of the [preset language](/developers/presets/#snapshots), the
 same on the server (`BenchRunner`, for the best run and the runs to validate) and on the Tuning page; `ctx` is
 `sweepCtx(spec)`. A run is a `tie` with the best when its score is within the noise band: the difference between the best score
 and the score the best run would get with its prompt speed lowered by `NOISE.pp = 0.1` and its generation speed by
-`NOISE.tg = 0.02`, never below 0 (a score that grows when a run slows down has no band). The best run is marked as a tie too when another run ties with it.
+`NOISE.tg = 0.02`, its VRAM peak and draft acceptance kept, never below 0 (a score that grows when a run slows down has no band). The best run is marked as a tie too when another run ties with it.
 
 The sweep's best run (`bestRunId`) comes from the validation runs if at least one succeeded, otherwise from the
 exploration runs. The two kinds are never ranked together: `llama-bench` and `llama-server` speeds are not comparable.

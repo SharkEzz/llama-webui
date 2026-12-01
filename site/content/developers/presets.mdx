@@ -1,12 +1,12 @@
 ---
 title: Preset language
-description: The @llama-webui/presets package, the small language the Tuning presets are written in, its three stages, what a preset reads, its limits, and how the server and the web app use it.
+description: The @llama-webui/presets package, the small language the Tuning presets are written in, its statements and expressions, its three stages, what a preset reads and emits, its limits, its snapshots, and how the server and the web app use it.
 ---
 
 A Tuning preset ("Responsive chat", "Agent & RAG"…) is a program of a small language, kept in
-`@llama-webui/presets` (`packages/webui-presets/`). The program says three things: what the preset asks of the
-[estimator](/developers/server/tuning/), the search space a sweep explores around the estimate, and the score that
-ranks a sweep's runs. The five shipped presets are written in it. Nothing on screen lets a user write a preset yet:
+`@llama-webui/presets` (`packages/webui-presets/`). The program says what the preset asks of the
+[estimator](/developers/server/tuning/), the parameters it pins and the flags and variables it adds, the search space
+a sweep explores around the estimate, and the score that ranks a sweep's runs. The five shipped presets are written in it. Nothing on screen lets a user write a preset yet:
 the language is what the server and the web app read the shipped presets through.
 
 ## The package
@@ -27,20 +27,22 @@ Effect diagnostics apply to it. Its tests run in the Vitest project `presets`.
 | `context.ts`        | `PresetContext`, the Schema of what a preset reads, `Stage1Context` and `EstimateView`; `typeOfSchema()`; the stage of each root (`ROOT_STAGES`).                                       |
 | `signatures.ts`     | `SIGNATURES`: the parameters, result and stage of each builtin.                                                                                                                         |
 | `targets.ts`        | `OBJECTIVE_TARGETS` and `FIELD_TARGETS`: the type each statement accepts.                                                                                                               |
-| `checker.ts`        | `compile()`: a source to a `Compiled` (program, every diagnostic, `ok`, name, description); `checkRunExpr()` for a score on its own.                                                    |
+| `checker.ts`        | `compile()`: a source to a `Compiled` (program, every diagnostic, `ok`, name, description, `reads`, `emits`, `dynamic`); `checkRunExpr()` for a score on its own; `scoreParts()`.       |
 | `values.ts`         | `Value` and `Sym`, the values of the language.                                                                                                                                          |
 | `builtins.ts`       | `BUILTINS`: what each builtin computes.                                                                                                                                                 |
-| `eval.ts`           | `evaluate()`: a checked expression in a `Scope` (the context so far, the run, the `let`s).                                                                                              |
-| `resolve.ts`        | `resolveObjective()` (stage 1), `resolveSpace()` (stage 2), `snapshot()`, `estimateView()`.                                                                                             |
-| `score.ts`          | `scoreFn()`: a snapshot's score as a function of a run; `scoreSource()`: a program's score with its `let`s written out.                                                                 |
+| `eval.ts`           | `evaluate()`: a checked expression in a `Scope` (the context so far, the run, the `let`s, the item, the step budget); `evaluator()`: a program's `let`s at a stage.                     |
+| `resolve.ts`        | `resolveObjective()` and `resolvePins()` (stage 1), `resolveSpace()` and `resolveEmits()` (stage 2), `snapshot()`, `estimateView()`.                                                    |
+| `score.ts`          | `scoreFn()`: a snapshot's score as a function of a run; `scoreSource()`: a program's score as a snapshot keeps it.                                                                      |
+| `inline.ts`         | `writeScore()`: a score with its `let`s written out and its frozen parts replaced by their value.                                                                                       |
 | `format.ts`         | `format()` and `formatExpr()`: a program or an expression as text, with only the parentheses it needs.                                                                                  |
 | `builtinPresets.ts` | `builtinPresets()` and `builtinPreset(id)`: the five shipped presets, compiled on first use.                                                                                            |
 | `legacy.ts`         | `LEGACY_SNAPSHOTS`: the frozen snapshot of each shipped preset, for the sweeps stored before snapshots.                                                                                 |
-| `limits.ts`         | `LIMITS`: the size a source may have.                                                                                                                                                   |
+| `limits.ts`         | `LIMITS`: the size a source may have and the steps a resolution may take; `CTX_MAX` and `UB_MAX`.                                                                                       |
 | `testing/`          | `sources.ts` (the programs of `src/testdata/`, read through `import.meta.glob`), `context.ts` (`CONTEXT`, a fixed machine and model), `generate.ts` (programs from a seeded generator). |
 
 The schemas the language shares with the API live in `packages/webui-shared/src/presets.ts`: `Diagnostic`,
-`Objective` and `PresetSnapshot`.
+`Objective` and `PresetSnapshot`. The KV cache and compute buffer formulas `kvBytes()` and `computeBytes()` read are
+those of the estimator, in `packages/webui-shared/src/memory.ts`.
 
 ## The language
 
@@ -64,19 +66,23 @@ read the same as plain text, so a pasted preset means what it says.
 
 ### Statements
 
-| Statement             | Accepts                                                    | When it is missing     |
-| --------------------- | ---------------------------------------------------------- | ---------------------- |
-| `preset "…"`          | The name (required)                                        | A diagnostic           |
-| `description "…"`     | A string                                                   | An empty description   |
-| `let name = …`        | Any value, read by the lines below it                      |                        |
-| `ctxTarget = …`       | A whole number from 0 to 16,777,216, or `unlimited`        | 32,768                 |
-| `ctxMin = …`          | A whole number from 256 to 16,777,216, at most `ctxTarget` | 8,192                  |
-| `kvPreferred = …`     | `f16` or `q8_0`                                            | `q8_0`                 |
-| `ub = …`              | A whole number from 1 to 65,536                            | 512                    |
-| `placement = …`       | `auto`, or `wide` (the model spread over every card)       | `auto`                 |
-| `ramOverflow = …`     | `refuse`, or `allow` (experts read again from disk)        | `refuse`               |
-| `sweep <field> = […]` | A list of values of one `BenchParams` field                | The field is not swept |
-| `score = …`           | A number that reads the run only                           | `tg`                   |
+| Statement             | Accepts                                                     | When it is missing     |
+| --------------------- | ----------------------------------------------------------- | ---------------------- |
+| `preset "…"`          | The name (required)                                         | A diagnostic           |
+| `description "…"`     | A string                                                    | An empty description   |
+| `let name = …`        | Any value, read by the lines below it                       |                        |
+| `ctxTarget = …`       | A whole number from 0 to 16,777,216, or `unlimited`         | 32,768                 |
+| `ctxMin = …`          | A whole number from 256 to 16,777,216, at most `ctxTarget`  | 8,192                  |
+| `kvPreferred = …`     | `f16` or `q8_0`                                             | `q8_0`                 |
+| `ub = …`              | A whole number from 1 to 65,536                             | 512                    |
+| `placement = …`       | `auto`, or `wide` (the model spread over every card)        | `auto`                 |
+| `ramOverflow = …`     | `refuse`, or `allow` (experts read again from disk)         | `refuse`               |
+| `pin <field> = …`     | One value of a `BenchParams` field                          | The field is not set   |
+| `flag "…"`            | A flag with no value                                        |                        |
+| `flag "…" = …`        | A flag and its value: a number or a string                  |                        |
+| `env "…" = …`         | An environment variable and its value: a number or a string |                        |
+| `sweep <field> = […]` | A list of values of one `BenchParams` field                 | The field is not swept |
+| `score = …`           | A number: the run, and what the score reads of stage 1      | `tg`                   |
 
 The six objective statements make the `Objective` the estimator plans on
 ([Inputs](/developers/server/tuning/#inputs)). A `sweep` names a field of `BenchParams` (`ngl`, `ot`, `ncmoe`, `dev`,
@@ -85,6 +91,33 @@ a list of strings for `dev` and `ot`, symbols for `sm`, `fa`, `ctk` and `ctv`); 
 rules of `SweepSpace`, and `[]` adds no dimension. Each statement is written once, each `let` name once, and a `let`
 cannot take the name of a root, a builtin or a keyword.
 
+```text title="packages/webui-presets/src/testdata/syntax/pins.preset"
+preset "Pins"
+description "A pin, a flag and a variable, each with and without a guard"
+pin sm = tensor when count(gpus) > 1
+pin t = cpu.physicalCores
+flag "--jinja"
+flag "--numa" = "distribute" when cpu.numaNodes > 1
+env "GGML_CUDA_P2P" = 1
+env "NOTE" = model.arch when known(first(gpus))
+sweep ub = [512, 2048] when estimate.ok
+```
+
+- **`pin <field> = …`** sets one parameter the estimate does not choose: the field is a field of `BenchParams`
+  (`unknown field “x”` otherwise), written once (`pin sm is already set on line 3`), and takes one value of the field
+  (`PIN_TARGETS`: the type of `FIELD_TARGETS`, and `ngl` also `all` and `auto`), decoded by the field's schema as a
+  `sweep` is (`t: expected an integer`).
+- **`flag "…"`** adds a flag of `llama-server`, written as on the command line
+  (`a flag is written as on the command line: "--jinja"` otherwise), once. A flag that a profile refuses
+  (`serverArgIssue()` of the shared package: a reserved flag, or one a field covers) is refused with the same
+  message, and `-c` and `--ctx-size` with `-c: the context is set by ctxTarget and ctxMin`.
+- **`env "…" = …`** adds an environment variable, its name a shell name (`ENV_NAME`; `invalid variable name “x”`
+  otherwise), once.
+- A flag's or a variable's value is a number (written by `String`) or a string; a value that holds a control character
+  (`\u0000` to `\u001f`, `\u007f`) fails the resolution with `NAME: a value cannot hold a control character`.
+- **`… when <condition>`** ends a `pin`, a `flag`, an `env` or a `sweep`: a boolean, of the statement's stage. When it
+  is false, the statement sets nothing, and a `sweep` adds no dimension.
+
 ### Expressions
 
 - **Values:** numbers (`512`, `0.6`, `2.5e-7`), strings in double quotes (`\"` and `\\` inside), `true` and `false`,
@@ -92,35 +125,78 @@ cannot take the name of a root, a builtin or a keyword.
   `unlimited`, `wide`, `allow`, `on`, `off`…). A word that names no `let`, no root and no accepted symbol is a
   diagnostic.
 - **Reading:** a root (`gpus`, `ram`, `estimate`, `pp`…) and its fields (`ram.availableBytes`, `model.moe`).
-- **Operators**, loosest first: `if … then … else …`, `or`, `and`, `not`, the comparisons (`==`, `!=`, `<`, `<=`, `>`,
-  `>=`), `+` and `-`, `*`, `/` and `%`, unary `-`, then `.`. Binary operators group from the left: `1 - 2 - 3` is
-  `(1 - 2) - 3`. `==` and `!=` compare two values of one type.
+- **Lists:** `LIST where BODY` keeps the items whose body is true, `LIST map BODY` gives the body of each item,
+  `LIST sort by BODY` sorts the items by their body (a number or a string; ascending, stable, strings by code unit).
+  In the body, `it` is the item, and when the item is a record a bare name that is one of its fields reads the field,
+  before any `let`, root or symbol (`gpus where totalMib >= 16000`); an inner operation's `it` and fields hide the outer
+  one's. The three chain from the left (`gpus where totalMib >= 16000 map freeMib`), and a body that is an `if` or
+  another operation takes parentheses. Each gives `[]` on `[]`, and `map` gives a list capped like any list (`LIMITS.listLength`).
+- **Unknown values:** a value that may be unknown has an optional type: the PCIe link and peer-to-peer of a card,
+  `first()` of a list, a field of an optional record, and the run's `vramPeakMib` and `draftAcceptPct`. Where a value
+  is wanted, it is the error `first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known`.
+  `a ?? b` is `a` unless it is unknown, then `b`, and `known(a)` tells whether it is known.
+- **Operators**, loosest first: `if … then … else …`; `where`, `map` and `sort by`; `??`; `or`; `and`; `not`; the
+  comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`); `+` and `-`; `*`, `/` and `%`; unary `-`; then `.` and calls.
+  Binary operators group from the left (`1 - 2 - 3` is `(1 - 2) - 3`) but `??`, which groups from the right
+  (`a ?? b ?? c` is `a ?? (b ?? c)`). `==` and `!=` compare two values of one type. Comparisons do not chain.
 - **Builtins:**
 
-| Builtin                   | Gives                                                                                                                         |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `count(list)`             | Its length                                                                                                                    |
-| `contains(list, value)`   | Whether the list holds the value                                                                                              |
-| `min(a, b)`, `max(a, b)`  | The smaller, the larger                                                                                                       |
-| `round`, `floor`, `ceil`  | A whole number                                                                                                                |
-| `clamp(x, low, high)`     | `x` within `low` and `high`                                                                                                   |
-| `gib(n)`, `mib(n)`        | `n` GiB or MiB in bytes                                                                                                       |
-| `around(n, step, spread)` | `n - spread` to `n + spread` by `step`, negatives dropped (`around` of the shared package)                                    |
-| `deviceSets(dev)`         | The card sets worth comparing: `dev`, every dedicated card, the CUDA ones, the largest alone; none when fewer than two differ |
+| Builtin                   | Types                         | Gives                                                                                                                         |
+| ------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `count(list)`             | any list → number             | Its length                                                                                                                    |
+| `first(list)`             | any list → its item, optional | Its first item; unknown when the list is empty                                                                                |
+| `known(x)`                | any value → boolean           | Whether `x` is known                                                                                                          |
+| `contains(list, value)`   | a list and an item → boolean  | Whether the list holds the value                                                                                              |
+| `min(a, b)`, `max(a, b)`  | numbers → number              | The smaller, the larger                                                                                                       |
+| `round`, `floor`, `ceil`  | number → number               | A whole number                                                                                                                |
+| `clamp(x, low, high)`     | numbers → number              | `x` within `low` and `high`                                                                                                   |
+| `sum(list)`               | numbers → number              | Their sum; 0 for `[]`                                                                                                         |
+| `any(list)`, `all(list)`  | booleans → boolean            | Whether one is true (false for `[]`), whether all are (true for `[]`)                                                         |
+| `range(a, b)`             | whole numbers → numbers       | `a` to `b`, both included; `[]` when `b < a`; at most 1,024 values                                                            |
+| `gib(n)`, `mib(n)`        | number → number               | `n` GiB or MiB in bytes                                                                                                       |
+| `around(n, step, spread)` | numbers → numbers             | `n - spread` to `n + spread` by `step`, negatives dropped (`around` of the shared package)                                    |
+| `deviceSets(dev)`         | strings → lists of strings    | The card sets worth comparing: `dev`, every dedicated card, the CUDA ones, the largest alone; none when fewer than two differ |
+| `kvBytes(ctx, type)`      | number, cache type → number   | The model's KV cache at `ctx` tokens (0 to 16,777,216), K and V of `type` (`f16`, `q8_0`…), as the estimator measures it      |
+| `computeBytes(ub)`        | number → number               | The model's compute buffers for a micro-batch of `ub` tokens (1 to 65,536), as the estimator measures them                    |
+| `has(flag)`               | string → boolean              | Whether the configured llama.cpp's `--help` lists the flag (`has("--jinja")`)                                                 |
+| `versionAtLeast(build)`   | number → boolean              | Whether llama.cpp's build number is known and at least `build`                                                                |
+
+```text title="packages/webui-presets/src/testdata/syntax/docs-lists.preset"
+preset "Lists"
+description "where, map and sort by, it, and the builtins over lists"
+# The cards of 16 GiB or more, largest first, and the free memory they add up to
+let big = gpus where totalMib >= 16000 sort by -totalMib
+let freeGib = sum(big map freeMib) / 1024
+# A card's link may be unknown: ?? gives it a value
+let fastLinks = all(gpus map (it.pcieGen ?? 3) >= 4)
+let anyP2p = any(gpus map p2p ?? false)
+ctxTarget = if freeGib >= 40 then 131072 else 32768
+ub = if fastLinks and count(big) > 1 then 2048 else 512
+sweep ub = [512, 2048] when anyP2p
+sweep t = range(1, 4) map round(it * cpu.physicalCores / 4)
+score = tg
+```
+
+A `let` is evaluated once, in order, when its stage comes; its value is read by name. A `let` that fails (a division
+by zero…) fails only the statements that read it, directly or through other `let`s, and is reported once, at the
+expression that failed in it: a `let` nothing evaluated reads costs nothing.
 
 ### Stages
 
 A preset is evaluated in three stages, and each statement may read only what is known at its stage:
 
-| Stage | Statements    | Reads                                                  |
-| ----- | ------------- | ------------------------------------------------------ |
-| 1     | The objective | The machine (`devices`, `gpus`, `cpu`, `ram`), `model` |
-| 2     | `sweep`       | Stage 1 and `estimate`                                 |
-| 3     | `score`       | The run only: `pp`, `tg`, `ctx` and numbers            |
+| Stage | Statements             | Reads                                                                                      |
+| ----- | ---------------------- | ------------------------------------------------------------------------------------------ |
+| 1     | The objective, `pin`   | The machine (`devices`, `gpus`, `cpu`, `ram`), `model`, `software`                         |
+| 2     | `sweep`, `flag`, `env` | Stage 1 and `estimate`                                                                     |
+| 3     | `score`                | Stage 1 and the run (`pp`, `tg`, `ctx`, `vramPeakMib`, `draftAcceptPct`), never `estimate` |
 
-A `let` takes the stage of what it reads, and `deviceSets()` reads `gpus`. A statement that reads too late is a
-diagnostic that names the read, such as `ctxMin is set before the estimate: e reads estimate`. The score reads the run
-alone so that a sweep can rank its runs later, on any machine, from the text it stored ([Snapshots](#snapshots)).
+A `let` takes the stage of what it reads, a `when` the stage of its statement, `deviceSets()` reads `gpus`,
+`kvBytes()` and `computeBytes()` read `model`, `has()` and `versionAtLeast()` read `software`. A statement that reads
+too late is a diagnostic that names the read, such as `ctxMin is set before the estimate: e reads estimate`,
+`flag is set before the run: it cannot read pp` or `the score cannot read the estimate: e reads estimate`. What the
+score reads of stage 1 is frozen when the sweep is created, so that a sweep can rank its runs later, on any machine,
+from the text it stored ([Snapshots](#snapshots)).
 
 ## The context
 
@@ -128,50 +204,112 @@ alone so that a sweep can rank its runs later, on any machine, from the text it 
 (`typeOfSchema()`): a field added to the Schema is a field the language reads. Every memory size has its unit in its
 name.
 
-| Root              | Fields                                                                                                                                                                                                                            |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `devices`         | Each device of `llama-bench --list-devices`: `id`, `name`, `backend`, `totalMib`, `freeMib`, `otherUsedMib` (0 when unknown), `budgetMib` (what the estimator may place on it), `role` (`gpu`, `duplicate`, `integrated`, `host`) |
-| `gpus`            | The devices whose role is `gpu`, in the same order                                                                                                                                                                                |
-| `cpu`             | `model`, `physicalCores`, `logicalThreads`, `numaNodes`, `flags`                                                                                                                                                                  |
-| `ram`             | `totalBytes`, `availableBytes`                                                                                                                                                                                                    |
-| `model`           | `name`, `arch`, `quant`, `params`, `fileBytes`, `contextLength`, `blockCount`, `embeddingLength`, `vocabSize`, `expertCount`, `expertUsedCount`, `nextnLayers`, `moe`, `recurrent`                                                |
-| `estimate`        | `ok`, `ctx`, `ncmoe`, `ub`, `t`, `b`, `ramOverflowBytes`, `kv`, `dev`, `verdict`: each flag as the estimate sets it, 0 (or `dev` `[]`) when it does not                                                                           |
-| `pp`, `tg`, `ctx` | The run's prompt and generation speeds (tokens per second) and the sweep's context                                                                                                                                                |
+| Root              | Fields                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `devices`         | Each device of `llama-bench --list-devices`: `id`, `name`, `backend`, `totalMib`, `freeMib`, `otherUsedMib` (0 when unknown), `budgetMib` (what the estimator may place on it), `role` (`gpu`, `duplicate`, `integrated`, `host`), and from the monitor, each unknown when it does not read the card: `pcieGen` and `pcieWidth` (its PCIe link), `p2p` (whether the driver allows peer-to-peer with every other card)               |
+| `gpus`            | The devices whose role is `gpu`, in the same order                                                                                                                                                                                                                                                                                                                                                                                  |
+| `cpu`             | `model`, `physicalCores`, `logicalThreads`, `numaNodes`, `flags`                                                                                                                                                                                                                                                                                                                                                                    |
+| `ram`             | `totalBytes`, `availableBytes`                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `model`           | `name`, `arch`, `quant`, `params`, `fileBytes`, `contextLength`, `blockCount`, `embeddingLength`, `vocabSize`, `expertCount`, `expertUsedCount`, `nextnLayers`, `moe`, `recurrent`, and the shape of its attention, which `kvBytes()` reads: `headCount`, `headCountKv` (per layer), `keyLength`, `valueLength`, `fullAttentionInterval`, `slidingWindow`, `swaPattern` (each of the last three unknown when the GGUF does not say) |
+| `software`        | The configured llama.cpp and llama-webui: `build` and `commit` (unknown when its `--version` cannot be read), `backends` (the distinct backends of the devices, in their order), `flags` (every name of every flag of its `--help`, none when it cannot be read), `version` (llama-webui's)                                                                                                                                         |
+| `estimate`        | `ok`, `ctx`, `ncmoe`, `ub`, `t`, `b`, `ramOverflowBytes`, `kv`, `dev`, `verdict`: each flag as the estimate sets it, 0 (or `dev` `[]`) when it does not                                                                                                                                                                                                                                                                             |
+| `pp`, `tg`, `ctx` | The run's prompt and generation speeds (tokens per second) and the sweep's context                                                                                                                                                                                                                                                                                                                                                  |
+| `vramPeakMib`     | The sum of the peak VRAM of the run's cards, in MiB; unknown when no card was read                                                                                                                                                                                                                                                                                                                                                  |
+| `draftAcceptPct`  | The share of drafted tokens accepted, in percent; unknown without speculative decoding                                                                                                                                                                                                                                                                                                                                              |
 
-The server builds stage 1 with `presetContext({ hw, model })` (`app/server/tuning/presetContext.ts`): each device with
-its role (`deviceRole()`) and its budget, and `model.moe` true when the model declares experts and has their tensors,
-as the estimator reads it. `estimateView()` turns an estimate into the `estimate` root.
+The server builds stage 1 with `presetContext({ hw, model, software })` (`app/server/tuning/presetContext.ts`): each
+device with its role (`deviceRole()`), its budget and what the monitor reads of its card, `model.moe` true when the
+model declares experts and has their tensors, as the estimator reads it, and `software` from `readSoftware`
+([Presets](/developers/server/tuning/#presets)). `estimateView()` turns an estimate into the `estimate` root. The
+score reads the run as a `ScoredRun` of the shared package (`scoreOf()` builds it from a `BenchRun`).
 
 ## Diagnostics and limits
 
-A problem is a `Diagnostic`: its message, its 1-based line and column, and the length of the text it covers. The
-parser reports a line that does not read once and goes on with the next line. The checker reports wrong types, reads
-of a later stage, unknown names and a statement written twice; `compile()` returns every diagnostic in source order,
-and a preset is `ok` when there is none. The resolution adds what only the values show: a division by zero, a result
-that is not a finite number, an objective out of its range, `ctxMin` above `ctxTarget`, an `around()` of more than
-1,024 values. A `let` that fails is reported once, and the statements that read it are skipped.
+A problem is a `Diagnostic`: its message, its `severity`, its 1-based line and column, and the length of the text it
+covers. The parser reports a line that does not read once and goes on with the next line. The checker reports wrong
+types, reads of a later stage, unknown names and a statement written twice; `compile()` returns every diagnostic in
+source order, and a preset is `ok` when none is an error. The resolution adds what only the values show, always as
+errors: a division by zero, a result that is not a finite number, an objective or a pin out of its range, `ctxMin`
+above `ctxTarget`, an `around()` or a `range()` of more than 1,024 values. A `let` that fails is reported once, and
+the statements that read it are skipped.
+
+A warning never stops a preset. There are three:
+
+| Warning                                                   | When                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `a is never read`                                         | No statement and no later `let` reads the `let` `a`                                      |
+| `?? has no effect: tg is always known` (and `known has…`) | The left side of `??`, or the value of `known()`, is never unknown                       |
+| `id is the item's field here, not the let of line 2`      | A body reads a field by a bare name that a `let` (or a root, `not the root id`) also has |
 
 `LIMITS` (`limits.ts`) bounds what a source may weigh, each beyond its limit being one diagnostic rather than a stack
 overflow:
 
-| Limit         | Value  | Counts                                                                                               |
-| ------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| `sourceChars` | 65,536 | Characters of a source                                                                               |
-| `depth`       | 64     | Levels of nesting: parentheses, lists, calls, `if`, `not`, unary minus, and each operator of a chain |
-| `listLength`  | 1,024  | Values of a list                                                                                     |
+| Limit         | Value   | Counts                                                                                                       |
+| ------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `sourceChars` | 65,536  | Characters of a source                                                                                       |
+| `depth`       | 64      | Levels of nesting: parentheses, lists, calls, `if`, `not`, unary minus, and each operator of a chain         |
+| `listLength`  | 1,024   | Values of a list                                                                                             |
+| `steps`       | 100,000 | Nodes evaluated by one resolution or one scored run, a builtin counting one more per item it reads or builds |
 
-The language has no loop: these limits also bound the work of evaluating a preset.
+The language has no loop, and the list operations are bounded by `listLength` and `steps`: spending the budget fails
+the resolution with `the preset takes more than 100000 steps to evaluate`, whether a statement reads what was being
+evaluated or not.
 
 ## Snapshots
 
-A sweep keeps what it needs of its preset to be read later, whatever becomes of the preset: a `PresetSnapshot`
-`{ id, name, ctxMin, score }`. `snapshot()` resolves the objective for `ctxMin` and writes the score out as a source of
-its own, each `let` it reads replaced by its expression (`scoreSource()`, then `formatExpr()`). A score that is longer
-than `LIMITS.sourceChars`, or nests deeper than the parser reads, once written out, fails the snapshot.
+A sweep keeps what it needs of its preset to be read later, whatever becomes of the preset or of the machine: a
+`PresetSnapshot` `{ id, name, ctxMin, score }`. `snapshot()` resolves the objective for `ctxMin` and writes the score
+out as a source of its own that reads the run only (`scoreSource()`, then `formatExpr()`):
 
-`scoreFn(source)` reads a snapshot's score back as a function of a run (`{ pp, tg, ctx }`). A source that does not
-parse, or that reads anything but `pp`, `tg` and `ctx`, scores every run `null`, and so does a run whose score fails
-(a division by zero, a result that is not a finite number): the run is then unranked.
+- a _frozen part_, a largest part of the score that reads no root of the run, its `let`s followed, becomes its value
+  on the context of the sweep's creation: a number (under a unary minus when negative), `true` or `false`, a quoted
+  string, a symbol as its word, or a list of those;
+- an `if` whose condition is frozen becomes its branch; `and` and `or` whose left side is frozen and decides become
+  that boolean, else their right side; `??` whose left side is frozen becomes that value, or its right side when it
+  is unknown;
+- a `let` that reads the run is written out as its expression.
+
+```text title="packages/webui-presets/src/testdata/syntax/docs-score.preset"
+preset "Score"
+description "A score that reads the machine, the model and llama.cpp, and the run's VRAM peak and draft acceptance"
+let cards = count(gpus)
+let long = model.contextLength >= 131072
+# Each GiB of VRAM the run held at its peak costs one token per second
+let peakGib = (vramPeakMib ?? 0) / 1024
+score = if long and has("--jinja") then tg * cards - peakGib else tg * (1 + (draftAcceptPct ?? 0) / 100)
+```
+
+On the test machine (three cards, a model of 262,144 tokens, a llama.cpp that has `--jinja`), the snapshot's score is
+`tg * 3 - (vramPeakMib ?? 0) / 1024`. The checker sees to it that a score can be written out:
+
+| Rule                                                                                                                                                                      | The error                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A frozen part is a value the ranking keeps: a number, a boolean, a string, a symbol or a list of those; one that may be unknown only on the left of `??` and in `known()` | `the score cannot keep a list for the ranking: reduce it to a number first (count, sum, first…)`, at the part, or at the `let`'s name in the score |
+| A builtin that reads the context takes no value of the run                                                                                                                | `kvBytes reads model: in the score it cannot take a value of the run`                                                                              |
+| The score never reads the estimate                                                                                                                                        | `the score cannot read the estimate: e reads estimate`                                                                                             |
+
+A frozen part that fails (a division by zero, the step budget) fails the snapshot with its diagnostic, and so does a
+score longer than `LIMITS.sourceChars`, or nesting deeper than the parser reads, once written out: it is weighed as it
+is written, never built whole.
+
+`scoreFn(source)` reads a snapshot's score back as a function of a `ScoredRun`. A source that does not parse, or that
+reads anything but the five roots of the run, scores every run `null`, and so does a run whose score fails (a
+division by zero, a result that is not a finite number): the run is then unranked. A snapshot written before the score
+read `vramPeakMib` and `draftAcceptPct` reads `pp`, `tg` and `ctx` only, and ranks as it did.
+
+## What a preset reads and emits
+
+`compile()` also tells, for what will show a preset and apply it:
+
+- `reads`: the roots the preset reads, in the order of the context (`devices`, `gpus`, `cpu`, `ram`, `model`,
+  `software`, `estimate`), then of the run (`pp`, `tg`, `ctx`, `vramPeakMib`, `draftAcceptPct`);
+- `emits`: the fields it pins, the flags and variables it sets, the fields it sweeps, each in source order;
+- `dynamic`: whether the objective, a `pin`, a `flag` or an `env` reads the context (a `sweep` and the score do not
+  count), so that what it sets depends on the machine.
+
+`resolvePins()` (stage 1) gives the pinned parameters as a `BenchParams`, and `resolveEmits()` (stage 2) the flags as
+arguments in source order (`['--jinja', '--numa', 'distribute']`) and the variables; a statement whose `when` is false
+sets nothing. Nothing in the app reads them yet: the shipped presets pin, flag and set nothing.
 
 The sweeps stored before snapshots hold the shipped preset's id (`"preset": "chat"`). `LEGACY_SNAPSHOTS` gives each id
 the snapshot of the shipped preset when sweeps began to keep one, frozen: a later change of a shipped preset leaves
@@ -180,11 +318,11 @@ these sweeps' ranking alone.
 ## How the server and the web app use it
 
 - **The estimate.** `recommend()` (`app/server/tuning/recommend.ts`) takes the compiled shipped preset of the
-  request, builds the stage 1 context, resolves the objective, runs the estimator on it, then resolves the search
+  request, builds the stage 1 context (`software` included), resolves the objective, runs the estimator on it, then resolves the search
   space on the estimate (`resolveSpace()` on `estimateView()`). The reply of `POST /api/tuning/estimate` carries that
   `space`. A shipped preset that does not resolve is a defect of the preset, not of the request: it throws, and the
   handler answers 500.
-- **The sweep.** `shippedSnapshot()` gives the snapshot of a shipped preset on this machine and model:
+- **The sweep.** `shippedSnapshot()` gives the snapshot of a shipped preset on this machine, model and llama.cpp:
   `POST /api/tuning/plan` plans at its `ctxMin`, `POST /api/sweeps` stores it in the sweep's spec
   ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)). `SweepsRepo` reads a stored id through
   `LEGACY_SNAPSHOTS`, and `BenchRunner` ranks a sweep's runs with `scoreFn(spec.preset.score)`.
@@ -210,10 +348,13 @@ Each one sweeps `ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8)
 ## Tests
 
 - `src/testdata/` holds reference programs: `syntax/` (read by the parser, with the diagnostics of `errors.preset`),
-  `check/` and `resolve/`, each `<name>.preset` next to the `<name>.expected.json` it gives. The parser, checker,
-  evaluator, resolution, score and formatter tests read them.
+  `check/` and `resolve/`, each `<name>.preset` next to the `<name>.expected.json` it gives (an error as
+  `[line, column, message]`, a warning with `"warning"` after it). The parser, checker, evaluator, resolution, score
+  and formatter tests read them. Each program this page shows is in `syntax/`, and `resolve.test.ts` checks that it
+  compiles without an error and resolves on `CONTEXT`.
 - `properties.test.ts` runs programs from `testing/generate.ts`, seeded by `mulberry32`: any text compiles and
-  resolves without throwing, and `format()` then `parse()` gives back the same program.
+  resolves (objective, pins, space, emits, snapshot, score) without throwing, and `format()` then `parse()` gives back
+  the same program.
 - `builtinPresets.test.ts`: the five presets compile without a diagnostic, resolve to the objectives they had in
   TypeScript, sweep no device without a card, and `LEGACY_SNAPSHOTS` equals their snapshots today.
 - `app/server/tuning/parity.test.ts` compares the estimates, search spaces and rankings of the five presets on the
