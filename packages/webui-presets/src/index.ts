@@ -37,7 +37,7 @@ export { type Compiled, compile } from './checker.ts';
 export { type Completion, complete } from './complete.ts';
 export { type EstimateView, PresetContext, type Stage1Context, typeOfSchema } from './context.ts';
 export { evaluate, type RunView, type Scope } from './eval.ts';
-export { format, formatExpr } from './format.ts';
+export { format, formatExpr, formatSource } from './format.ts';
 export { LEGACY_SNAPSHOTS } from './legacy.ts';
 export { LIMITS } from './limits.ts';
 export { type Mark, type MarkKind, marks } from './marks.ts';

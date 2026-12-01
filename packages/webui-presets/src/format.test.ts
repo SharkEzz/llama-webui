@@ -1,6 +1,6 @@
 import { Array as Arr, Option, Record as Rec } from 'effect';
 import { assert, describe, it } from 'vitest';
-import { format, formatExpr } from './format.ts';
+import { format, formatExpr, formatSource } from './format.ts';
 import { parse, parseExpr } from './parser.ts';
 import { SYNTAX, withoutSpans } from './testing/sources.ts';
 
@@ -71,6 +71,36 @@ describe('format', () => {
       const again = parse(format(program));
       assert.deepStrictEqual(again.diagnostics, [], name);
       assert.deepStrictEqual(withoutSpans(again.program), withoutSpans(program), name);
+    });
+  });
+});
+
+describe('formatSource', () => {
+  it('keeps comments, full-line and trailing, and a # inside a string (#176)', () => {
+    assert.strictEqual(
+      formatSource('# head\nub   =  512 # big\nflag "-a#b"=1\n'),
+      '# head\nub = 512 # big\nflag "-a#b" = 1\n',
+    );
+  });
+
+  it('collapses blank lines and ends with one newline (#176)', () => {
+    assert.strictEqual(formatSource('\n\nub = 1\n\n\n\nscore = tg'), 'ub = 1\n\nscore = tg\n');
+  });
+
+  it('keeps a line that does not read as written (#176)', () => {
+    assert.strictEqual(formatSource('ub = if then  \nscore=tg\n'), 'ub = if then\nscore = tg\n');
+  });
+
+  it('drops a BOM and carriage returns (#176)', () => {
+    assert.strictEqual(formatSource('\uFEFFub = 1\r\nscore = tg\r\n'), 'ub = 1\nscore = tg\n');
+  });
+
+  it('is idempotent and keeps the program, on every syntax program (#176)', () => {
+    assert.isAbove(Rec.size(SYNTAX), 4);
+    Arr.forEach(Rec.toEntries(SYNTAX), ([name, source]) => {
+      const once = formatSource(source);
+      assert.strictEqual(formatSource(once), once, name);
+      assert.deepStrictEqual(withoutSpans(parse(once).program), withoutSpans(parse(source).program), name);
     });
   });
 });

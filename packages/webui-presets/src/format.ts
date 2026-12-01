@@ -1,5 +1,7 @@
-import { Array as Arr, String as Str } from 'effect';
+import { Array as Arr, Option, String as Str } from 'effect';
 import { type BinaryOp, type Expr, PIPE_WORDS, type Program, type Statement } from './ast.ts';
+import { linesOf, scanLine } from './marks.ts';
+import { parse } from './parser.ts';
 
 // Binding strength of each form, loosest first: `if`, the list operations, `??`, `or`, `and`, `not`, comparisons,
 // sums, products, unary minus, member access, and the forms that need no parentheses (literals, names, calls, lists,
@@ -130,3 +132,33 @@ const statement = (s: Statement): string => {
 /** A program, one statement per line, each line ending with a newline; comments are not kept. */
 export const format = (program: Program): string =>
   Arr.join('')(Arr.map(program.statements, (s) => `${statement(s)}\n`));
+
+/** One line of a source as the editor's Format writes it, or `''` for a blank line. */
+const formatLine = (raw: string, number: number): string => {
+  const text = Str.trimEnd(Str.endsWith('\r')(raw) ? Str.slice(0, -1)(raw) : raw);
+  const { stopped, comment } = scanLine({ text, line: number });
+  if (Option.isSome(stopped)) return text;
+  const cut = Option.getOrElse(comment, () => text.length);
+  const code = Str.substring(0, cut)(text);
+  const note = Str.substring(cut)(text);
+  if (Str.isEmpty(Str.trim(code))) return note;
+  const { program, diagnostics } = parse(code);
+  if (diagnostics.length > 0 || program.statements.length !== 1) return text;
+  const printed = Str.trimEnd(format(program));
+  return Str.isEmpty(note) ? printed : `${printed} ${note}`;
+};
+
+/**
+ * A source as the editor's Format writes it: each statement as `format` prints it, comments kept (a trailing one after
+ * one space), a line that does not read kept as written; no trailing spaces, carriage returns or byte order mark, one
+ * blank line at most between two others and none at the start or the end, one final newline.
+ */
+export const formatSource = (source: string): string => {
+  const out: Array<string> = [];
+  Arr.forEach(linesOf(source), ({ text, number }) => {
+    const line = formatLine(text, number);
+    if (line !== '' || (out.length > 0 && out.at(-1) !== '')) out.push(line);
+  });
+  while (out.length > 0 && out.at(-1) === '') out.pop();
+  return out.length === 0 ? '' : `${Arr.join('\n')(out)}\n`;
+};
