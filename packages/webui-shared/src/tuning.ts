@@ -1,7 +1,8 @@
-import { Array as Arr, Option, Schema, String as Str } from 'effect';
+import { Array as Arr, Option, Order, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { BenchDevice, BenchParams, CACHE_TYPES } from './bench.ts';
 import { CpuInfo } from './monitor.ts';
+import type { SweepSpace } from './sweep.ts';
 
 export const PRESET_IDS = ['chat', 'agent', 'context', 'fit', 'big'] as const;
 export const PresetId = Schema.Literals(PRESET_IDS).annotate({
@@ -317,3 +318,35 @@ export const DEVICE_ROLE_BADGE = { gpu: null, duplicate: 'duplicate', integrated
 /** The dedicated cards, in `--list-devices` order: what a missing `-dev` means for the estimate. */
 export const gpuDevices = (all: ReadonlyArray<BenchDevice>): Array<BenchDevice> =>
   Arr.filter(all, (d) => deviceRole(d, all) === 'gpu');
+
+/** Space suggested around the recommendation: neighboring -ncmoe (MoE), GPU sets, -ub for the agent preset. */
+export const suggestedSpace: {
+  (hw: TuningHardware, preset: PresetId): (e: Estimate) => SweepSpace;
+  (e: Estimate, hw: TuningHardware, preset: PresetId): SweepSpace;
+} = dual(3, (e: Estimate, hw: TuningHardware, preset: PresetId): SweepSpace => {
+  const space: { -readonly [K in keyof SweepSpace]: SweepSpace[K] } = {};
+  const n = e.params.ncmoe;
+  if (n !== undefined && n > 0) space.ncmoe = Arr.dedupe(Arr.filter([n - 8, n - 4, n, n + 4, n + 8], (x) => x >= 0));
+  const gpus = gpuDevices(hw.devices);
+  const biggest = Arr.head(Arr.sort(gpus, Order.flip(Order.mapInput(Order.Number, (d: BenchDevice) => d.totalMib))));
+  const ids = (ds: ReadonlyArray<BenchDevice>): ReadonlyArray<string> => Arr.map(ds, (d) => d.id);
+  const sets: ReadonlyArray<ReadonlyArray<string> | undefined> = [
+    e.params.dev,
+    ids(gpus),
+    ids(Arr.filter(gpus, (d) => d.backend === 'CUDA')),
+    Option.match(biggest, { onNone: () => [], onSome: (b) => [b.id] }),
+  ];
+  const seen = new Set<string>();
+  const dev = Arr.filter(
+    sets,
+    (s): s is ReadonlyArray<string> =>
+      s !== undefined &&
+      s.length > 0 &&
+      s[0] !== 'none' &&
+      !seen.has(Arr.join(s, ',')) &&
+      Boolean(seen.add(Arr.join(s, ','))),
+  );
+  if (dev.length > 1) space.dev = dev;
+  if (preset === 'agent') space.ub = [512, 2048];
+  return space;
+});

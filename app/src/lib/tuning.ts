@@ -23,6 +23,7 @@ import {
   type SweepLive,
   type SweepSpace,
   type SweepSpec,
+  suggestedSpace,
   type TuningHardware,
   withCtx,
 } from '@llama-webui/shared';
@@ -145,29 +146,6 @@ const OT_TO_CPU = ['exps=CPU', 'blk\\.(\\d|1\\d)\\.ffn_.*_exps=CPU', 'blk\\.[0-9
 /** -ot suggestions: the RAM patterns, then the experts on each dedicated card of this machine (#23). */
 export function otSuggestions(devices: ReadonlyArray<BenchDevice>): string[] {
   return [...OT_TO_CPU, ...gpuDevices(devices).map((d) => `ffn_.*_exps=${d.id}`)];
-}
-
-/** Space suggested around the recommendation: neighboring -ncmoe (MoE), GPU sets, -ub for the agent preset. */
-export function suggestedSpace(e: Estimate, hw: TuningHardware, preset: PresetId): SweepSpace {
-  const space: { -readonly [K in keyof SweepSpace]: SweepSpace[K] } = {};
-  const n = e.params.ncmoe;
-  if (n !== undefined && n > 0) space.ncmoe = [...new Set([n - 8, n - 4, n, n + 4, n + 8].filter((x) => x >= 0))];
-  const gpus = gpuDevices(hw.devices);
-  const biggest = gpus.toSorted((a, b) => b.totalMib - a.totalMib)[0];
-  const sets = [
-    e.params.dev,
-    gpus.map((d) => d.id),
-    gpus.filter((d) => d.backend === 'CUDA').map((d) => d.id),
-    biggest ? [biggest.id] : [],
-  ];
-  const seen = new Set<string>();
-  const dev = sets.filter(
-    (s): s is ReadonlyArray<string> =>
-      s !== undefined && s.length > 0 && s[0] !== 'none' && !seen.has(s.join()) && Boolean(seen.add(s.join())),
-  );
-  if (dev.length > 1) space.dev = dev;
-  if (preset === 'agent') space.ub = [512, 2048];
-  return space;
 }
 
 /**
