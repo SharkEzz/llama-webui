@@ -1,5 +1,5 @@
 {
   "diagnostics": [
-    [5, 36, "the score reads the run only (pp, tg, ctx): deviceSets reads gpus"]
+    [5, 54, "computeBytes reads model: in the score it cannot take a value of the run"]
   ]
 }

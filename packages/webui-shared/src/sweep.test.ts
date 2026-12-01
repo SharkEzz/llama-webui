@@ -4,7 +4,16 @@ import { issuesOf } from './api/errors.ts';
 import type { BenchRun, Measure } from './bench.ts';
 import { withCtx } from './bench.ts';
 import { STRICT } from './profile.ts';
-import { expandSpace, itemLabel, rankRuns, StoredSweepSpec, SweepSpec, sweepCtx } from './sweep.ts';
+import {
+  expandSpace,
+  itemLabel,
+  rankRuns,
+  type ScoredRun,
+  scoreOf,
+  StoredSweepSpec,
+  SweepSpec,
+  sweepCtx,
+} from './sweep.ts';
 
 test('expandSpace crosses the dimensions in field order and applies -ts only where it fits', () => {
   const { items, droppedTs } = expandSpace(
@@ -40,8 +49,17 @@ test('itemLabel names only the varying dimensions', () => {
 });
 
 const m = (tps: number): Measure => ({ tps, stddev: 0, tokens: 1 });
+// A run without a card read and without speculative decoding, as every run stored before the score read either
 const run = (id: number, tg: number | null, status: BenchRun['status'] = 'ok') =>
-  ({ id, status, kind: 'bench', pp: tg === null ? null : m(1000), tg: tg === null ? null : m(tg) }) as BenchRun;
+  ({
+    id,
+    status,
+    kind: 'bench',
+    pp: tg === null ? null : m(1000),
+    tg: tg === null ? null : m(tg),
+    vramPeak: [],
+    draftAcceptPct: null,
+  }) as unknown as BenchRun;
 
 const RUNS = [run(1, 44), run(2, 38), run(3, 50), run(4, 49.2), run(5, 30)];
 
@@ -64,6 +82,56 @@ test('ranks by the score it is given', () => {
     [6, 1, 0.6 * 2000 + 0.4 * 40],
     [1, 2, 0.6 * 1000 + 0.4 * 50],
   ]);
+});
+
+test('a run gives the score the sum of its cards and its draft acceptance (#176)', () => {
+  const seen: Array<ScoredRun> = [];
+  const options = {
+    score: (r: ScoredRun) => {
+      seen.push(r);
+      return r.tg;
+    },
+    ctx: 8192,
+  };
+  scoreOf(
+    {
+      ...run(1, 50),
+      vramPeak: [
+        { key: 'a', name: 'A', mib: 1000 },
+        { key: 'b', name: 'B', mib: 500 },
+      ],
+      draftAcceptPct: 42,
+    },
+    options,
+  );
+  scoreOf({ ...run(2, 50), vramPeak: [], draftAcceptPct: null }, options);
+  assert.deepStrictEqual(
+    Arr.map(seen, (r) => [r.vramPeakMib, r.draftAcceptPct]),
+    [
+      [1500, 42],
+      [null, null],
+    ],
+  );
+});
+
+test('the noise band degrades pp and tg and keeps the VRAM peak and the draft acceptance (#176)', () => {
+  const seen: Array<ScoredRun> = [];
+  const best = { ...run(1, 50), vramPeak: [{ key: 'a', name: 'A', mib: 1000 }], draftAcceptPct: 42 };
+  rankRuns([best, run(2, 40)], {
+    score: (r) => {
+      seen.push(r);
+      return r.tg;
+    },
+    ctx: 8192,
+  });
+  assert.deepStrictEqual(
+    Arr.map(seen, (r) => [r.vramPeakMib, r.draftAcceptPct]),
+    [
+      [1000, 42],
+      [null, null],
+      [1000, 42],
+    ],
+  );
 });
 
 test('a run whose score is null is left unranked, after the ranked ones (#176)', () => {

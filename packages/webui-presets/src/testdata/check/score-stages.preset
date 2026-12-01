@@ -1,5 +1,5 @@
-# The score: numbers and the run, never the machine (directly, through a let or a builtin)
+# The score: the run and the machine, never a builtin of the context on a value of the run
 preset "score stages"
 let half = 0.5
 let both = half * pp + half * tg
-score = both / max(ctx, 1) + count(deviceSets([]))
+score = both / max(ctx, 1) + count(deviceSets([])) + computeBytes(ctx) / gib(1)

@@ -1,4 +1,4 @@
-# Stages: the objective reads the machine and the model, a sweep the estimate too, the score the run only
+# Stages: the objective reads the machine and the model, a sweep the estimate too, the score the run and the machine
 preset "stages"
 let m = count(gpus)
 let e = estimate.ncmoe
@@ -13,4 +13,4 @@ sweep ncmoe = [e]
 sweep ub = [pp]
 sweep b = [r * 2]
 sweep dev = deviceSets(estimate.dev)
-score = tg + m
+score = tg + m + e

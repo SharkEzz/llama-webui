@@ -10,13 +10,12 @@ import {
   SweepSpace,
 } from '@llama-webui/shared';
 import { Array as Arr, Option, Order, Record as Rec, Result, Schema } from 'effect';
-import type { Expr, LetStatement, ObjectiveName, Program, Span, Statement } from './ast.ts';
+import type { Expr, ObjectiveName, Span, Statement } from './ast.ts';
 import type { Compiled } from './checker.ts';
-import { type EstimateView, type PresetContext, ROOT_STAGES, type Stage, type Stage1Context } from './context.ts';
-import { evaluate, steps } from './eval.ts';
+import type { EstimateView, PresetContext, Stage1Context } from './context.ts';
+import { type Evaluator, evaluator } from './eval.ts';
 import { CTX_MAX, UB_MAX } from './limits.ts';
 import { scoreSource } from './score.ts';
-import { SIGNATURES } from './signatures.ts';
 import { isList, isRecord, isSym, type Value } from './values.ts';
 
 /** Every error of a stage that fails, in source order. */
@@ -31,109 +30,6 @@ const bySpan = Order.combine(
   Order.mapInput(Order.Number, (d: Diagnostic) => d.line),
   Order.mapInput(Order.Number, (d: Diagnostic) => d.column),
 );
-
-/** The `let`s, `let` names a statement reads. */
-const namesIn = (e: Expr): ReadonlyArray<string> => {
-  switch (e._tag) {
-    case 'Name':
-      return [e.name];
-    case 'Call':
-      return Arr.flatMap(e.args, namesIn);
-    case 'List':
-      return Arr.flatMap(e.items, namesIn);
-    case 'Member':
-      return namesIn(e.object);
-    case 'Unary':
-      return namesIn(e.operand);
-    case 'Binary':
-      return [...namesIn(e.left), ...namesIn(e.right)];
-    case 'If':
-      return [...namesIn(e.cond), ...namesIn(e.ifTrue), ...namesIn(e.ifFalse)];
-    // A field of the item read by its bare name counts like a name: at worst a `let` it hides is waited for
-    case 'Pipe':
-      return [...namesIn(e.list), ...namesIn(e.body)];
-    default:
-      return [];
-  }
-};
-
-/** The highest stage an expression of a checked program reads, `let`s and builtins included. */
-const stageIn = (e: Expr, lets: ReadonlyMap<string, Stage>): Stage => {
-  const calls = (x: Expr): ReadonlyArray<Stage> => {
-    switch (x._tag) {
-      case 'Call':
-        return [SIGNATURES[x.callee]?.stage ?? 0, ...Arr.flatMap(x.args, calls)];
-      case 'List':
-        return Arr.flatMap(x.items, calls);
-      case 'Member':
-        return calls(x.object);
-      case 'Unary':
-        return calls(x.operand);
-      case 'Binary':
-        return [...calls(x.left), ...calls(x.right)];
-      case 'If':
-        return [...calls(x.cond), ...calls(x.ifTrue), ...calls(x.ifFalse)];
-      case 'Pipe':
-        return [...calls(x.list), ...calls(x.body)];
-      default:
-        return [];
-    }
-  };
-  const names = Arr.map(namesIn(e), (n) => lets.get(n) ?? ROOT_STAGES[n] ?? 0);
-  return Arr.reduce([...names, ...calls(e)], 0 as Stage, (max, s) => (s > max ? s : max));
-};
-
-const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
-  Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
-
-/**
- * What a stage evaluates with: its diagnostics, and the value of an expression. Everything it evaluates shares one
- * step budget: once it is spent, nothing more is evaluated and the budget's diagnostic is the last one.
- */
-interface Evaluator {
-  readonly diagnostics: Array<Diagnostic>;
-  /** `e`'s value; none when it fails (its failure, or that of a `let` it reads, is then reported once). */
-  readonly value: (e: Expr) => Option.Option<Value>;
-}
-
-/**
- * Evaluates the `let`s of a stage up to `stage` once, in order (a chain of them never recurses), keeping a failure
- * instead of reporting it: it is reported when a statement evaluated reads the `let`, directly or through others.
- */
-const evaluator = (program: Program, context: Partial<PresetContext>, stage: Stage): Evaluator => {
-  const stages = new Map<string, Stage>();
-  const lets = new Map<string, Result.Result<Value, Diagnostic>>();
-  const diagnostics: Array<Diagnostic> = [];
-  const budget = steps();
-  const report = (d: Diagnostic): void => {
-    if (!Arr.some(diagnostics, (o) => o.line === d.line && o.column === d.column && o.message === d.message)) {
-      diagnostics.push(d);
-    }
-  };
-  const spent = (): boolean => budget.left < 0;
-  const run = (e: Expr): Result.Result<Value, Diagnostic> =>
-    evaluate({ expr: e, scope: { context, lets, steps: budget } });
-  for (const st of letsOf(program)) {
-    const s = stageIn(st.expr, stages);
-    stages.set(st.name, s);
-    if (s > stage) continue;
-    const r = run(st.expr);
-    lets.set(st.name, r);
-    // The budget is the exception: spending it fails the resolution, read or not
-    if (spent()) {
-      if (Result.isFailure(r)) report(r.failure);
-      break;
-    }
-  }
-  const value = (e: Expr): Option.Option<Value> => {
-    if (spent()) return Option.none();
-    const r = run(e);
-    if (Result.isSuccess(r)) return Option.some(r.success);
-    report(r.failure);
-    return Option.none();
-  };
-  return { diagnostics, value };
-};
 
 /** A value with each symbol as its name: what a schema of the shared package decodes. */
 const plain = (v: Value): unknown => {
@@ -204,7 +100,7 @@ export const resolveObjective = (o: {
   readonly context: Stage1Context;
 }): Result.Result<Objective, Failure> => {
   if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
-  const { diagnostics, value } = evaluator(o.preset.program, o.context, 1);
+  const { diagnostics, value } = evaluator({ program: o.preset.program, context: o.context, stage: 1 });
   const draft: Draft = { ...DEFAULTS };
   const spans = new Map<ObjectiveName, Span>();
   const invalid = new Set<ObjectiveName>();
@@ -245,7 +141,7 @@ export const resolvePins = (o: {
   readonly context: Stage1Context;
 }): Result.Result<BenchParams, Failure> => {
   if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
-  const { diagnostics, value } = evaluator(o.preset.program, o.context, 1);
+  const { diagnostics, value } = evaluator({ program: o.preset.program, context: o.context, stage: 1 });
   const pins: Record<string, unknown> = {};
   for (const st of o.preset.program.statements) {
     if (st._tag !== 'Pin' || !allowed(value, st.when)) continue;
@@ -293,7 +189,7 @@ export const resolveEmits = (o: {
   readonly context: PresetContext;
 }): Result.Result<Emits, Failure> => {
   if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
-  const { diagnostics, value } = evaluator(o.preset.program, o.context, 2);
+  const { diagnostics, value } = evaluator({ program: o.preset.program, context: o.context, stage: 2 });
   const flags: Array<string> = [];
   const env: Record<string, string> = {};
   for (const st of o.preset.program.statements) {
@@ -322,7 +218,7 @@ export const resolveSpace = (o: {
   readonly context: PresetContext;
 }): Result.Result<SweepSpace, Failure> => {
   if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
-  const { diagnostics, value } = evaluator(o.preset.program, o.context, 2);
+  const { diagnostics, value } = evaluator({ program: o.preset.program, context: o.context, stage: 2 });
   const space: Record<string, unknown> = {};
   for (const st of o.preset.program.statements) {
     if (st._tag !== 'Sweep' || !allowed(value, st.when)) continue;
@@ -349,14 +245,14 @@ export const resolveSpace = (o: {
   );
 };
 
-/** What a sweep keeps: the name, the minimum context and the score with its `let`s inlined. */
+/** What a sweep keeps: the name, the minimum context and the score as it reads the run only (`scoreSource`). */
 export const snapshot = (o: {
   readonly id: string;
   readonly preset: Compiled;
   readonly context: Stage1Context;
 }): Result.Result<PresetSnapshot, Failure> =>
   Result.flatMap(resolveObjective({ preset: o.preset, context: o.context }), (objective) =>
-    Result.match(scoreSource(o.preset.program), {
+    Result.match(scoreSource({ program: o.preset.program, context: o.context }), {
       onFailure: (d) => Result.fail([d]),
       onSuccess: (score) => Result.succeed({ id: o.id, name: o.preset.name, ctxMin: objective.ctxMin, score }),
     }),

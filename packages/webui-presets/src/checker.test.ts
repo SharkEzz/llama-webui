@@ -20,8 +20,8 @@ describe('compile', () => {
     ['ctxTarget = estimate.ctx', 'ctxTarget is set before the estimate: it cannot read estimate'],
     ['ub = tg', 'ub is set before the run: it cannot read tg'],
     ['sweep ub = [tg]', 'sweep is set before the run: it cannot read tg'],
-    ['score = tg + estimate.ncmoe', 'the score reads the run only (pp, tg, ctx): it cannot read estimate'],
-    ['let n = count(gpus)\nscore = tg * n', 'the score reads the run only (pp, tg, ctx): n reads gpus'],
+    ['score = tg + estimate.ncmoe', 'the score cannot read the estimate: it cannot read estimate'],
+    ['let n = estimate.ctx\nscore = tg * n', 'the score cannot read the estimate: n reads estimate'],
     ['kvPreferred = q4_0', 'expected f16 or q8_0'],
     ['placement = gpuz', 'unknown name or value “gpuz”'],
     ['ub = if 1 then 2 else 3', 'expected a boolean'],
@@ -34,6 +34,50 @@ describe('compile', () => {
     ['ub = 512\nub = 1024', 'ub is already set on line 2'],
   ])('%s is refused: %s', (lines, message) => {
     assert.deepStrictEqual(messages(`preset "x"\n${lines}`), [message]);
+  });
+
+  it.each([
+    ['score = tg + estimate.ctx', 'the score cannot read the estimate: it cannot read estimate'],
+    [
+      'score = sum(gpus map freeMib * tg)',
+      'the score cannot keep a list for the ranking: reduce it to a number first (count, sum, first…)',
+    ],
+    [
+      'let big = gpus where totalMib > 16000\nscore = sum(big map totalMib * tg)',
+      'the score cannot keep a list for the ranking: reduce it to a number first (count, sum, first…)',
+    ],
+    ['score = tg - kvBytes(ctx, f16) / gib(1)', 'kvBytes reads model: in the score it cannot take a value of the run'],
+    ['score = tg + vramPeakMib', 'vramPeakMib may be unknown: give it a value with ?? or test it with known'],
+    [
+      'score = count([tg, first(gpus).pcieGen ?? 0, 1] where it > 0) + sum([first(gpus).pcieGen] map (it ?? tg))',
+      'the score cannot keep a list of numbers that may be unknown for the ranking: reduce it to a number first (count, sum, first…)',
+    ],
+    [
+      'score = if has(if tg > 1 then "-fa" else "--jinja") then tg else pp',
+      'has reads software: in the score it cannot take a value of the run',
+    ],
+  ])('%s: %s (#176)', (line, message) => {
+    assert.strictEqual(compile(`preset "x"\n${line}`).diagnostics[0]?.message, message);
+  });
+
+  it('a frozen part of the score is refused at the name of its let in the score (#176)', () => {
+    const c = compile('preset "x"\nlet big = gpus where totalMib > 16000\nscore = sum(big map totalMib * tg)');
+    assert.deepStrictEqual(
+      Arr.map(c.diagnostics, (d) => [d.line, d.column, d.length]),
+      [[3, 13, 3]],
+    );
+  });
+
+  it('a score that reads the machine through numbers has no diagnostic (#176)', () => {
+    assert.deepStrictEqual(
+      compile('preset "x"\nlet big = gpus where totalMib > 16000\nscore = tg * count(big)').diagnostics,
+      [],
+    );
+    // A value that may be unknown on the left of ?? is kept for the ranking: it is written as its value or the right side
+    assert.deepStrictEqual(
+      compile('preset "x"\nscore = (first(gpus where backend == "Vulkan").pcieGen ?? tg) + pp').diagnostics,
+      [],
+    );
   });
 
   it('a program without a preset statement is refused on line 1', () => {
@@ -178,6 +222,11 @@ describe('compile', () => {
     assert.isTrue(p.dynamic);
     for (const b of builtinPresets()) assert.isFalse(b.compiled.dynamic, b.id);
     assert.deepStrictEqual(builtinPreset('chat').compiled.reads, ['gpus', 'estimate', 'tg']);
+    // The run's roots come last, in their order
+    assert.deepStrictEqual(
+      compile('preset "x"\nscore = (draftAcceptPct ?? 0) + (vramPeakMib ?? 0) + pp * count(gpus)').reads,
+      ['gpus', 'pp', 'vramPeakMib', 'draftAcceptPct'],
+    );
   });
 
   it('a sweep that reads the context is not dynamic, an objective that does is (#176)', () => {

@@ -102,7 +102,13 @@ describe('the shipped presets', () => {
 
   it('the frozen snapshots are the snapshots of the shipped presets today', () => {
     for (const id of PRESET_IDS) assert.deepStrictEqual(snapshotOf(id), LEGACY_SNAPSHOTS[id]);
-    assert.strictEqual(scoreFn('0.6 * pp + 0.4 * tg')({ pp: 1005, tg: 49.5, ctx: 8192 }), 0.6 * 1005 + 0.4 * 49.5);
-    assert.strictEqual(scoreFn('ctx * 1000000 + tg')({ pp: 1, tg: 49.5, ctx: 131072 }), 131072 * 1e6 + 49.5);
+    assert.strictEqual(
+      scoreFn('0.6 * pp + 0.4 * tg')({ pp: 1005, tg: 49.5, ctx: 8192, vramPeakMib: null, draftAcceptPct: null }),
+      0.6 * 1005 + 0.4 * 49.5,
+    );
+    assert.strictEqual(
+      scoreFn('ctx * 1000000 + tg')({ pp: 1, tg: 49.5, ctx: 131072, vramPeakMib: null, draftAcceptPct: null }),
+      131072 * 1e6 + 49.5,
+    );
   });
 });

@@ -9,7 +9,7 @@ import {
   type Span,
   type Statement,
 } from './ast.ts';
-import { PresetContext, ROOT_STAGES, type Stage, typeOfSchema } from './context.ts';
+import { PresetContext, ROOT_STAGES, RUN_ROOTS, type Stage, typeOfSchema } from './context.ts';
 import { formatExpr } from './format.ts';
 import { parse } from './parser.ts';
 import { SIGNATURES } from './signatures.ts';
@@ -39,10 +39,14 @@ export interface Read {
   readonly via: Option.Option<string>;
 }
 
-/** What the checker knows of an expression: its type and the first read of each root it reads, in order. */
+/**
+ * What the checker knows of an expression: its type, the first read of each root it reads, in order, and whether it
+ * reads the item of a `where`, `map` or `sort by` around it.
+ */
 export interface Annotation {
   readonly type: Type;
   readonly reads: ReadonlyArray<Read>;
+  readonly item: boolean;
 }
 
 export interface Compiled {
@@ -67,7 +71,13 @@ export interface Compiled {
   readonly dynamic: boolean;
 }
 
-const RUN: Readonly<Record<string, Type>> = { pp: NUMBER, tg: NUMBER, ctx: NUMBER };
+const RUN: Readonly<Record<string, Type>> = {
+  pp: NUMBER,
+  tg: NUMBER,
+  ctx: NUMBER,
+  vramPeakMib: optional(NUMBER),
+  draftAcceptPct: optional(NUMBER),
+};
 
 /** Every symbol a type lists, in it or in its fields and items. */
 const symbolsOf = (t: Type): ReadonlyArray<string> => {
@@ -87,6 +97,7 @@ const symbolsOf = (t: Type): ReadonlyArray<string> => {
 interface LetEntry {
   readonly line: number;
   readonly nameSpan: Span;
+  readonly expr: Expr;
   readonly annotation: Annotation | null;
   read: boolean;
 }
@@ -109,6 +120,12 @@ interface State {
   readonly reads: Set<string>;
   /** Whether the objective, a pin, a flag or a variable reads the context. */
   dynamic: boolean;
+  /** The annotation of each expression checked, by node. */
+  readonly annotations: Map<Expr, Annotation>;
+  /** Each name that reads a `let`: the `let`'s name, by node. */
+  readonly letReads: Map<Expr, string>;
+  /** The frozen parts of the score: the largest that read neither the run nor an item, `let`s followed. */
+  readonly frozen: Set<Expr>;
 }
 
 const report = (s: State, message: string, span: Span): null => {
@@ -130,7 +147,11 @@ const mergeReads = (annotations: ReadonlyArray<Annotation>): ReadonlyArray<Read>
     (out, r) => (Arr.some(out, (o) => o.root === r.root) ? out : Arr.append(out, r)),
   );
 
-const annotate = (type: Type, parts: ReadonlyArray<Annotation>): Annotation => ({ type, reads: mergeReads(parts) });
+const annotate = (type: Type, parts: ReadonlyArray<Annotation>): Annotation => ({
+  type,
+  reads: mergeReads(parts),
+  item: Arr.some(parts, (p) => p.item),
+});
 
 const mismatch = (expected: Target): string => `expected ${either(Arr.map(expected, show))}`;
 
@@ -183,18 +204,19 @@ const name = (s: State, e: Expr & { readonly _tag: 'Name' }, expected: Option.Op
       if (local !== undefined) local.read = true;
       warn(s, shadowing({ field: e.name, line: Option.map(Option.fromNullishOr(local), (l) => l.line) }), e.span);
     }
-    return annotate(field, []);
+    return { type: field, reads: [], item: true };
   }
   if (local !== undefined) {
     local.read = true;
+    s.letReads.set(e, e.name);
     if (local.annotation === null) return null;
     const reads = Arr.map(local.annotation.reads, (r) => ({ ...r, span: e.span, via: Option.some(e.name) }));
-    return annotate(local.annotation.type, [{ type: local.annotation.type, reads }]);
+    return { type: local.annotation.type, reads, item: false };
   }
   const root = s.roots[e.name];
   if (root !== undefined) {
     const read: Read = { stage: ROOT_STAGES[e.name] ?? 0, root: e.name, span: e.span, via: Option.none() };
-    return annotate(root, [{ type: root, reads: [read] }]);
+    return { type: root, reads: [read], item: false };
   }
   const wanted = Option.match(expected, {
     onNone: () => false,
@@ -244,6 +266,7 @@ const call = (s: State, e: Expr & { readonly _tag: 'Call' }): Annotation | null 
           {
             type: result,
             reads: [{ stage: sig.stage, root: sig.reads, span: e.span, via: Option.some(e.callee) }],
+            item: false,
           },
         ];
   return annotate(result, [...args, ...own]);
@@ -312,7 +335,8 @@ const pipe = (s: State, e: Pipe): Annotation | null => {
   s.item = outer;
   if (body === null) return null;
   const type = items.type._tag === 'Empty' ? EMPTY : e.op === 'map' ? listOf(body.type) : items.type;
-  return annotate(type, [items, body]);
+  // The body's item is this operation's: the operation reads an item only through its list
+  return annotate(type, [items, { ...body, item: false }]);
 };
 
 const binary = (
@@ -349,7 +373,14 @@ const binary = (
   }
 };
 
+/** `e`'s annotation, kept by node. */
 function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation | null {
+  const a = synthOf(s, e, expected);
+  if (a !== null) s.annotations.set(e, a);
+  return a;
+}
+
+function synthOf(s: State, e: Expr, expected: Option.Option<Target>): Annotation | null {
   switch (e._tag) {
     case 'Number':
       return annotate(NUMBER, []);
@@ -384,7 +415,7 @@ function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation |
     case 'It':
       return Option.match(s.item, {
         onNone: () => report(s, 'it is the item of where, map and sort by: there is none here', e.span),
-        onSome: (item) => annotate(item, []),
+        onSome: (item): Annotation => ({ type: item, reads: [], item: true }),
       });
     case 'If': {
       const cond = check(s, e.cond, [BOOLEAN]);
@@ -446,6 +477,82 @@ const record = (s: State, a: Annotation, counts: boolean): void => {
   if (counts && Arr.some(a.reads, (r) => r.stage === 1 || r.stage === 2)) s.dynamic = true;
 };
 
+/** A value the ranking can keep in a score: a number, a boolean, a string, a symbol or a list of those. */
+const keepable = (t: Type): boolean => isScalar(t) || t._tag === 'Empty' || (t._tag === 'List' && isScalar(t.of));
+
+/**
+ * Finds the frozen parts of the score, top down, following each `let` that reads the run once (a queue, not a
+ * recursion: a chain of them never deepens the stack). A part must be a value the ranking can keep, one that may be
+ * unknown on the left of `??` and in `known`; a builtin that reads the context cannot take a value of the run.
+ */
+const freeze = (s: State, score: Expr): void => {
+  const followed = new Set<string>();
+  const queue: Array<{ readonly expr: Expr; readonly at: Option.Option<Span> }> = [{ expr: score, at: Option.none() }];
+  const visit = (e: Expr, at: Option.Option<Span>, loose: boolean): void => {
+    const a = s.annotations.get(e);
+    if (a === undefined) return;
+    const where = Option.getOrElse(at, () => e.span);
+    if (!a.item && !Arr.some(a.reads, (r) => r.stage === 3)) {
+      s.frozen.add(e);
+      if (!keepable(loose ? bare(a.type) : a.type)) {
+        report(
+          s,
+          `the score cannot keep ${show(a.type)} for the ranking: reduce it to a number first (count, sum, first…)`,
+          where,
+        );
+      }
+      return;
+    }
+    const strict = (x: Expr): void => visit(x, at, false);
+    switch (e._tag) {
+      case 'Name': {
+        const letName = s.letReads.get(e);
+        const local = letName === undefined ? undefined : s.lets.get(letName);
+        if (letName !== undefined && local !== undefined && !followed.has(letName)) {
+          followed.add(letName);
+          queue.push({ expr: local.expr, at: Option.some(where) });
+        }
+        return;
+      }
+      case 'Call': {
+        const sig = SIGNATURES[e.callee];
+        if (sig?.reads !== undefined) {
+          report(s, `${e.callee} reads ${sig.reads}: in the score it cannot take a value of the run`, where);
+          return;
+        }
+        Arr.forEach(e.args, (x, i) => visit(x, at, sig?.params[i]?._tag === 'MaybeUnknown'));
+        return;
+      }
+      case 'Binary':
+        visit(e.left, at, e.op === '??');
+        strict(e.right);
+        return;
+      case 'List':
+        Arr.forEach(e.items, strict);
+        return;
+      case 'Member':
+        strict(e.object);
+        return;
+      case 'Unary':
+        strict(e.operand);
+        return;
+      case 'If':
+        Arr.forEach([e.cond, e.ifTrue, e.ifFalse], strict);
+        return;
+      case 'Pipe':
+        strict(e.list);
+        strict(e.body);
+        return;
+      default:
+        return;
+    }
+  };
+  for (let i = 0; i < queue.length; i++) {
+    const next = queue[i];
+    if (next !== undefined) visit(next.expr, next.at, false);
+  }
+};
+
 /** A statement written once: the line it was first written on, by key. */
 type Seen = Map<string, number>;
 
@@ -477,7 +584,13 @@ const statement = (s: State, seen: Seen, st: Statement): void => {
         report(s, `${st.name} is already defined`, st.nameSpan);
         return;
       }
-      s.lets.set(st.name, { line: st.span.line, nameSpan: st.nameSpan, annotation: infer(s, st.expr), read: false });
+      s.lets.set(st.name, {
+        line: st.span.line,
+        nameSpan: st.nameSpan,
+        expr: st.expr,
+        annotation: infer(s, st.expr),
+        read: false,
+      });
       return;
     }
     case 'Objective': {
@@ -546,10 +659,9 @@ const statement = (s: State, seen: Seen, st: Statement): void => {
       if (!once(s, seen, 'score', 'score', st)) return;
       const a = check(s, st.expr, [NUMBER]);
       if (a === null) return;
-      Option.map(highest(a, [1, 2]), (r) =>
-        report(s, `the score reads the run only (pp, tg, ctx): ${reason(r)}`, r.span),
-      );
+      Option.map(highest(a, [2]), (r) => report(s, `the score cannot read the estimate: ${reason(r)}`, r.span));
       record(s, a, false);
+      freeze(s, st.expr);
     }
   }
 };
@@ -579,6 +691,9 @@ const initial = (withContext: boolean): State => {
     hidden: new Set(),
     reads: new Set(),
     dynamic: false,
+    annotations: new Map(),
+    letReads: new Map(),
+    frozen: new Set(),
   };
 };
 
@@ -588,15 +703,14 @@ export const checkRunExpr = (expr: Expr): ReadonlyArray<Diagnostic> => {
   const a = check(s, expr, [NUMBER]);
   if (a !== null) {
     Option.map(highest(a, [1, 2]), (r) =>
-      report(s, `the score reads the run only (pp, tg, ctx): ${reason(r)}`, r.span),
+      report(s, `a snapshot's score reads the run only (${Arr.join(RUN_ROOTS, ', ')}): ${reason(r)}`, r.span),
     );
   }
   return s.diagnostics;
 };
 
 /** A preset's source compiled: its program, every diagnostic (syntax, types, stages, names written once), its name and description. */
-export const compile = (source: string): Compiled => {
-  const { program, diagnostics: syntax } = parse(source);
+const checked = (program: Program): State => {
   const s = initial(true);
   const seen: Seen = new Map();
   for (const st of program.statements) {
@@ -604,6 +718,29 @@ export const compile = (source: string): Compiled => {
     s.hidden.clear();
     statement(s, seen, st);
   }
+  return s;
+};
+
+/** What writing out a checked program's score needs: its frozen parts, and the `let` each name that reads one reads. */
+export interface ScoreParts {
+  readonly frozen: ReadonlySet<Expr>;
+  readonly lets: ReadonlyMap<Expr, Expr>;
+}
+
+/** The frozen parts of a program's score and the `let`s its names read, the program checked again. */
+export const scoreParts = (program: Program): ScoreParts => {
+  const s = checked(program);
+  const lets = new Map<Expr, Expr>();
+  for (const [node, letName] of s.letReads) {
+    const local = s.lets.get(letName);
+    if (local !== undefined) lets.set(node, local.expr);
+  }
+  return { frozen: s.frozen, lets };
+};
+
+export const compile = (source: string): Compiled => {
+  const { program, diagnostics: syntax } = parse(source);
+  const s = checked(program);
   // A `let` that checks and that nothing reads: its error, if it has one, says enough
   for (const [letName, local] of s.lets) {
     if (!local.read && local.annotation !== null) warn(s, `${letName} is never read`, local.nameSpan);

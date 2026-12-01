@@ -1,0 +1,6 @@
+# The score reads the machine, the model and llama.cpp, each written as its value when the sweep is created
+preset "score machine"
+let cards = count(gpus)
+let vram = sum(gpus map freeMib) / 1024
+let long = model.contextLength >= 131072
+score = if long and has("--jinja") then tg * cards + vram - (vramPeakMib ?? 0) / 1024 else pp * (first(gpus).pcieGen ?? 3)

@@ -1,0 +1,5 @@
+{
+  "diagnostics": [
+    [5, 31, "the score cannot keep a list for the ranking: reduce it to a number first (count, sum, first…)"]
+  ]
+}

@@ -189,18 +189,39 @@ export function sweepCtx(spec: {
   return ctxFromArgs(spec.serverArgs) ?? spec.preset.ctxMin;
 }
 
+/** What a score reads of a run. */
+export interface ScoredRun {
+  readonly pp: number;
+  readonly tg: number;
+  readonly ctx: number;
+  /** The sum of the cards' peaks; null when no card was read. */
+  readonly vramPeakMib: number | null;
+  /** Null without speculative decoding. */
+  readonly draftAcceptPct: number | null;
+}
+
 /** What a run is scored against: the score of the sweep's preset (null: unranked) and the sweep's context. */
 export interface ScoreOptions {
-  readonly score: (run: { readonly pp: number; readonly tg: number; readonly ctx: number }) => number | null;
+  readonly score: (run: ScoredRun) => number | null;
   readonly ctx: number;
 }
 
+type Scorable = Pick<BenchRun, 'status' | 'pp' | 'tg' | 'vramPeak' | 'draftAcceptPct'>;
+
+/** The figures of a run other than its speeds, as the score reads them. */
+const extras = (run: Scorable): Pick<ScoredRun, 'vramPeakMib' | 'draftAcceptPct'> => ({
+  vramPeakMib: Arr.isReadonlyArrayNonEmpty(run.vramPeak) ? Arr.reduce(run.vramPeak, 0, (n, c) => n + c.mib) : null,
+  draftAcceptPct: run.draftAcceptPct,
+});
+
 /** The preset's score for a successful run; null otherwise, or when the score gives none. */
 export const scoreOf: {
-  (options: ScoreOptions): (run: Pick<BenchRun, 'status' | 'pp' | 'tg'>) => number | null;
-  (run: Pick<BenchRun, 'status' | 'pp' | 'tg'>, options: ScoreOptions): number | null;
-} = dual(2, (run: Pick<BenchRun, 'status' | 'pp' | 'tg'>, { score, ctx }: ScoreOptions): number | null =>
-  run.status === 'ok' && run.pp !== null && run.tg !== null ? score({ pp: run.pp.tps, tg: run.tg.tps, ctx }) : null,
+  (options: ScoreOptions): (run: Scorable) => number | null;
+  (run: Scorable, options: ScoreOptions): number | null;
+} = dual(2, (run: Scorable, { score, ctx }: ScoreOptions): number | null =>
+  run.status === 'ok' && run.pp !== null && run.tg !== null
+    ? score({ pp: run.pp.tps, tg: run.tg.tps, ctx, ...extras(run) })
+    : null,
 );
 
 export interface Ranked {
@@ -228,9 +249,14 @@ export const rankRuns: {
     onNone: () => 0,
     onSome: ({ run, score }) => {
       if (run.pp === null || run.tg === null) return 0;
-      // The score of the best run measured at the low end of the noise; never negative (a score that grows when a
-      // run slows down)
-      const degraded = scoreRun({ pp: run.pp.tps * (1 - NOISE.pp), tg: run.tg.tps * (1 - NOISE.tg), ctx });
+      // The score of the best run measured at the low end of the noise (its other figures as they are); never
+      // negative (a score that grows when a run slows down)
+      const degraded = scoreRun({
+        pp: run.pp.tps * (1 - NOISE.pp),
+        tg: run.tg.tps * (1 - NOISE.tg),
+        ctx,
+        ...extras(run),
+      });
       return Math.max(0, score - (degraded ?? score));
     },
   });

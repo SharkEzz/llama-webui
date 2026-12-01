@@ -1,0 +1,12 @@
+{
+  "objective": {
+    "ctxTarget": 32768,
+    "ctxMin": 8192,
+    "kvPreferred": "q8_0",
+    "ub": 512,
+    "placement": "auto",
+    "ramOverflow": "refuse"
+  },
+  "space": {},
+  "score": "tg * 3 + 47.048828125 - (vramPeakMib ?? 0) / 1024"
+}

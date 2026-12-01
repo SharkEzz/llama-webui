@@ -1,17 +1,14 @@
-import type { Diagnostic } from '@llama-webui/shared';
-import { Array as Arr, Order, Record as Rec, Result } from 'effect';
-import type { Binary, Expr, Pipe, Span } from './ast.ts';
+import type { Diagnostic, ScoredRun } from '@llama-webui/shared';
+import { Array as Arr, Option, Order, Record as Rec, Result } from 'effect';
+import type { Binary, Expr, LetStatement, Pipe, Program, Span } from './ast.ts';
 import { BUILTINS } from './builtins.ts';
-import type { PresetContext } from './context.ts';
+import { type PresetContext, ROOT_STAGES, RUN_ROOTS, type Stage } from './context.ts';
 import { LIMITS } from './limits.ts';
+import { SIGNATURES } from './signatures.ts';
 import { equals, isList, isRecord, sym, type Value } from './values.ts';
 
 /** What the score reads of a run. */
-export interface RunView {
-  readonly pp: number;
-  readonly tg: number;
-  readonly ctx: number;
-}
+export type RunView = ScoredRun;
 
 /** What is left of the step budget of a resolution or a scored run: below 0 once it is spent. */
 export interface Steps {
@@ -39,7 +36,6 @@ type Evaluated = Result.Result<Value, Diagnostic>;
 const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> =>
   Result.fail({ message, severity: 'error', ...span });
 
-const RUN_ROOTS: ReadonlyArray<string> = ['pp', 'tg', 'ctx'];
 const CONTEXT_ROOTS: ReadonlyArray<string> = ['devices', 'gpus', 'cpu', 'ram', 'model', 'software', 'estimate'];
 
 const BUDGET = `the preset takes more than ${LIMITS.steps} steps to evaluate`;
@@ -66,7 +62,7 @@ const name = (scope: Scope, e: Expr & { readonly _tag: 'Name' }): Evaluated => {
   }
   const local = scope.lets.get(e.name);
   if (local !== undefined) return local;
-  if (Arr.contains(RUN_ROOTS, e.name) || Arr.contains(CONTEXT_ROOTS, e.name)) {
+  if (Arr.contains(RUN_ROOTS as ReadonlyArray<string>, e.name) || Arr.contains(CONTEXT_ROOTS, e.name)) {
     const roots: Readonly<Record<string, Value | undefined>> = { ...scope.context, ...scope.run };
     const root = roots[e.name];
     return root === undefined ? failAt(e.span, `${e.name} is not known yet`) : Result.succeed(root);
@@ -215,3 +211,115 @@ function walk(scope: Scope, e: Expr): Evaluated {
 
 /** Evaluates a checked expression; a failure is one diagnostic at the expression that failed. */
 export const evaluate = (o: { readonly expr: Expr; readonly scope: Scope }): Evaluated => walk(o.scope, o.expr);
+
+/** The `let`s, `let` names a statement reads. */
+const namesIn = (e: Expr): ReadonlyArray<string> => {
+  switch (e._tag) {
+    case 'Name':
+      return [e.name];
+    case 'Call':
+      return Arr.flatMap(e.args, namesIn);
+    case 'List':
+      return Arr.flatMap(e.items, namesIn);
+    case 'Member':
+      return namesIn(e.object);
+    case 'Unary':
+      return namesIn(e.operand);
+    case 'Binary':
+      return [...namesIn(e.left), ...namesIn(e.right)];
+    case 'If':
+      return [...namesIn(e.cond), ...namesIn(e.ifTrue), ...namesIn(e.ifFalse)];
+    // A field of the item read by its bare name counts like a name: at worst a `let` it hides is waited for
+    case 'Pipe':
+      return [...namesIn(e.list), ...namesIn(e.body)];
+    default:
+      return [];
+  }
+};
+
+/** The highest stage an expression of a checked program reads, `let`s and builtins included. */
+const stageIn = (e: Expr, lets: ReadonlyMap<string, Stage>): Stage => {
+  const calls = (x: Expr): ReadonlyArray<Stage> => {
+    switch (x._tag) {
+      case 'Call':
+        return [SIGNATURES[x.callee]?.stage ?? 0, ...Arr.flatMap(x.args, calls)];
+      case 'List':
+        return Arr.flatMap(x.items, calls);
+      case 'Member':
+        return calls(x.object);
+      case 'Unary':
+        return calls(x.operand);
+      case 'Binary':
+        return [...calls(x.left), ...calls(x.right)];
+      case 'If':
+        return [...calls(x.cond), ...calls(x.ifTrue), ...calls(x.ifFalse)];
+      case 'Pipe':
+        return [...calls(x.list), ...calls(x.body)];
+      default:
+        return [];
+    }
+  };
+  const names = Arr.map(namesIn(e), (n) => lets.get(n) ?? ROOT_STAGES[n] ?? 0);
+  return Arr.reduce([...names, ...calls(e)], 0 as Stage, (max, s) => (s > max ? s : max));
+};
+
+export const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
+  Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
+
+/**
+ * What a stage evaluates with: its diagnostics, and the value of an expression. Everything it evaluates shares one
+ * step budget: once it is spent, nothing more is evaluated and the budget's diagnostic is the last one.
+ */
+export interface Evaluator {
+  readonly diagnostics: Array<Diagnostic>;
+  /** `e`'s value; none when it fails (its failure, or that of a `let` it reads, is then reported once). */
+  readonly value: (e: Expr) => Option.Option<Value>;
+}
+
+/**
+ * Evaluates the `let`s of a stage up to `stage` once, in order (a chain of them never recurses), keeping a failure
+ * instead of reporting it: it is reported when a statement evaluated reads the `let`, directly or through others.
+ */
+export const evaluator = (o: {
+  readonly program: Program;
+  readonly context: Partial<PresetContext>;
+  readonly stage: Stage;
+}): Evaluator => {
+  const { program, context, stage } = o;
+  const stages = new Map<string, Stage>();
+  const lets = new Map<string, Result.Result<Value, Diagnostic>>();
+  const diagnostics: Array<Diagnostic> = [];
+  const budget = steps();
+  const report = (d: Diagnostic): void => {
+    if (!Arr.some(diagnostics, (x) => x.line === d.line && x.column === d.column && x.message === d.message)) {
+      diagnostics.push(d);
+    }
+  };
+  const spent = (): boolean => budget.left < 0;
+  const run = (e: Expr): Result.Result<Value, Diagnostic> =>
+    evaluate({ expr: e, scope: { context, lets, steps: budget } });
+  for (const st of letsOf(program)) {
+    const s = stageIn(st.expr, stages);
+    stages.set(st.name, s);
+    // A `let` of a later stage is not known yet: a read of it fails rather than taking its name for a symbol
+    if (s > stage) {
+      lets.set(st.name, failAt(st.expr.span, `${st.name} is not known yet`));
+      continue;
+    }
+    const r = run(st.expr);
+    lets.set(st.name, r);
+    // The budget is the exception: spending it fails the resolution, read or not
+    if (spent()) {
+      if (Result.isFailure(r)) report(r.failure);
+      break;
+    }
+  }
+  const value = (e: Expr): Option.Option<Value> => {
+    if (spent()) return Option.none();
+    const r = run(e);
+    if (Result.isSuccess(r)) return Option.some(r.success);
+    report(r.failure);
+    return Option.none();
+  };
+  return { diagnostics, value };
+};

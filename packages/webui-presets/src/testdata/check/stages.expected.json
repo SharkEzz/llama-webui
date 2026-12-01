@@ -6,6 +6,6 @@
     [11, 18, "kvPreferred is set before the estimate: me reads estimate"],
     [13, 13, "sweep is set before the run: it cannot read pp"],
     [14, 12, "sweep is set before the run: r reads tg"],
-    [16, 14, "the score reads the run only (pp, tg, ctx): m reads gpus"]
+    [16, 18, "the score cannot read the estimate: e reads estimate"]
   ]
 }

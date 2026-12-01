@@ -1,5 +1,5 @@
 {
   "diagnostics": [
-    [2, 14, "the score reads the run only (pp, tg, ctx): it cannot read estimate"]
+    [2, 14, "the score cannot read the estimate: it cannot read estimate"]
   ]
 }

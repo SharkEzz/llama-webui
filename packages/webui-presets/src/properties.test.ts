@@ -9,7 +9,7 @@ import { CONTEXT } from './testing/context.ts';
 import { randomSyntax, randomText } from './testing/generate.ts';
 
 const SEEDS = Arr.range(1, 500);
-const RUN = { pp: 1000, tg: 50, ctx: 8192 };
+const RUN = { pp: 1000, tg: 50, ctx: 8192, vramPeakMib: 4096, draftAcceptPct: null };
 
 /** Everything a source goes through, none of which may throw. */
 const everything = (source: string): void => {

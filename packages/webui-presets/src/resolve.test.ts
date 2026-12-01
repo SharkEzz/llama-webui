@@ -1,8 +1,9 @@
 import type { Diagnostic } from '@llama-webui/shared';
-import { Array as Arr, Option, Record as Rec, Result } from 'effect';
+import { Array as Arr, Option, Record as Rec, Result, String as Str } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { builtinPreset } from './builtinPresets.ts';
 import { compile } from './checker.ts';
+import type { Stage1Context } from './context.ts';
 import { resolveEmits, resolveObjective, resolvePins, resolveSpace, snapshot } from './resolve.ts';
 import { scoreFn } from './score.ts';
 import { CONTEXT, NO_GPU } from './testing/context.ts';
@@ -46,13 +47,14 @@ const resolved = (source: string): unknown => {
 };
 
 describe('resolve', () => {
-  it('a snapshot keeps the score with its lets inlined', () => {
+  it('a snapshot keeps the score with its lets written out', () => {
     const p = compile('preset "x"\nctxMin = 4096\nlet fast = tg * 2\nlet w = 0.7\nscore = w * pp + (1 - w) * fast');
     assert.deepStrictEqual(Result.getOrThrow(snapshot({ id: 'x', preset: p, context: CONTEXT })), {
       id: 'x',
       name: 'x',
       ctxMin: 4096,
-      score: '0.7 * pp + (1 - 0.7) * (tg * 2)',
+      // What reads no root of the run is written as its value: 1 - 0.7 as JavaScript computes it
+      score: '0.7 * pp + 0.30000000000000004 * (tg * 2)',
     });
     // Without a score, a preset scores generation
     const bare = compile('preset "y"');
@@ -77,6 +79,59 @@ describe('resolve', () => {
     const r = snapshot({ id: 'x', preset: p, context: CONTEXT });
     assert.isTrue(Result.isFailure(r));
     assert.match(Result.isFailure(r) ? (r.failure[0]?.message ?? '') : '', /nested too deeply/);
+  });
+
+  const score = (source: string, context: Stage1Context = CONTEXT) =>
+    Result.getOrThrow(snapshot({ id: 'x', preset: compile(`preset "x"\n${source}`), context })).score;
+
+  it.each([
+    ['score = tg * count(gpus)', 'tg * 3'],
+    ['let vram = sum(gpus map freeMib)\nscore = tg + vram / 1000', 'tg + 48.178'],
+    ['score = if count(gpus) > 1 then tg else pp', 'tg'],
+    ['score = tg * (first(gpus).pcieGen ?? 3)', 'tg * 5'],
+    ['score = (first(gpus where backend == "Vulkan").pcieGen ?? tg) + pp', 'tg + pp'],
+    ['score = if has("--jinja") and tg > 10 then tg else pp', 'if tg > 10 then tg else pp'],
+    ['score = tg - (vramPeakMib ?? 0) / 1024', 'tg - (vramPeakMib ?? 0) / 1024'],
+    ['score = tg * (1 + (draftAcceptPct ?? 0) / 100)', 'tg * (1 + (draftAcceptPct ?? 0) / 100)'],
+    ['score = if contains(gpus map backend, "CUDA") then tg else pp', 'tg'],
+    ['score = tg - count(devices) + -1 * count(gpus)', 'tg - 7 + -3'],
+    ['score = if has("--nope") or tg > 10 then tg else pp', 'if tg > 10 then tg else pp'],
+    ['score = if has("--jinja") or tg > 10 then tg else pp', 'if true then tg else pp'],
+    ['score = if has("--nope") and tg > 10 then tg else pp', 'if false then tg else pp'],
+    ['score = sum(gpus map totalMib map it / 1000) * tg', '48.178 * tg'],
+    ['score = sum([pp, tg] map it * count(gpus))', 'sum([pp, tg] map it * 3)'],
+    ['score = if tg > 1 and cpu.model == "AMD Ryzen 5 9600X" then tg else pp', 'if tg > 1 and true then tg else pp'],
+    ['let n = tg * 2\nlet m = n + count(gpus)\nscore = m + n', 'tg * 2 + 3 + tg * 2'],
+    ['score = tg * (if versionAtLeast(12000) then 2 else 1)', 'tg * 2'],
+  ])('%s is kept as %s (#176)', (source, expected) => assert.strictEqual(score(source), expected));
+
+  it('the machine is frozen when the snapshot is taken (#176)', () => {
+    assert.strictEqual(score('score = tg * count(gpus)', NO_GPU), 'tg * 0');
+  });
+
+  it('a frozen part that fails fails the snapshot (#176)', () => {
+    const r = snapshot({ id: 'x', preset: compile('preset "x"\nscore = tg / (1 / count(gpus))'), context: NO_GPU });
+    assert.deepStrictEqual(Result.isFailure(r) ? Arr.map(r.failure, (d) => d.message) : [], ['division by zero']);
+  });
+
+  it('a frozen list too long for a score fails the snapshot instead of cutting it (#176)', () => {
+    // 1024 strings of 80 characters: more than 65536 characters once written
+    const p = compile(
+      `preset "x"\nlet names = range(1, 1024) map "${Str.repeat(80)('n')}"\nscore = tg + count(names where it == cpu.model and tg > 0)`,
+    );
+    assert.deepStrictEqual(p.diagnostics, []);
+    const r = snapshot({ id: 'x', preset: p, context: CONTEXT });
+    assert.match(Result.isFailure(r) ? (r.failure[0]?.message ?? '') : '', /longer than 65536 characters/);
+  });
+
+  it('a score that reads a long chain of lets of the machine keeps their value (#176)', () => {
+    const lets = Arr.join(
+      Arr.makeBy(2000, (i) => `let a${i + 1} = a${i} + 1`),
+      '\n',
+    );
+    const p = compile(`preset "x"\nlet a0 = count(gpus)\n${lets}\nscore = tg * a2000\n`);
+    assert.deepStrictEqual(p.diagnostics, []);
+    assert.strictEqual(Result.getOrThrow(snapshot({ id: 'x', preset: p, context: CONTEXT })).score, 'tg * 2003');
   });
 
   it('a preset that does not compile fails with its own diagnostics', () => {
@@ -215,6 +270,9 @@ describe('resolve', () => {
 
   it('the score of the example scores a run', () => {
     const snap = Result.getOrThrow(snapshot({ id: 'x', preset: compile(EXAMPLE), context: CONTEXT }));
-    assert.strictEqual(scoreFn(snap.score)({ pp: 1000, tg: 50, ctx: 8192 }), 0.7 * 1000 + 0.3 * 50);
+    assert.strictEqual(
+      scoreFn(snap.score)({ pp: 1000, tg: 50, ctx: 8192, vramPeakMib: null, draftAcceptPct: null }),
+      0.7 * 1000 + 0.3 * 50,
+    );
   });
 });

@@ -96,8 +96,8 @@ export type EstimateView = PresetContext['estimate'];
 /** The context before the estimate: what the objective reads. */
 export type Stage1Context = Omit<PresetContext, 'estimate'>;
 
-/** The roots of the run, read by the score only. */
-export const RUN_ROOTS = ['pp', 'tg', 'ctx'] as const;
+/** The roots of the run, read by the score only: the two last unknown on some runs. */
+export const RUN_ROOTS = ['pp', 'tg', 'ctx', 'vramPeakMib', 'draftAcceptPct'] as const;
 
 /** The stage of each root: the machine and the model 1, the estimate 2, the run 3 (a literal is 0). */
 export const ROOT_STAGES: Readonly<Record<string, Stage>> = {
@@ -111,6 +111,8 @@ export const ROOT_STAGES: Readonly<Record<string, Stage>> = {
   pp: 3,
   tg: 3,
   ctx: 3,
+  vramPeakMib: 3,
+  draftAcceptPct: 3,
 };
 export type Stage = 0 | 1 | 2 | 3;
 

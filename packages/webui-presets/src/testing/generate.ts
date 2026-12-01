@@ -93,6 +93,8 @@ const WORDS = [
   'flag',
   'env',
   'when',
+  'vramPeakMib',
+  'draftAcceptPct',
   'n',
   'flags',
   'availableBytes',
@@ -157,6 +159,8 @@ const NAMES = [
   'totalMib',
   'id',
   'software',
+  'vramPeakMib',
+  'draftAcceptPct',
 ];
 const FIELDS = ['ncmoe', 'model', 'flags', 'ctx', 'dev', 'x', 'pcieGen', 'p2p'];
 const CALLEES = [

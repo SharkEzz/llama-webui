@@ -40,6 +40,6 @@ export const PresetSnapshot = Schema.Struct({
 }).annotate({
   identifier: 'PresetSnapshot',
   description:
-    "What a sweep keeps of its preset: its id and name, the least context it accepts, and its score as an expression of the preset language that reads only the run's pp, tg and ctx.",
+    'What a sweep keeps of its preset: its id and name, the least context it accepts, and its score as an expression of the preset language that reads only the run (pp, tg, ctx, vramPeakMib, draftAcceptPct), what it read of the machine and the model written as its value when the sweep was created.',
 });
 export type PresetSnapshot = typeof PresetSnapshot.Type;

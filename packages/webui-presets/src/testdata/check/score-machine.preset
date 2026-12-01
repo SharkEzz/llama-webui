@@ -1,0 +1,5 @@
+# The score reads the machine, frozen when the sweep is created: each part read must be a value the ranking keeps
+preset "score machine"
+let big = gpus where totalMib > 16000
+let cards = gpus
+score = tg * count(big) + sum(cards map totalMib * tg)

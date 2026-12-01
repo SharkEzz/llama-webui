@@ -180,13 +180,21 @@ describe('evaluate', () => {
   });
 
   it('reads the run, and the lets of its scope', () => {
-    assert.strictEqual(value('0.5 * pp + tg', CONTEXT, { pp: 1000, tg: 50, ctx: 8192 }), 550);
+    assert.strictEqual(
+      value('0.5 * pp + tg', CONTEXT, { pp: 1000, tg: 50, ctx: 8192, vramPeakMib: null, draftAcceptPct: null }),
+      550,
+    );
     const c = compile('preset "x"\nlet n = 2\nlet v = n * ctx');
     const st = c.program.statements[2];
     if (st?._tag !== 'Let') throw new Error('expected the let');
     const r = evaluate({
       expr: st.expr,
-      scope: { context: {}, run: { pp: 0, tg: 0, ctx: 4 }, lets: new Map([['n', Result.succeed(2)]]), steps: steps() },
+      scope: {
+        context: {},
+        run: { pp: 0, tg: 0, ctx: 4, vramPeakMib: null, draftAcceptPct: null },
+        lets: new Map([['n', Result.succeed(2)]]),
+        steps: steps(),
+      },
     });
     assert.deepStrictEqual(r, Result.succeed(8));
   });
