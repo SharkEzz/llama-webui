@@ -90,22 +90,31 @@ test('each page is a chunk of its own', () => {
   expect(code).not.toContain('of the Effect server rewrite');
 });
 
+const read = (file: string) => readFileSync(join(assets, file), 'utf8');
+// What a chunk loads with it: its static imports, not an `import()` it may never run.
+const imported = (file: string) =>
+  Arr.map([...Str.matchAll(/(?:\bfrom|\bimport)\s*["']\.\/([^"']+\.js)["']/g)(read(file))], (m) => m[1] as string);
+const loaded = (file: string, seen = new Set<string>()): Set<string> => {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  for (const next of imported(file)) loaded(next, seen);
+  return seen;
+};
+/** The pages whose chunks, with what they load, hold `mark`. */
+const pagesWith = (mark: string) => {
+  const pages = Arr.filter(readdirSync(assets), (f) => /Page-[^.]+\.js$/.test(f));
+  const holding = Arr.filter(pages, (page) => Arr.some([...loaded(page)], (f) => Str.includes(mark)(read(f))));
+  return Arr.map(holding, (f) => f.replace(/-[^.]+\.js$/, '')).toSorted();
+};
+
 test('only the Tuning page loads the preset language (#176)', () => {
   // A message of the language: the chunk that holds it holds the parser, the checker and the evaluator.
-  const mark = 'nested too deeply';
-  const read = (file: string) => readFileSync(join(assets, file), 'utf8');
-  // What a chunk loads with it: its static imports, not an `import()` it may never run.
-  const imported = (file: string) =>
-    Arr.map([...Str.matchAll(/(?:\bfrom|\bimport)\s*["']\.\/([^"']+\.js)["']/g)(read(file))], (m) => m[1] as string);
-  const loaded = (file: string, seen = new Set<string>()): Set<string> => {
-    if (seen.has(file)) return seen;
-    seen.add(file);
-    for (const next of imported(file)) loaded(next, seen);
-    return seen;
-  };
-  const pages = Arr.filter(readdirSync(assets), (f) => /Page-[^.]+\.js$/.test(f));
-  const withLanguage = Arr.filter(pages, (page) => Arr.some([...loaded(page)], (f) => Str.includes(mark)(read(f))));
-  expect(Arr.map(withLanguage, (f) => f.replace(/-[^.]+\.js$/, ''))).toEqual(['TuningPage']);
+  expect(pagesWith('nested too deeply')).toEqual(['TuningPage']);
+});
+
+test('only the pages with a code field load the code editor (#189)', () => {
+  // A class CodeMirror gives its editable element: the chunk that holds it holds the editor.
+  expect(pagesWith('cm-content')).toEqual(['BenchPage', 'ProfilesPage', 'SettingsPage', 'TuningPage']);
 });
 
 test('a deep URL gets the shell', async ({ signal }) => {

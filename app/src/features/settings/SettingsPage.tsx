@@ -18,7 +18,8 @@ import { type SettingsErrors, useSettingsEditor } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
 import { useDraft } from '@/lib/useDraft';
 import { cn } from '@/lib/utils';
-import { EnvField, GpuSwitches, SwitchRow, TextField } from './fields';
+import { EnvField } from './EnvField';
+import { GpuSwitches, SwitchRow, TextField } from './fields';
 
 const INTERVALS = [250, 500, 1000, 2000].map((ms) => ({ value: String(ms), label: `${ms} ms` }));
 const THEMES: { value: ThemeMode; label: string }[] = [
