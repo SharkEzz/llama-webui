@@ -103,11 +103,14 @@ Calls made while designing, open to correction:
 
 ## L3: the preset language and custom presets (#176)
 
-L3 ships in two pull requests (decided 2026-12-01). **L3a**: the package, the five shipped presets written in the
-language, the estimator, the search space and the ranking running through it with results strictly equal to before;
-nothing changes on screen (`docs/superpowers/plans/2026-12-01-l3a-preset-language.md`). **L3b**: custom presets (the
-table, `PresetsApi`, the picker and the editor, a preset's pins, flags and variables applied, file import and export
-with the allow-list, the user guide).
+L3 ships in two pull requests (decided 2026-12-01). **L3a** is a basic but solid base: the package, a small language
+that covers what the five shipped presets need (`preset`, `description`, `let`, the objective, `sweep`, `score`, `if`,
+arithmetic, a few builtins), those presets written in it, and the estimator, the search space and the ranking running
+through it with results strictly equal to before; nothing changes on screen
+(`docs/superpowers/plans/2026-12-01-l3a-preset-language.md`, whose last section lists what it leaves out). **L3b**
+completes the language described below (`pin`, `flag`, `env`, list operations, unknown values, the PCIe fields, the
+memory helpers, `software`) and adds custom presets (the table, `PresetsApi`, the picker and the editor, file import
+and export with the allow-list, the user guide).
 
 ### The package `@llama-webui/presets`
 
@@ -158,19 +161,21 @@ score = 0.7 * pp + 0.3 * tg
   list, and the closed records of the context.
 - **Staged evaluation**, enforced by the checker, breaks the cycle objective → estimator → search space:
 
-| Stage | Reads                                   | Statements             |
-| ----- | --------------------------------------- | ---------------------- |
-| 1     | `devices gpus cpu ram model software`   | the objective, `pin`   |
-| 2     | stage 1 and `estimate`                  | `flag`, `env`, `sweep` |
-| 3     | stage 1 and the run (`pp`, `tg`, `ctx`) | `score`                |
+| Stage | Reads                                 | Statements             |
+| ----- | ------------------------------------- | ---------------------- |
+| 1     | `devices gpus cpu ram model software` | the objective, `pin`   |
+| 2     | stage 1 and `estimate`                | `flag`, `env`, `sweep` |
+| 3     | the run (`pp`, `tg`, `ctx`)           | `score`                |
 
 - **The score does not read `estimate`**: a sweep's request does not carry the estimate, and the snapshot is taken
-  when the sweep is created. The snapshot's score is the preset's `score` with every part that does not read the run
-  replaced by its value.
+  when the sweep is created. In L3a it reads the run only, and the snapshot's score is the `score` expression with
+  its `let`s inlined; whether it may also read the machine (the snapshot then keeps the values it read) is decided in
+  L3b.
 - **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, the GGUF reader's model with its own field
   names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` and `p2p`
   (true when the driver reports `ok` towards every other card). `software` holds what the app reads today: llama.cpp's
-  build and commit, the backends, the flags the binary accepts, llama-webui's version (the root, `has` and `versionAtLeast` come with L3b).
+  build and commit, the backends, the flags the binary accepts, llama-webui's version (the root, `has` and
+  `versionAtLeast` come with L3b).
 - **Unknown values**: a field that may be missing (the PCIe fields of a card the monitor does not read, the build) has
   an optional type; `x ?? default` and `known(x)` are the only ways to use it.
 - **Helpers**: `kvBytes`, `computeBytes` (the memory helpers), `around` and `deviceSets` (extracted from
