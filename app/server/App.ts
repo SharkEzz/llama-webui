@@ -24,6 +24,7 @@ import { GgufReader } from './models/GgufReader.ts';
 import { ModelCacheRepo } from './models/ModelCacheRepo.ts';
 import { Monitor } from './monitor/Monitor.ts';
 import { Placement } from './monitor/Placement.ts';
+import { PresetFetch } from './presets/PresetFetch.ts';
 import { Presets } from './presets/Presets.ts';
 import { PresetsRepo } from './presets/PresetsRepo.ts';
 import { ProfilesRepo } from './profiles/ProfilesRepo.ts';
@@ -48,7 +49,7 @@ import { WsHub } from './ws/WsHub.ts';
  * they write to and the database are still up. Their shutdown steps (`Shutdown.before`) are registered after the hub's,
  * so they run before it flushes its last messages. The models are scanned and read on each request (the summaries
  * cached in the database, the last GGUFs read in memory); the Hub is reached through its own client (`HfClient` on
- * `HfHttp`, beside `LlamaHttp`), the queue's transfers through `HfHttp`; the downloads a model must not be deleted
+ * `HfHttp`, beside `LlamaHttp`), the queue's transfers through `HfHttp`, a preset link through `PresetFetch`; the downloads a model must not be deleted
  * under are the queued and running rows of the `downloads` table (`ActiveWrites.layer`). The tuning's hardware sits
  * beside the bench runner, over the monitor and the bench's hardware it reads; its memos (the last estimate and disk
  * measure of each model) live with the runtime.
@@ -65,6 +66,7 @@ const Services = ExternalWatch.layer.pipe(
       CpuInfo.layer,
       PciIds.layer,
       HfClient.layer.pipe(Layer.provideMerge(HfHttp.layer)),
+      PresetFetch.layer,
     ),
   ),
   Layer.provideMerge(

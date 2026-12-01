@@ -7,6 +7,7 @@ import { loadTuningInputs } from '../tuning/inputs.ts';
 import { presetContext } from '../tuning/presetContext.ts';
 import { evaluatePreset } from '../tuning/recommend.ts';
 import { TuningHardware } from '../tuning/TuningHardware.ts';
+import { PresetFetch } from './PresetFetch.ts';
 import { Presets } from './Presets.ts';
 
 /** What loading the inputs of a tuning request takes, the hardware apart. */
@@ -21,6 +22,7 @@ export const PresetsHandlers = HttpApiBuilder.group(
   'presets',
   Effect.fn(function* (handlers) {
     const presets = yield* Presets;
+    const fetcher = yield* PresetFetch;
     const hardware = yield* TuningHardware;
     // Taken when the routes are built: a handler then needs nothing from the request.
     const services = yield* Effect.context<Taken>();
@@ -35,6 +37,7 @@ export const PresetsHandlers = HttpApiBuilder.group(
       .handle('list', () => presets.list)
       .handle('create', ({ payload }) => presets.create(payload.source))
       .handle('importOne', ({ payload }) => presets.importFile(payload.source))
+      .handle('fetchOne', ({ payload }) => fetcher.fetch(payload.url))
       .handle('context', ({ query }) =>
         Effect.map(inputs({ modelPath: query.model, mmprojPath: query.mmproj, draftPath: query.draft }), presetContext),
       )

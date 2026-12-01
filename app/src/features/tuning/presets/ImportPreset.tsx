@@ -1,6 +1,6 @@
 import { type Diagnostic, PresetInvalid, PresetNotAllowed, type PresetRefusal } from '@llama-webui/shared';
 import { Result } from 'effect';
-import { CircleX, Upload } from 'lucide-react';
+import { ChevronDown, CircleX, FileUp, Link, Upload } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -13,18 +13,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { errorMessage } from '@/lib/api';
 import { importPreset } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
+import { FetchPreset } from './FetchPreset';
 import { highlightPreset } from './highlight';
 import { type Review, reviewOf, sourceOf } from './importFile';
 
 /** The section of the guide on sharing a preset, with the allow-list. */
 const GUIDE = 'https://sharkezz.github.io/llama-webui/docs/guides/presets/#share-a-preset';
 
-/** A file under review: its name, its source and what the review shows of it. */
+/** A preset under review: where it comes from (a file's name, a link), its source and what the review shows of it. */
 interface Pending {
-  readonly file: string;
+  readonly from: string;
   readonly source: string;
   readonly review: Review;
 }
@@ -68,7 +75,7 @@ function Sets({ sets }: { sets: Review['sets'] }) {
 }
 
 /**
- * **Import…**: a preset file, shown for review (what it sets, what it reads, its source, its errors and what the
+ * **Import…**: a preset file or a raw GitHub or gist link, shown for review (what it sets, what it reads, its source, its errors and what the
  * allow-list refuses) before it comes in as a preset of its own, selected on the page.
  */
 export function ImportPreset() {
@@ -77,16 +84,19 @@ export function ImportPreset() {
   const [open, setOpen] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [importing, setImporting] = useState(false);
+  const [asking, setAsking] = useState(false);
+
+  const show = (from: string, source: string) => {
+    setPending({ from, source, review: reviewOf(source) });
+    setAnswer(null);
+    setOpen(true);
+  };
 
   const read = async (file: File) => {
     const text = await file.text();
     Result.match(sourceOf(text), {
       onFailure: (reason) => void toast.error(`${file.name} ${reason}`),
-      onSuccess: (source) => {
-        setPending({ file: file.name, source, review: reviewOf(source) });
-        setAnswer(null);
-        setOpen(true);
-      },
+      onSuccess: (source) => show(file.name, source),
     });
   };
 
@@ -113,9 +123,27 @@ export function ImportPreset() {
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => input.current?.click()}>
-        <Upload /> Import…
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+          <Upload /> Import… <ChevronDown />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuItem onClick={() => input.current?.click()}>
+            <FileUp /> From a file…
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setAsking(true)}>
+            <Link /> From a URL…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <FetchPreset
+        open={asking}
+        onOpenChange={setAsking}
+        onFetched={({ from, source }) => {
+          setAsking(false);
+          show(from, source);
+        }}
+      />
       <input
         ref={input}
         type="file"
@@ -133,9 +161,9 @@ export function ImportPreset() {
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
             <DialogHeader>
-              <DialogTitle>Import “{review.name || pending.file}”</DialogTitle>
+              <DialogTitle>Import “{review.name || pending.from}”</DialogTitle>
               <DialogDescription>{review.description || 'No description.'}</DialogDescription>
-              <p className="font-mono text-xs text-muted-foreground">{pending.file}</p>
+              <p className="font-mono text-xs break-all text-muted-foreground">{pending.from}</p>
             </DialogHeader>
 
             <Part title="This preset sets">

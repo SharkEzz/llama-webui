@@ -50,5 +50,7 @@ export const savePreset = (slug: string, source: string) =>
   reloading(() => call((api) => api.presets.update({ params: { slug }, payload: { source } })));
 export const importPreset = (source: string) =>
   reloading(() => call((api) => api.presets.importOne({ payload: { source } })));
+/** The text of a raw GitHub or gist link, read by the server for review: nothing is saved. */
+export const fetchPreset = (url: string) => call((api) => api.presets.fetchOne({ payload: { url } }));
 
 debugStore('presets', usePresets);

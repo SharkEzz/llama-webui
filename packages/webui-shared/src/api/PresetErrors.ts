@@ -54,5 +54,19 @@ export class PresetNotAllowed extends Schema.TaggedError<
   },
 ) {}
 
+/** A preset link that gives no preset file: `Could not fetch the preset: <why>`. */
+export class PresetFetchFailed extends Schema.TaggedError<
+  PresetFetchFailed,
+  { readonly PresetFetchFailed: unique symbol }
+>()(
+  'PresetFetchFailed',
+  { message: Schema.String },
+  {
+    httpApiStatus: 502,
+    description:
+      'PresetFetchFailed: The link could not be read as a preset file: the status it answered, a redirect away from raw GitHub and gist links or more than 3, a body over 256 KiB or not UTF-8 text, no answer in 10 s, or a host unreachable.',
+  },
+) {}
+
 /** What an estimate, a plan or a sweep answers when its preset does not resolve. */
 export const PresetErrors = [PresetNotFound, PresetInvalid, PresetNotAllowed] as const;

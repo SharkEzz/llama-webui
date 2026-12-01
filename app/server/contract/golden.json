@@ -1966,6 +1966,70 @@
       "message": "“Responsive chat” is a shipped preset: duplicate it to change it"
     }
   },
+  "POST /api/tuning/presets/fetch (offline)": {
+    "status": 502,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetFetchFailed",
+      "message": "Could not fetch the preset: raw.githubusercontent.com is unreachable (fetch failed)"
+    }
+  },
+  "POST /api/tuning/presets/fetch (a GitHub page, not its raw file)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Invalid URL: expected a raw GitHub or gist link (https://raw.githubusercontent.com/… or https://gist.githubusercontent.com/…) (url)",
+      "issues": [
+        {
+          "path": [
+            "url"
+          ],
+          "message": "Invalid URL: expected a raw GitHub or gist link (https://raw.githubusercontent.com/… or https://gist.githubusercontent.com/…)"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/fetch (not a URL)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Invalid URL: expected a raw GitHub or gist link (https://raw.githubusercontent.com/… or https://gist.githubusercontent.com/…) (url)",
+      "issues": [
+        {
+          "path": [
+            "url"
+          ],
+          "message": "Invalid URL: expected a raw GitHub or gist link (https://raw.githubusercontent.com/… or https://gist.githubusercontent.com/…)"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/fetch (no url)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Missing key (url)",
+      "issues": [
+        {
+          "path": [
+            "url"
+          ],
+          "message": "Missing key"
+        }
+      ]
+    }
+  },
   "POST /api/tuning/presets/agent/duplicate": {
     "status": 201,
     "headers": {
@@ -4737,6 +4801,58 @@
       "message": "No preset “import”"
     }
   },
+  "GET /api/tuning/presets/fetch (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “fetch”"
+    }
+  },
+  "HEAD /api/tuning/presets/fetch (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/tuning/presets/fetch (not an endpoint)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "PATCH /api/tuning/presets/fetch (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/tuning/presets/fetch (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “fetch”"
+    }
+  },
   "HEAD /api/tuning/preset-context (not an endpoint)": {
     "status": 404,
     "headers": {
@@ -7061,6 +7177,80 @@
     }
   },
   "POST /api/tuning/presets/import (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/tuning/presets/fetch (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/fetch (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/fetch (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/fetch (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/fetch (text/plain)": {
     "status": 415,
     "headers": {
       "content-type": "application/json"

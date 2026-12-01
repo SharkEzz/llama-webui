@@ -23,6 +23,7 @@ import { GgufReader } from '../models/GgufReader.ts';
 import { ModelCacheRepo } from '../models/ModelCacheRepo.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { Placement } from '../monitor/Placement.ts';
+import { PresetFetch } from '../presets/PresetFetch.ts';
 import { Presets } from '../presets/Presets.ts';
 import { PresetsRepo } from '../presets/PresetsRepo.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
@@ -61,6 +62,7 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       CpuInfo.layer,
       PciIds.layer,
       HfClient.layer.pipe(Layer.provideMerge(HfHttp.layer)),
+      PresetFetch.layer,
     ),
   ),
   Layer.provideMerge(

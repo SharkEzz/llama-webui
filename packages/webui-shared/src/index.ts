@@ -75,6 +75,7 @@ export {
   ProfilesFile,
 } from './api/ProfilesApi.ts';
 export {
+  PresetFetchFailed,
   PresetInvalid,
   PresetNameTaken,
   PresetNotAllowed,

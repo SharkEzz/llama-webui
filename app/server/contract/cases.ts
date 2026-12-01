@@ -498,6 +498,24 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
     'PUT /api/tuning/presets/chat (shipped)',
     json('PUT', '/api/tuning/presets/chat', preset('preset "Chat"\nub = 512\n')),
   );
+  // A preset link: only a raw GitHub or gist one, and offline it never leaves (`fetch failed`).
+  const link = (url: string) => JSON.stringify({ url });
+  add(
+    'refusal',
+    'POST /api/tuning/presets/fetch (offline)',
+    json('POST', '/api/tuning/presets/fetch', link('https://raw.githubusercontent.com/o/r/main/a.preset')),
+  );
+  add(
+    'violation',
+    'POST /api/tuning/presets/fetch (a GitHub page, not its raw file)',
+    json('POST', '/api/tuning/presets/fetch', link('https://github.com/o/r/blob/main/a.preset')),
+  );
+  add(
+    'violation',
+    'POST /api/tuning/presets/fetch (not a URL)',
+    json('POST', '/api/tuning/presets/fetch', link('not a url')),
+  );
+  add('violation', 'POST /api/tuning/presets/fetch (no url)', json('POST', '/api/tuning/presets/fetch', '{}'));
   add('write', 'POST /api/tuning/presets/agent/duplicate', bare('POST', '/api/tuning/presets/agent/duplicate'));
   add(
     'read',

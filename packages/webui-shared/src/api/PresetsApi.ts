@@ -1,8 +1,23 @@
 import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
-import { Preset, PresetEvaluateRequest, PresetEvaluation, PresetInput, PresetMachine } from '../presets.ts';
+import {
+  Preset,
+  PresetEvaluateRequest,
+  PresetEvaluation,
+  PresetFetched,
+  PresetFetchRequest,
+  PresetInput,
+  PresetMachine,
+} from '../presets.ts';
 import { PresetRef } from '../tuning.ts';
-import { PresetInvalid, PresetNameTaken, PresetNotAllowed, PresetNotFound, PresetReadOnly } from './PresetErrors.ts';
+import {
+  PresetFetchFailed,
+  PresetInvalid,
+  PresetNameTaken,
+  PresetNotAllowed,
+  PresetNotFound,
+  PresetReadOnly,
+} from './PresetErrors.ts';
 import { ModelLoadErrors } from './TuningApi.ts';
 
 const Created = Preset.pipe(HttpApiSchema.status(201));
@@ -45,6 +60,17 @@ export class PresetsApi extends HttpApiGroup.make('presets')
         summary: 'Import a tuning preset',
         description:
           'Saves a preset file of origin `file`, held to the allow-list of imported presets (flags from a closed list, variables by exact name, every `LLAMA_ARG_*` refused). A taken name becomes `<name> (copy)`, `<name> (copy 2)`…',
+      }),
+    ),
+    HttpApiEndpoint.post('fetchOne', '/api/tuning/presets/fetch', {
+      payload: PresetFetchRequest,
+      success: PresetFetched,
+      error: PresetFetchFailed,
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Fetch a tuning preset by its link',
+        description:
+          'Reads a raw GitHub or gist link (`https://raw.githubusercontent.com/…` or `https://gist.githubusercontent.com/…`, pasted as is) for review, nothing saved: the address read and its text. Within 10 s, 3 redirects at most and each to such a link, 256 KiB at most, UTF-8 text only, through the proxy of the environment. The text is then imported with `POST /api/tuning/presets/import`.',
       }),
     ),
     HttpApiEndpoint.get('context', '/api/tuning/preset-context', {
@@ -125,6 +151,6 @@ export class PresetsApi extends HttpApiGroup.make('presets')
     OpenApi.annotations({
       title: 'Tuning presets',
       description:
-        'Tuning presets written in the preset language: the five shipped ones (read-only) and those made or imported here, with CRUD, duplication, import under the allow-list, export as `.preset` files, and their evaluation on this machine and a model.',
+        'Tuning presets written in the preset language: the five shipped ones (read-only) and those made or imported here, with CRUD, duplication, import under the allow-list (from a file or a raw GitHub or gist link), export as `.preset` files, and their evaluation on this machine and a model.',
     }),
   ) {}

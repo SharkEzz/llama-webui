@@ -247,6 +247,58 @@ export const PresetEvaluateRequest = Schema.Struct({
 });
 export type PresetEvaluateRequest = typeof PresetEvaluateRequest.Type;
 
+/** The hosts a preset is fetched from, in this first version: a raw GitHub file and a gist. */
+const PRESET_HOSTS: ReadonlySet<string> = new Set(['raw.githubusercontent.com', 'gist.githubusercontent.com']);
+
+/** The longest address a preset is fetched from. */
+export const PRESET_URL_MAX = 2048;
+
+/**
+ * A raw GitHub or gist link, pasted as is: `https:`, host `raw.githubusercontent.com` or `gist.githubusercontent.com`,
+ * no user and no port. Nothing is rewritten: a `github.com/…/blob/…` page is not one.
+ */
+export const isPresetUrl = (url: string): boolean => {
+  const parsed = URL.parse(url);
+  return (
+    parsed?.protocol === 'https:' &&
+    PRESET_HOSTS.has(parsed.hostname) &&
+    parsed.port === '' &&
+    parsed.username === '' &&
+    parsed.password === ''
+  );
+};
+
+/** Why a link is refused: the browser and the server say the same. */
+export const PRESET_URL_REFUSED =
+  'Invalid URL: expected a raw GitHub or gist link (https://raw.githubusercontent.com/… or https://gist.githubusercontent.com/…)';
+
+/** The address of a preset to fetch: a raw GitHub or gist link. */
+export const PresetFetchRequest = Schema.Struct({
+  url: Schema.String.annotate({ message: 'expected a string' })
+    .check(Schema.isMaxLength(PRESET_URL_MAX, { message: `a URL is at most ${PRESET_URL_MAX} characters` }))
+    .check(Schema.makeFilter((url: string) => isPresetUrl(url) || PRESET_URL_REFUSED))
+    .annotate({
+      description: `A raw GitHub or gist link (\`https://raw.githubusercontent.com/…\` or \`https://gist.githubusercontent.com/…\`), pasted as is, at most ${PRESET_URL_MAX} characters.`,
+    }),
+}).annotate({
+  identifier: 'PresetFetchRequest',
+  description: 'The address of a preset file to fetch for review.',
+  message: 'Expected object',
+  messageUnexpectedKey: 'unknown key',
+});
+export type PresetFetchRequest = typeof PresetFetchRequest.Type;
+
+/** What a fetch read, for the review: the address read (its redirects followed) and its text, not yet compiled. */
+export const PresetFetched = Schema.Struct({
+  url: Schema.String.annotate({ description: 'The address read, after its redirects.' }),
+  source: Schema.String.annotate({ description: 'The text read, as UTF-8; nothing is checked beyond that.' }),
+}).annotate({
+  identifier: 'PresetFetched',
+  description:
+    'A preset file fetched for review: nothing is saved until it is imported (`POST /api/tuning/presets/import`).',
+});
+export type PresetFetched = typeof PresetFetched.Type;
+
 const SLUG_MAX = 48;
 
 /**
