@@ -1185,20 +1185,134 @@ it('the review tells what a preset sets and whether it may come in (#176)', () =
 
 ---
 
+### Task 8b: A preset is imported from a URL, after the same review
+
+**Spec:** `docs/superpowers/specs/2026-12-01-preset-import-url-design.md` (the owner sets L4 aside for this).
+
+**Files:**
+
+- Modify: `packages/webui-shared/src/presets.ts` (`PresetFetchRequest`, `PresetFetched`),
+  `packages/webui-shared/src/api/PresetErrors.ts` (`PresetFetchFailed`), `packages/webui-shared/src/api/PresetsApi.ts`
+  (`fetchOne`), `packages/webui-shared/src/index.ts` (exports)
+- Create: `app/server/presets/PresetFetch.ts`, `app/server/presets/PresetFetch.test.ts`
+- Modify: `app/server/presets/http.ts` (handler), `app/server/App.ts` and `app/server/testing/services.ts`
+  (`PresetFetch.layer` in `Services` and `ServicesTest`), `app/server/contract/cases.ts` and `golden.json`
+- Modify: `app/src/lib/presets.ts` (`fetchPreset`), `app/src/features/tuning/presets/ImportPreset.tsx` (the menu, the
+  review takes a source and where it came from); create `app/src/features/tuning/presets/FetchPreset.tsx` (the dialog
+  of the address)
+- Modify: `CLAUDE.md` ("Requêtes sortantes": `PresetFetch` beside `LlamaHttp` and `HfHttp`)
+
+**Interfaces:**
+
+- Consumes: `importPreset`, `sourceOf`, `reviewOf`, the review dialog (Task 8); `proxyEnv`, `isTestOffline`,
+  `offlineClient` (`app/server/http/proxyEnv.ts`).
+- Produces:
+
+```ts
+// packages/webui-shared/src/presets.ts
+/** An http: or https: URL, 2048 characters at most: `Invalid URL: expected an http or https address`. */
+export const PresetFetchRequest: Schema.Struct<{ url: /* PresetUrl */ }>;
+/** What a fetch read: the address actually read (rewritten, redirects followed) and its text, undecided. */
+export const PresetFetched: Schema.Struct<{ url: Schema.String; source: Schema.String }>;
+// PresetErrors.ts: 502, `{ message }`
+export class PresetFetchFailed extends Schema.TaggedError<…>()('PresetFetchFailed', { message: Schema.String }, …) {}
+// PresetsApi: HttpApiEndpoint.post('fetchOne', '/api/tuning/presets/fetch',
+//   { payload: PresetFetchRequest, success: PresetFetched, error: PresetFetchFailed })
+
+// app/server/presets/PresetFetch.ts
+/** A GitHub file page or a gist page as its raw address; any other URL as given. */
+export const rawUrl: (url: string) => string;
+export class PresetFetch extends Context.Service<PresetFetch, {
+  readonly fetch: (url: string) => Effect.Effect<typeof PresetFetched.Type, PresetFetchFailed>;
+}>()('@llama-webui/app/server/presets/PresetFetch') {
+  static readonly layer: Layer.Layer<PresetFetch>;                     // timeout 10 s
+  static readonly layerWith: (o: { readonly timeout: Duration.Input }) => Layer.Layer<PresetFetch>;
+}
+
+// app/src/lib/presets.ts
+export const fetchPreset: (url: string) => Promise<typeof PresetFetched.Type>; // throws PresetFetchFailed, RequestInvalid
+```
+
+**Rules:**
+
+| Where      | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rawUrl`   | `https://github.com/<o>/<r>/blob/<ref>/<path>` → `https://raw.githubusercontent.com/<o>/<r>/<ref>/<path>` (query and fragment dropped); `https://gist.github.com/<u>/<id>` (a trailing `/` too) → `https://gist.githubusercontent.com/<u>/<id>/raw`. Anything else unchanged.                                                                                                                                                                                        |
+| The client | Its own agents (no keep-alive), the proxy of the environment (`proxyEnv`), `LLAMA_WEBUI_TEST_OFFLINE=1` → `offlineClient`. A GET with `Accept: text/plain, */*` and nothing else of the app's: no cookie, no token.                                                                                                                                                                                                                                                  |
+| The fetch  | 10 s for everything (redirects and body); 3 redirects at most (301 302 303 307 308, `Location` resolved against the URL, `http:`/`https:` only); a 2xx is read as a stream cut past 262 144 bytes; the bytes are UTF-8 (`TextDecoder` with `fatal`), without a NUL.                                                                                                                                                                                                  |
+| Failures   | `PresetFetchFailed`, message `Could not fetch the preset: ` then: `the server answered <status>` · `more than 3 redirects` · `a redirect leads outside http and https` · `it is longer than 256 KiB` · `it is not a text file` · `no answer in 10 s` · `<host> is unreachable (<cause>)`.                                                                                                                                                                            |
+| The web    | Import… is a menu: _From a file…_ (Task 8 unchanged), _From a URL…_. The URL dialog: a field (`type="url"`, autofocus), **Fetch** (disabled while empty or fetching, Enter with the IME guard), the failure's message under the field (a `RequestInvalid` says its message). A fetch then `sourceOf`: a failure is shown in the URL dialog (`<url> is empty`…); a success closes it and opens the review of Task 8 with the fetched `url` in place of the file name. |
+
+- [ ] **Step 1: Write the failing tests** (`app/server/presets/PresetFetch.test.ts`, live: `layer(…, { excludeTestServices: true })` or `it.live`, an `httpStub` per case, `PresetFetch.layerWith({ timeout: '300 millis' })`)
+
+```ts
+it.each([
+  ['https://github.com/o/r/blob/main/p/a.preset', 'https://raw.githubusercontent.com/o/r/main/p/a.preset'],
+  ['https://github.com/o/r/blob/v1.2/a.preset?plain=1#L3', 'https://raw.githubusercontent.com/o/r/v1.2/a.preset'],
+  ['https://gist.github.com/u/abc123', 'https://gist.githubusercontent.com/u/abc123/raw'],
+  ['https://gist.github.com/u/abc123/', 'https://gist.githubusercontent.com/u/abc123/raw'],
+  ['https://github.com/o/r', 'https://github.com/o/r'],
+  ['https://raw.githubusercontent.com/o/r/main/a.preset', 'https://raw.githubusercontent.com/o/r/main/a.preset'],
+  ['http://192.168.0.5/a.preset', 'http://192.168.0.5/a.preset'],
+])('a GitHub page or a gist is read at its raw address (#176)', (url, raw) => assert.strictEqual(rawUrl(url), raw));
+
+it.live('a preset is read with its address, after its redirects (#176)', …);
+// stub: /a → 302 Location: /b, /b → 200 'preset "A"\nub = 512\n'; fetch(`${stub.url}/a`) gives
+// { url: `${stub.url}/b`, source: 'preset "A"\nub = 512\n' }; the request carried no cookie and no authorization.
+
+it.live('a fetch that cannot give a preset says why (#176)', …);
+// each case's message, exactly:
+// 404 → 'Could not fetch the preset: the server answered 404'
+// /r → /r forever → 'Could not fetch the preset: more than 3 redirects' (and the stub saw 4 requests)
+// 302 Location: ftp://x/a → 'Could not fetch the preset: a redirect leads outside http and https'
+// 200 with 300 KiB, written slowly in 16 KiB chunks → 'Could not fetch the preset: it is longer than 256 KiB',
+//   answered before the stub finished writing (the stream was cut)
+// 200 'preset "A"\u0000' → 'Could not fetch the preset: it is not a text file'; 200 bytes [0xff, 0xfe, 0x41] → same
+// a stub that never answers → 'Could not fetch the preset: no answer in 10 s' within the 300 ms timeout
+//   (the message names the service's timeout: '10 s' only with the default; with layerWith it names its own)
+
+it.live('a fetch goes through the proxy of the environment, and offline it never leaves (#176)', …);
+// proxiedEnvironment(stub.url) and a non-loopback host (http://presets.invalid/a): the stub, as the proxy, gets the
+// absolute URL and answers the preset; with LLAMA_WEBUI_TEST_OFFLINE=1 (ConfigProvider), the stub sees no request
+// and the message starts 'Could not fetch the preset: presets.invalid is unreachable'.
+```
+
+Contract (`cases.ts`): a body without `url`, `url: "ftp://x"` and `url: "not a url"` answer 400 `RequestInvalid`
+(the matrix gives the broken bodies); a hand case `POST /api/tuning/presets/fetch (offline)` answers 502
+`PresetFetchFailed` as `GET /api/hf/search (offline)` answers its 502.
+
+- [ ] **Step 2: Run** `pnpm exec vitest run app/server/presets/PresetFetch.test.ts` — FAIL (`PresetFetch.ts` missing).
+- [ ] **Step 3: Implement** the shared schemas and the error, `PresetFetch` (the redirects followed by hand, as
+      `HfClient.follow` does, on any origin: the request carries nothing to leak), the handler
+      (`.handle('fetchOne', ({ payload }) => fetch.fetch(payload.url))`), the layers in `Services` and `ServicesTest`.
+- [ ] **Step 4: Run** `pnpm exec vitest run app/server/presets/PresetFetch.test.ts` — PASS; then
+      `UPDATE_GOLDEN=1 pnpm exec vitest run app/server/contract/contract.test.ts` and read the golden's diff: the new
+      cases, `fetchOne` and its schemas in the OpenAPI document, nothing else.
+- [ ] **Step 5: Implement the web**: `fetchPreset`, the menu, `FetchPreset.tsx`; the review of `ImportPreset.tsx`
+      takes `{ from: string; source: string }` (the file's name or the URL) so both sources open it.
+- [ ] **Step 6: Run** `pnpm lint && pnpm check` — clean; `pnpm exec vitest run --project web --project server` — PASS.
+- [ ] **Step 7: Try it** on the instance of Task 7 (7890): a local stub `python3 -m http.server` on a free port that is
+      not 7860, 7861 or 8080, in the scratchpad, serving the export of a preset and a file with `flag "--alias" = "x"`;
+      import the first by its URL (comes in as ` (copy)`, selected), the second refused in the review; a 404 URL
+      shows its message in the URL dialog; _From a file…_ still works.
+- [ ] **Step 8: Commit** `feat: A preset is imported from a URL after the same review as a file (#176)`
+
+---
+
 ### Task 9: Docs
 
 **Files:**
 
 - Create: `site/content/docs/guides/presets.mdx` ("Write your own tuning preset"); modify `site/content/nav.ts`
 - Modify: `site/content/docs/tuning.mdx` (Presets: the picker's menu and badges, the editor, what a preset pins and
-  sets and who wins, the dialog of its changes, import and export), `site/content/docs/sweeps.mdx` (a sweep carries its preset's flags and
+  sets and who wins, the dialog of its changes, import from a file or a URL, and export), `site/content/docs/sweeps.mdx` (a sweep carries its preset's flags and
   variables; it keeps its ranking when the preset is edited or deleted)
 - Modify: `site/content/developers/presets.mdx` (`allowlist`, `renamed`, `marks`, `complete`, `Emits.entries`; "How
   the server and the web app use it" rewritten), `developers/server/tuning.mdx` (`evaluatePreset`, `recommend`,
   `presetSnapshot`, the errors), `developers/server/database.mdx` (`tuning_presets`, migration `0019`),
   `developers/shared.mdx` (`Preset`, `PresetEvaluation`, `PresetContext`, `PresetRef`, `flagsUnder`),
   `developers/frontend.mdx` (the `presets` store, the tree of `features/tuning/presets/`, the editor in "Code
-  highlighting"), `developers/contributing/workflow.mdx` (a row for `app/server/presets/**`)
+  highlighting"), `developers/contributing/workflow.mdx` (a row for `app/server/presets/**`), `developers/contributing/conventions.mdx` (a row "Requests for a preset URL": `PresetFetch`), `developers/architecture.mdx` (`PresetFetch` in its stage)
 - Modify: `site/src/landing/sections/TuningSection.tsx` (the sentence under "Pick a goal" says a preset can be
   written; the five names stay), `CLAUDE.md` ("Packages": the allow-list; "Serveur": nothing new)
 - Create: `packages/webui-presets/src/testdata/syntax/guide-*.preset`, one per example of the guide
@@ -1209,7 +1323,7 @@ it('the review tells what a preset sets and whether it may come in (#176)', () =
 an operation inside another reads the inner item only, with `first(gpus sort by -totalMib)` as the way round); The
 link of a card (its speed is `pcieGenMax`, its lanes `pcieWidth`: an idle card lowers its generation, and a driver
 reports the card's own width, not the slot's); Who wins (decision 7, and the dialog of decision 14); The score and what a sweep keeps; Share a
-preset (Export, Import, the review, the allow-list as two tables, why `LLAMA_ARG_*` is refused, Duplicate to change
+preset (Export, Import from a file or a URL — a GitHub or gist page works as is, the review, the allow-list as two tables, why `LLAMA_ARG_*` is refused, Duplicate to change
 an imported preset freely); Errors and warnings.
 
 - [ ] **Step 1: Write the pages.** Each example of the guide is a file of `testdata/syntax/`, which the package's
@@ -1234,7 +1348,8 @@ an imported preset freely); Errors and warnings.
 
 ## Out of this plan
 
-- L4: the community repository, its index, `CommunityDialog`, the "community" badge, `upstream_*`, publishing.
+- L4: the community repository, its index, `CommunityDialog`, the "community" badge, `upstream_*`, publishing — set
+  aside by the owner on 2026-12-01 (import from a URL, Task 8b, serves for now).
 - Naming the outer item of a list operation (`gpus as g where …`) and tensor overrides by pattern in a preset: both
   to discuss with the owner once L3b is in.
 - A profile's own import has no allow-list and no review, and a `LLAMA_ARG_*` variable of a profile bypasses the
