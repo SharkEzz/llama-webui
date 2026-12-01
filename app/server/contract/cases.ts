@@ -22,9 +22,15 @@ export interface Case {
   req: WireRequest;
   /** Records the status and the headers only: the body is a built file of the client. */
   headOnly?: boolean;
-  /** A success depends on the machine (its CPU, its PCI devices): records the names of its fields, not the body. */
-  machine?: boolean;
+  /**
+   * A success depends on the machine (its CPU, its PCI devices): records the names of its fields, not the body; or,
+   * for a list of fields, the body with the names of the fields of each of those in place of its value.
+   */
+  machine?: Machine;
 }
+
+/** What of a success depends on the machine: the whole body, or the fields named. */
+export type Machine = true | ReadonlyArray<string>;
 
 /** An endpoint of the API definition: its method, its path (`:param` segments) and whether it takes a body. */
 export interface Shape {
@@ -155,7 +161,7 @@ function matrix(add: (kind: CaseKind, name: string, req: WireRequest) => void) {
  */
 export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   const out: Case[] = [];
-  const add = (kind: CaseKind, name: string, req: WireRequest, flags: { headOnly?: true; machine?: true } = {}) =>
+  const add = (kind: CaseKind, name: string, req: WireRequest, flags: { headOnly?: true; machine?: Machine } = {}) =>
     out.push({ kind, name, req, ...flags });
 
   add('read', 'GET /api/health', bare('GET', '/api/health'));
@@ -565,8 +571,8 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
       '/api/tuning/preset-evaluation',
       JSON.stringify({ modelPath: ctx.model, source: 'preset "x"\nub = nope(1)' }),
     ),
-    // The machine it read, also for a source that does not compile
-    { machine: true },
+    // The machine it read, also for a source that does not compile: its fields only, the diagnostics whole
+    { machine: ['machine'] },
   );
   add('read', 'GET /api/setup', bare('GET', '/api/setup'), { machine: true });
 
@@ -666,7 +672,7 @@ function fieldsOf(v: unknown): string[] | null {
 export function record(
   res: WireResponse,
   ctx: NormalizeCtx,
-  flags: { headOnly?: boolean; machine?: boolean } = {},
+  flags: { headOnly?: boolean; machine?: Machine | undefined } = {},
 ): Outcome {
   const headers: Record<string, string> = {};
   for (const h of KEPT_HEADERS) {
@@ -683,8 +689,13 @@ export function record(
       // kept as text: the contract records what was sent
     }
   }
-  if (flags.machine && res.status < 400) out.fields = fieldsOf(body);
-  else out.body = normalize(body, ctx);
+  const machine = res.status < 400 ? flags.machine : undefined;
+  if (machine === true) out.fields = fieldsOf(body);
+  else if (machine !== undefined && body !== null && typeof body === 'object' && !Array.isArray(body)) {
+    const fields: Record<string, unknown> = { ...body };
+    for (const f of machine) if (f in fields) fields[f] = fieldsOf(fields[f]);
+    out.body = normalize(fields, ctx);
+  } else out.body = normalize(body, ctx);
   return out;
 }
 
