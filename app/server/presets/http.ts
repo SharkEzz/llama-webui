@@ -1,4 +1,4 @@
-import { compile, refusedNames } from '@llama-webui/presets';
+import { compile } from '@llama-webui/presets';
 import { Api, type PresetEvaluation, slugOf } from '@llama-webui/shared';
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
@@ -57,9 +57,7 @@ export const PresetsHandlers = HttpApiBuilder.group(
             return failed;
           }
           const held = payload.held === true;
-          // A flag or a variable the list does not name: refused before its value is read
-          const names = held ? refusedNames(compiled.emits) : [];
-          const e = evaluatePreset({
+          return evaluatePreset({
             model,
             hw,
             software,
@@ -68,7 +66,6 @@ export const PresetsHandlers = HttpApiBuilder.group(
             draftBytes: draft,
             pinned: payload.pinned,
           });
-          return { ...e, refusals: [...names, ...e.refusals], estimate: names.length > 0 ? null : e.estimate };
         }).pipe(Effect.withSpan('PresetsHandlers.evaluate')),
       )
       .handle('get', ({ params }) => presets.get(params.slug))

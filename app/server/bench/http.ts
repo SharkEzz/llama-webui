@@ -19,7 +19,7 @@ import { Presets, unresolved } from '../presets/Presets.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { loadTuningInputs } from '../tuning/inputs.ts';
-import { presetSnapshot } from '../tuning/recommend.ts';
+import { presetSnapshot, recommend } from '../tuning/recommend.ts';
 import { planSweep } from '../tuning/space.ts';
 import { TuningHardware } from '../tuning/TuningHardware.ts';
 import { WsHub } from '../ws/WsHub.ts';
@@ -125,6 +125,17 @@ export const SweepsHandlers = HttpApiBuilder.group(
         Effect.provideService(TuningHardware, hardware),
         Effect.provideContext(files),
       );
+      // Every stage of the preset resolves here, as for the estimate: its pins, flags, variables and space too
+      const resolved = recommend({
+        model,
+        hw,
+        software,
+        preset: use,
+        mmprojBytes: mmproj,
+        draftBytes: draft,
+        pinned: spec.base,
+      });
+      yield* Effect.fromResult(resolved).pipe(Effect.mapError(unresolved));
       const snapshot = presetSnapshot({ preset: use, hw, model, software });
       const preset = yield* Effect.fromResult(snapshot).pipe(
         Effect.mapError((diagnostics) => unresolved({ diagnostics, refusals: [] })),

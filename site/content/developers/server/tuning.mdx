@@ -167,18 +167,20 @@ otherwise a `PresetInvalid` (422, `The preset has an error on line <n>: <message
 preset fails the same way, so a defect of one shows as an error with its line rather than a crash.
 `presetSnapshot({ preset, hw, model, software })` gives the `PresetSnapshot` a sweep stores
 ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)); `POST /api/tuning/plan` plans at its
-`ctxMin`, and both it and `POST /api/sweeps` answer `PresetInvalid` when the snapshot fails.
+`ctxMin`. Both it and `POST /api/sweeps` first run `recommend()` on the sweep's base as the pins, so a preset whose
+objective, pins, flags, variables, space or score fail on this machine, or an imported one the allow-list refuses
+here, answers as for the estimate, and no sweep is stored.
 
 The errors of the presets live in `packages/webui-shared/src/api/PresetErrors.ts`:
 
-| Error               | Status | Message                                                   | Answered by                                                                                         |
-| ------------------- | ------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `PresetNotFound`    | 404    | `No preset “<slug>”`                                      | The estimate, the plan, a sweep's creation, and get, update, delete, duplicate, export              |
-| `PresetInvalid`     | 422    | `The preset has an error on line <n>: <message>`          | The estimate, the plan, a sweep's creation, create, import, update                                  |
-| `PresetNotAllowed`  | 422    | The first refusal's message, with `refusals`              | The estimate, import, and update of an imported preset (the plan and a sweep's creation declare it) |
-| `PresetNameTaken`   | 409    | `A preset named “<name>” already exists`                  | Create, update                                                                                      |
-| `PresetReadOnly`    | 409    | `“<name>” is a shipped preset: duplicate it to change it` | Update, delete                                                                                      |
-| `PresetFetchFailed` | 502    | `Could not fetch the preset: <why>`                       | `POST /api/tuning/presets/fetch`                                                                    |
+| Error               | Status | Message                                                   | Answered by                                                                            |
+| ------------------- | ------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `PresetNotFound`    | 404    | `No preset “<slug>”`                                      | The estimate, the plan, a sweep's creation, and get, update, delete, duplicate, export |
+| `PresetInvalid`     | 422    | `The preset has an error on line <n>: <message>`          | The estimate, the plan, a sweep's creation, create, import, update                     |
+| `PresetNotAllowed`  | 422    | The first refusal's message, with `refusals`              | The estimate, the plan, a sweep's creation, import, and update of an imported preset   |
+| `PresetNameTaken`   | 409    | `A preset named “<name>” already exists`                  | Create, update                                                                         |
+| `PresetReadOnly`    | 409    | `“<name>” is a shipped preset: duplicate it to change it` | Update, delete                                                                         |
+| `PresetFetchFailed` | 502    | `Could not fetch the preset: <why>`                       | `POST /api/tuning/presets/fetch`                                                       |
 
 The service, its repository, its endpoints (`app/server/presets/http.ts`, group `presets` of the
 [HTTP reference](/developers/api/reference/)) and `PresetFetch` are described with the language, in

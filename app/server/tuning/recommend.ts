@@ -1,6 +1,7 @@
 import {
   builtinPreset,
   estimateView,
+  refusedNames,
   refusedValues,
   resolveEmits,
   resolveObjective,
@@ -56,7 +57,8 @@ export const evaluatePreset = (input: RecommendInput): PresetEvaluation => {
   const pins = resolvePins({ preset, context });
   const score = snapshot({ id: input.preset.id, preset, context });
   let estimated: Estimate | null = null;
-  let refusals: ReadonlyArray<PresetRefusal> = [];
+  // An imported preset's flags and variables the list does not name (any more): refused before their values are read
+  let refusals: ReadonlyArray<PresetRefusal> = input.preset.held ? refusedNames(preset.emits) : [];
   const stage2: Array<Diagnostic> = [];
   if (Result.isSuccess(objective) && Result.isSuccess(pins)) {
     const e = estimate({
@@ -69,7 +71,7 @@ export const evaluatePreset = (input: RecommendInput): PresetEvaluation => {
     const emits = resolveEmits({ preset, context: around });
     const space = resolveSpace({ preset, context: around });
     stage2.push(...errorsOf(emits), ...errorsOf(space));
-    if (Result.isSuccess(emits) && input.preset.held) refusals = refusedValues(emits.success);
+    if (Result.isSuccess(emits) && input.preset.held) refusals = [...refusals, ...refusedValues(emits.success)];
     if (Result.isSuccess(emits) && Result.isSuccess(space) && refusals.length === 0) {
       estimated = {
         ...e,

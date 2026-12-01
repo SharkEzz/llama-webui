@@ -118,6 +118,16 @@ describe('recommend', () => {
     );
   });
 
+  it('an imported preset that sets a flag or a variable the list does not name is refused when it is evaluated (#176)', () => {
+    for (const body of ['flag "--temp" = 0.5', 'env "CUDA_VISIBLE_DEVICES" = "0"']) {
+      const held = evaluatePreset({ ...input, software: NO_SOFTWARE, preset: use(body, true) });
+      assert.strictEqual(held.refusals.length, 1);
+      assert.isNull(held.estimate);
+      assert.isTrue(Result.isFailure(recommend({ ...input, software: NO_SOFTWARE, preset: use(body, true) })));
+      assert.isTrue(Result.isSuccess(recommend({ ...input, software: NO_SOFTWARE, preset: use(body) })));
+    }
+  });
+
   it('an imported preset whose value leaves the list is refused when it is evaluated (#176)', () => {
     const body = 'flag "--threads-batch" = cpu.logicalThreads * 1000';
     const r = recommend({ ...input, software: NO_SOFTWARE, preset: use(body, true) });

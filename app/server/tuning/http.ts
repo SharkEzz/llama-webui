@@ -147,6 +147,17 @@ export const TuningHandlers = HttpApiBuilder.group(
         Effect.gen(function* () {
           const preset = yield* presets.use(payload.spec.preset);
           const { model, mmproj, draft, hw, software } = yield* inputs(payload.spec);
+          // Every stage of the preset resolves here, as for the estimate: its pins, flags, variables and space too
+          const resolved = recommend({
+            model,
+            hw,
+            software,
+            preset,
+            mmprojBytes: mmproj,
+            draftBytes: draft,
+            pinned: payload.spec.base,
+          });
+          yield* Effect.fromResult(resolved).pipe(Effect.mapError(unresolved));
           const snapshot = presetSnapshot({ preset, hw, model, software });
           const { ctxMin } = yield* Effect.fromResult(snapshot).pipe(
             Effect.mapError((diagnostics) => unresolved({ diagnostics, refusals: [] })),

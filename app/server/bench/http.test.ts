@@ -584,6 +584,21 @@ layer(recorded, { excludeTestServices: true, buildPerTest: true })('the runner a
     }),
   );
 
+  it.effect('a sweep whose preset pins a value its field refuses is refused, and no sweep is stored (#176)', () =>
+    Effect.gen(function* () {
+      const modelPath = yield* modelAt('a.gguf');
+      const made = yield* send('POST', '/api/tuning/presets', { source: 'preset "Bad pin"\npin ngl = -5' });
+      assert.strictEqual(made.status, 201);
+      const spec = { ...sweepSpec({ modelPath, space: { t: [1, 2] } }), preset: 'bad-pin' };
+      const refused = yield* failure('POST', '/api/sweeps', { spec });
+      assert.deepInclude(refused, { status: 422, _tag: 'PresetInvalid' });
+      const sweeps = yield* SweepsRepo;
+      yield* equals(Effect.map(sweeps.list, Arr.length), 0);
+      const asked = yield* Asked;
+      yield* equals(Ref.get(asked), []);
+    }),
+  );
+
   it.effect("from-profile gives the profile's draft model, its path absolute, and its spec type (#174)", () =>
     Effect.gen(function* () {
       const home = yield* Home;

@@ -1,6 +1,6 @@
 import { assert, layer } from '@effect/vitest';
 import { ChecksReport, Estimate, PlanResult, TuningHardware as TuningHardwareSchema } from '@llama-webui/shared';
-import { Array as Arr, Effect, FileSystem, Option, Ref, Schema, String as Str } from 'effect';
+import { Array as Arr, Effect, FileSystem, Option, Record as Rec, Ref, Schema, String as Str } from 'effect';
 import { sweepSpec } from '../testing/bench.ts';
 import { Busy, failure, Home, MiB, model, noBinary, ok, send, served, u32 } from '../testing/tuningHttp.ts';
 import { locksMemory } from './estimate.ts';
@@ -186,6 +186,26 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/tuning ov
       const outside = { modelPath: good, draftPath: `${home}/elsewhere/mtp-b.gguf` };
       const refused = yield* failure('POST', '/api/tuning/estimate', { ...outside, preset: 'fit' });
       assert.deepInclude(refused, { status: 403, _tag: 'ModelPathRefused' });
+    }),
+  );
+
+  it.effect('a plan under a preset whose pins, flags or space fail on this machine is a 422 (#176)', () =>
+    Effect.gen(function* () {
+      yield* noBinary;
+      const modelPath = yield* model('a.gguf');
+      const sources = {
+        pins: 'pin ngl = -5',
+        flags: 'flag "--parallel" = 64 / count(gpus where backend == "Nope")',
+        space: 'sweep t = [8 / count(gpus where backend == "Nope")]',
+      };
+      for (const [name, body] of Rec.toEntries(sources)) {
+        const made = yield* send('POST', '/api/tuning/presets', { source: `preset "${name}"\n${body}` });
+        assert.strictEqual(made.status, 201);
+        const plan = yield* failure('POST', '/api/tuning/plan', {
+          spec: { ...sweepSpec({ modelPath }), preset: name },
+        });
+        assert.deepInclude(plan, { status: 422, _tag: 'PresetInvalid' });
+      }
     }),
   );
 

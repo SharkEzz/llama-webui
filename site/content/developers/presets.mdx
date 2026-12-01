@@ -348,8 +348,9 @@ preset may set, each by its exact name with the values it accepts.
 
 `refusedNames(compiled.emits)` reads the source alone: a name outside the list, in source order
 (`<name> is not a flag an imported preset can set`, `<name>: an imported preset cannot set a LLAMA_ARG_ variable (each
-one is a llama-server flag)`, `<name> is not a variable an imported preset can set`). The server checks it on import
-and on each save of an imported preset; the import review checks it in the browser. `refusedValues(emits)` reads an
+one is a llama-server flag)`, `<name> is not a variable an imported preset can set`). The server checks it on import,
+on each save of an imported preset and each time one is evaluated (a name a later release takes off the list is then
+refused); the import review checks it in the browser. `refusedValues(emits)` reads an
 evaluation, since a value can depend on the machine: a value outside its rule (`<name> takes no value`,
 `<name> needs a value`, `<name>: expected …, got “…”`, `<name>: expected an integer from <min> to <max>, got “…”`).
 `evaluatePreset()` checks it each time an imported preset is evaluated, and an estimate with a refusal is `null`. Each
@@ -378,13 +379,14 @@ page's.
   held to the allow-list. `evaluatePreset()` (`app/server/tuning/recommend.ts`) builds the stage 1 context (`software`
   included), resolves the objective and the pins, runs the estimator with the user's pins over the preset's, then
   resolves the flags, the variables and the search space on the estimate (`resolveEmits()` and `resolveSpace()` on
-  `estimateView()`), checks `refusedValues()` for a held preset and writes the snapshot's score: a
+  `estimateView()`), checks `refusedNames()` and `refusedValues()` for a held preset and writes the snapshot's score: a
   `PresetEvaluation`, each part `null` when it failed. `recommend()` gives the estimate of `POST /api/tuning/estimate`,
   with its `space` and `emits`, or the error of the first stage that failed (`PresetInvalid` with every diagnostic,
   `PresetNotAllowed` with every refusal): a preset that does not resolve on this machine is an error with its line,
   never a 500 ([Tuning](/developers/server/tuning/#presets)).
-- **The sweep.** `presetSnapshot()` gives the snapshot of any preset on this machine, model and llama.cpp:
-  `POST /api/tuning/plan` plans at its `ctxMin`, `POST /api/sweeps` stores it in the sweep's spec
+- **The sweep.** `POST /api/tuning/plan` and `POST /api/sweeps` first check that the preset resolves here, by
+  `recommend()` on the sweep's base. `presetSnapshot()` gives the snapshot of any preset on this machine, model and
+  llama.cpp: the plan is made at its `ctxMin`, `POST /api/sweeps` stores it in the sweep's spec
   ([Benchmarks and sweeps](/developers/server/bench/#the-spec-and-the-plan)), so that editing or deleting the preset
   leaves the sweep's ranking alone. `SweepsRepo` reads a stored id through `LEGACY_SNAPSHOTS`, and `BenchRunner` ranks
   a sweep's runs with `scoreFn(spec.preset.score)`.
