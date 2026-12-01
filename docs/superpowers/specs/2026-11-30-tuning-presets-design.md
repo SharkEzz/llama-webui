@@ -110,7 +110,13 @@ through it with results strictly equal to before; nothing changes on screen
 (`docs/superpowers/plans/2026-12-01-l3a-preset-language.md`, whose last section lists what it leaves out). **L3b**
 completes the language described below (`pin`, `flag`, `env`, list operations, unknown values, the PCIe fields, the
 memory helpers, `software`) and adds custom presets (the table, `PresetsApi`, the picker and the editor, file import
-and export with the allow-list, the user guide).
+and export with the allow-list, the user guide). L3b is one pull request, stacked on L3a's, written as two plans: the
+language (`docs/superpowers/plans/2026-12-01-l3b-1-preset-language.md`), then custom presets.
+
+Decided on 2026-12-01 for L3b: the score reads the machine and the model, frozen when the sweep is created, and the
+run's VRAM peak and draft acceptance; a `let` is evaluated when it is read; the editor of a custom preset is a large
+panel over the Tuning page (the code on the left, "On this machine" on the right, Cancel and Save), which reuses the
+model and the hardware the page has selected.
 
 ### The package `@llama-webui/presets`
 
@@ -154,7 +160,10 @@ score = 0.7 * pp + 0.3 * tg
 ```
 
 - **Statements**: `preset`, `description`, `let`, the objective (`ctxTarget`, `ctxMin`, `kvPreferred`, `ub`,
-  `placement`, `ramOverflow`), `pin`, `flag`, `env`, `sweep`, `score`. `placement = wide` and `ramOverflow = allow`
+  `placement`, `ramOverflow`), `pin`, `flag`, `env`, `sweep`, `score`. `pin`, `flag`, `env` and `sweep` take an
+  optional guard at the end of the line (`pin sm = tensor when count(gpus) > 1`): false, the statement sets nothing.
+  A flag's and a variable's name is a literal string, its value a number or a string; `flag "--jinja"` alone emits
+  the flag without a value. `placement = wide` and `ramOverflow = allow`
   replace what the estimator keys on `big`; `sweep ub = [512, 2048]` what the client keys on `agent`;
   `ctxTarget = unlimited` replaces `Infinity`.
 - **Types**: number, boolean, string, symbol (a bare word checked against the target's literals: `f16`, `tensor`),
@@ -165,24 +174,36 @@ score = 0.7 * pp + 0.3 * tg
 | ----- | ------------------------------------- | ---------------------- |
 | 1     | `devices gpus cpu ram model software` | the objective, `pin`   |
 | 2     | stage 1 and `estimate`                | `flag`, `env`, `sweep` |
-| 3     | the run (`pp`, `tg`, `ctx`)           | `score`                |
+| 3     | stage 1 and the run                   | `score`                |
 
 - **The score does not read `estimate`**: a sweep's request does not carry the estimate, and the snapshot is taken
-  when the sweep is created. In L3a it reads the run only, and the snapshot's score is the `score` expression with
-  its `let`s inlined; whether it may also read the machine (the snapshot then keeps the values it read) is decided in
-  L3b.
+  when the sweep is created. It reads the run (`pp`, `tg`, `ctx`, and `vramPeakMib` and `draftAcceptPct`, each unknown
+  on some runs) and stage 1. The snapshot's score still reads the run only: it is the `score` expression with its
+  `let`s written out and every part that reads the machine or the model replaced by its value when the sweep is
+  created. Such a part must come down to a number, a boolean, a string, a symbol or a list of those.
+- **List operations**: `LIST where BODY`, `LIST map BODY`, `LIST sort by BODY`. In the body, `it` is the item, and
+  the fields of an item that is a record are read by their bare name; a field hides a `let` or a root of that name,
+  with a warning. From loosest to tightest: `if`; the list operations; `??`; `or`; `and`; `not`; comparisons; `+ -`;
+  `* / %`; unary `-`; `.field` and calls.
 - **Context**: taken from the existing schemas (`BenchDevice`, `CpuInfo`, the GGUF reader's model with its own field
   names, `Estimate`). A device also carries `role`, `budgetMib` and, from the monitor, `pcieGen`, `pcieWidth` and `p2p`
   (true when the driver reports `ok` towards every other card). `software` holds what the app reads today: llama.cpp's
   build and commit, the backends, the flags the binary accepts, llama-webui's version (the root, `has` and
   `versionAtLeast` come with L3b).
-- **Unknown values**: a field that may be missing (the PCIe fields of a card the monitor does not read, the build) has
-  an optional type; `x ?? default` and `known(x)` are the only ways to use it.
+- **Unknown values**: a field that may be missing (the PCIe fields of a card the monitor does not read, the build, a
+  run's VRAM peak) has an optional type; `x ?? default` and `known(x)` are the only ways to use it, and nothing
+  narrows it. `first(list)` is unknown on an empty list; a field read through an unknown record is unknown.
 - **Helpers**: `kvBytes`, `computeBytes` (the memory helpers), `around` and `deviceSets` (extracted from
   `suggestedSpace`, `app/src/lib/tuning.ts:126-146`), and `count sum min max first contains any all round floor ceil
   clamp range gib mib has versionAtLeast known`.
-- **Totality**: a `let` sees only the names before it, `range` is capped, evaluation has a step budget; a division by
-  zero is a diagnostic, never an exception.
+- **Totality**: a `let` sees only the names before it, `range` is capped, evaluation has a step budget (100000 per
+  resolution and per scored run); a division by zero is a diagnostic, never an exception. A `let` is evaluated when
+  it is read: one that fails behind a branch not taken fails nothing.
+- **Diagnostics** have a severity. A warning never stops a preset: a `let` nothing reads, `??` or `known` on a value
+  that is never unknown, a field that hides a `let`.
+- **What a preset reads and emits** is computed by the checker: the roots it reads, the parameters it pins, the flags
+  and variables it emits, the fields it sweeps. A preset is "dynamic" when its objective, a pin, a flag or a variable
+  reads the context (a sweep always reads the estimate, so it does not count).
 
 ### Data model and API
 
@@ -208,7 +229,8 @@ score = 0.7 * pp + 0.3 * tg
 
 `PresetPicker.tsx` (the "dynamic" and "community" badges, Edit, Duplicate) and `PresetEditor.tsx` on `CodeTextarea`
 (highlighting, completion from the builtins and the context's schema, errors under the line, the "On this machine"
-panel, the list of what the preset reads). "Start from the recommendation" uses the resolved search space.
+panel, the list of what the preset reads), opened as a large panel over the Tuning page, on the model and the
+hardware the page has selected. "Start from the recommendation" uses the resolved search space.
 
 ### Tests
 
