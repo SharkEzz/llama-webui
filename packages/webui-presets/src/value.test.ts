@@ -75,7 +75,9 @@ describe('valueAt', () => {
 describe('showValue', () => {
   it('values in the language syntax, truncated (#193)', () => {
     assert.strictEqual(showValue(3), '3');
-    assert.strictEqual(showValue(0.1 + 0.2), '0.3');
+    // As a flag sends it: no digit rounded away (#193)
+    assert.strictEqual(showValue(0.1 + 0.2), '0.30000000000000004');
+    assert.strictEqual(showValue(65_498_251_264 / 3), '21832750421.333332');
     assert.strictEqual(showValue('a"b\\c'), '"a\\"b\\\\c"');
     assert.strictEqual(showValue(true), 'true');
     assert.strictEqual(showValue(null), 'unknown');

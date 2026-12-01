@@ -29,11 +29,10 @@ export interface ValueContext {
 /** A value shown longer than this is cut, an ellipsis last. */
 export const MAX_VALUE_CHARS = 400;
 
-const shownNumber = (n: number): string => (Number.isInteger(n) ? `${n}` : `${Number(n.toPrecision(6))}`);
-
 const written = (v: Value): string => {
   if (v === null) return 'unknown';
-  if (typeof v === 'number') return shownNumber(v);
+  // As a flag sends it (`String`): a digit rounded away would show a value llama-server does not get
+  if (typeof v === 'number') return `${v}`;
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'string') return `"${Str.replaceAll('"', '\\"')(Str.replaceAll('\\', '\\\\')(v))}"`;
   if (isList(v)) return `[${Arr.join(Arr.map(v, written), ', ')}]`;

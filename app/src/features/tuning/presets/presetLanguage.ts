@@ -1,6 +1,6 @@
 // The preset language for the code editor: colours, completion, what a word is on hover, Shift+Alt+F.
 import type { Completion, CompletionSource } from '@codemirror/autocomplete';
-import { type Extension, StateEffect, StateField } from '@codemirror/state';
+import { type Extension, StateEffect, StateField, type Transaction } from '@codemirror/state';
 import { type EditorView, hoverTooltip } from '@codemirror/view';
 import { describeFlag, type FlagCatalog, flagOf } from '@llama-webui/shared';
 import { completion, formatKey, pickSpec } from '@/components/code/keys';
@@ -94,35 +94,44 @@ const VALUES = StateField.define<PresetValues | null>({
   update: (values, tr) => tr.effects.reduce((v, e) => (e.is(setPresetValues) ? e.value : v), values),
 });
 
+/**
+ * Whether an open hover closes: when the source changes (what it shows was of the text before) or new values arrive (a
+ * value of the previous evaluation, or "evaluating…"), never kept up to date in place.
+ */
+export const hoverHides = (tr: Transaction): boolean => tr.docChanged || tr.effects.some((e) => e.is(setPresetValues));
+
 /** What the word under the pointer is: its title in code, its value on this machine, its doc, its flag's help. */
 const presetHoverTooltip = (help: FlagHelp) =>
-  hoverTooltip((view, pos, side) => {
-    const values = view.state.field(VALUES, false) ?? null;
-    const hover = presetHover(view.state.doc.toString(), pos, help, side, values);
-    if (!hover) return null;
-    return {
-      pos: hover.from,
-      end: hover.to,
-      above: true,
-      create: () => {
-        const dom = document.createElement('div');
-        dom.className = 'cm-preset-hover';
-        const title = document.createElement('code');
-        title.className = 'cm-hover-title';
-        title.textContent = hover.title;
-        dom.append(title);
-        if (hover.value !== null) dom.append(valueLine(hover.value));
-        if (hover.doc !== null) dom.append(sentence(hover.doc));
-        if (hover.help !== null) {
-          const p = document.createElement('p');
-          p.className = 'cm-hover-help';
-          p.textContent = hover.help;
-          dom.append(p);
-        }
-        return { dom };
-      },
-    };
-  });
+  hoverTooltip(
+    (view, pos, side) => {
+      const values = view.state.field(VALUES, false) ?? null;
+      const hover = presetHover(view.state.doc.toString(), pos, help, side, values);
+      if (!hover) return null;
+      return {
+        pos: hover.from,
+        end: hover.to,
+        above: true,
+        create: () => {
+          const dom = document.createElement('div');
+          dom.className = 'cm-preset-hover';
+          const title = document.createElement('code');
+          title.className = 'cm-hover-title';
+          title.textContent = hover.title;
+          dom.append(title);
+          if (hover.value !== null) dom.append(valueLine(hover.value));
+          if (hover.doc !== null) dom.append(sentence(hover.doc));
+          if (hover.help !== null) {
+            const p = document.createElement('p');
+            p.className = 'cm-hover-help';
+            p.textContent = hover.help;
+            dom.append(p);
+          }
+          return { dom };
+        },
+      };
+    },
+    { hideOn: hoverHides },
+  );
 
 /** Formats the editor's preset as one undoable change, the cursor on the same statement; false when there is nothing to do. */
 export const formatPreset = (view: EditorView): boolean => {
