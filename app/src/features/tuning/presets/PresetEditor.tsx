@@ -17,7 +17,7 @@ import { errorMessage } from '@/lib/api';
 import { savePreset } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
 import { ContextTree } from './ContextTree';
-import { offsetOf, saveBlock, shownDiagnostics } from './editor';
+import { offsetOf, SAVED_TOAST, saveBlock, shownDiagnostics } from './editor';
 import { MachinePanel } from './MachinePanel';
 import { PresetBadges } from './PresetBadges';
 import { PresetCode } from './PresetCode';
@@ -37,7 +37,7 @@ interface PresetEditorProps {
   onDuplicate: () => void;
 }
 
-/** What Save answered that is not a diagnostic: a taken name, or what the allow-list refuses. */
+/** What Save answered that is not a diagnostic: a taken name, what the allow-list refuses, or any other failure. */
 interface SaveProblem {
   readonly message: string;
   readonly refusals: ReadonlyArray<PresetRefusal>;
@@ -90,13 +90,14 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
     try {
       await savePreset(preset.slug, draft);
       useTuning.getState().presetEdited(preset.slug);
-      toast.success(`Preset “${compiled.name || preset.name}” saved`);
+      toast.success(`Preset “${compiled.name || preset.name}” saved`, { id: SAVED_TOAST });
       onClose();
     } catch (e) {
       if (e instanceof PresetInvalid) setRefused({ draft, diagnostics: e.diagnostics });
       else if (e instanceof PresetNotAllowed) setProblem({ message: e.message, refusals: e.refusals });
       else if (e instanceof PresetNameTaken) setProblem({ message: e.message, refusals: [] });
-      else toast.error(errorMessage(e));
+      // Above the footer, not a toast: a toast would cover Save
+      else setProblem({ message: errorMessage(e), refusals: [] });
     } finally {
       setSaving(false);
     }

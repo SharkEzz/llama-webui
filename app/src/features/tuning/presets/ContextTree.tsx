@@ -35,14 +35,39 @@ function Node({ name, value }: { name: string; value: unknown }) {
         </ul>
       </li>
     );
-  const shown = isList(value)
-    ? `(${value.length}) ${value.map(String).join(', ')}`
-    : typeof value === 'string'
-      ? JSON.stringify(value)
-      : String(value);
+  if (isList(value)) return <Values name={name} values={value} />;
   return (
     <li className="wrap-break-word">
-      <span className="text-muted-foreground">{name}</span> {shown}
+      <span className="text-muted-foreground">{name}</span>{' '}
+      {typeof value === 'string' ? JSON.stringify(value) : String(value)}
+    </li>
+  );
+}
+
+/** Past this many values, a list shows its first ones and a button for the rest (a CPU has about 150 flags). */
+const FOLDED = 12;
+
+/** A list of plain values on one line, its length first; a long one folded. */
+function Values({ name, values }: { name: string; values: ReadonlyArray<unknown> }) {
+  const [all, setAll] = useState(false);
+  const folded = !all && values.length > FOLDED;
+  return (
+    <li className="wrap-break-word">
+      <span className="text-muted-foreground">{name}</span>{' '}
+      <span className="text-faint-foreground">({values.length})</span>{' '}
+      {(folded ? values.slice(0, FOLDED) : values).map(String).join(', ')}
+      {folded && (
+        <>
+          {', '}
+          <button
+            type="button"
+            onClick={() => setAll(true)}
+            className="rounded-sm text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            {values.length - FOLDED} more
+          </button>
+        </>
+      )}
     </li>
   );
 }

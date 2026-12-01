@@ -16,6 +16,7 @@ import { errorMessage } from '@/lib/api';
 import { duplicatePreset, removePreset, usePresets } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
+import { SAVED_TOAST } from './presets/editor';
 import { PresetBadges } from './presets/PresetBadges';
 import { PresetEditor } from './presets/PresetEditor';
 
@@ -28,7 +29,11 @@ export function PresetPicker() {
   const group = useId();
   // The preset in the editor; `session` gives each opening a fresh draft, `open` lets the panel close with its animation
   const [editing, setEditing] = useState<{ slug: string; session: number; open: boolean } | null>(null);
-  const edit = (slug: string) => setEditing((e) => ({ slug, session: (e?.session ?? 0) + 1, open: true }));
+  const edit = (slug: string) => {
+    // The panel's footer sits where the toast of the last save shows
+    toast.dismiss(SAVED_TOAST);
+    setEditing((e) => ({ slug, session: (e?.session ?? 0) + 1, open: true }));
+  };
   const inEditor = editing && presets.find((p) => p.slug === editing.slug);
   return (
     <GlassCard title="Preset" icon={Target}>

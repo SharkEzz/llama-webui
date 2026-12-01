@@ -3,6 +3,10 @@
 import type { Compiled, Completion } from '@llama-webui/presets';
 import type { Diagnostic, Preset, PresetEvaluation } from '@llama-webui/shared';
 
+/** The id of the toast that says a preset was saved: the next opening of the editor closes it, as it would cover the
+ * panel's footer. */
+export const SAVED_TOAST = 'preset-saved';
+
 const sameDiagnostic = (a: Diagnostic, b: Diagnostic) =>
   a.message === b.message && a.line === b.line && a.column === b.column && a.severity === b.severity;
 
