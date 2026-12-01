@@ -1,7 +1,7 @@
 import { compile, complete } from '@llama-webui/presets';
+import { CONTEXT } from '@llama-webui/presets/testing';
 import type { Preset, PresetEvaluation } from '@llama-webui/shared';
 import { assert, describe, it } from 'vitest';
-import { CONTEXT } from '../../../../../packages/webui-presets/src/testing/context.ts';
 import { accept, offsetOf, problemsSummary, saveBlock, shownDiagnostics } from './editor';
 
 const { estimate: _estimate, ...MACHINE } = CONTEXT;
