@@ -39,6 +39,14 @@ and the help of its llama-server flag, a builtin with its signature, a root of t
 with its type and its expression, any other expression with its type. A shipped preset shows the same when you read
 it.
 
+Under the title, **On this machine:** gives the value of what you hover, evaluated on this machine and the Tuning
+page's model, as the language writes it (a size in bytes also in GiB): the value of a `let`, a `pin`, a `sweep`, a
+`flag` or an objective when you hover its name, that of a call when you hover its builtin, that of a field when you
+hover it. A value that fails shows why, in red (`division by zero`). A value that reads `estimate` waits for the
+evaluation of what you just typed (**evaluating…**); one that reads the run (`tg`, `pp`, the `score`), a place inside a
+`where`, `map` or `sort by`, or a preset read in the import review has no value. The page needs a model for any
+value.
+
 Each error is underlined where it is, in red, and each warning in amber, with a dot in the margin of its line; its
 message shows when you hover the word or the dot, and above the cursor once you move it into the problem. A screen
 reader reads the count of errors and warnings with the code.

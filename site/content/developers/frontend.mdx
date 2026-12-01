@@ -515,7 +515,12 @@ string or a comment), opened while a word is typed or after a dot, and with ever
 or Alt+I (`presetCompletion()` with `explicit`); each item shows its doc, a field the `describeFlag()` help of its flag
 from the catalogue of `useFlags()`; a pick goes through `accept()` of `editor.ts`, text and cursor in one transaction.
 `hoverTooltip` shows what the word under the pointer is (`presetHover()`, `hoverAt()` of the package on the last
-source compiled, plus the flag's help), also in a read-only field. **Format** and Shift+Alt+F apply `formatEdit()`: the
+source compiled, plus the flag's help), also in a read-only field, and its value on this machine (`valueAt()`, a
+`HoverValue`: the value, its failure in red, or "evaluating…" while an expression that reads the estimate waits for
+the evaluation of the current draft). The values come from the last evaluation (`PresetValues`: its `machine`, its
+`around` only while `useEvaluation()`'s `source` is the draft); `PresetCodeEditor` gives them to CodeMirror in an
+effect (`setPresetValues`, a `StateField` of `presetLanguage.ts`), so an evaluation does not rebuild the language; the
+import preview gives none. **Format** and Shift+Alt+F apply `formatEdit()`: the
 source rewritten by `formatSource()` (comments kept) as one undoable change, the cursor on the same statement. The
 field's description is the count of its problems (`problemsSummary()`, read by a screen reader), and the panel links to
 the user guide (`PRESET_GUIDE` of `guide.ts`). The read-only preview of **Import…** is the same field without

@@ -157,6 +157,10 @@ keeps what resolved beside what did not (a `PresetEvaluation`, each part `null` 
    a value outside it is a refusal, and the estimate is `null`.
 5. `snapshot()` writes the score a sweep would keep.
 
+The evaluation also returns its `machine` (the context of step 1, also for a source that does not compile) and
+`around` (the `estimateView()` of step 4, kept when the flags, variables or search space fail; `null` when the
+objective or the pins do not resolve): the editor's hover evaluates an expression on them.
+
 The estimate of a preset that resolves carries its `space` ("Start from the recommendation" takes it as it is) and
 its `emits`: the pins, the flags as `{ flag, value }` entries in source order, and the variables. The page merges the
 flags and variables into the sweep's spec, the benchmark and the created profile.
