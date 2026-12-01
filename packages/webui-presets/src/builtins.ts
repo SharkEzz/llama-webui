@@ -87,6 +87,16 @@ export const BUILTINS: Readonly<Record<string, Builtin>> = {
     if (Option.isNone(type)) return failAt(span, `kvBytes: expected ${Arr.join(CACHE_TYPES, ', ')}`);
     return Result.succeed(kvBytes(context.model, { ctx, kv: { k: type.value, v: type.value } }));
   },
+  has: ({ args, context, span }) =>
+    context.software === undefined
+      ? failAt(span, 'software is not known yet')
+      : Result.succeed(typeof args[0] === 'string' && Arr.contains(context.software.flags, args[0])),
+  // An unknown build is never recent enough
+  versionAtLeast: ({ args, context, span }) => {
+    if (context.software === undefined) return failAt(span, 'software is not known yet');
+    const build = context.software.build;
+    return Result.succeed(build !== null && build >= num(args[0]));
+  },
   computeBytes: ({ args, context, span }) => {
     const ub = num(args[0]);
     if (context.model === undefined) return failAt(span, 'model is not known yet');

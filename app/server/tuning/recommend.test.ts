@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Array as Arr, String as Str } from 'effect';
-import { fakeModel, hw3 } from '../testing/tuning.ts';
+import { fakeModel, hw3, NO_SOFTWARE } from '../testing/tuning.ts';
 import { recommend } from './recommend.ts';
 
 const GiB = 1024 ** 3;
@@ -13,6 +13,7 @@ describe('recommend', () => {
       preset: 'agent',
       mmprojBytes: 0,
       draftBytes: 0,
+      software: NO_SOFTWARE,
     });
     assert.deepStrictEqual(e.space.ub, [512, 2048]);
     assert.strictEqual(e.preset, 'agent');
@@ -24,6 +25,7 @@ describe('recommend', () => {
       hw: hw3(),
       mmprojBytes: 0,
       draftBytes: 0,
+      software: NO_SOFTWARE,
     };
     const big = recommend({ ...input, preset: 'big' });
     assert.deepStrictEqual(big.params.dev, ['CUDA0', 'CUDA1', 'Vulkan3']);
@@ -34,7 +36,14 @@ describe('recommend', () => {
 
   it('on a machine without a card, the space sweeps no device (#176)', () => {
     const hw = { ...hw3(), devices: Arr.filter(hw3().devices, (d) => d.id === 'BLAS') };
-    const e = recommend({ model: fakeModel(), hw, preset: 'chat', mmprojBytes: 0, draftBytes: 0 });
+    const e = recommend({
+      model: fakeModel(),
+      hw,
+      preset: 'chat',
+      mmprojBytes: 0,
+      draftBytes: 0,
+      software: NO_SOFTWARE,
+    });
     assert.isUndefined(e.space.dev);
   });
 });

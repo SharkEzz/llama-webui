@@ -12,6 +12,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { SqlClient } from 'effect/sql';
 import { benchBinary } from 'llamacpp-js/node';
 import { expandHome } from '../config/Home.ts';
+import type { Flags } from '../flags/Flags.ts';
 import { checkModelPaths } from '../models/allowedPath.ts';
 import type { GgufReader } from '../models/GgufReader.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
@@ -108,18 +109,20 @@ export const SweepsHandlers = HttpApiBuilder.group(
     const hub = yield* WsHub;
     const hardware = yield* TuningHardware;
     const sql = yield* SqlClient.SqlClient;
-    const files = yield* Effect.context<FileSystem.FileSystem | GgufReader | Path.Path | ProfilesRepo | SettingsRepo>();
+    const files = yield* Effect.context<
+      FileSystem.FileSystem | GgufReader | Path.Path | ProfilesRepo | SettingsRepo | BenchHardware | Flags
+    >();
 
     /**
      * A sweep planned on its GGUF (the loading errors of the plan), then started: under the runner's claim, a plan
      * that keeps no item is a 409, else the sweep and its items are written in one transaction.
      */
     const create = Effect.fn('SweepsHandlers.create')(function* (spec: SweepSpec, stopServer: boolean) {
-      const { model, mmproj, draft, hw } = yield* loadTuningInputs(spec).pipe(
+      const { model, mmproj, draft, hw, software } = yield* loadTuningInputs(spec).pipe(
         Effect.provideService(TuningHardware, hardware),
         Effect.provideContext(files),
       );
-      const preset = shippedSnapshot({ preset: spec.preset, hw, model });
+      const preset = shippedSnapshot({ preset: spec.preset, hw, model, software });
       const plan = planSweep({ model, hw, spec, ctxMin: preset.ctxMin, mmprojBytes: mmproj, draftBytes: draft });
       const sweep = yield* runner.startSweep({
         files: spec,

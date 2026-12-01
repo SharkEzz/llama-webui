@@ -86,6 +86,9 @@ const WORDS = [
   'range',
   'kvBytes',
   'computeBytes',
+  'has',
+  'versionAtLeast',
+  'software',
   'n',
   'flags',
   'availableBytes',
@@ -136,7 +139,21 @@ export const randomText = (seed: number): string => {
 };
 
 const SPAN: Span = { line: 1, column: 1, length: 0 };
-const NAMES = ['n', 'gpus', 'tg', 'ctx', 'estimate', 'f16', 'unlimited', 'x_1', 'cpu', 'wide', 'totalMib', 'id'];
+const NAMES = [
+  'n',
+  'gpus',
+  'tg',
+  'ctx',
+  'estimate',
+  'f16',
+  'unlimited',
+  'x_1',
+  'cpu',
+  'wide',
+  'totalMib',
+  'id',
+  'software',
+];
 const FIELDS = ['ncmoe', 'model', 'flags', 'ctx', 'dev', 'x', 'pcieGen', 'p2p'];
 const CALLEES = [
   'count',
@@ -153,6 +170,8 @@ const CALLEES = [
   'range',
   'kvBytes',
   'computeBytes',
+  'has',
+  'versionAtLeast',
   'nope',
 ];
 const PIPES: ReadonlyArray<PipeOp> = ['where', 'map', 'sortBy'];

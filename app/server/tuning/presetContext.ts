@@ -1,13 +1,22 @@
 import type { Stage1Context } from '@llama-webui/presets';
 import { deviceRole, MiB, type TuningHardware } from '@llama-webui/shared';
 import { Array as Arr } from 'effect';
+import { VERSION } from '../config/AppInfo.ts';
 import type { ModelInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
 import { budgetBytes } from './memory.ts';
+import type { SoftwareInfo } from './software.ts';
 
-/** What a preset reads before the estimate: the devices with their role and budget, the CPU, the RAM, the model. */
-export const presetContext = (o: { readonly hw: TuningHardware; readonly model: ModelInfo }): Stage1Context => {
-  const { hw, model } = o;
+/**
+ * What a preset reads before the estimate: the devices with their role and budget, the CPU, the RAM, the model, and
+ * the configured llama.cpp with the version of llama-webui.
+ */
+export const presetContext = (o: {
+  readonly hw: TuningHardware;
+  readonly model: ModelInfo;
+  readonly software: SoftwareInfo;
+}): Stage1Context => {
+  const { hw, model, software } = o;
   const devices = Arr.map(hw.devices, (d) => ({
     id: d.id,
     name: d.name,
@@ -55,6 +64,13 @@ export const presetContext = (o: { readonly hw: TuningHardware; readonly model: 
       fullAttentionInterval: model.fullAttentionInterval,
       slidingWindow: model.slidingWindow,
       swaPattern: model.swaPattern,
+    },
+    software: {
+      build: software.build,
+      commit: software.commit,
+      backends: Arr.dedupe(Arr.map(hw.devices, (d) => d.backend)),
+      flags: software.flags,
+      version: VERSION,
     },
   };
 };

@@ -57,4 +57,6 @@ export const SIGNATURES: Readonly<Record<string, Signature>> = {
   },
   kvBytes: { params: [n, { _tag: 'Type', type: symbols(CACHE_TYPES) }], result: NUMBER, stage: 1, reads: 'model' },
   computeBytes: { params: [n], result: NUMBER, stage: 1, reads: 'model' },
+  has: { params: [{ _tag: 'Type', type: STRING }], result: BOOLEAN, stage: 1, reads: 'software' },
+  versionAtLeast: { params: [n], result: BOOLEAN, stage: 1, reads: 'software' },
 };

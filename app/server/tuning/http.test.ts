@@ -224,6 +224,17 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/tuning ov
     }),
   );
 
+  it.effect('a llama.cpp that cannot be read leaves the estimate and the plan without its build and flags (#176)', () =>
+    Effect.gen(function* () {
+      yield* noBinary;
+      const path = yield* model('small.gguf');
+      const estimate = yield* ok(Estimate, 'POST', '/api/tuning/estimate', { modelPath: path, preset: 'chat' });
+      assert.isTrue(estimate.ok);
+      const plan = yield* ok(PlanResult, 'POST', '/api/tuning/plan', { spec: sweepSpec({ modelPath: path }) });
+      assert.isAbove(plan.items.length, 0);
+    }),
+  );
+
   it.effect('an estimate that does not fit is kept too', () =>
     Effect.gen(function* () {
       yield* noBinary;

@@ -77,6 +77,18 @@ export const PresetContext = Schema.Struct({
     slidingWindow: Schema.NullOr(Schema.Finite),
     swaPattern: Schema.NullOr(Schema.Finite),
   }),
+  /**
+   * The configured llama.cpp and llama-webui: llama.cpp's build number and commit (null when its `--version` cannot be
+   * read), the distinct backends of the devices in their order, every name of every flag of its `--help` (none when
+   * it cannot be read), llama-webui's version.
+   */
+  software: Schema.Struct({
+    build: Schema.NullOr(Schema.Finite),
+    commit: Schema.NullOr(Schema.String),
+    backends: Schema.Array(Schema.String),
+    flags: Schema.Array(Schema.String),
+    version: Schema.String,
+  }),
   estimate: EstimateView,
 });
 export type PresetContext = typeof PresetContext.Type;
@@ -94,6 +106,7 @@ export const ROOT_STAGES: Readonly<Record<string, Stage>> = {
   cpu: 1,
   ram: 1,
   model: 1,
+  software: 1,
   estimate: 2,
   pp: 3,
   tg: 3,

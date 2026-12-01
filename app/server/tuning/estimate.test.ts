@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 import type { BenchParams } from '@llama-webui/shared';
 import { Array as Arr, Option, String as Str } from 'effect';
-import { fakeModel, hw3 } from '../testing/tuning.ts';
+import { fakeModel, hw3, NO_SOFTWARE } from '../testing/tuning.ts';
 import { type EstimateInput, locksMemory } from './estimate.ts';
 import { recommend } from './recommend.ts';
 
@@ -9,7 +9,7 @@ const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
 
 const run = (o: Partial<Omit<EstimateInput, 'objective'>> & Pick<EstimateInput, 'model'>) =>
-  recommend({ hw: hw3(), preset: 'chat', mmprojBytes: 0, draftBytes: 0, ...o });
+  recommend({ hw: hw3(), preset: 'chat', mmprojBytes: 0, draftBytes: 0, software: NO_SOFTWARE, ...o });
 const rowOf = (e: ReturnType<typeof recommend>, flag: string) => Arr.findFirst(e.rows, (r) => r.flag === flag);
 const hasWarning = (e: ReturnType<typeof recommend>, text: string) => Arr.some(e.warnings, Str.includes(text));
 const cpuOnly = { ...hw3(), devices: Arr.filter(hw3().devices, (d) => d.id === 'BLAS') };

@@ -127,6 +127,18 @@ describe('compile', () => {
     );
   });
 
+  it('a builtin that reads the software is of the first stage (#176)', () => {
+    assert.deepStrictEqual(compile('preset "x"\nub = if has("--jinja") then 512 else 1024').diagnostics, []);
+    assert.deepStrictEqual(
+      Arr.map(compile('preset "x"\nub = has(1)').diagnostics, (d) => d.message),
+      ['has: expected a string'],
+    );
+    assert.deepStrictEqual(
+      Arr.map(compile('preset "x"\nub = if versionAtLeast("b1") then 1 else 2').diagnostics, (d) => d.message),
+      ['versionAtLeast: expected a number'],
+    );
+  });
+
   it('kvBytes takes a cache type (#176)', () => {
     assert.deepStrictEqual(
       Arr.map(compile('preset "x"\nub = kvBytes(8192, wide)').diagnostics, (d) => d.message),

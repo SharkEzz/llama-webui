@@ -1,0 +1,8 @@
+# The configured llama.cpp, on the context of the tests: build 12119, CUDA, Vulkan and BLAS, four flags
+preset "software"
+let recent = versionAtLeast(12000) and known(software.commit)
+ub = if has("--flash-attn") and recent then 2048 else 512
+placement = if contains(software.backends, "Vulkan") then wide else auto
+kvPreferred = if has("--nope") then q8_0 else f16
+ctxMin = 1024 * count(software.flags)
+score = pp

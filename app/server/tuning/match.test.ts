@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest';
 import type { GpuSample } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec } from 'effect';
-import { fakeModel, hw3 } from '../testing/tuning.ts';
+import { fakeModel, hw3, NO_SOFTWARE } from '../testing/tuning.ts';
 import { matchGpus, retainedBusIds, withLive } from './match.ts';
 import { recommend } from './recommend.ts';
 
@@ -71,6 +71,7 @@ describe('withLive', () => {
         preset: 'chat',
         mmprojBytes: 0,
         draftBytes: 0,
+        software: NO_SOFTWARE,
       });
 
     assert.deepStrictEqual(run(gpus()).params.dev, ['CUDA0']);

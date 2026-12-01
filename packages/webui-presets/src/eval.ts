@@ -40,7 +40,7 @@ const failAt = (span: Span, message: string): Result.Result<never, Diagnostic> =
   Result.fail({ message, severity: 'error', ...span });
 
 const RUN_ROOTS: ReadonlyArray<string> = ['pp', 'tg', 'ctx'];
-const CONTEXT_ROOTS: ReadonlyArray<string> = ['devices', 'gpus', 'cpu', 'ram', 'model', 'estimate'];
+const CONTEXT_ROOTS: ReadonlyArray<string> = ['devices', 'gpus', 'cpu', 'ram', 'model', 'software', 'estimate'];
 
 const BUDGET = `the preset takes more than ${LIMITS.steps} steps to evaluate`;
 

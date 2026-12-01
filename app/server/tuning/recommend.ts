@@ -4,8 +4,10 @@ import { Array as Arr, Option, Result } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
 import { type EstimateInput, estimate } from './estimate.ts';
 import { presetContext } from './presetContext.ts';
+import type { SoftwareInfo } from './software.ts';
 
-export type RecommendInput = Omit<EstimateInput, 'objective'>;
+/** What the estimator takes, but the objective the preset gives, and the configured llama.cpp the preset reads. */
+export type RecommendInput = Omit<EstimateInput, 'objective'> & { readonly software: SoftwareInfo };
 
 /** A shipped preset that does not resolve is a defect of the preset, not of the request. */
 const defect =
@@ -21,7 +23,7 @@ const defect =
 /** The shipped preset resolved on this machine and model, the estimate under its objective, its search space. */
 export const recommend = (input: RecommendInput): Estimate => {
   const preset = builtinPreset(input.preset).compiled;
-  const context = presetContext({ hw: input.hw, model: input.model });
+  const context = presetContext({ hw: input.hw, model: input.model, software: input.software });
   const objective = Result.getOrThrowWith(resolveObjective({ preset, context }), defect(input.preset));
   const e = estimate({ ...input, objective });
   const space = Result.getOrThrowWith(
@@ -36,12 +38,13 @@ export const shippedSnapshot = (o: {
   readonly preset: PresetId;
   readonly hw: TuningHardware;
   readonly model: ModelInfo;
+  readonly software: SoftwareInfo;
 }): PresetSnapshot =>
   Result.getOrThrowWith(
     snapshot({
       id: o.preset,
       preset: builtinPreset(o.preset).compiled,
-      context: presetContext({ hw: o.hw, model: o.model }),
+      context: presetContext({ hw: o.hw, model: o.model, software: o.software }),
     }),
     defect(o.preset),
   );

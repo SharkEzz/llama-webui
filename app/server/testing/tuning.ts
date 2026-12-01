@@ -1,5 +1,6 @@
 import type { BenchDevice, TuningHardware } from '@llama-webui/shared';
 import type { ModelInfo, TensorInfo } from '../models/gguf.ts';
+import type { SoftwareInfo } from '../tuning/software.ts';
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -92,3 +93,6 @@ export const hw3 = (o: { ramAvailableGiB?: number } = {}): TuningHardware => ({
   ramTotalBytes: 61 * GiB,
   ramAvailableBytes: (o.ramAvailableGiB ?? 55) * GiB,
 });
+
+/** A llama.cpp whose `--version` and `--help` cannot be read: no build, no flag. */
+export const NO_SOFTWARE: SoftwareInfo = { build: null, commit: null, flags: [] };

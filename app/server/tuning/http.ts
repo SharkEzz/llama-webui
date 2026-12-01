@@ -2,8 +2,10 @@ import { Api, BenchRunning, type ChecksReport } from '@llama-webui/shared';
 import { Array as Arr, Clock, Effect, type FileSystem, Option, type Path, String as Str } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import type { ChildProcessSpawner } from 'effect/process';
+import type { BenchHardware } from '../bench/BenchHardware.ts';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { expandHome } from '../config/Home.ts';
+import type { Flags } from '../flags/Flags.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { checkModelPath } from '../models/allowedPath.ts';
 import type { GgufReader } from '../models/GgufReader.ts';
@@ -27,6 +29,8 @@ type Taken =
   | FileSystem.FileSystem
   | Path.Path
   | GgufReader
+  | BenchHardware
+  | Flags
   | ChildProcessSpawner.ChildProcessSpawner;
 
 /**
@@ -119,10 +123,11 @@ export const TuningHandlers = HttpApiBuilder.group(
       .handle('diskSpeed', ({ payload }) => diskSpeed(payload.modelPath).pipe(Effect.provideContext(services)))
       .handle('estimate', ({ payload }) =>
         Effect.gen(function* () {
-          const { model, mmproj, draft, hw } = yield* inputs(payload);
+          const { model, mmproj, draft, hw, software } = yield* inputs(payload);
           const result = recommend({
             model,
             hw,
+            software,
             preset: payload.preset,
             mmprojBytes: mmproj,
             draftBytes: draft,
@@ -136,8 +141,8 @@ export const TuningHandlers = HttpApiBuilder.group(
       )
       .handle('plan', ({ payload }) =>
         Effect.gen(function* () {
-          const { model, mmproj, draft, hw } = yield* inputs(payload.spec);
-          const { ctxMin } = shippedSnapshot({ preset: payload.spec.preset, hw, model });
+          const { model, mmproj, draft, hw, software } = yield* inputs(payload.spec);
+          const { ctxMin } = shippedSnapshot({ preset: payload.spec.preset, hw, model, software });
           return planSweep({ model, hw, spec: payload.spec, ctxMin, mmprojBytes: mmproj, draftBytes: draft });
         }).pipe(Effect.provideContext(services), Effect.withSpan('TuningHandlers.plan')),
       );

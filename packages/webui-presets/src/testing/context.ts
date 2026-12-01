@@ -60,6 +60,13 @@ export const CONTEXT: PresetContext = {
     slidingWindow: null,
     swaPattern: null,
   },
+  software: {
+    build: 12119,
+    commit: '6f1e65437',
+    backends: ['CUDA', 'Vulkan', 'BLAS'],
+    flags: ['--jinja', '-fa', '--flash-attn', '--numa'],
+    version: '1.0.0',
+  },
   estimate: {
     ok: true,
     ctx: 32768,

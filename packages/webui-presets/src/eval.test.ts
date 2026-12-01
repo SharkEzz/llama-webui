@@ -80,6 +80,25 @@ describe('evaluate', () => {
   });
 
   it.each([
+    ['has("--jinja")', true],
+    ['has("--nope")', false],
+    ['versionAtLeast(12000)', true],
+    ['versionAtLeast(12119)', true],
+    ['versionAtLeast(12120)', false],
+    ['contains(software.backends, "CUDA")', true],
+    ['software.build ?? 0', 12119],
+    ['software.commit ?? ""', '6f1e65437'],
+    ['software.version', '1.0.0'],
+  ])('%s: the llama.cpp build and its flags (#176)', (source, expected) => {
+    assert.deepStrictEqual(value(source), expected);
+  });
+
+  it('a binary that cannot be read has no flag and no build (#176)', () => {
+    const blind = { ...CONTEXT, software: { ...CONTEXT.software, build: null, commit: null, flags: [] } };
+    assert.deepStrictEqual([value('has("--jinja")', blind), value('versionAtLeast(1)', blind)], [false, false]);
+  });
+
+  it.each([
     ['kvBytes(-1, f16)', 'kvBytes: expected a context from 0 to 16777216'],
     ['kvBytes(1.5, f16)', 'kvBytes: expected a context from 0 to 16777216'],
     ['kvBytes(16777217, f16)', 'kvBytes: expected a context from 0 to 16777216'],
