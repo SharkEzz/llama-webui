@@ -1,0 +1,31 @@
+{
+  "objective": {
+    "ctxTarget": 65536,
+    "ctxMin": 16384,
+    "kvPreferred": "q8_0",
+    "ub": 2048,
+    "placement": "auto",
+    "ramOverflow": "refuse"
+  },
+  "space": {
+    "dev": [
+      [
+        "CUDA0",
+        "CUDA1",
+        "Vulkan3"
+      ],
+      [
+        "CUDA0",
+        "CUDA1"
+      ],
+      [
+        "Vulkan3"
+      ]
+    ],
+    "ub": [
+      512,
+      2048
+    ]
+  },
+  "score": "0.6 * pp + 0.4 * tg"
+}

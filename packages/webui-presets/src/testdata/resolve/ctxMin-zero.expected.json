@@ -1,0 +1,9 @@
+{
+  "diagnostics": [
+    [
+      2,
+      10,
+      "ctxMin: at least 256"
+    ]
+  ]
+}

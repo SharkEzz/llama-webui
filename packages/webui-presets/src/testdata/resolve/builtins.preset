@@ -1,0 +1,19 @@
+# Every builtin, on the context of the tests (three cards, 55 GiB of RAM available)
+preset "builtins"
+description "every builtin"
+let cards = count(gpus)
+let avx512 = contains(cpu.flags, "avx512f")
+let free = ram.availableBytes / gib(1)
+ctxTarget = clamp(round(free) * 1024, 8192, 65536)
+ctxMin = max(min(cards, 2) * 4096, floor(mib(8) / mib(1)) * 1024)
+ub = if avx512 then ceil(511.5) else 256
+kvPreferred = if free > 48 then f16 else q8_0
+placement = if cards > 2 then wide else auto
+ramOverflow = refuse
+sweep ncmoe = around(estimate.ncmoe + 8, 4, 8)
+sweep dev = deviceSets(estimate.dev)
+sweep t = [cpu.physicalCores, cpu.logicalThreads]
+sweep ctk = [f16, q8_0]
+sweep fa = []
+let w = 0.5
+score = w * pp + (1 - w) * tg

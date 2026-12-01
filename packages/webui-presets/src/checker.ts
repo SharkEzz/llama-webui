@@ -359,17 +359,34 @@ const bySpan = Order.combine(
 );
 
 /** A program checked (types, stages, names written once) internally, with what the checker learnt of it. */
-export const compileChecked = (source: string): Checked => {
-  const { program, diagnostics: syntax } = parse(source);
+/** A checker's state with the roots of the context and of the run, or of the run alone. */
+const initial = (withContext: boolean): State => {
   const context = typeOfSchema(PresetContext.ast);
   const fields = context._tag === 'Record' ? context.fields : {};
-  const roots = { ...fields, ...RUN };
   const known = new Set([
     ...symbolsOf(context),
     ...Arr.flatMap(Rec.values(OBJECTIVE_TARGETS), (ts) => Arr.flatMap(ts, symbolsOf)),
     ...Arr.flatMap(Rec.values(FIELD_TARGETS), symbolsOf),
   ]);
-  const s: State = { roots, known, lets: new Map(), annotations: new Map(), diagnostics: [], failed: false };
+  const roots = withContext ? { ...fields, ...RUN } : RUN;
+  return { roots, known, lets: new Map(), annotations: new Map(), diagnostics: [], failed: false };
+};
+
+/** A score on its own (a snapshot's): a number that reads the run only. Its diagnostics, none when it checks. */
+export const checkRunExpr = (expr: Expr): ReadonlyArray<Diagnostic> => {
+  const s = initial(false);
+  const a = check(s, expr, [NUMBER]);
+  if (a !== null) {
+    Option.map(highest(a, [1, 2]), (r) =>
+      report(s, `the score reads the run only (pp, tg, ctx): ${reason(r)}`, r.span),
+    );
+  }
+  return s.diagnostics;
+};
+
+export const compileChecked = (source: string): Checked => {
+  const { program, diagnostics: syntax } = parse(source);
+  const s = initial(true);
   const seen: Seen = new Map();
   for (const st of program.statements) {
     s.failed = false;

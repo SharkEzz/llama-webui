@@ -1,0 +1,9 @@
+{
+  "diagnostics": [
+    [
+      2,
+      18,
+      "division by zero"
+    ]
+  ]
+}

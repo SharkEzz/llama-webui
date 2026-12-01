@@ -1,0 +1,9 @@
+{
+  "diagnostics": [
+    [
+      2,
+      10,
+      "ctxMin is above ctxTarget (32768)"
+    ]
+  ]
+}

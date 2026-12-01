@@ -1,0 +1,2 @@
+preset "ncmoe-negative"
+sweep ncmoe = [-1]

@@ -46,3 +46,13 @@ export const CHECK_EXPECTED = byName(
     { import: 'default', eager: true },
   ),
 );
+
+/** The programs of `testdata/resolve/`, and what each resolves to on `CONTEXT` (`<name>.expected.json`): the
+ * objective, the space and the score, or the diagnostics. The shipped presets and the example have an expected file
+ * only. */
+export const RESOLVE = byName(
+  import.meta.glob<string>('../testdata/resolve/*.preset', { query: '?raw', import: 'default', eager: true }),
+);
+export const RESOLVE_EXPECTED = byName(
+  import.meta.glob<unknown>('../testdata/resolve/*.expected.json', { import: 'default', eager: true }),
+);

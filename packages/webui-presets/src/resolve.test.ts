@@ -1,0 +1,117 @@
+import type { Diagnostic } from '@llama-webui/shared';
+import { Array as Arr, Option, Record as Rec, Result } from 'effect';
+import { assert, describe, it } from 'vitest';
+import { builtinPreset } from './builtinPresets.ts';
+import { compile } from './checker.ts';
+import { resolveObjective, resolveSpace, snapshot } from './resolve.ts';
+import { scoreFn } from './score.ts';
+import { CONTEXT } from './testing/context.ts';
+import { EXAMPLE, RESOLVE, RESOLVE_EXPECTED } from './testing/sources.ts';
+
+/** The failures of a source: of the objective, then of the space, then of the snapshot. */
+const failures = (source: string): ReadonlyArray<Diagnostic> => {
+  const preset = compile(source);
+  const objective = resolveObjective({ preset, context: CONTEXT });
+  if (Result.isFailure(objective)) return objective.failure;
+  const space = resolveSpace({ preset, context: CONTEXT });
+  if (Result.isFailure(space)) return space.failure;
+  const snap = snapshot({ id: 'x', preset, context: CONTEXT });
+  return Result.isFailure(snap) ? snap.failure : [];
+};
+
+/** What a source resolves to on `CONTEXT`, as `testdata/resolve/*.expected.json` writes it. */
+const resolved = (source: string): unknown => {
+  const preset = compile(source);
+  const diagnostics = failures(source);
+  if (diagnostics.length > 0) return { diagnostics: Arr.map(diagnostics, (d) => [d.line, d.column, d.message]) };
+  const snap = Result.getOrThrow(snapshot({ id: 'x', preset, context: CONTEXT }));
+  return {
+    objective: Result.getOrThrow(resolveObjective({ preset, context: CONTEXT })),
+    space: Result.getOrThrow(resolveSpace({ preset, context: CONTEXT })),
+    score: snap.score,
+  };
+};
+
+describe('resolve', () => {
+  it('a snapshot keeps the score with its lets inlined', () => {
+    const p = compile('preset "x"\nctxMin = 4096\nlet fast = tg * 2\nlet w = 0.7\nscore = w * pp + (1 - w) * fast');
+    assert.deepStrictEqual(Result.getOrThrow(snapshot({ id: 'x', preset: p, context: CONTEXT })), {
+      id: 'x',
+      name: 'x',
+      ctxMin: 4096,
+      score: '0.7 * pp + (1 - 0.7) * (tg * 2)',
+    });
+    // Without a score, a preset scores generation
+    const bare = compile('preset "y"');
+    assert.strictEqual(Result.getOrThrow(snapshot({ id: 'y', preset: bare, context: CONTEXT })).score, 'tg');
+  });
+
+  it('a snapshot whose lets would write out a huge score fails instead of building it (#176)', () => {
+    const lets = Arr.map(Arr.range(1, 40), (i) => `let a${i} = a${i - 1} + a${i - 1}`);
+    const p = compile(Arr.join(['preset "x"', 'let a0 = tg', ...lets, 'score = a40'], '\n'));
+    assert.deepStrictEqual(p.diagnostics, []);
+    const r = snapshot({ id: 'x', preset: p, context: CONTEXT });
+    assert.match(Result.isFailure(r) ? (r.failure[0]?.message ?? '') : '', /longer than 65536 characters/);
+  });
+
+  it('a preset that does not compile fails with its own diagnostics', () => {
+    const p = compile('preset "x"\nub = nope');
+    assert.deepStrictEqual(resolveObjective({ preset: p, context: CONTEXT }), Result.fail(p.diagnostics));
+    assert.deepStrictEqual(resolveSpace({ preset: p, context: CONTEXT }), Result.fail(p.diagnostics));
+  });
+
+  it.each([
+    ['ctxTarget = 32768.5', 'ctxTarget: expected a whole number'],
+    ['ctxMin = 0', 'ctxMin: at least 256'],
+    ['ctxMin = 65536', 'ctxMin is above ctxTarget (32768)'],
+    ['sweep ncmoe = [-1]', 'ncmoe: at least 0'],
+    ['ub = count(gpus) / (count(gpus) - 3)', 'division by zero'],
+  ])('%s fails the resolution on its line: %s (#176)', (line, message) => {
+    const d = failures(`preset "x"\n${line}`);
+    assert.deepStrictEqual(
+      Arr.map(d, (x) => [x.line, x.message]),
+      [[2, message]],
+    );
+  });
+
+  it('every failure of a stage is reported, not only the first', () => {
+    const r = resolveObjective({ preset: compile('preset "x"\nctxMin = 0\nub = 0'), context: CONTEXT });
+    assert.deepStrictEqual(
+      Arr.map(Result.isFailure(r) ? r.failure : [], (d) => [d.line, d.message]),
+      [
+        [2, 'ctxMin: at least 256'],
+        [3, 'ub: at least 1'],
+      ],
+    );
+  });
+
+  it('a let that fails is reported once, and what reads it is not reported again', () => {
+    const d = failures('preset "x"\nlet n = 1 / (count(gpus) - 3)\nub = n\nctxMin = n * 1024');
+    assert.deepStrictEqual(
+      Arr.map(d, (x) => [x.line, x.message]),
+      [[2, 'division by zero']],
+    );
+  });
+
+  it('each reference program resolves to its expected objective, space and score, or diagnostics', () => {
+    const sources: Record<string, string> = {
+      ...RESOLVE,
+      example: EXAMPLE,
+      chat: builtinPreset('chat').source,
+      agent: builtinPreset('agent').source,
+      context: builtinPreset('context').source,
+      fit: builtinPreset('fit').source,
+      big: builtinPreset('big').source,
+    };
+    for (const [name, source] of Rec.toEntries(sources)) {
+      const expected = Option.getOrThrowWith(Option.fromNullishOr(RESOLVE_EXPECTED[name]), () => new Error(name));
+      assert.deepStrictEqual(resolved(source), expected, name);
+    }
+    assert.strictEqual(Rec.size(RESOLVE_EXPECTED), Rec.size(sources));
+  });
+
+  it('the score of the example scores a run', () => {
+    const snap = Result.getOrThrow(snapshot({ id: 'x', preset: compile(EXAMPLE), context: CONTEXT }));
+    assert.strictEqual(scoreFn(snap.score)({ pp: 1000, tg: 50, ctx: 8192 }), 0.7 * 1000 + 0.3 * 50);
+  });
+});

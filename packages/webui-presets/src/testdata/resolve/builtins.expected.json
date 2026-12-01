@@ -1,0 +1,42 @@
+{
+  "objective": {
+    "ctxTarget": 56320,
+    "ctxMin": 8192,
+    "kvPreferred": "f16",
+    "ub": 512,
+    "placement": "wide",
+    "ramOverflow": "refuse"
+  },
+  "space": {
+    "ncmoe": [
+      0,
+      4,
+      8,
+      12,
+      16
+    ],
+    "dev": [
+      [
+        "CUDA0",
+        "CUDA1",
+        "Vulkan3"
+      ],
+      [
+        "CUDA0",
+        "CUDA1"
+      ],
+      [
+        "Vulkan3"
+      ]
+    ],
+    "ctk": [
+      "f16",
+      "q8_0"
+    ],
+    "t": [
+      6,
+      12
+    ]
+  },
+  "score": "0.5 * pp + (1 - 0.5) * tg"
+}

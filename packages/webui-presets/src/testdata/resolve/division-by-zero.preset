@@ -1,0 +1,2 @@
+preset "division-by-zero"
+ub = count(gpus) / (count(gpus) - 3)
