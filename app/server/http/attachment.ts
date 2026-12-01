@@ -15,3 +15,10 @@ export const attachment = <A, I>(schema: Schema.Codec<A, I>) => {
     });
   });
 };
+
+/** A text file to download as it is: `content-type: text/plain; charset=utf-8`, the same `content-disposition`. */
+export const textAttachment = (file: { readonly filename: string; readonly body: string }) =>
+  HttpServerResponse.text(file.body, {
+    contentType: 'text/plain; charset=utf-8',
+    headers: { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}` },
+  });

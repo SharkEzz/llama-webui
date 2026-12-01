@@ -34,6 +34,7 @@ import { HfHandlers } from '../hf/http.ts';
 import { LogsHandlers } from '../logs/http.ts';
 import { ModelsHandlers } from '../models/http.ts';
 import { MonitorHandlers } from '../monitor/http.ts';
+import { PresetsHandlers } from '../presets/http.ts';
 import { ProfilesHandlers } from '../profiles/http.ts';
 import { HttpMetrics, statusClass } from '../runtime/Metrics.ts';
 import { SettingsHandlers } from '../settings/http.ts';
@@ -78,6 +79,7 @@ export const ApiRoutes = Layer.mergeAll(
         BenchHandlers,
         SweepsHandlers,
         TuningHandlers,
+        PresetsHandlers,
         SetupHandlers,
       ).pipe(Layer.provideMerge(RequestErrorsLive)),
     ),

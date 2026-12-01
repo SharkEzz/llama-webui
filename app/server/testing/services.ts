@@ -23,6 +23,8 @@ import { GgufReader } from '../models/GgufReader.ts';
 import { ModelCacheRepo } from '../models/ModelCacheRepo.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { Placement } from '../monitor/Placement.ts';
+import { Presets } from '../presets/Presets.ts';
+import { PresetsRepo } from '../presets/PresetsRepo.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
@@ -66,6 +68,7 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       WsHub.layer,
       SettingsRepo.layer,
       ProfilesRepo.layer,
+      Presets.layer.pipe(Layer.provideMerge(PresetsRepo.layer)),
       ConversationsRepo.layer,
       ModelCacheRepo.layer,
       GgufReader.layer,

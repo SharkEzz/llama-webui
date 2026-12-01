@@ -1,6 +1,6 @@
 // The schemas the preset language (`@llama-webui/presets`) shares with the API: its diagnostics, what a preset asks
 // of the estimator and what a sweep keeps of its preset.
-import { Schema } from 'effect';
+import { pipe, Schema, String as Str } from 'effect';
 
 /** The longest source of a preset, in characters. */
 export const PRESET_SOURCE_MAX = 65_536;
@@ -58,3 +58,63 @@ export const PresetRefusal = Schema.Struct({
     'A flag or a variable an imported preset may not set (outside the allow-list), or a value outside the rule the list gives it: its kind, its name and why.',
 });
 export type PresetRefusal = typeof PresetRefusal.Type;
+
+/** Where a preset comes from: shipped with the app, written here, or imported from a file. */
+export const PRESET_ORIGINS = ['shipped', 'local', 'file'] as const;
+
+const Names = Schema.Array(Schema.String);
+
+/** A preset as the API gives it: its source and what compiling it tells. */
+export const Preset = Schema.Struct({
+  slug: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  origin: Schema.Literals(PRESET_ORIGINS),
+  dynamic: Schema.Boolean,
+  reads: Names,
+  emits: Schema.Struct({ pins: Names, flags: Names, env: Names, sweeps: Names }),
+  /** Not empty with an error: the stored source no longer compiles, the preset cannot be used until it is fixed. */
+  diagnostics: Schema.Array(Diagnostic),
+  /** Null for a shipped preset. */
+  updatedAt: Schema.NullOr(Schema.Int),
+}).annotate({
+  identifier: 'Preset',
+  description:
+    'A tuning preset: its slug (its reference, fixed at creation), its name, description and source, where it comes from (shipped, local or an imported file), whether its objective, pins, flags or variables read the machine or the model (dynamic), the roots it reads, the names of what it sets, the diagnostics of its source (an error makes it unusable until fixed) and when it last changed (null for a shipped one).',
+});
+export type Preset = typeof Preset.Type;
+
+/** The source of a preset, at most `PRESET_SOURCE_MAX` characters. */
+export const PresetInput = Schema.Struct({
+  source: Schema.String.annotate({ message: 'expected a string' })
+    .check(Schema.isMaxLength(PRESET_SOURCE_MAX, { message: `a preset is at most ${PRESET_SOURCE_MAX} characters` }))
+    .annotate({
+      description: `The source of the preset in the preset language, at most ${PRESET_SOURCE_MAX} characters.`,
+    }),
+}).annotate({
+  identifier: 'PresetInput',
+  description: 'The source of a preset to create, import or replace; its name comes from its `preset` statement.',
+  message: 'Expected object',
+  messageUnexpectedKey: 'unknown key',
+});
+export type PresetInput = typeof PresetInput.Type;
+
+const SLUG_MAX = 48;
+
+/**
+ * `Coding agent` → `coding-agent`: accents dropped (NFKD without its combining marks), lower case, each run of other
+ * characters a `-`, cut at 48 characters, no `-` at either end, `preset` when nothing is left.
+ */
+export const slugOf = (name: string): string => {
+  const slug = pipe(
+    name,
+    Str.normalize('NFKD'),
+    Str.replaceAll(/\p{M}/gu, ''),
+    Str.toLowerCase,
+    Str.replaceAll(/[^a-z0-9]+/g, '-'),
+    Str.slice(0, SLUG_MAX),
+    Str.replaceAll(/^-+|-+$/g, ''),
+  );
+  return Str.isEmpty(slug) ? 'preset' : slug;
+};

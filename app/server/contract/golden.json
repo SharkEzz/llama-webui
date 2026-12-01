@@ -1684,6 +1684,331 @@
       "message": "Outside the models folder and not used by a profile"
     }
   },
+  "GET /api/tuning/presets": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "slug": "chat",
+        "name": "Responsive chat",
+        "description": "generation throughput first, 32k context",
+        "source": "preset \"Responsive chat\"\ndescription \"generation throughput first, 32k context\"\nctxTarget = 32768\nctxMin = 8192\nkvPreferred = f16\nub = 512\nsweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []\nsweep dev = deviceSets(estimate.dev)\nscore = tg\n",
+        "origin": "shipped",
+        "dynamic": false,
+        "reads": [
+          "gpus",
+          "estimate",
+          "tg"
+        ],
+        "emits": {
+          "pins": [],
+          "flags": [],
+          "env": [],
+          "sweeps": [
+            "ncmoe",
+            "dev"
+          ]
+        },
+        "diagnostics": [],
+        "updatedAt": null
+      },
+      {
+        "slug": "agent",
+        "name": "Agent & RAG",
+        "description": "long prompts: prompt processing and generation",
+        "source": "preset \"Agent & RAG\"\ndescription \"long prompts: prompt processing and generation\"\nctxTarget = 65536\nctxMin = 16384\nkvPreferred = q8_0\nub = 2048\nsweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []\nsweep dev = deviceSets(estimate.dev)\nsweep ub = [512, 2048]\nscore = 0.6 * pp + 0.4 * tg\n",
+        "origin": "shipped",
+        "dynamic": false,
+        "reads": [
+          "gpus",
+          "estimate",
+          "pp",
+          "tg"
+        ],
+        "emits": {
+          "pins": [],
+          "flags": [],
+          "env": [],
+          "sweeps": [
+            "ncmoe",
+            "dev",
+            "ub"
+          ]
+        },
+        "diagnostics": [],
+        "updatedAt": null
+      },
+      {
+        "slug": "context",
+        "name": "Max context",
+        "description": "the largest context that fits, then generation",
+        "source": "preset \"Max context\"\ndescription \"the largest context that fits, then generation\"\nctxTarget = unlimited\nctxMin = 8192\nkvPreferred = q8_0\nub = 512\nsweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []\nsweep dev = deviceSets(estimate.dev)\nscore = ctx * 1000000 + tg\n",
+        "origin": "shipped",
+        "dynamic": false,
+        "reads": [
+          "gpus",
+          "estimate",
+          "tg",
+          "ctx"
+        ],
+        "emits": {
+          "pins": [],
+          "flags": [],
+          "env": [],
+          "sweeps": [
+            "ncmoe",
+            "dev"
+          ]
+        },
+        "diagnostics": [],
+        "updatedAt": null
+      },
+      {
+        "slug": "fit",
+        "name": "Make the model fit",
+        "description": "get it to start and reply, even slowly",
+        "source": "preset \"Make the model fit\"\ndescription \"get it to start and reply, even slowly\"\nctxTarget = 8192\nctxMin = 8192\nkvPreferred = q8_0\nub = 512\nsweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []\nsweep dev = deviceSets(estimate.dev)\nscore = tg\n",
+        "origin": "shipped",
+        "dynamic": false,
+        "reads": [
+          "gpus",
+          "estimate",
+          "tg"
+        ],
+        "emits": {
+          "pins": [],
+          "flags": [],
+          "env": [],
+          "sweeps": [
+            "ncmoe",
+            "dev"
+          ]
+        },
+        "diagnostics": [],
+        "updatedAt": null
+      },
+      {
+        "slug": "big",
+        "name": "100 GB model",
+        "description": "MoE experts in RAM, attention and norms on all cards",
+        "source": "preset \"100 GB model\"\ndescription \"MoE experts in RAM, attention and norms on all cards\"\nctxTarget = 32768\nctxMin = 8192\nkvPreferred = q8_0\nub = 512\nplacement = wide\nramOverflow = allow\nsweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []\nsweep dev = deviceSets(estimate.dev)\nscore = tg\n",
+        "origin": "shipped",
+        "dynamic": false,
+        "reads": [
+          "gpus",
+          "estimate",
+          "tg"
+        ],
+        "emits": {
+          "pins": [],
+          "flags": [],
+          "env": [],
+          "sweeps": [
+            "ncmoe",
+            "dev"
+          ]
+        },
+        "diagnostics": [],
+        "updatedAt": null
+      }
+    ]
+  },
+  "POST /api/tuning/presets": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "slug": "contract",
+      "name": "Contract",
+      "description": "",
+      "source": "preset \"Contract\"\nub = 512\n",
+      "origin": "local",
+      "dynamic": false,
+      "reads": [],
+      "emits": {
+        "pins": [],
+        "flags": [],
+        "env": [],
+        "sweeps": []
+      },
+      "diagnostics": [],
+      "updatedAt": "<time>"
+    }
+  },
+  "POST /api/tuning/presets (the name is taken)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNameTaken",
+      "message": "A preset named “contract” already exists"
+    }
+  },
+  "POST /api/tuning/presets (an error in the source)": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetInvalid",
+      "message": "The preset has an error on line 2: unknown function “nope”",
+      "diagnostics": [
+        {
+          "message": "unknown function “nope”",
+          "severity": "error",
+          "line": 2,
+          "column": 6,
+          "length": 7
+        }
+      ]
+    }
+  },
+  "GET /api/tuning/presets/contract": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "slug": "contract",
+      "name": "Contract",
+      "description": "",
+      "source": "preset \"Contract\"\nub = 512\n",
+      "origin": "local",
+      "dynamic": false,
+      "reads": [],
+      "emits": {
+        "pins": [],
+        "flags": [],
+        "env": [],
+        "sweeps": []
+      },
+      "diagnostics": [],
+      "updatedAt": "<time>"
+    }
+  },
+  "PUT /api/tuning/presets/contract": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "slug": "contract",
+      "name": "Contract",
+      "description": "",
+      "source": "preset \"Contract\"\nub = 2048\n",
+      "origin": "local",
+      "dynamic": false,
+      "reads": [],
+      "emits": {
+        "pins": [],
+        "flags": [],
+        "env": [],
+        "sweeps": []
+      },
+      "diagnostics": [],
+      "updatedAt": "<time>"
+    }
+  },
+  "POST /api/tuning/presets/import (outside the allow-list)": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotAllowed",
+      "message": "--alias is not a flag an imported preset can set",
+      "refusals": [
+        {
+          "kind": "flag",
+          "name": "--alias",
+          "message": "--alias is not a flag an imported preset can set"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/import": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "slug": "imported",
+      "name": "Imported",
+      "description": "",
+      "source": "preset \"Imported\"\nflag \"--jinja\"\n",
+      "origin": "file",
+      "dynamic": false,
+      "reads": [],
+      "emits": {
+        "pins": [],
+        "flags": [
+          "--jinja"
+        ],
+        "env": [],
+        "sweeps": []
+      },
+      "diagnostics": [],
+      "updatedAt": "<time>"
+    }
+  },
+  "PUT /api/tuning/presets/chat (shipped)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetReadOnly",
+      "message": "“Responsive chat” is a shipped preset: duplicate it to change it"
+    }
+  },
+  "POST /api/tuning/presets/agent/duplicate": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "slug": "agent-rag-copy",
+      "name": "Agent & RAG (copy)",
+      "description": "long prompts: prompt processing and generation",
+      "source": "preset \"Agent & RAG (copy)\"\ndescription \"long prompts: prompt processing and generation\"\nctxTarget = 65536\nctxMin = 16384\nkvPreferred = q8_0\nub = 2048\nsweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []\nsweep dev = deviceSets(estimate.dev)\nsweep ub = [512, 2048]\nscore = 0.6 * pp + 0.4 * tg\n",
+      "origin": "local",
+      "dynamic": false,
+      "reads": [
+        "gpus",
+        "estimate",
+        "pp",
+        "tg"
+      ],
+      "emits": {
+        "pins": [],
+        "flags": [],
+        "env": [],
+        "sweeps": [
+          "ncmoe",
+          "dev",
+          "ub"
+        ]
+      },
+      "diagnostics": [],
+      "updatedAt": "<time>"
+    }
+  },
+  "GET /api/tuning/presets/agent-rag-copy/export": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8",
+      "content-disposition": "attachment; filename*=UTF-8''agent-rag-copy.preset"
+    },
+    "body": "preset \"Agent & RAG (copy)\"\ndescription \"long prompts: prompt processing and generation\"\nctxTarget = 65536\nctxMin = 16384\nkvPreferred = q8_0\nub = 2048\nsweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []\nsweep dev = deviceSets(estimate.dev)\nsweep ub = [512, 2048]\nscore = 0.6 * pp + 0.4 * tg\n"
+  },
+  "DELETE /api/tuning/presets/agent-rag-copy": {
+    "status": 204,
+    "headers": {}
+  },
   "GET /api/setup": {
     "status": 200,
     "headers": {
@@ -4200,6 +4525,212 @@
       "message": "Unknown route"
     }
   },
+  "HEAD /api/tuning/presets (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/tuning/presets (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/tuning/presets (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/tuning/presets (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/tuning/presets/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “import”"
+    }
+  },
+  "HEAD /api/tuning/presets/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/tuning/presets/import (not an endpoint)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "PATCH /api/tuning/presets/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/tuning/presets/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “import”"
+    }
+  },
+  "HEAD /api/tuning/presets/:slug (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/tuning/presets/:slug (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/tuning/presets/:slug (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/tuning/presets/:slug/duplicate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/tuning/presets/:slug/duplicate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/tuning/presets/:slug/duplicate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/tuning/presets/:slug/duplicate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/tuning/presets/:slug/duplicate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/tuning/presets/:slug/export (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/tuning/presets/:slug/export (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/tuning/presets/:slug/export (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/tuning/presets/:slug/export (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/tuning/presets/:slug/export (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
   "HEAD /api/setup (not an endpoint)": {
     "status": 404,
     "headers": {
@@ -4726,6 +5257,122 @@
     "body": {
       "_tag": "SweepNotFound",
       "message": "Sweep not found"
+    }
+  },
+  "GET /api/tuning/presets/:slug (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “abc”"
+    }
+  },
+  "GET /api/tuning/presets/:slug (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “999999”"
+    }
+  },
+  "PUT /api/tuning/presets/:slug (bad id)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Missing key (source)",
+      "issues": [
+        {
+          "path": [
+            "source"
+          ],
+          "message": "Missing key"
+        }
+      ]
+    }
+  },
+  "PUT /api/tuning/presets/:slug (unknown id)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Missing key (source)",
+      "issues": [
+        {
+          "path": [
+            "source"
+          ],
+          "message": "Missing key"
+        }
+      ]
+    }
+  },
+  "DELETE /api/tuning/presets/:slug (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “abc”"
+    }
+  },
+  "DELETE /api/tuning/presets/:slug (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “999999”"
+    }
+  },
+  "POST /api/tuning/presets/:slug/duplicate (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “abc”"
+    }
+  },
+  "POST /api/tuning/presets/:slug/duplicate (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “999999”"
+    }
+  },
+  "GET /api/tuning/presets/:slug/export (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “abc”"
+    }
+  },
+  "GET /api/tuning/presets/:slug/export (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "PresetNotFound",
+      "message": "No preset “999999”"
     }
   },
   "PATCH /api/settings (malformed JSON)": {
@@ -6050,6 +6697,228 @@
     }
   },
   "POST /api/tuning/plan (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/tuning/presets (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/tuning/presets/import (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/import (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/import (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/import (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/tuning/presets/import (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "PUT /api/tuning/presets/:slug (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "PUT /api/tuning/presets/:slug (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "PUT /api/tuning/presets/:slug (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "PUT /api/tuning/presets/:slug (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "PUT /api/tuning/presets/:slug (text/plain)": {
     "status": 415,
     "headers": {
       "content-type": "application/json"

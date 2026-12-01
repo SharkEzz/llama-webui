@@ -10,6 +10,16 @@ export const PresetId = Schema.Literals(PRESET_IDS).annotate({
 });
 export type PresetId = typeof PresetId.Type;
 
+/** The slug of a preset, shipped or not: lower-case words of letters and digits joined by `-`, 64 characters at most. */
+export const PresetRef = Schema.String.check(
+  Schema.isMaxLength(64, { message: 'unknown preset' }),
+  Schema.isPattern(/^[a-z0-9]+(-[a-z0-9]+)*$/, { message: 'unknown preset' }),
+).annotate({
+  description:
+    'Slug of a tuning preset: a shipped one (chat, agent, context, fit, big) or one made here, lower-case letters and digits in words joined by `-`, at most 64 characters.',
+});
+export type PresetRef = typeof PresetRef.Type;
+
 /** llama-bench's relative measurement noise (J5: pp ±8–15% from run to run, tg < 1%). Below it, two configs are a tie. */
 export const NOISE = { pp: 0.1, tg: 0.02 } as const;
 

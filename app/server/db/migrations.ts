@@ -277,4 +277,14 @@ export const MIGRATIONS: Record<string, Migration> = {
   }),
   // the draft model and the speculative types of a profile, out of its arguments (#174)
   '0018_profiles_draft': profilesDraft,
+  // the tuning presets made or imported here; the shipped ones stay in the code (#176)
+  '0019_tuning_presets': statements(`CREATE TABLE tuning_presets(
+    id INTEGER PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );`),
 };

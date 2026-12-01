@@ -457,6 +457,54 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
     json('POST', '/api/tuning/estimate', JSON.stringify({ modelPath: ctx.outside, preset: 'fit' })),
   );
   add('refusal', 'POST /api/sweeps (outside the models folder)', json('POST', '/api/sweeps', sweep(ctx.outside)));
+
+  // The tuning presets: the shipped ones, one made here, one imported, a copy exported then deleted. No preset is
+  // named `abc` or `999999`, the ids of the matrix.
+  const preset = (source: string) => JSON.stringify({ source });
+  add('read', 'GET /api/tuning/presets', bare('GET', '/api/tuning/presets'));
+  add(
+    'write',
+    'POST /api/tuning/presets',
+    json('POST', '/api/tuning/presets', preset('preset "Contract"\nub = 512\n')),
+  );
+  add(
+    'refusal',
+    'POST /api/tuning/presets (the name is taken)',
+    json('POST', '/api/tuning/presets', preset('preset "contract"\nub = 1024\n')),
+  );
+  add(
+    'violation',
+    'POST /api/tuning/presets (an error in the source)',
+    json('POST', '/api/tuning/presets', preset('preset "Broken"\nub = nope(1)\n')),
+  );
+  add('read', 'GET /api/tuning/presets/contract', bare('GET', '/api/tuning/presets/contract'));
+  add(
+    'write',
+    'PUT /api/tuning/presets/contract',
+    json('PUT', '/api/tuning/presets/contract', preset('preset "Contract"\nub = 2048\n')),
+  );
+  add(
+    'refusal',
+    'POST /api/tuning/presets/import (outside the allow-list)',
+    json('POST', '/api/tuning/presets/import', preset('preset "Imported"\nflag "--alias" = "x"\n')),
+  );
+  add(
+    'write',
+    'POST /api/tuning/presets/import',
+    json('POST', '/api/tuning/presets/import', preset('preset "Imported"\nflag "--jinja"\n')),
+  );
+  add(
+    'refusal',
+    'PUT /api/tuning/presets/chat (shipped)',
+    json('PUT', '/api/tuning/presets/chat', preset('preset "Chat"\nub = 512\n')),
+  );
+  add('write', 'POST /api/tuning/presets/agent/duplicate', bare('POST', '/api/tuning/presets/agent/duplicate'));
+  add(
+    'read',
+    'GET /api/tuning/presets/agent-rag-copy/export',
+    bare('GET', '/api/tuning/presets/agent-rag-copy/export'),
+  );
+  add('write', 'DELETE /api/tuning/presets/agent-rag-copy', bare('DELETE', '/api/tuning/presets/agent-rag-copy'));
   add('read', 'GET /api/setup', bare('GET', '/api/setup'), { machine: true });
 
   // The Hub: no token, offline (every call to the Hub fails before it leaves: `fetch failed`).
