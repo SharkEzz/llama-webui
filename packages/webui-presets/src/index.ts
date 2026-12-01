@@ -31,10 +31,11 @@ export type {
   Unary,
   UnaryOp,
 } from './ast.ts';
-export { KEYWORDS, OBJECTIVES } from './ast.ts';
+export { KEYWORDS, OBJECTIVES, STATEMENT_WORDS, type StatementWord } from './ast.ts';
 export { type BuiltinPreset, builtinPreset, builtinPresets } from './builtinPresets.ts';
 export { type Compiled, compile } from './checker.ts';
 export { type Completion, complete } from './complete.ts';
+export { OBJECTIVE_DOCS, ROOT_DOCS, STATEMENT_DOCS } from './docs.ts';
 export { type EstimateView, PresetContext, type Stage1Context, typeOfSchema } from './context.ts';
 export { evaluate, type RunView, type Scope } from './eval.ts';
 export { format, formatExpr, formatSource } from './format.ts';
@@ -52,6 +53,7 @@ export {
   snapshot,
 } from './resolve.ts';
 export { type ScoreFn, scoreFn } from './score.ts';
+export { SIGNATURES, type Signature } from './signatures.ts';
 export type { Type } from './types.ts';
 export type { Sym, Value } from './values.ts';
 export { ALLOWED_ENV, ALLOWED_FLAGS, refusedNames, refusedValues, type Rule } from './allowlist.ts';

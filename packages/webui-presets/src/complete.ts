@@ -1,11 +1,12 @@
 import { FIELD_ORDER, fieldFlag } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec, Result, String as Str } from 'effect';
-import { OBJECTIVES } from './ast.ts';
+import { OBJECTIVES, STATEMENT_WORDS } from './ast.ts';
 import { PresetContext, ROOT_STAGES, RUN_TYPES, typeOfSchema } from './context.ts';
+import { shown, signatureText } from './docs.ts';
 import type { Token } from './lexer.ts';
 import { isOp, isWord, linesOf, scanLine } from './marks.ts';
-import { type Param, SIGNATURES, type Signature } from './signatures.ts';
-import { bare, show, symbols, type Type } from './types.ts';
+import { SIGNATURES } from './signatures.ts';
+import { bare, type Type } from './types.ts';
 
 interface Item {
   readonly label: string;
@@ -19,11 +20,6 @@ export interface Completion {
   readonly items: ReadonlyArray<Item>;
 }
 
-const STATEMENTS = ['preset', 'description', 'let', 'pin', 'flag', 'env', 'sweep', 'score'] as const;
-
-/** A type as a completion shows it: `show` without its article (`number`, `list of numbers`). */
-const shown = (t: Type): string => Str.replace(/^an? /, '')(show(t));
-
 const CONTEXT = typeOfSchema(PresetContext.ast);
 const fieldsOf = (t: Type): Readonly<Record<string, Type>> => (t._tag === 'Record' ? t.fields : {});
 const ROOT_TYPES: Readonly<Record<string, Type>> = { ...fieldsOf(CONTEXT), ...RUN_TYPES };
@@ -32,32 +28,11 @@ const DEVICE = Option.match(Option.fromNullishOr(fieldsOf(CONTEXT).devices), {
   onSome: (t) => (t._tag === 'List' ? fieldsOf(t.of) : {}),
 });
 
-/** A placeholder for the item of a list, as a signature names it. */
-const ITEM = symbols(['item']);
-const paramText = (p: Param): string => {
-  switch (p._tag) {
-    case 'Type':
-      // Symbols between the commas of the parameters: `f16|q8_0`
-      return p.type._tag === 'Symbols' ? Arr.join(p.type.names, '|') : shown(p.type);
-    case 'AnyList':
-      return 'list';
-    case 'ItemOfFirst':
-      return 'item';
-    case 'MaybeUnknown':
-      return 'value';
-  }
-};
-/** `count(list) → number`. */
-const signatureText = (name: string, sig: Signature): string => {
-  const result = typeof sig.result === 'function' ? sig.result({ _tag: 'List', of: ITEM }) : sig.result;
-  return `${name}(${Arr.join(Arr.map(sig.params, paramText), ', ')}) → ${shown(result)}`;
-};
-
 const typed = (fields: Readonly<Record<string, Type>>): ReadonlyArray<Item> =>
   Arr.map(Rec.toEntries(fields), ([label, t]) => ({ label, detail: shown(t) }));
 
 const LINE_START: ReadonlyArray<Item> = [
-  ...Arr.map(STATEMENTS, (label) => ({ label, detail: 'statement' })),
+  ...Arr.map(STATEMENT_WORDS, (label) => ({ label, detail: 'statement' })),
   ...Arr.map(OBJECTIVES, (label) => ({ label, detail: 'objective' })),
 ];
 const FIELDS: ReadonlyArray<Item> = Arr.map(FIELD_ORDER, (label) => ({ label, detail: fieldFlag(label) }));
@@ -67,7 +42,7 @@ const ROOTS: ReadonlyArray<Item> = Arr.map(Rec.keys(ROOT_STAGES), (label) => ({
 }));
 const BUILTINS: ReadonlyArray<Item> = Arr.map(Rec.toEntries(SIGNATURES), ([label, sig]) => ({
   label,
-  detail: signatureText(label, sig),
+  detail: signatureText(sig, label),
 }));
 const IN_PIPE: ReadonlyArray<Item> = [{ label: 'it', detail: 'item' }, ...typed(DEVICE)];
 

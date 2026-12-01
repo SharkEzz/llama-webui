@@ -43,6 +43,10 @@ export const KEYWORDS = [
   'when',
 ] as const;
 
+/** The words that start a statement, the objective's names aside. */
+export const STATEMENT_WORDS = ['preset', 'description', 'let', 'pin', 'flag', 'env', 'sweep', 'score'] as const;
+export type StatementWord = (typeof STATEMENT_WORDS)[number];
+
 /** What a preset asks of the estimator, each set by its own statement (`ub = 512`). */
 export const OBJECTIVES = ['ctxTarget', 'ctxMin', 'kvPreferred', 'ub', 'placement', 'ramOverflow'] as const;
 export type ObjectiveName = (typeof OBJECTIVES)[number];

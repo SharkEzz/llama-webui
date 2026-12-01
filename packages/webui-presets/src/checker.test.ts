@@ -299,7 +299,7 @@ describe('compile', () => {
 });
 
 describe('compile types', () => {
-  const statement = <T extends string>(c: ReturnType<typeof compile>, tag: T) =>
+  const statement = (c: ReturnType<typeof compile>, tag: string) =>
     Arr.findFirst(c.program.statements, (st) => st._tag === tag).pipe(Option.getOrThrow);
 
   it('every typed expression has its type, a let its type (#193)', () => {
