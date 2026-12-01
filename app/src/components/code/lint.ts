@@ -12,11 +12,18 @@ export const toCmDiagnostics = (diagnostics: ReadonlyArray<CodeDiagnostic>, leng
 
 // The diagnostics under the cursor, in a tooltip while the field has the focus: the keyboard's way to the messages
 // that the mouse reads by hovering.
-const setFocused = StateEffect.define<boolean>();
+/** The field gains (`true`) or loses the focus; sent by the view, exported for the tests. */
+export const setCursorFocus = StateEffect.define<boolean>();
 const focused = StateField.define<boolean>({
   create: () => false,
-  update: (value, tr) => tr.effects.reduce((v, e) => (e.is(setFocused) ? e.value : v), value),
-  provide: () => EditorView.focusChangeEffect.of((_, focusing) => setFocused.of(focusing)),
+  update: (value, tr) => tr.effects.reduce((v, e) => (e.is(setCursorFocus) ? e.value : v), value),
+  provide: () => EditorView.focusChangeEffect.of((_, focusing) => setCursorFocus.of(focusing)),
+});
+// Whether the last move of the cursor was an edit: the message waits until the cursor moves into the problem, so
+// it neither flashes nor covers the line above at each keystroke (a word being typed is often unknown until it ends).
+const typing = StateField.define<boolean>({
+  create: () => false,
+  update: (value, tr) => (tr.docChanged ? true : tr.selection ? false : value),
 });
 // Changes each time diagnostics are set, so the tooltip is computed again
 const diagnosticsSet = StateField.define<number>({
@@ -26,7 +33,7 @@ const diagnosticsSet = StateField.define<number>({
 
 const cursorTooltip = (state: EditorState): Tooltip | null => {
   const { main } = state.selection;
-  if (!state.field(focused) || !main.empty) return null;
+  if (!state.field(focused) || state.field(typing) || !main.empty) return null;
   const found: Array<{ from: number; d: Diagnostic }> = [];
   forEachDiagnostic(state, (d, from, to) => {
     if (from <= main.head && main.head <= to) found.push({ from, d });
@@ -48,9 +55,10 @@ const cursorTooltip = (state: EditorState): Tooltip | null => {
   };
 };
 
-/** The messages of the diagnostics under the cursor, shown above it while the field has the focus. */
+/** The messages of the diagnostics under the cursor, shown above it while the field has the focus and is not being typed in. */
 export const cursorDiagnostics: Extension = [
   focused,
+  typing,
   diagnosticsSet,
-  showTooltip.compute(['doc', 'selection', focused, diagnosticsSet], cursorTooltip),
+  showTooltip.compute(['doc', 'selection', focused, typing, diagnosticsSet], cursorTooltip),
 ];

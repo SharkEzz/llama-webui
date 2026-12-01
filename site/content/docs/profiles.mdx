@@ -72,33 +72,40 @@ without any expansion:
   or escape a character with a backslash.
 - `$VARIABLES`, `~` and wildcards are passed to `llama-server` as written. `llama-server` is not run through a shell.
 - An unclosed quote or a trailing backslash shows **Could not parse:** with the reason, and the profile cannot be
-  saved until you fix it.
+  saved until you fix it. An unclosed quote is underlined from the quote to the end.
 
 The profile stores the arguments as a list. When you open it again, the editor shows one flag per line, followed by
-its values, with quotes only where they are needed.
+its values, with quotes only where they are needed. <Kbd>Shift</Kbd> + <Kbd>Alt</Kbd> + <Kbd>F</Kbd> puts the text in that
+form while you edit; <Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd> (<Kbd>⌘</Kbd> + <Kbd>Z</Kbd> on macOS) undoes it.
 
 ### Autocomplete and inline help
 
 The editor knows every flag of your `llama-server`: llama-webui runs the configured binary with `--help` and reads its
 output, so the list matches your build of llama.cpp.
 
-- Type `-` to see every flag that starts with what you typed, with its value and description, in a list that scrolls.
-- <Kbd>Tab</Kbd> completes the highlighted suggestion. <Kbd>↑</Kbd> and <Kbd>↓</Kbd> move through the list, then
-<Kbd>Enter</Kbd> picks one. Otherwise <Kbd>Enter</Kbd> starts a new line. <Kbd>Esc</Kbd> closes the list.
-- Below the box, a help line describes the flag under the cursor, or the flag whose value you are typing: its names,
-  its value and its help text from `llama-server --help`.
+- Type `-` to see every flag that starts with what you typed, with its value, in a list under the cursor that
+  scrolls.
+- <Kbd>Tab</Kbd> completes the highlighted suggestion, or the first one. The arrows <Kbd>↑</Kbd> and <Kbd>↓</Kbd>
+move through the list and show the highlighted flag's description beside it; then <Kbd>Enter</Kbd> picks it.
+Without an arrow first, <Kbd>Enter</Kbd> starts a new line. <Kbd>Esc</Kbd> closes the list. A completed flag is
+followed by a space, and you can type its value right away.
+- Hovering a flag in the box shows its names, its value and its help text from `llama-server --help`.
+- Below the box, a help line describes the flag under the cursor, or the flag whose value you are typing.
 
 If `llama-server --help` cannot run (wrong binary path in Settings, for example), the editor still works without help
 and shows **Flag help unavailable:** with the error.
 
 ### Highlighting and warnings
 
-| Shown as                     | Meaning                                                                                                                                               |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Blue flag                    | A flag your `llama-server` knows.                                                                                                                     |
-| Amber flag, dotted underline | A flag your `llama-server` does not list. A warning, **Unknown to this llama-server:**, names it. You can still save: it may come from another build. |
-| Rose flag, wavy underline    | A flag llama-webui sets itself (see below). An error explains which field to use instead, and the profile cannot be saved.                            |
-| Green text                   | A quoted value.                                                                                                                                       |
+| Shown as                         | Meaning                                                                                                                                               |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Blue flag                        | A flag your `llama-server` knows.                                                                                                                     |
+| Amber flag, amber wavy underline | A flag your `llama-server` does not list. A warning, **Unknown to this llama-server:**, names it. You can still save: it may come from another build. |
+| Rose flag, red wavy underline    | A flag llama-webui sets itself (see below). An error explains which field to use instead, and the profile cannot be saved.                            |
+| Green text                       | A quoted value.                                                                                                                                       |
+
+Hover an underlined part to read its message, or move the cursor into it: the message shows above the cursor. The
+same messages are listed under the box.
 
 ## Environment variables
 

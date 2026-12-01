@@ -25,7 +25,7 @@ const KEYS = Prec.highest(
   ]),
 );
 
-/** Completion from these sources, with the code fields' keys. */
+/** Completion from these sources (synchronous: the list opens at the keystroke), with the code fields' keys. */
 export const completion = (...sources: ReadonlyArray<CompletionSource>): Extension => [
   KEYS,
   autocompletion({
@@ -34,5 +34,6 @@ export const completion = (...sources: ReadonlyArray<CompletionSource>): Extensi
     activateOnTyping: true,
     icons: false,
     interactionDelay: 0,
+    activateOnTypingDelay: 0,
   }),
 ];

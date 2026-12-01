@@ -47,7 +47,7 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
     - `lib/` the typed API client, WebSocket client, one zustand store per domain, formatting
     - `components/` components shared by several pages
       - `args/` the arguments and variables editors (`ArgsEditor`, `EnvEditor`, `SpecTypeField` for `--spec-type`),
-        their parsing and their highlighting
+        their parsing, colours, diagnostics and flag completion on the code editor
       - `glass/` the glass look: `GLASS`, `GlassCard`, `StatTile`, `Gauge`, `AuroraBackground`, tones
       - `charts/` `TimeSeriesChart` (uPlot) and its theme
       - `code/` `CodeEditor`, the code fields' editor on CodeMirror 6: its theme, colours (`tones.ts`), completion keys
@@ -497,9 +497,9 @@ is shown as text. Code blocks go through `highlight()` in `app/src/lib/highlight
   `--shiki-dark` from the `dark` class, so switching theme does not highlight again.
 
 `features/chat/CodeBlock.tsx` shows the plain text first and highlights it after 120 ms without changes, since a
-streamed block changes on every frame. The argument editor does not use Shiki: `components/args/highlight.tsx`
-colors the arguments itself, using the flag catalogue read from `llama-server --help` (known, refused and unknown
-flags, quoted values), drawn under a transparent textarea by `components/CodeTextarea.tsx`.
+streamed block changes on every frame. The argument editor does not use Shiki: `argsRanges()` of
+`components/args/argsCode.ts` colors the arguments itself on the code editor (see Code fields below), using the flag
+catalogue read from `llama-server --help` (known, refused and unknown flags, quoted values).
 
 The preset editor (`features/tuning/presets/PresetCode.tsx`) does not use Shiki either. It compiles the source with
 `compile()` of [`@llama-webui/presets`](/developers/presets/) on each keystroke, in the browser; `highlightPreset()`
@@ -521,7 +521,8 @@ caller's: each edit is reported by `onChange`, and a value changed from outside 
 and end kept, so the cursor stays, out of the undo history). Lines split on `\n` only, so the text is the value byte for
 byte. What a field shows is computed by pure functions of its text, tested in Node: colour ranges (`ToneRange`, coloured
 by `toneField`) and diagnostics (`CodeDiagnostic`, offsets clamped to the document), underlined in place with their
-message on hover and, while the field has the focus, above the cursor; `gutter` adds line numbers and a marker on each
+message on hover and, while the field has the focus, above the cursor once it moves into the problem (not while typing);
+`gutter` adds line numbers and a marker on each
 line with a problem. Tab picks a completion (the selected one or the first), Enter picks only after an arrow, Escape
 closes the list without closing a sheet around the field. A `<Label htmlFor>` cannot target CodeMirror's editable
 element: the field takes `aria-labelledby` the label's id, and a click on the label focuses it.
@@ -530,5 +531,10 @@ element: the field takes `aria-labelledby` the label's id, and a click on the la
 
 `ArgsEditor` serves the profile's arguments and the Benchmark and Tuning flags. Its `issue` prop says why an argument
 is refused (a reserved flag by default; `serverArgIssue` or `benchArgIssue` for a run), and `catalog={false}` turns off
-completion, help and the unknown-flag warning for `llama-bench`, which has no catalogue. `EnvEditor` is the
+completion, help and the unknown-flag warning for `llama-bench`, which has no catalogue. `argsCode.ts` holds its pure
+part (tokens with their offsets, colours, diagnostics, the flags the word at the cursor starts, what a pick writes,
+the flag under the pointer) and `argsLanguage.ts` its CodeMirror extension: a pick replaces the word with the flag and
+one space and moves the cursor after it in the same transaction, so a key typed right after lands after the space;
+`hoverTooltip` shows `describeFlag()`; <Kbd>Shift</Kbd> + <Kbd>Alt</Kbd> + <Kbd>F</Kbd> rewrites the text with
+`formatArgs()` when it parses. The help line under the field follows the cursor, the keyboard's way to the same help. `EnvEditor` is the
 `KEY=value` field of a profile, a run and a sweep, with its parse error or its hint.

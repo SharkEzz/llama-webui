@@ -153,9 +153,12 @@ export function ModelCard() {
         )}
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="tuning-serverArgs">Other server flags</Label>
+          <Label id="tuning-serverArgs-label" htmlFor="tuning-serverArgs">
+            Other server flags
+          </Label>
           <ArgsEditor
             id="tuning-serverArgs"
+            aria-labelledby="tuning-serverArgs-label"
             value={texts.serverArgs}
             onChange={(text) => setText('serverArgs', text)}
             rows={3}
@@ -185,9 +188,12 @@ export function ModelCard() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="tuning-benchArgs">llama-bench flags</Label>
+          <Label id="tuning-benchArgs-label" htmlFor="tuning-benchArgs">
+            llama-bench flags
+          </Label>
           <ArgsEditor
             id="tuning-benchArgs"
+            aria-labelledby="tuning-benchArgs-label"
             value={texts.benchArgs}
             onChange={(text) => setText('benchArgs', text)}
             rows={3}

@@ -176,13 +176,17 @@ export const SHOTS: Shot[] = [
     prepare: async (page) => {
       // The first profile (27B) is selected on load.
       await page.waitForFunction(() => {
-        const area = [...document.querySelectorAll('textarea')].find((t) => t.value.includes('--spec-type'));
-        area?.focus();
-        area?.setSelectionRange(area.value.length, area.value.length);
-        return Boolean(area);
+        const field = [...document.querySelectorAll<HTMLElement>('.cm-content')].find((c) =>
+          c.textContent.includes('--spec-type'),
+        );
+        field?.focus();
+        return Boolean(field);
       });
+      await page.keyboard.down('Control');
+      await page.keyboard.press('End');
+      await page.keyboard.up('Control');
       await page.keyboard.type('\n--f', { delay: 60 });
-      await page.waitForSelector('[cmdk-item]');
+      await page.waitForSelector('.cm-tooltip-autocomplete');
     },
   },
   { name: 'models', path: '/models', readyText: 'Qwen3.8-27B' },

@@ -31,17 +31,18 @@ const STEPS: Step[] = [
   { wait: 900, line: '' },
   { wait: 140, line: '-' },
   { wait: 140, line: '--' },
-  { wait: 160, line: '--f', suggestions: ALL, active: 0 },
-  { wait: 900, line: '--fl', suggestions: ['--flash-attn'], active: 0 },
+  { wait: 160, line: '--f', suggestions: ALL },
+  { wait: 900, line: '--fl', suggestions: ['--flash-attn'] },
+  { wait: 500, line: '--fl', suggestions: ['--flash-attn'], active: 0 },
   { wait: 1100, line: '--flash-attn ' },
   { wait: 450, line: '--flash-attn o' },
   { wait: 140, line: '--flash-attn on' },
 ];
-/** Shown while still: the moment with the most to see. */
-const STILL = 3;
+/** Shown while still: the moment with the most to see (a flag picked with ↓, its help beside the list). */
+const STILL = 5;
 const HOLD_MS = 4000;
 
-/** Syntax colors of the app's editor (app/src/components/args/highlight.tsx): known flags blue, unknown amber. */
+/** Syntax colors of the app's editor (app/src/components/args/argsCode.ts): known flags blue, unknown amber. */
 function Line({ text }: { text: string }) {
   return text.split(/(\s+)/).map((tok, i) => {
     const key = `${i}-${tok}`;
@@ -50,7 +51,7 @@ function Line({ text }: { text: string }) {
     return (
       <span
         key={key}
-        className={known ? 'text-tone-blue' : 'text-tone-amber underline decoration-tone-amber/70 decoration-dotted'}
+        className={known ? 'text-tone-blue' : 'text-tone-amber underline decoration-warning decoration-wavy'}
       >
         {tok}
       </span>
@@ -59,7 +60,8 @@ function Line({ text }: { text: string }) {
 }
 
 /**
- * The profile editor's argument field typing `--fl` and accepting the suggestion, looped while on screen. Purely an
+ * The profile editor's argument field typing `--fl`, picking the suggestion with ↓ (its help beside the list) and
+ * accepting it, looped while on screen. Purely an
  * illustration: hidden from assistive technologies, which get the card's text.
  */
 export function ArgsEditorDemo() {
@@ -100,26 +102,31 @@ export function ArgsEditorDemo() {
           </div>
         </div>
         {step.suggestions && (
-          <ul
-            className="absolute inset-x-2 z-10 rounded-xl border border-surface-border-bright bg-surface-strong p-1 shadow-surface inset-shadow-highlight backdrop-blur-2xl"
-            style={{ top: `calc(0.75rem + ${BASE.length + 1} * 1.5rem + 0.25rem)` }}
+          // At the cursor, as CodeMirror places it: under the line, from the start of the word
+          <div
+            className="absolute left-2.5 z-10 flex items-start gap-1"
+            style={{ top: `calc(0.75rem + ${BASE.length + 1} * 1.5rem + 0.125rem)` }}
           >
-            {step.suggestions.map((name, i) => (
-              <li
-                key={name}
-                className={cn(
-                  'flex items-baseline gap-3 rounded-md px-2 py-1.5',
-                  i === step.active && 'bg-accent text-accent-foreground',
-                )}
-              >
-                <span className="shrink-0 font-mono text-xs">
+            <ul className="min-w-56 rounded-lg border border-border bg-popover p-1 shadow-surface inset-shadow-highlight backdrop-blur-(--surface-blur)">
+              {step.suggestions.map((name, i) => (
+                <li
+                  key={name}
+                  className={cn(
+                    'rounded-sm px-2 py-0.5 font-mono text-xs leading-5',
+                    i === step.active && 'bg-accent text-accent-foreground',
+                  )}
+                >
                   {name}
-                  {FLAGS[name]?.value && <span className="text-muted-foreground"> {FLAGS[name].value}</span>}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{FLAGS[name]?.help}</span>
-              </li>
-            ))}
-          </ul>
+                  {FLAGS[name]?.value && <span className="ml-3 text-muted-foreground">{FLAGS[name].value}</span>}
+                </li>
+              ))}
+            </ul>
+            {step.active !== undefined && step.suggestions[step.active] && (
+              <p className="max-w-64 rounded-lg border border-border bg-popover px-2 py-1.5 text-xs text-popover-foreground shadow-surface inset-shadow-highlight backdrop-blur-(--surface-blur)">
+                {FLAGS[step.suggestions[step.active]!]?.help}
+              </p>
+            )}
+          </div>
         )}
       </div>
     </div>

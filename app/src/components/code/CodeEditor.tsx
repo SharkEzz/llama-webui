@@ -198,11 +198,13 @@ export function CodeEditor({
 
   return (
     <div
+      // No overflow-hidden: under a backdrop-filter (the cards), CodeMirror places its tooltips inside the field, and
+      // they must be able to leave it
       ref={host}
       data-invalid={ariaInvalid ? '' : undefined}
       style={fixed && rows !== undefined ? { height: `calc(${rows} * 1.25rem + 1rem + 2px)` } : undefined}
       className={cn(
-        'flex w-full flex-col overflow-hidden rounded-lg border border-input bg-well font-mono text-xs leading-5 text-foreground inset-shadow-well transition-colors',
+        'flex w-full flex-col rounded-lg border border-input bg-well font-mono text-xs leading-5 text-foreground inset-shadow-well transition-colors',
         !fixed && 'min-h-16',
         'focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50',
         'data-invalid:border-destructive/50 data-invalid:ring-3 data-invalid:ring-destructive/20',

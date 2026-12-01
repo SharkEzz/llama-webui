@@ -1,6 +1,7 @@
 import { EditorView } from '@codemirror/view';
 
-// The glass surface of the app's popovers, for tooltips and the completion list
+// The glass surface of the app's popovers, for tooltips and the completion list. No overflow-hidden: the completion
+// list's info panel is a child placed beside it
 const SURFACE = {
   backgroundColor: 'var(--popover)',
   color: 'var(--popover-foreground)',
@@ -8,7 +9,6 @@ const SURFACE = {
   borderRadius: '0.5rem',
   boxShadow: 'var(--shadow-surface), var(--inset-shadow-highlight)',
   backdropFilter: 'blur(var(--surface-blur))',
-  overflow: 'hidden',
 };
 
 const underline = (color: string) => ({
@@ -20,9 +20,15 @@ const underline = (color: string) => ({
 
 /** The code fields' look, from the theme's variables: light and dark follow it. */
 export const codeTheme = EditorView.theme({
-  '&': { flex: '1 1 auto', minHeight: '0', color: 'var(--foreground)', backgroundColor: 'transparent' },
+  '&': {
+    flex: '1 1 auto',
+    minHeight: '0',
+    borderRadius: 'inherit',
+    color: 'var(--foreground)',
+    backgroundColor: 'transparent',
+  },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'inherit', scrollbarGutter: 'stable' },
+  '.cm-scroller': { borderRadius: 'inherit', fontFamily: 'inherit', lineHeight: 'inherit', scrollbarGutter: 'stable' },
   '.cm-content': { padding: '0.5rem 0', caretColor: 'var(--foreground)' },
   '.cm-line': { padding: '0 0.625rem' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--foreground)' },

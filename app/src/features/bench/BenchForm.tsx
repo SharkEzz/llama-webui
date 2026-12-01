@@ -312,9 +312,12 @@ export function BenchForm() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="bench-serverArgs">Other server flags</Label>
+          <Label id="bench-serverArgs-label" htmlFor="bench-serverArgs">
+            Other server flags
+          </Label>
           <ArgsEditor
             id="bench-serverArgs"
+            aria-labelledby="bench-serverArgs-label"
             value={form.serverArgs}
             onChange={(text) => setForm({ serverArgs: text })}
             rows={3}
@@ -333,9 +336,12 @@ export function BenchForm() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="bench-benchArgs">llama-bench flags</Label>
+          <Label id="bench-benchArgs-label" htmlFor="bench-benchArgs">
+            llama-bench flags
+          </Label>
           <ArgsEditor
             id="bench-benchArgs"
+            aria-labelledby="bench-benchArgs-label"
             value={form.benchArgs}
             onChange={(text) => setForm({ benchArgs: text })}
             rows={3}

@@ -14,7 +14,7 @@ const TONE_CLASS: Record<Tone, string> = {
   flag: 'text-tone-blue',
   refused: 'text-tone-rose',
   unknown: 'text-tone-amber',
-  value: 'text-success',
+  value: 'text-foreground/85',
   envKey: 'text-tone-teal',
   envEq: 'text-muted-foreground',
   envBad: 'text-tone-rose',

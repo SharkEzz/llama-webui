@@ -191,8 +191,15 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="pf-args">llama-server arguments</Label>
-        <ArgsEditor id="pf-args" value={draft.args} onChange={(text) => setDraft((d) => ({ ...d, args: text }))} />
+        <Label id="pf-args-label" htmlFor="pf-args">
+          llama-server arguments
+        </Label>
+        <ArgsEditor
+          id="pf-args"
+          aria-labelledby="pf-args-label"
+          value={draft.args}
+          onChange={(text) => setDraft((d) => ({ ...d, args: text }))}
+        />
         {errors.args && <p className="text-sm text-destructive">{errors.args}</p>}
       </div>
 
