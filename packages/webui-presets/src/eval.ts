@@ -1,5 +1,6 @@
 import type { Diagnostic, ScoredRun } from '@llama-webui/shared';
 import { Array as Arr, Option, Order, Record as Rec, Result } from 'effect';
+import { dual } from 'effect/Function';
 import type { Binary, Expr, LetStatement, Pipe, Program, Span } from './ast.ts';
 import { BUILTINS } from './builtins.ts';
 import { type PresetContext, ROOT_STAGES, RUN_ROOTS, type Stage } from './context.ts';
@@ -266,6 +267,19 @@ const stageIn = (e: Expr, lets: ReadonlyMap<string, Stage>): Stage => {
 export const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
   Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
 
+/** The stage of each `let` of a program, in order: what its expression reads, `let`s before it followed. */
+const letStages = (program: Program): Map<string, Stage> => {
+  const stages = new Map<string, Stage>();
+  for (const st of letsOf(program)) stages.set(st.name, stageIn(st.expr, stages));
+  return stages;
+};
+
+/** The highest stage an expression of a checked program reads (3: the run), its `let`s and builtins included. */
+export const stageOf: {
+  (expr: Expr): (program: Program) => Stage;
+  (program: Program, expr: Expr): Stage;
+} = dual(2, (program: Program, expr: Expr): Stage => stageIn(expr, letStages(program)));
+
 /**
  * What a stage evaluates with: its diagnostics, and the value of an expression. Everything it evaluates shares one
  * step budget: once it is spent, nothing more is evaluated and the budget's diagnostic is the last one.
@@ -274,6 +288,8 @@ export interface Evaluator {
   readonly diagnostics: Array<Diagnostic>;
   /** `e`'s value; none when it fails (its failure, or that of a `let` it reads, is then reported once). */
   readonly value: (e: Expr) => Option.Option<Value>;
+  /** `e`'s value or its failure, reported nowhere; the budget's failure once it is spent. */
+  readonly result: (e: Expr) => Result.Result<Value, Diagnostic>;
 }
 
 /**
@@ -321,5 +337,6 @@ export const evaluator = (o: {
     report(r.failure);
     return Option.none();
   };
-  return { diagnostics, value };
+  const result = (e: Expr): Result.Result<Value, Diagnostic> => (spent() ? failAt(e.span, BUDGET) : run(e));
+  return { diagnostics, value, result };
 };

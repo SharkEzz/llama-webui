@@ -3,7 +3,7 @@ import { Array as Arr, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { compile } from './checker.ts';
 import type { PresetContext } from './context.ts';
-import { evaluate, type RunView, steps } from './eval.ts';
+import { evaluate, evaluator, type RunView, steps } from './eval.ts';
 import { CONTEXT, HOST_ONLY, NO_GPU } from './testing/context.ts';
 import type { Value } from './values.ts';
 
@@ -218,5 +218,17 @@ describe('evaluate', () => {
   ])('%s is a diagnostic: %s (#176)', (source, message, [line, column]) => {
     const d = failure(source);
     assert.deepStrictEqual([d.message, d.line, d.column], [message, line, column]);
+  });
+});
+
+describe('evaluator', () => {
+  it('result evaluates without reporting (#193)', () => {
+    const c = compile('preset "x"\nub = 1 / (count(gpus) - count(gpus))');
+    const st = c.program.statements[1];
+    if (st?._tag !== 'Objective') throw new Error('expected the objective');
+    const e = evaluator({ program: c.program, context: CONTEXT, stage: 2 });
+    const r = e.result(st.expr);
+    assert.deepStrictEqual(Result.isFailure(r) ? r.failure.message : '', 'division by zero');
+    assert.deepStrictEqual(e.diagnostics, []);
   });
 });
