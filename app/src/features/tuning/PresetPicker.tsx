@@ -17,6 +17,7 @@ import { duplicatePreset, removePreset, usePresets } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
 import { SAVED_TOAST } from './presets/editor';
+import { ImportPreset } from './presets/ImportPreset';
 import { PresetBadges } from './presets/PresetBadges';
 import { PresetEditor } from './presets/PresetEditor';
 
@@ -36,7 +37,7 @@ export function PresetPicker() {
   };
   const inEditor = editing && presets.find((p) => p.slug === editing.slug);
   return (
-    <GlassCard title="Preset" icon={Target}>
+    <GlassCard title="Preset" icon={Target} actions={<ImportPreset />}>
       {loaded && (
         <div role="radiogroup" aria-label="Preset" className="flex flex-col gap-1">
           {presets.map((p) => {
