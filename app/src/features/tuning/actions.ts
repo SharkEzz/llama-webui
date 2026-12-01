@@ -1,4 +1,3 @@
-import { builtinPreset } from '@llama-webui/presets';
 import {
   type BenchParams,
   CACHE_TYPES,
@@ -7,7 +6,6 @@ import {
   type FlagCatalog,
   flagOf,
   mergeFlags,
-  PRESET_IDS,
   type Profile,
   profileModelPath,
 } from '@llama-webui/shared';
@@ -15,6 +13,7 @@ import { toast } from 'sonner';
 import { errorMessage, errorTag } from '@/lib/api';
 import { EMPTY_FORM, formFromSpec, useBench } from '@/lib/bench';
 import { useModels } from '@/lib/models';
+import { applyEmits } from '@/lib/presetEmits';
 import { createProfile, useProfiles } from '@/lib/profiles';
 import { stem } from '@/lib/stem';
 import { useTuning } from '@/lib/tuning';
@@ -27,15 +26,26 @@ export function flagNames(catalog: FlagCatalog | null): ((flag: string) => Reado
   return catalog ? (flag) => flagOf(catalog, flag)?.names ?? [flag] : undefined;
 }
 
+/** The page's flags and variables with the preset's under them, as the user chose them. */
+function appliedOf(e: Estimate, namesOf: ((flag: string) => ReadonlyArray<string>) | undefined) {
+  const { serverArgs, env, emitChoices } = useTuning.getState();
+  return applyEmits({ emits: e.emits, serverArgs, env, choices: emitChoices, namesOf });
+}
+
 /**
- * Profile built from the estimate: the estimate's flags, then the other server flags it does not set; the source
- * profile's variables, then those typed on the page.
+ * Profile built from the estimate, named after its model and `presetName`: the estimate's flags, then the other server
+ * flags it does not set (the preset's under the page's); the source profile's variables, then the preset's and the
+ * page's.
  */
 export async function profileFromEstimate(
   e: Estimate,
-  namesOf?: (flag: string) => ReadonlyArray<string>,
+  options: {
+    readonly presetName: string;
+    readonly namesOf?: ((flag: string) => ReadonlyArray<string>) | undefined;
+  },
 ): Promise<Profile | null> {
-  const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, env } = useTuning.getState();
+  const { namesOf } = options;
+  const { modelPath, mmprojPath, draftPath, specType, profileId } = useTuning.getState();
   const list = useModels.getState().list;
   if (!modelPath) return null;
   const opts = { modelsDir: list?.setting ?? '~/models', home: list?.home ?? '' };
@@ -43,8 +53,8 @@ export async function profileFromEstimate(
   const mmproj = mmprojPath ? profileModelPath(mmprojPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const draft = draftPath ? profileModelPath(draftPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const origin = profileId !== null ? useProfiles.getState().profiles.find((p) => p.id === profileId) : undefined;
-  const shipped = PRESET_IDS.find((id) => id === e.preset);
-  const base = `${stem(modelPath)} — ${shipped === undefined ? e.preset : builtinPreset(shipped).name}`;
+  const applied = appliedOf(e, namesOf);
+  const base = `${stem(modelPath)} — ${options.presetName}`;
   for (let n = 1; n < 50; n++) {
     try {
       const p = await createProfile({
@@ -54,8 +64,8 @@ export async function profileFromEstimate(
         ...(draft ? { draft } : {}),
         ...(specType ? { specType } : {}),
         ...(placed.cwd ? { cwd: placed.cwd } : {}),
-        args: mergeFlags(e.serverArgs, serverArgs, namesOf).args,
-        env: { ...origin?.env, ...env },
+        args: mergeFlags(e.serverArgs, applied.args, namesOf).args,
+        env: { ...origin?.env, ...applied.env },
       });
       toast.success(`Profile “${p.name}” created`);
       void useProfiles.getState().reload();
@@ -70,12 +80,13 @@ export async function profileFromEstimate(
 }
 
 /**
- * Prefills the Benchmark form with the estimate (llama-bench; “Server” keeps the -c and the other flags), the
- * llama-bench flags and the variables typed on the page.
+ * Prefills the Benchmark form with the estimate (llama-bench; “Server” keeps the -c and the other flags, the preset's
+ * under the page's), the llama-bench flags and the variables of the preset and the page.
  */
 export function benchFromEstimate(e: Estimate, namesOf?: (flag: string) => ReadonlyArray<string>): void {
-  const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, benchArgs, env } = useTuning.getState();
+  const { modelPath, mmprojPath, draftPath, specType, profileId, benchArgs } = useTuning.getState();
   if (!modelPath) return;
+  const { args: serverArgs, env } = appliedOf(e, namesOf);
   const rest = mergeFlags(['-c', String(e.ctx)], serverArgs, namesOf).args;
   useBench.setState({
     form: formFromSpec(

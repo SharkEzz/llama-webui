@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { mergeFlags } from './args.ts';
+import { flagsUnder, mergeFlags } from './args.ts';
 
 test('the winners replace the same flags of the others, values included (#175)', () => {
   expect(
@@ -19,4 +19,14 @@ test('a flag is recognised under each name the catalog gives it (#175)', () => {
     args: ['-fa', 'on', '--jinja'],
     dropped: ['--flash-attn'],
   });
+});
+
+test('the flags under others come first, without those the others set by any name (#176)', () => {
+  const namesOf = (f: string) => (f === '-np' || f === '--parallel' ? ['-np', '--parallel'] : [f]);
+  expect(flagsUnder(['--jinja', '--parallel', '4', '--numa', 'distribute'], ['-np', '2', '--mlock'], namesOf)).toEqual({
+    args: ['--jinja', '--numa', 'distribute', '-np', '2', '--mlock'],
+    dropped: ['--parallel'],
+  });
+  expect(flagsUnder(['--jinja'], [])).toEqual({ args: ['--jinja'], dropped: [] });
+  expect(flagsUnder([], ['--mlock'])).toEqual({ args: ['--mlock'], dropped: [] });
 });

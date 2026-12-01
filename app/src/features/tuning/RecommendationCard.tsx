@@ -1,5 +1,5 @@
 import type { BenchParams, Estimate } from '@llama-webui/shared';
-import { Gauge, Lock, Pencil, TriangleAlert, UserPlus, Wand2, X } from 'lucide-react';
+import { Gauge, ListChecks, Lock, Pencil, TriangleAlert, UserPlus, Wand2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -12,7 +12,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useFlags } from '@/lib/flags';
 import { formatBps, formatBytes } from '@/lib/format';
+import { applyEmits, emitText } from '@/lib/presetEmits';
+import { presetName, usePresets } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
+import { cn } from '@/lib/utils';
 import {
   benchFromEstimate,
   flagNames,
@@ -24,6 +27,7 @@ import {
   profileFromEstimate,
 } from './actions';
 import { MemoryBars } from './MemoryBars';
+import { PresetChanges } from './PresetChanges';
 
 /** Generation throughput used to quantify the disk reads of a model that overflows RAM. */
 const REF_TPS = 10;
@@ -41,6 +45,7 @@ export function RecommendationCard() {
   const diskSpeed = useTuning((s) => s.diskSpeed);
   const navigate = useNavigate();
   const { catalog } = useFlags();
+  const name = usePresets((s) => presetName(s.presets, estimate?.preset ?? ''));
   const names = Object.fromEntries((hw?.devices ?? []).map((d) => [d.id, d.name]));
   // Every key of `pinned` is a flag: the guard only gives it its type
   const pins = Object.entries(pinned).flatMap(([k, v]) => (isParam(k) ? [{ k, v }] : []));
@@ -65,7 +70,7 @@ export function RecommendationCard() {
             <Button
               size="sm"
               onClick={() =>
-                void profileFromEstimate(estimate, flagNames(catalog)).then((p) => {
+                void profileFromEstimate(estimate, { presetName: name, namesOf: flagNames(catalog) }).then((p) => {
                   if (p) void navigate(`/profiles?id=${p.id}`);
                 })
               }
@@ -109,6 +114,7 @@ export function RecommendationCard() {
               ))}
             </div>
           )}
+          <FromPreset estimate={estimate} pinned={pinned} presetName={name} />
           {!estimate.ok && (
             <Alert variant="destructive">
               <TriangleAlert />
@@ -157,6 +163,80 @@ export function RecommendationCard() {
         </div>
       )}
     </GlassCard>
+  );
+}
+
+/**
+ * What the preset sets beside its objective: its pins (not those the user pinned over), then its flags and variables
+ * as they apply to the page's, with the dialog that chooses them.
+ */
+function FromPreset({
+  estimate,
+  pinned,
+  presetName: name,
+}: {
+  estimate: Estimate;
+  pinned: Partial<BenchParams>;
+  presetName: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const serverArgs = useTuning((s) => s.serverArgs);
+  const env = useTuning((s) => s.env);
+  const choices = useTuning((s) => s.emitChoices);
+  const { catalog } = useFlags();
+  const { lines } = applyEmits({ emits: estimate.emits, serverArgs, env, choices, namesOf: flagNames(catalog) });
+  const pins = Object.entries(estimate.emits.pins).flatMap(([k, v]) =>
+    isParam(k) && !(k in pinned) ? [{ k, v }] : [],
+  );
+  if (pins.length === 0 && lines.length === 0) return null;
+  const count = (status: (typeof lines)[number]['status']) => lines.filter((l) => l.status === status).length;
+  const counts = [
+    { n: count('replaced'), label: 'replaced by yours' },
+    { n: count('left-out'), label: 'left out' },
+    { n: count('forced'), label: 'forced' },
+  ].filter((c) => c.n > 0);
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">From the preset</span>
+        {counts.length > 0 && (
+          <span className="text-xs text-muted-foreground">{counts.map((c) => `${c.n} ${c.label}`).join(' · ')}</span>
+        )}
+        {lines.length > 0 && (
+          <Button variant="outline" size="sm" className="ml-auto" onClick={() => setOpen(true)}>
+            <ListChecks /> Review changes…
+          </Button>
+        )}
+      </div>
+      {pins.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Pins:</span>
+          {pins.map(({ k, v }) => (
+            <Badge key={k} variant="outline" className="font-mono">
+              {PIN_LABEL[k]} {pinValue(v)}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {lines.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {lines.map((l) => (
+            <Badge
+              key={`${l.kind} ${l.name}`}
+              variant="secondary"
+              title={l.yours === null ? undefined : `Yours: ${l.yours}`}
+              className={cn(
+                'font-mono',
+                (l.status === 'replaced' || l.status === 'left-out') && 'text-muted-foreground line-through',
+              )}
+            >
+              {emitText(l)}
+            </Badge>
+          ))}
+        </div>
+      )}
+      <PresetChanges open={open} onOpenChange={setOpen} presetName={name} lines={lines} />
+    </div>
   );
 }
 

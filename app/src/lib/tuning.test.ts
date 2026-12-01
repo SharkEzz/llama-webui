@@ -1,4 +1,4 @@
-import type { BenchDevice, Estimate, TuningHardware } from '@llama-webui/shared';
+import { type BenchDevice, type Estimate, type TuningHardware, withCtx } from '@llama-webui/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { invalidTexts, otSuggestions, replacedProfileParams, sweepSpecOf, useTuning } from './tuning';
 
@@ -59,7 +59,7 @@ test('a sweep carries the typed server flags, llama-bench flags and variables (#
 
 test('a sweep without a name is named after its model, its preset and the date (#176)', () => {
   const state = { ...useTuning.getState(), run: { name: '  ', p: 512, n: 128, r: 3 } };
-  expect(sweepSpecOf(state, '/m/a.gguf', 'Responsive chat').name).toMatch(/^a · Responsive chat · \S/);
+  expect(sweepSpecOf(state, '/m/a.gguf', { presetName: 'Responsive chat' }).name).toMatch(/^a · Responsive chat · \S/);
   // A plan does not read the name: any valid one
   expect(sweepSpecOf(state, '/m/a.gguf').name).toBe('a');
 });
@@ -100,7 +100,7 @@ test('no sweep is launched while a field of the Model card has an error (#175)',
     env: { A: '1' },
     texts: { serverArgs: '', benchArgs: '', env: 'A=1\nCUDA_VISIBLE_DEVICES', specType: '' },
   });
-  await expect(useTuning.getState().launch('Responsive chat')).resolves.toBe('error');
+  await expect(useTuning.getState().launch({ presetName: 'Responsive chat' })).resolves.toBe('error');
   expect(fetched).not.toHaveBeenCalled();
 });
 
@@ -160,7 +160,7 @@ test('no sweep is launched while the spec type has an error (#174)', async () =>
   expect(useTuning.getState().specType).toBe('draft-mtp');
   expect(invalidTexts(useTuning.getState().texts)).toEqual(['specType']);
   fetched.mockClear();
-  await expect(useTuning.getState().launch('Responsive chat')).resolves.toBe('error');
+  await expect(useTuning.getState().launch({ presetName: 'Responsive chat' })).resolves.toBe('error');
   expect(fetched).not.toHaveBeenCalled();
 });
 
@@ -194,4 +194,54 @@ test('“Start from the recommendation” takes the search space of the estimate
   useTuning.getState().suggestSpace();
   expect(useTuning.getState().space).toEqual({ ub: [512, 2048] });
   expect(useTuning.getState().base).toEqual(ESTIMATE.params);
+});
+
+const namesOf = (f: string) => (f === '-np' || f === '--parallel' ? ['-np', '--parallel'] : [f]);
+
+test("a sweep's spec carries the preset's flags and variables as the user chose them (#176)", () => {
+  const estimate = {
+    ...ESTIMATE,
+    ctx: 8192,
+    emits: {
+      pins: {},
+      flags: [
+        { flag: '--jinja', value: null },
+        { flag: '--parallel', value: '4' },
+      ],
+      env: { A: 'preset', B: 'preset' },
+    },
+  };
+  useTuning.setState({ estimate, serverArgs: ['-np', '2'], env: { B: 'page' }, preset: 'coding-agent' });
+  const spec = sweepSpecOf(useTuning.getState(), '/m/a.gguf', { namesOf });
+  // `withCtx` adds the estimate's context where it does today
+  expect(spec.serverArgs).toEqual(withCtx(['--jinja', '-np', '2'], 8192));
+  expect(spec.env).toEqual({ A: 'preset', B: 'page' });
+  expect(spec.preset).toBe('coding-agent');
+  vi.useFakeTimers();
+  recordRequests();
+  useTuning.getState().chooseEmit('flag', '--jinja', 'leave-out');
+  expect(sweepSpecOf(useTuning.getState(), '/m/a.gguf', { namesOf }).serverArgs).toEqual(withCtx(['-np', '2'], 8192));
+});
+
+test('choices survive a new estimate and are cleared by another preset (#176)', () => {
+  vi.useFakeTimers();
+  recordRequests();
+  useTuning.getState().chooseEmit('env', 'A', 'leave-out');
+  useTuning.setState({ estimate: { ...ESTIMATE, emits: { pins: {}, flags: [], env: { A: 'other value' } } } });
+  expect(useTuning.getState().emitChoices.env).toEqual({ A: 'leave-out' });
+  useTuning.getState().chooseEmit('env', 'A', null);
+  expect(useTuning.getState().emitChoices.env).toEqual({});
+  useTuning.getState().chooseEmit('flag', '--jinja', 'force');
+  useTuning.getState().setPreset('chat');
+  expect(useTuning.getState().emitChoices).toEqual({ flags: {}, env: {} });
+});
+
+test('a preset that is gone gives way to chat, one that is there stays (#176)', () => {
+  vi.useFakeTimers();
+  recordRequests();
+  useTuning.setState({ preset: 'mine' });
+  useTuning.getState().presetGone(['chat', 'mine']);
+  expect(useTuning.getState().preset).toBe('mine');
+  useTuning.getState().presetGone(['chat']);
+  expect(useTuning.getState().preset).toBe('chat');
 });

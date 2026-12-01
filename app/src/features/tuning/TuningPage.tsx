@@ -1,6 +1,9 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { useSearchParams } from 'react-router';
+import { toast } from 'sonner';
+import { errorMessage } from '@/lib/api';
 import { useModels } from '@/lib/models';
+import { usePresets } from '@/lib/presets';
 import { startTuningSync, useTuning } from '@/lib/tuning';
 import { HardwareCard } from './HardwareCard';
 import { ModelCard } from './ModelCard';
@@ -21,6 +24,10 @@ export function TuningPage() {
     startTuningSync();
     const s = useTuning.getState();
     void s.loadHardware();
+    usePresets
+      .getState()
+      .reload()
+      .catch((e: unknown) => void toast.error(errorMessage(e)));
     void s.loadSweeps();
     if (!useModels.getState().list) void useModels.getState().refresh();
   }, []);

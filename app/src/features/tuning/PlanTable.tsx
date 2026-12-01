@@ -1,4 +1,3 @@
-import { builtinPreset } from '@llama-webui/presets';
 import type { FitVerdict } from '@llama-webui/shared';
 import { CircleAlert, CircleCheck, Play, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
@@ -6,10 +5,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useFlags } from '@/lib/flags';
 import { formatBytes, formatDuration, plural } from '@/lib/format';
+import { presetName, usePresets } from '@/lib/presets';
 import { useServer } from '@/lib/server';
 import { invalidTexts, useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
+import { flagNames } from './actions';
 import { StopServerDialog } from './StopServerDialog';
 
 const SHOWN = 100;
@@ -44,10 +46,14 @@ export function PlanTable() {
   const external = useServer((s) => s.view?.state.kind === 'external');
   const invalid = useTuning((s) => invalidTexts(s.texts).length > 0);
   const [confirm, setConfirm] = useState(false);
+  const { catalog } = useFlags();
 
   const launch = async (stopServer = false) => {
     const tuning = useTuning.getState();
-    if ((await tuning.launch(builtinPreset(tuning.preset).name, stopServer)) === 'confirm') setConfirm(true);
+    const name = presetName(usePresets.getState().presets, tuning.preset);
+    if ((await tuning.launch({ presetName: name, namesOf: flagNames(catalog), stopServer })) === 'confirm') {
+      setConfirm(true);
+    }
   };
 
   if (error) return <p className="text-sm text-destructive">{error}</p>;

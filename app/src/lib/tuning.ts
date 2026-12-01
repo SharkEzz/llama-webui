@@ -12,7 +12,6 @@ import {
   type Estimate,
   gpuDevices,
   type PlanResult,
-  type PresetId,
   type Profile,
   serverArgIssue,
   shellQuote,
@@ -32,6 +31,7 @@ import { parseArgs, parseEnv } from '@/components/args/argsText';
 import { call, errorMessage, errorTag } from './api';
 import { debugStore } from './debug/stores';
 import { formatShortDate } from './format';
+import { applyEmits, type EmitChoice, type EmitChoices, NO_CHOICES } from './presetEmits';
 import { onWs, useWs } from './ws';
 
 interface TuningState {
@@ -55,7 +55,10 @@ interface TuningState {
   texts: Readonly<Record<TextField, string>>;
   /** Profile flags the estimator sets itself (-ngl, -ctk…): replaced by the recommendation unless pinned. */
   profileParams: BenchParams;
-  preset: PresetId;
+  /** The slug of the selected preset, shipped or not. */
+  preset: string;
+  /** What the user chose for the flags and variables of the preset (left out, forced): cleared by another preset. */
+  emitChoices: EmitChoices;
   pinned: Partial<BenchParams>;
   estimate: Estimate | null;
   estimating: boolean;
@@ -85,7 +88,11 @@ interface TuningState {
   setDraft: (path: string | null, draftType?: DraftType | null) => void;
   fromProfile: (id: number | null) => Promise<void>;
   setText: (field: TextField, text: string) => void;
-  setPreset: (id: PresetId) => void;
+  setPreset: (slug: string) => void;
+  chooseEmit: (kind: 'flag' | 'env', name: string, choice: EmitChoice | null) => void;
+  resetEmitChoices: () => void;
+  /** The listed presets' slugs: a selected preset that is not among them gives way to `chat`. */
+  presetGone: (slugs: ReadonlyArray<string>) => void;
   pin: (patch: Partial<BenchParams>) => void;
   unpin: (key: keyof BenchParams) => void;
   setSpace: (patch: Partial<SweepSpace>) => void;
@@ -94,10 +101,10 @@ interface TuningState {
   setRun: (patch: Partial<TuningState['run']>) => void;
   suggestSpace: () => void;
   /**
-   * `presetName` names a sweep that has no name. It comes from the page: this store does not import the preset
-   * language, which the Dashboard and the System page, readers of its checks, would then load.
+   * `presetName` names a sweep that has no name; `namesOf` gives every name of a flag (the catalog of the page) to put
+   * the preset's flags under the page's.
    */
-  launch: (presetName: string, stopServer?: boolean) => Promise<'ok' | 'confirm' | 'error'>;
+  launch: (options: LaunchOptions) => Promise<'ok' | 'confirm' | 'error'>;
   loadSweeps: () => Promise<void>;
   open: (id: number | null) => Promise<void>;
   cancelSweep: (id: number) => Promise<void>;
@@ -107,6 +114,12 @@ interface TuningState {
   toProfile: (runId: number) => Promise<Profile | null>;
   loadChecks: (modelPath: string | null) => Promise<void>;
   measureDisk: (modelPath: string) => Promise<void>;
+}
+
+interface LaunchOptions {
+  readonly presetName: string;
+  readonly namesOf?: ((flag: string) => ReadonlyArray<string>) | undefined;
+  readonly stopServer?: boolean;
 }
 
 const fail = (e: unknown) => void toast.error(errorMessage(e));
@@ -193,15 +206,35 @@ type SweepForm = Pick<
   | 'benchArgs'
   | 'env'
   | 'estimate'
+  | 'emitChoices'
   | 'includeUnfit'
 >;
 
 /**
- * The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. A sweep
- * without a name takes its model, `presetName` and the date; a plan, which does not read the name, passes no preset.
+ * The spec a plan or a launch sends: the state's fields, the preset's flags and variables under the page's as the user
+ * chose them (`applyEmits`), `-c` from the recommendation when the flags set none. A sweep without a name takes its
+ * model, `presetName` and the date; a plan, which does not read the name, passes no preset.
  */
-export function sweepSpecOf(state: SweepForm, modelPath: string, presetName?: string): SweepSpec {
+export function sweepSpecOf(
+  state: SweepForm,
+  modelPath: string,
+  options: {
+    readonly presetName?: string | undefined;
+    readonly namesOf?: ((flag: string) => ReadonlyArray<string>) | undefined;
+  } = {},
+): SweepSpec {
+  const { presetName, namesOf } = options;
   const model = modelName(modelPath);
+  const applied =
+    state.estimate === null
+      ? { args: state.serverArgs, env: state.env }
+      : applyEmits({
+          emits: state.estimate.emits,
+          serverArgs: state.serverArgs,
+          env: state.env,
+          choices: state.emitChoices,
+          namesOf,
+        });
   return {
     name:
       state.run.name.trim() ||
@@ -215,9 +248,9 @@ export function sweepSpecOf(state: SweepForm, modelPath: string, presetName?: st
     base: state.base,
     space: state.space,
     // The recommendation's context when the profile sets none: the validation would get the model's full one (#24).
-    serverArgs: withCtx(state.serverArgs, state.estimate?.ctx),
+    serverArgs: withCtx(applied.args, state.estimate?.ctx),
     benchArgs: state.benchArgs,
-    env: state.env,
+    env: applied.env,
     p: state.run.p,
     n: state.run.n,
     r: state.run.r,
@@ -290,6 +323,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     texts: { serverArgs: '', benchArgs: '', env: '', specType: '' },
     profileParams: {},
     preset: 'chat',
+    emitChoices: NO_CHOICES,
     pinned: {},
     estimate: null,
     estimating: false,
@@ -381,8 +415,24 @@ export const useTuning = create<TuningState>()((set, get) => {
     },
 
     setPreset(preset) {
-      set({ preset });
+      set({ preset, emitChoices: NO_CHOICES });
       refresh();
+    },
+
+    chooseEmit(kind, name, choice) {
+      const key = kind === 'flag' ? 'flags' : 'env';
+      const { [name]: _gone, ...rest } = get().emitChoices[key];
+      set({ emitChoices: { ...get().emitChoices, [key]: choice === null ? rest : { ...rest, [name]: choice } } });
+      schedulePlan();
+    },
+
+    resetEmitChoices() {
+      set({ emitChoices: NO_CHOICES });
+      schedulePlan();
+    },
+
+    presetGone(slugs) {
+      if (!slugs.includes(get().preset)) get().setPreset('chat');
     },
 
     pin(patch) {
@@ -429,7 +479,7 @@ export const useTuning = create<TuningState>()((set, get) => {
       schedulePlan();
     },
 
-    async launch(presetName, stopServer = false) {
+    async launch({ presetName, namesOf, stopServer = false }) {
       set({ launching: true });
       using _launching = defer(() => set({ launching: false }));
       const { modelPath, texts } = get();
@@ -437,7 +487,7 @@ export const useTuning = create<TuningState>()((set, get) => {
       if (!modelPath || invalidTexts(texts).length > 0) return 'error';
       return await guarded(async () => {
         const r = await call((api) =>
-          api.sweeps.create({ payload: { spec: sweepSpecOf(get(), modelPath, presetName), stopServer } }),
+          api.sweeps.create({ payload: { spec: sweepSpecOf(get(), modelPath, { presetName, namesOf }), stopServer } }),
         );
         set({ run: { ...get().run, name: '' } });
         await get().open(r.sweep.id);
