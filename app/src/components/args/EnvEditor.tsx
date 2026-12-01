@@ -1,9 +1,10 @@
-import { CodeTextarea } from '@/components/CodeTextarea';
+import { CodeEditor } from '@/components/code/CodeEditor';
 import { parseEnv } from './argsText';
-import { highlightEnv } from './highlight';
+import { ENV_CODE, envDiagnostics } from './envCode';
 
 interface EnvEditorProps {
   id?: string;
+  'aria-labelledby'?: string;
   value: string;
   onChange: (text: string) => void;
   /** Shown under the field when the text parses. */
@@ -16,6 +17,7 @@ interface EnvEditorProps {
 /** Environment variables, `KEY=value` per line: the parse error under the field, or the hint. */
 export function EnvEditor({
   id,
+  'aria-labelledby': labelledBy,
   value,
   onChange,
   hint,
@@ -25,11 +27,13 @@ export function EnvEditor({
   const parsed = parseEnv(value);
   return (
     <>
-      <CodeTextarea
-        id={id}
+      <CodeEditor
+        {...(id === undefined ? {} : { id })}
+        {...(labelledBy === undefined ? {} : { 'aria-labelledby': labelledBy })}
         value={value}
         onChange={onChange}
-        highlight={highlightEnv}
+        extensions={ENV_CODE}
+        diagnostics={envDiagnostics(value)}
         placeholder={placeholder}
         {...(rows === undefined ? {} : { rows, fixed: true })}
         aria-invalid={'error' in parsed}

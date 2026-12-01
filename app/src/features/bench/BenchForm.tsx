@@ -355,9 +355,12 @@ export function BenchForm() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="bench-env">Environment variables</Label>
+          <Label id="bench-env-label" htmlFor="bench-env">
+            Environment variables
+          </Label>
           <EnvEditor
             id="bench-env"
+            aria-labelledby="bench-env-label"
             value={form.env}
             onChange={(text) => setForm({ env: text })}
             hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."

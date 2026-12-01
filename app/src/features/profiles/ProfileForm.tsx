@@ -197,9 +197,12 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="pf-env">Environment variables</Label>
+        <Label id="pf-env-label" htmlFor="pf-env">
+          Environment variables
+        </Label>
         <EnvEditor
           id="pf-env"
+          aria-labelledby="pf-env-label"
           value={draft.env}
           onChange={(text) => setDraft((d) => ({ ...d, env: text }))}
           hint="One variable per line, KEY=value. Added to the variables of Settings, which they override."

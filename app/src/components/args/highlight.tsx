@@ -45,31 +45,3 @@ export function highlightArgs(
     );
   });
 }
-
-/** Variables: KEY in teal, subdued “=”, plain value; malformed line underlined in rose. */
-export function highlightEnv(text: string): ReactNode {
-  return text.split('\n').map((line, i, all) => {
-    const nl = i < all.length - 1 ? '\n' : '';
-    const eq = line.indexOf('=');
-    const key = eq > 0 ? line.slice(0, eq) : '';
-    if (!line.trim()) return line + nl;
-    if (eq <= 0 || !/^\s*[A-Za-z_][A-Za-z0-9_]*\s*$/.test(key)) {
-      return (
-        // oxlint-disable-next-line react/no-array-index-key -- positional tokens recomputed on every render
-        <span key={i}>
-          <span className="text-tone-rose underline decoration-tone-rose/70 decoration-wavy">{line}</span>
-          {nl}
-        </span>
-      );
-    }
-    return (
-      // oxlint-disable-next-line react/no-array-index-key -- positional tokens recomputed on every render
-      <span key={i}>
-        <span className="text-tone-teal">{key}</span>
-        <span className="text-muted-foreground">=</span>
-        <span className="text-foreground/90">{line.slice(eq + 1)}</span>
-        {nl}
-      </span>
-    );
-  });
-}

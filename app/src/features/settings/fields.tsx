@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { formatEnv, parseEnv } from '@/components/args/argsText';
-import { highlightEnv } from '@/components/args/highlight';
-import { CodeTextarea } from '@/components/CodeTextarea';
+import { ENV_CODE, envDiagnostics } from '@/components/args/envCode';
+import { CodeEditor } from '@/components/code/CodeEditor';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -22,7 +22,7 @@ export function EnvField(props: {
   const error = 'error' in parsed ? parsed.error : props.error;
   return (
     <div className="flex flex-col gap-1.5">
-      <CodeTextarea
+      <CodeEditor
         id={props.id}
         aria-label="Environment variables"
         value={draft}
@@ -30,7 +30,8 @@ export function EnvField(props: {
         onBlur={() => {
           if (!('error' in parsed) && formatEnv(parsed) !== saved) props.onCommit(parsed);
         }}
-        highlight={highlightEnv}
+        extensions={ENV_CODE}
+        diagnostics={envDiagnostics(draft)}
         placeholder={'CUDA_VISIBLE_DEVICES=0,1\nGGML_CUDA_P2P=1'}
         aria-invalid={Boolean(error)}
       />

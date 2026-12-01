@@ -50,6 +50,8 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
         their parsing and their highlighting
       - `glass/` the glass look: `GLASS`, `GlassCard`, `StatTile`, `Gauge`, `AuroraBackground`, tones
       - `charts/` `TimeSeriesChart` (uPlot) and its theme
+      - `code/` `CodeEditor`, the code fields' editor on CodeMirror 6: its theme, colours (`tones.ts`), completion keys
+        (`keys.ts`), diagnostics (`lint.ts`) and value sync (`sync.ts`)
       - `ui/` shadcn components, generated: do not edit
       - `CodeTextarea.tsx`, `ConfirmDialog.tsx`, `Select.tsx`
 
@@ -509,6 +511,22 @@ and `where`, `map` or `sort` inside a list operation; nothing in a string or a c
 or the arrows then Enter, picks; Escape closes. The server evaluates the source on this machine and the page's model
 300 ms after the last change (`useEvaluation.ts`, `POST /api/tuning/preset-evaluation`), a request that a newer one
 replaced aborted; **On this machine** shows each part it resolved and the diagnostics it adds.
+
+### Code fields
+
+The code fields (environment variables, then arguments and presets) are `CodeEditor` (`components/code/`), a small
+component over CodeMirror 6 used directly (`@codemirror/state`, `view`, `commands`, `autocomplete`, `lint`, no
+`basicSetup`). CodeMirror is bundled with the pages that have a code field, loaded with them. The value stays the
+caller's: each edit is reported by `onChange`, and a value changed from outside comes in as one change (the common start
+and end kept, so the cursor stays, out of the undo history). Lines split on `\n` only, so the text is the value byte for
+byte. What a field shows is computed by pure functions of its text, tested in Node: colour ranges (`ToneRange`, coloured
+by `toneField`) and diagnostics (`CodeDiagnostic`, offsets clamped to the document), underlined in place with their
+message on hover and, while the field has the focus, above the cursor; `gutter` adds line numbers and a marker on each
+line with a problem. Tab picks a completion (the selected one or the first), Enter picks only after an arrow, Escape
+closes the list without closing a sheet around the field. A `<Label htmlFor>` cannot target CodeMirror's editable
+element: the field takes `aria-labelledby` the label's id, and a click on the label focuses it.
+
+`EnvEditor` and Settings' `EnvField` colour `KEY=value` lines and put each malformed line's error on it (`envCode.ts`).
 
 `ArgsEditor` serves the profile's arguments and the Benchmark and Tuning flags. Its `issue` prop says why an argument
 is refused (a reserved flag by default; `serverArgIssue` or `benchArgIssue` for a run), and `catalog={false}` turns off

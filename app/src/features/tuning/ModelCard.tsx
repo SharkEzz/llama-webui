@@ -200,9 +200,12 @@ export function ModelCard() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="tuning-env">Environment variables</Label>
+          <Label id="tuning-env-label" htmlFor="tuning-env">
+            Environment variables
+          </Label>
           <EnvEditor
             id="tuning-env"
+            aria-labelledby="tuning-env-label"
             value={texts.env}
             onChange={(text) => setText('env', text)}
             hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
