@@ -10,7 +10,6 @@ import {
 import { CircleAlert, CircleX } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import type { CodeEditorHandle } from '@/components/code/CodeEditor';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -21,8 +20,7 @@ import { ContextTree } from './ContextTree';
 import { offsetOf, SAVED_TOAST, saveBlock, shownDiagnostics } from './editor';
 import { MachinePanel } from './MachinePanel';
 import { PresetBadges } from './PresetBadges';
-import { PresetCode } from './PresetCode';
-import { formatPreset } from './presetLanguage';
+import { PresetCode, type PresetCodeHandle } from './PresetCode';
 import { useEvaluation } from './useEvaluation';
 
 const SAVE_TITLE = {
@@ -61,7 +59,7 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const code = useRef<CodeEditorHandle>(null);
+  const code = useRef<PresetCodeHandle>(null);
   const listId = useId();
 
   const diagnostics = useMemo(() => {
@@ -152,8 +150,7 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
                     title="Format (Shift+Alt+F)"
                     disabled={formatSource(draft) === draft}
                     onClick={() => {
-                      const view = code.current?.view();
-                      if (view) formatPreset(view);
+                      code.current?.format();
                       code.current?.focus();
                     }}
                   >

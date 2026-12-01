@@ -1,6 +1,5 @@
 // Environment variables (`KEY=value` per line) as the code editor shows them: pure functions of the text.
 import type { CodeDiagnostic, ToneRange } from '@/components/code/ranges';
-import { toneField } from '@/components/code/tones';
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -42,6 +41,3 @@ export const envDiagnostics = (text: string): CodeDiagnostic[] =>
     const message = problemOf(line);
     return message === null ? [] : [{ from: start, to: start + line.length, severity: 'error', message }];
   });
-
-/** The environment fields' language for the code editor: keys, `=` and malformed lines coloured. */
-export const ENV_CODE = toneField(envRanges);

@@ -36,7 +36,8 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `tuning/` the Tuning page: `PresetPicker.tsx` (the goal: every preset, its badges and its menu), `RecommendationCard.tsx`, `PresetChanges.tsx` (the dialog of a preset's flags and variables), the sweeps
         - `presets/` the presets made here
           - `PresetEditor.tsx` the editor, a panel over the page: the source, then **On this machine**
-          - `PresetCode.tsx` the code field on `CodeEditor`, also the read-only preview of an import
+          - `PresetCode.tsx` the code field, also the read-only preview of an import; `PresetCodeEditor.tsx` its
+            editor on `CodeEditor`, loaded when the field first renders
           - `presetCode.ts` its pure part: colours, completion, diagnostics at their offsets, Format;
             `presetLanguage.ts` its CodeMirror extension
           - `editor.ts` the diagnostics shown, why Save is refused, a completion accepted
@@ -522,18 +523,27 @@ replaced aborted; **On this machine** shows each part it resolved and the diagno
 
 The code fields (environment variables, then arguments and presets) are `CodeEditor` (`components/code/`), a small
 component over CodeMirror 6 used directly (`@codemirror/state`, `view`, `commands`, `autocomplete`, `lint`, no
-`basicSetup`). CodeMirror is bundled with the pages that have a code field, loaded with them. The value stays the
+`basicSetup`). No page loads CodeMirror with it: each field loads its editor with React's `lazy` when it first renders
+(`ArgsCodeEditor`, `EnvCodeEditor`, `PresetCodeEditor`, each the code editor with its language), and until then
+`<Suspense>` shows `CodePlaceholder`, the field's text uncoloured in the same box at the same height. A module that a
+page imports never imports CodeMirror (`build.test.ts` checks it). CodeMirror and its dependencies are one chunk named
+`codemirror-*.js` (`chunkFileNames` in `app/vite.config.ts`). Once loaded, the view is built in layout effects,
+so the editor has its text and its colours from its first paint. The value stays the
 caller's: each edit is reported by `onChange`, and a value changed from outside comes in as one change (the common start
 and end kept, so the cursor stays, out of the undo history). Lines split on `\n` only, so the text is the value byte for
-byte. What a field shows is computed by pure functions of its text, tested in Node: colour ranges (`ToneRange`, coloured
+byte; a pasted or dropped text has its `\r\n` and `\r` made `\n` (`pastedText`). A field is `rows` lines tall with
+`fixed`, grows with its text up to `maxRows` lines (the import preview), or grows freely, and has a handle to make it
+taller or shorter, as a textarea had. What a field shows is computed by pure functions of its text, tested in Node: colour ranges (`ToneRange`, coloured
 by `toneField`) and diagnostics (`CodeDiagnostic`, offsets clamped to the document), underlined in place with their
 message on hover and, while the field has the focus, above the cursor once it moves into the problem (not while typing);
 `gutter` adds line numbers and a marker on each
 line with a problem. Tab picks a completion (the selected one or the first), Enter picks only after an arrow, Escape
-closes the list without closing a sheet around the field. A `<Label htmlFor>` cannot target CodeMirror's editable
+closes the list without closing a sheet around the field; with no list open, Escape reaches the sheet in one press, a
+selection or not (`EDITING_KEYS`: CodeMirror's keys without its Escape). A `<Label htmlFor>` cannot target CodeMirror's editable
 element: the field takes `aria-labelledby` the label's id, and a click on the label focuses it.
 
-`EnvEditor` and Settings' `EnvField` colour `KEY=value` lines and put each malformed line's error on it (`envCode.ts`).
+`EnvEditor` and Settings' `EnvField` colour `KEY=value` lines and put each malformed line's error on it (`envCode.ts`, pure;
+`envLanguage.ts` its CodeMirror extension).
 
 `ArgsEditor` serves the profile's arguments and the Benchmark and Tuning flags. Its `issue` prop says why an argument
 is refused (a reserved flag by default; `serverArgIssue` or `benchArgIssue` for a run), and `catalog={false}` turns off

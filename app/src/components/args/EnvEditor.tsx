@@ -1,6 +1,10 @@
-import { CodeEditor } from '@/components/code/CodeEditor';
+import { lazy, Suspense } from 'react';
+import { CodePlaceholder } from '@/components/code/CodePlaceholder';
 import { parseEnv } from './argsText';
-import { ENV_CODE, envDiagnostics } from './envCode';
+import { envDiagnostics } from './envCode';
+
+// CodeMirror is loaded when the field first renders
+const EnvCodeEditor = lazy(() => import('./EnvCodeEditor').then((m) => ({ default: m.EnvCodeEditor })));
 
 interface EnvEditorProps {
   id?: string;
@@ -25,19 +29,23 @@ export function EnvEditor({
   rows,
 }: EnvEditorProps) {
   const parsed = parseEnv(value);
+  const size = rows === undefined ? {} : { rows, fixed: true };
   return (
     <>
-      <CodeEditor
-        {...(id === undefined ? {} : { id })}
-        {...(labelledBy === undefined ? {} : { 'aria-labelledby': labelledBy })}
-        value={value}
-        onChange={onChange}
-        extensions={ENV_CODE}
-        diagnostics={envDiagnostics(value)}
-        placeholder={placeholder}
-        {...(rows === undefined ? {} : { rows, fixed: true })}
-        aria-invalid={'error' in parsed}
-      />
+      <Suspense
+        fallback={<CodePlaceholder value={value} placeholder={placeholder} {...size} invalid={'error' in parsed} />}
+      >
+        <EnvCodeEditor
+          {...(id === undefined ? {} : { id })}
+          {...(labelledBy === undefined ? {} : { 'aria-labelledby': labelledBy })}
+          value={value}
+          onChange={onChange}
+          diagnostics={envDiagnostics(value)}
+          placeholder={placeholder}
+          {...size}
+          aria-invalid={'error' in parsed}
+        />
+      </Suspense>
       {'error' in parsed ? (
         <p className="text-sm text-destructive">{parsed.error}</p>
       ) : (

@@ -1,6 +1,7 @@
+import { history, undo } from '@codemirror/commands';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { assert, describe, it } from 'vitest';
-import { External, externalUpdate, LINE_SEPARATOR } from './sync';
+import { External, externalUpdate, LINE_SEPARATOR, pastedText } from './sync';
 
 const stateOf = (doc: string, cursor: number) =>
   EditorState.create({ doc, selection: EditorSelection.cursor(cursor), extensions: [LINE_SEPARATOR] });
@@ -38,4 +39,20 @@ describe('externalUpdate', () => {
     assert.isNull(externalUpdate(state, 'ub = 1', ['ub = 1', 'ub = 12']));
     assert.isNotNull(externalUpdate(state, 'ub = 9', ['ub = 1', 'ub = 12']));
   });
+
+  it('undo after an outside value takes back the last typing and keeps the outside change', () => {
+    let state = EditorState.create({ doc: 'abc', extensions: [LINE_SEPARATOR, history()] });
+    state = state.update({ changes: { from: 3, insert: 'X' }, userEvent: 'input.type' }).state;
+    state = state.update(externalUpdate(state, 'ZabcX')!).state;
+    undo({ state, dispatch: (tr) => (state = tr.state) });
+    assert.strictEqual(state.doc.toString(), 'Zabc');
+  });
+});
+
+describe('pastedText', () => {
+  it.each([
+    ['a Windows line end', 'a\r\nb\r\n', 'a\nb\n'],
+    ['a lone \\r', 'a\rb', 'a\nb'],
+    ['a \\n as it is', 'a\nb', 'a\nb'],
+  ])('turns %s into \\n', (_, text, expected) => assert.strictEqual(pastedText(text), expected));
 });

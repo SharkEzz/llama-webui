@@ -1,54 +1,30 @@
-import type { Diagnostic } from '@llama-webui/shared';
-import { type Ref, useMemo } from 'react';
-import { CodeEditor, type CodeEditorHandle } from '@/components/code/CodeEditor';
-import { presetToCode } from './presetCode';
-import { presetLanguage } from './presetLanguage';
+// The preset field; CodeMirror is loaded when it first renders.
+import { lazy, Suspense } from 'react';
+import { CodePlaceholder } from '@/components/code/CodePlaceholder';
+import type { PresetCodeEditorProps } from './PresetCodeEditor';
 
-interface PresetCodeProps {
-  id?: string;
-  value: string;
-  onChange: (source: string) => void;
-  diagnostics: ReadonlyArray<Diagnostic>;
-  readOnly?: boolean;
-  /** With `fixed`, the field keeps this many lines and scrolls beyond. */
+export type { PresetCodeHandle } from './PresetCodeEditor';
+
+const PresetCodeEditor = lazy(() => import('./PresetCodeEditor').then((m) => ({ default: m.PresetCodeEditor })));
+
+interface PresetCodeProps extends Omit<PresetCodeEditorProps, 'rows' | 'fixed' | 'maxRows'> {
+  /** The field keeps this many lines and scrolls beyond. Default 22. */
   rows?: number;
-  ref?: Ref<CodeEditorHandle>;
-  'aria-label'?: string;
-  'aria-describedby'?: string;
+  /** In place of `rows`: the field grows with the source up to this many lines, then scrolls. */
+  maxRows?: number;
 }
 
 /**
  * A preset's source: coloured as the language reads it, its diagnostics underlined with a marker in the margin, what
  * may be typed at the cursor in a list (Tab, or the arrows then Enter, picks; Escape closes), Shift+Alt+F formats.
+ * Until CodeMirror has loaded, the source stands uncoloured in the same box.
  */
-export function PresetCode({
-  id,
-  value,
-  onChange,
-  diagnostics,
-  readOnly = false,
-  rows = 22,
-  ref,
-  'aria-label': ariaLabel,
-  'aria-describedby': describedBy,
-}: PresetCodeProps) {
-  const extensions = useMemo(() => presetLanguage(readOnly), [readOnly]);
-  const shown = useMemo(() => presetToCode(value, diagnostics), [value, diagnostics]);
+export function PresetCode({ rows = 22, maxRows, ...props }: PresetCodeProps) {
+  const size = maxRows === undefined ? { rows, fixed: true } : { maxRows };
+  const invalid = props.diagnostics.some((d) => d.severity === 'error');
   return (
-    <CodeEditor
-      {...(ref === undefined ? {} : { ref })}
-      {...(id === undefined ? {} : { id })}
-      {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
-      {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
-      value={value}
-      onChange={onChange}
-      extensions={extensions}
-      diagnostics={shown}
-      readOnly={readOnly}
-      rows={rows}
-      fixed
-      gutter
-      aria-invalid={diagnostics.some((d) => d.severity === 'error')}
-    />
+    <Suspense fallback={<CodePlaceholder value={props.value} {...size} invalid={invalid} />}>
+      <PresetCodeEditor {...props} {...size} />
+    </Suspense>
   );
 }

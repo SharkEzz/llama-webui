@@ -1,4 +1,5 @@
 import { EditorView } from '@codemirror/view';
+import { SCROLLER_SIZE } from './size';
 
 // The glass surface of the app's popovers, for tooltips and the completion list. No overflow-hidden: the completion
 // list's info panel is a child placed beside it
@@ -28,7 +29,15 @@ export const codeTheme = EditorView.theme({
     backgroundColor: 'transparent',
   },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { borderRadius: 'inherit', fontFamily: 'inherit', lineHeight: 'inherit', scrollbarGutter: 'stable' },
+  // The height `sizeOf` gives, or the text's; two lines at least; a handle to make it taller or shorter, as a textarea's
+  '.cm-scroller': {
+    borderRadius: 'inherit',
+    fontFamily: 'inherit',
+    lineHeight: 'inherit',
+    scrollbarGutter: 'stable',
+    ...SCROLLER_SIZE,
+    resize: 'vertical',
+  },
   '.cm-content': { padding: '0.5rem 0', caretColor: 'var(--foreground)' },
   '.cm-line': { padding: '0 0.625rem' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--foreground)' },
@@ -49,6 +58,9 @@ export const codeTheme = EditorView.theme({
   '.cm-lint-marker-warning': { backgroundColor: 'var(--warning)' },
   '.cm-lintRange-error': underline('var(--destructive)'),
   '.cm-lintRange-warning': underline('var(--warning)'),
+  // A problem with no width (a missing end, say): the small triangle under the place, in the same colours
+  '.cm-lintPoint-error:after': { borderBottomColor: 'var(--destructive)' },
+  '.cm-lintPoint-warning:after': { borderBottomColor: 'var(--warning)' },
   '.cm-tooltip': SURFACE,
   '.cm-tooltip-lint, .cm-tooltip-hover, .cm-completionInfo': {
     fontFamily: 'var(--font-sans)',

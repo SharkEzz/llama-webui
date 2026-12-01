@@ -26,10 +26,10 @@ import { FetchPreset } from './FetchPreset';
 import { type Review, reviewOf, sourceOf } from './importFile';
 import { PresetCode } from './PresetCode';
 
-/** The section of the guide on sharing a preset, with the allow-list. */
 /** The preview is read-only: nothing to take from it. */
 const ignore = () => {};
 
+/** The section of the guide on sharing a preset, with the allow-list. */
 const GUIDE = 'https://sharkezz.github.io/llama-webui/docs/guides/presets/#share-a-preset';
 
 /** A preset under review: where it comes from (a file's name, a link), its source and what the review shows of it. */
@@ -191,7 +191,7 @@ export function ImportPreset() {
                 onChange={ignore}
                 diagnostics={errors}
                 readOnly
-                rows={14}
+                maxRows={14}
                 aria-label="Source"
               />
             </Part>

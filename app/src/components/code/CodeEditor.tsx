@@ -1,14 +1,24 @@
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { closeBrackets } from '@codemirror/autocomplete';
+import { history } from '@codemirror/commands';
 import { lintGutter, setDiagnostics } from '@codemirror/lint';
 import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, placeholder as placeholderText } from '@codemirror/view';
-import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from 'react';
-import { cn } from '@/lib/utils';
+import {
+  type CSSProperties,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+} from 'react';
+import { codeBox } from './box';
+import { EDITING_KEYS } from './keys';
 import { cursorDiagnostics, toCmDiagnostics } from './lint';
 import type { CodeDiagnostic } from './ranges';
 import { readOnlyOf } from './readOnly';
-import { External, externalUpdate, LINE_SEPARATOR } from './sync';
+import { type CodeSize, sizeOf } from './size';
+import { External, externalUpdate, LINE_SEPARATOR, pastedText } from './sync';
 import { codeTheme } from './theme';
 
 /** What a caller can do to the editor: put the focus or the selection in it, or reach the view. */
@@ -18,7 +28,7 @@ export interface CodeEditorHandle {
   view: () => EditorView | null;
 }
 
-interface CodeEditorProps {
+export interface CodeEditorProps {
   value: string;
   onChange: (value: string) => void;
   /** The field's language: colours, completion, keys. Reconfigured when it changes, so keep it stable. */
@@ -29,6 +39,8 @@ interface CodeEditorProps {
   /** With `fixed`, the field keeps this many lines of height and scrolls beyond; without it, it grows with its text. */
   rows?: number;
   fixed?: boolean;
+  /** The field grows with its text up to this many lines, then scrolls. */
+  maxRows?: number;
   /** Line numbers and a marker in the margin on each line with a problem. */
   gutter?: boolean;
   placeholder?: string;
@@ -66,6 +78,7 @@ export function CodeEditor({
   readOnly = false,
   rows,
   fixed = false,
+  maxRows,
   gutter = false,
   placeholder,
   id,
@@ -93,7 +106,8 @@ export function CodeEditor({
   const focused = useEffectEvent(() => onFocus?.());
   const blurred = useEffectEvent(() => onBlur?.());
 
-  useEffect(() => {
+  // Layout effects: the view, its text and its configuration are there before the field's first paint
+  useLayoutEffect(() => {
     if (!host.current) return;
     const editor = new EditorView({
       parent: host.current,
@@ -107,7 +121,8 @@ export function CodeEditor({
           GUTTER.of([]),
           history(),
           closeBrackets(),
-          keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap]),
+          keymap.of(EDITING_KEYS),
+          EditorView.clipboardInputFilter.of(pastedText),
           EditorView.lineWrapping,
           cursorDiagnostics,
           codeTheme,
@@ -131,7 +146,7 @@ export function CodeEditor({
   }, []);
 
   // In this order: the document first, then what is computed from it
-  useEffect(() => {
+  useLayoutEffect(() => {
     const editor = view.current;
     if (!editor) return;
     if (editor.state.doc.toString() === value) {
@@ -144,23 +159,23 @@ export function CodeEditor({
     editor.dispatch(spec);
   }, [value]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     view.current?.dispatch({ effects: LANGUAGE.reconfigure(extensions ?? []) });
   }, [extensions]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     view.current?.dispatch({ effects: READ_ONLY.reconfigure(readOnlyOf(readOnly)) });
   }, [readOnly]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     view.current?.dispatch({ effects: GUTTER.reconfigure(gutterOf(gutter)) });
   }, [gutter]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     view.current?.dispatch({ effects: PLACEHOLDER.reconfigure(placeholder ? placeholderText(placeholder) : []) });
   }, [placeholder]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const attributes: Record<string, string> = {};
     if (id !== undefined) attributes.id = id;
     if (ariaLabel !== undefined) attributes['aria-label'] = ariaLabel;
@@ -170,7 +185,7 @@ export function CodeEditor({
     view.current?.dispatch({ effects: ATTRIBUTES.reconfigure(EditorView.contentAttributes.of(attributes)) });
   }, [id, ariaLabel, ariaLabelledby, ariaDescribedby, ariaInvalid]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const editor = view.current;
     if (!editor) return;
     editor.dispatch(setDiagnostics(editor.state, toCmDiagnostics(diagnostics ?? [], editor.state.doc.length)));
@@ -206,20 +221,16 @@ export function CodeEditor({
     [],
   );
 
+  const size: CSSProperties & CodeSize = sizeOf({ rows, fixed, maxRows });
+
   return (
     <div
       // No overflow-hidden: under a backdrop-filter (the cards), CodeMirror places its tooltips inside the field, and
       // they must be able to leave it
       ref={host}
       data-invalid={ariaInvalid ? '' : undefined}
-      style={fixed && rows !== undefined ? { height: `calc(${rows} * 1.25rem + 1rem + 2px)` } : undefined}
-      className={cn(
-        'flex w-full flex-col rounded-lg border border-input bg-well font-mono text-xs leading-5 text-foreground inset-shadow-well transition-colors',
-        !fixed && 'min-h-16',
-        'focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50',
-        'data-invalid:border-destructive/50 data-invalid:ring-3 data-invalid:ring-destructive/20',
-        className,
-      )}
+      style={size}
+      className={codeBox(className)}
     />
   );
 }

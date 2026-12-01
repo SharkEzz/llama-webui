@@ -1,8 +1,8 @@
 // The preset language for the code editor: colours, completion, Shift+Alt+F.
-import { type Completion, type CompletionSource, pickedCompletion } from '@codemirror/autocomplete';
+import type { Completion, CompletionSource } from '@codemirror/autocomplete';
 import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { completion, formatKey } from '@/components/code/keys';
+import { completion, formatKey, pickSpec } from '@/components/code/keys';
 import { toneField } from '@/components/code/tones';
 import { acceptEdit, formatEdit, presetCompletion, presetRanges } from './presetCode';
 
@@ -17,16 +17,8 @@ const presetSource: CompletionSource = (ctx) => {
     options: result.options.map((o): Completion => ({
       label: o.label,
       detail: o.detail,
-      apply: (view, picked, from, to) => {
-        const { changes, cursor } = acceptEdit(view.state.doc.toString(), from, to, o.label);
-        view.dispatch({
-          changes,
-          selection: { anchor: cursor },
-          scrollIntoView: true,
-          annotations: pickedCompletion.of(picked),
-          userEvent: 'input.complete',
-        });
-      },
+      apply: (view, picked, from, to) =>
+        view.dispatch(pickSpec(acceptEdit(view.state.doc.toString(), from, to, o.label), picked)),
     })),
   };
 };

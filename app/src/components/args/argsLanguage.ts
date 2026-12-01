@@ -1,9 +1,9 @@
 // The arguments field's language for the code editor: colours, flag completion, help on hover, Shift+Alt+F.
-import { type Completion, type CompletionSource, pickedCompletion } from '@codemirror/autocomplete';
+import type { Completion, CompletionSource } from '@codemirror/autocomplete';
 import type { Extension } from '@codemirror/state';
 import { hoverTooltip } from '@codemirror/view';
 import type { FlagCatalog } from '@llama-webui/shared';
-import { completion, formatKey } from '@/components/code/keys';
+import { completion, formatKey, pickSpec } from '@/components/code/keys';
 import { toneField } from '@/components/code/tones';
 import { acceptFlag, argsCompletion, argsRanges, flagHelpAt } from './argsCode';
 import { formatArgs, parseArgs } from './argsText';
@@ -22,16 +22,8 @@ const flagSource =
         const option: Completion = {
           label: o.label,
           detail: o.detail,
-          apply: (view, picked, from, to) => {
-            const { changes, cursor } = acceptFlag(view.state.doc.toString(), from, to, o.label);
-            view.dispatch({
-              changes,
-              selection: { anchor: cursor },
-              scrollIntoView: true,
-              annotations: pickedCompletion.of(picked),
-              userEvent: 'input.complete',
-            });
-          },
+          apply: (view, picked, from, to) =>
+            view.dispatch(pickSpec(acceptFlag(view.state.doc.toString(), from, to, o.label), picked)),
         };
         if (o.info) option.info = o.info;
         return option;

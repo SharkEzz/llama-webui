@@ -1,11 +1,13 @@
 import { describeFlag, flagOf, reservedFlag, reservedFlagMessage, unknownFlags } from '@llama-webui/shared';
 import { Option } from 'effect';
-import { useMemo, useState } from 'react';
-import { CodeEditor } from '@/components/code/CodeEditor';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { CodePlaceholder } from '@/components/code/CodePlaceholder';
 import { useFlags } from '@/lib/flags';
 import { argsDiagnostics } from './argsCode';
-import { argsLanguage } from './argsLanguage';
 import { parseArgs, wordAt } from './argsText';
+
+// CodeMirror is loaded when the field first renders
+const ArgsCodeEditor = lazy(() => import('./ArgsCodeEditor').then((m) => ({ default: m.ArgsCodeEditor })));
 
 /** A reserved flag: what a profile may not set. */
 const reservedIssue = (arg: string): Option.Option<string> =>
@@ -48,7 +50,6 @@ export function ArgsEditor({
   const catalogError = withCatalog ? flags.error : null;
   const [cursor, setCursor] = useState(0);
 
-  const extensions = useMemo(() => argsLanguage(catalog, (arg) => Option.isSome(issue(arg))), [catalog, issue]);
   const diagnostics = useMemo(() => argsDiagnostics(value, { catalog, issue }), [value, catalog, issue]);
   const parsed = useMemo(() => parseArgs(value), [value]);
   const at = wordAt(value, Math.min(cursor, value.length));
@@ -65,21 +66,30 @@ export function ArgsEditor({
     return { refused, unknown };
   }, [parsed, catalog, issue]);
 
+  const invalid = !Array.isArray(parsed) || problems.refused.length > 0;
+
   return (
     <div className="flex flex-col gap-2">
-      <CodeEditor
-        {...(id === undefined ? {} : { id })}
-        {...(labelledBy === undefined ? {} : { 'aria-labelledby': labelledBy })}
-        value={value}
-        onChange={onChange}
-        extensions={extensions}
-        diagnostics={diagnostics}
-        rows={rows}
-        fixed={fixed}
-        placeholder={placeholder}
-        aria-invalid={!Array.isArray(parsed) || problems.refused.length > 0}
-        onCursor={setCursor}
-      />
+      <Suspense
+        fallback={
+          <CodePlaceholder value={value} placeholder={placeholder} rows={rows} fixed={fixed} invalid={invalid} />
+        }
+      >
+        <ArgsCodeEditor
+          {...(id === undefined ? {} : { id })}
+          {...(labelledBy === undefined ? {} : { 'aria-labelledby': labelledBy })}
+          value={value}
+          onChange={onChange}
+          catalog={catalog}
+          issue={issue}
+          diagnostics={diagnostics}
+          rows={rows}
+          fixed={fixed}
+          placeholder={placeholder}
+          aria-invalid={invalid}
+          onCursor={setCursor}
+        />
+      </Suspense>
 
       {!Array.isArray(parsed) && <p className="text-sm text-destructive">Could not parse: {parsed.error}</p>}
       {problems.refused.map((message) => (

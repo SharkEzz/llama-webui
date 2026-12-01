@@ -1,10 +1,15 @@
-// Apart from the other settings fields: it carries the code editor, which the setup checklist (it imports those fields)
-// must not load.
-import type { ReactNode } from 'react';
+// Apart from the other settings fields, which the setup checklist imports: it brings the code editor, loaded when the
+// field first renders.
+import { lazy, type ReactNode, Suspense } from 'react';
 import { formatEnv, parseEnv } from '@/components/args/argsText';
-import { ENV_CODE, envDiagnostics } from '@/components/args/envCode';
-import { CodeEditor } from '@/components/code/CodeEditor';
+import { envDiagnostics } from '@/components/args/envCode';
+import { CodePlaceholder } from '@/components/code/CodePlaceholder';
 import { useDraft } from '@/lib/useDraft';
+
+// CodeMirror is loaded when the field first renders
+const EnvCodeEditor = lazy(() => import('@/components/args/EnvCodeEditor').then((m) => ({ default: m.EnvCodeEditor })));
+
+const PLACEHOLDER = 'CUDA_VISIBLE_DEVICES=0,1\nGGML_CUDA_P2P=1';
 
 /** Environment variables, `KEY=value` per line, committed on blur when they parse and changed. */
 export function EnvField(props: {
@@ -20,19 +25,20 @@ export function EnvField(props: {
   const error = 'error' in parsed ? parsed.error : props.error;
   return (
     <div className="flex flex-col gap-1.5">
-      <CodeEditor
-        id={props.id}
-        aria-label="Environment variables"
-        value={draft}
-        onChange={setDraft}
-        onBlur={() => {
-          if (!('error' in parsed) && formatEnv(parsed) !== saved) props.onCommit(parsed);
-        }}
-        extensions={ENV_CODE}
-        diagnostics={envDiagnostics(draft)}
-        placeholder={'CUDA_VISIBLE_DEVICES=0,1\nGGML_CUDA_P2P=1'}
-        aria-invalid={Boolean(error)}
-      />
+      <Suspense fallback={<CodePlaceholder value={draft} placeholder={PLACEHOLDER} invalid={Boolean(error)} />}>
+        <EnvCodeEditor
+          id={props.id}
+          aria-label="Environment variables"
+          value={draft}
+          onChange={setDraft}
+          onBlur={() => {
+            if (!('error' in parsed) && formatEnv(parsed) !== saved) props.onCommit(parsed);
+          }}
+          diagnostics={envDiagnostics(draft)}
+          placeholder={PLACEHOLDER}
+          aria-invalid={Boolean(error)}
+        />
+      </Suspense>
       {error ? (
         <p className="text-xs text-destructive">{error}</p>
       ) : (

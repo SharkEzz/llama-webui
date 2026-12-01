@@ -3,6 +3,9 @@ import { Annotation, EditorState, Transaction, type TransactionSpec } from '@cod
 /** Lines split on `\n` only: the document is the value byte for byte (a `\r` stays a character), as the parsers read it. */
 export const LINE_SEPARATOR = EditorState.lineSeparator.of('\n');
 
+/** A pasted or dropped text's line ends as `\n`: the separator above would keep a `\r` as an invisible character. */
+export const pastedText = (text: string): string => text.replaceAll(/\r\n?/g, '\n');
+
 /** Marks a transaction that brings in a value from outside: the editor does not report it as typed. */
 export const External = Annotation.define<boolean>();
 

@@ -1,14 +1,28 @@
 import {
   acceptCompletion,
   autocompletion,
+  closeBracketsKeymap,
   closeCompletion,
+  type Completion,
   type CompletionSource,
   completionStatus,
   moveCompletionSelection,
+  pickedCompletion,
   selectedCompletionIndex,
 } from '@codemirror/autocomplete';
-import { type Extension, Prec } from '@codemirror/state';
-import { type Command, EditorView, keymap } from '@codemirror/view';
+import { defaultKeymap, historyKeymap } from '@codemirror/commands';
+import { type ChangeSpec, type Extension, Prec, type TransactionSpec } from '@codemirror/state';
+import { type Command, EditorView, type KeyBinding, keymap } from '@codemirror/view';
+
+/**
+ * The editing keys: CodeMirror's, without its Escape, which only shrinks a selection to the cursor. Escape reaches the
+ * panel around the field in one press, as from a textarea (after a click in a problems list, say).
+ */
+export const EDITING_KEYS: ReadonlyArray<KeyBinding> = [
+  ...closeBracketsKeymap,
+  ...defaultKeymap.filter((binding) => binding.key !== 'Escape'),
+  ...historyKeymap,
+];
 
 // Tab picks the selected item, or the first one; Enter picks only once an arrow chose one (`selectOnOpen: false`), else
 // it is a new line; Escape closes the list without reaching the panel around the field.
@@ -24,6 +38,15 @@ const KEYS = Prec.highest(
     { key: 'Escape', run: closeCompletion, stopPropagation: true },
   ]),
 );
+
+/** A completion's pick as one transaction, text and cursor together (#189), marked as that pick. */
+export const pickSpec = (edit: { changes: ChangeSpec; cursor: number }, picked: Completion): TransactionSpec => ({
+  changes: edit.changes,
+  selection: { anchor: edit.cursor },
+  scrollIntoView: true,
+  annotations: pickedCompletion.of(picked),
+  userEvent: 'input.complete',
+});
 
 /** Completion from these sources (synchronous: the list opens at the keystroke), with the code fields' keys. */
 export const completion = (...sources: ReadonlyArray<CompletionSource>): Extension => [

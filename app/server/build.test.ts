@@ -107,14 +107,40 @@ const pagesWith = (mark: string) => {
   return Arr.map(holding, (f) => f.replace(/-[^.]+\.js$/, '')).toSorted();
 };
 
+// What a chunk may load later: its `import()` of a chunk other than a page (the router's).
+const importedLater = (file: string) =>
+  Arr.filter(
+    Arr.map([...Str.matchAll(/\bimport\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g)(read(file))], (m) => m[1] as string),
+    (f) => !/Page-[^.]+\.js$/.test(f),
+  );
+/** The pages whose chunks, with what they load, import later a chunk that holds `mark`. */
+const pagesLoadingLater = (mark: string) => {
+  const pages = Arr.filter(readdirSync(assets), (f) => /Page-[^.]+\.js$/.test(f));
+  const later = (page: string) => Arr.flatMap([...loaded(page)], importedLater);
+  const holding = Arr.filter(pages, (page) =>
+    Arr.some(later(page), (chunk) => Arr.some([...loaded(chunk)], (f) => Str.includes(mark)(read(f)))),
+  );
+  return Arr.map(holding, (f) => f.replace(/-[^.]+\.js$/, '')).toSorted();
+};
+
 test('only the Tuning page loads the preset language (#176)', () => {
   // A message of the language: the chunk that holds it holds the parser, the checker and the evaluator.
   expect(pagesWith('nested too deeply')).toEqual(['TuningPage']);
 });
 
-test('only the pages with a code field load the code editor (#189)', () => {
+test('no page loads the code editor with it (#189)', () => {
   // A class CodeMirror gives its editable element: the chunk that holds it holds the editor.
-  expect(pagesWith('cm-content')).toEqual(['BenchPage', 'ProfilesPage', 'SettingsPage', 'TuningPage']);
+  expect(pagesWith('cm-content')).toEqual([]);
+});
+
+test('the pages with a code field load the code editor when a field renders (#189)', () => {
+  expect(pagesLoadingLater('cm-content')).toEqual(['BenchPage', 'ProfilesPage', 'SettingsPage', 'TuningPage']);
+});
+
+test('CodeMirror is one chunk named after it (#189)', () => {
+  // The class of CodeMirror's live region for screen readers: in CodeMirror's code, not in the app's.
+  const holding = Arr.filter(readdirSync(assets), (f) => f.endsWith('.js') && Str.includes('cm-announced')(read(f)));
+  expect(Arr.map(holding, (f) => f.replace(/-[^.]+\.js$/, ''))).toEqual(['codemirror']);
 });
 
 test('a deep URL gets the shell', async ({ signal }) => {

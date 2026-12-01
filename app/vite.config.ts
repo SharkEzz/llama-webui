@@ -26,7 +26,21 @@ if (dotEnv !== undefined) applyDotEnv(process.env, dotEnv);
 export default defineConfig({
   plugins: [react(), tailwindcss(), devServer()],
   resolve: { alias: { '@': r('src') } },
-  build: { outDir: '.output/public', emptyOutDir: true },
+  build: {
+    outDir: '.output/public',
+    emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // The chunk the code fields load when they first render holds CodeMirror: named after it, not after the first
+        // module the bundler met in it. Only the name changes, not what goes in it (a `codeSplitting` group would
+        // change how every other chunk is split).
+        chunkFileNames: (chunk) =>
+          chunk.moduleIds.some((id) => id.includes('/node_modules/@codemirror/view/'))
+            ? 'assets/codemirror-[hash].js'
+            : 'assets/[name]-[hash].js',
+      },
+    },
+  },
   // Same defaults as the server: local only, port 7860.
   server: {
     host: process.env.LLAMA_WEBUI_HOST ?? '127.0.0.1',
