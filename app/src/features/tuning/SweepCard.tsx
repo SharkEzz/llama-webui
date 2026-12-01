@@ -1,4 +1,3 @@
-import { presetOf } from '@llama-webui/shared';
 import { CheckCheck, ListOrdered, Play, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -75,7 +74,7 @@ export function SweepCard() {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
           {running && <span className="font-medium">{sweep.name}</span>}
           <span className="font-mono text-xs text-muted-foreground">{modelName(sweep.spec.modelPath)}</span>
-          <span className="text-muted-foreground">{presetOf(sweep.spec.preset).label}</span>
+          <span className="text-muted-foreground">{sweep.spec.preset.name}</span>
           <span className="num text-muted-foreground">
             p {sweep.spec.p} · n {sweep.spec.n} · r {sweep.spec.r}
           </span>

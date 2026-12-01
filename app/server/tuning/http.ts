@@ -15,7 +15,7 @@ import { measureDiskSpeed } from './disk.ts';
 import { loadTuningInputs } from './inputs.ts';
 import { retainedBusIds } from './match.ts';
 import { checkPathForm, loadModel } from './models.ts';
-import { recommend } from './recommend.ts';
+import { recommend, shippedSnapshot } from './recommend.ts';
 import { planSweep } from './space.ts';
 import { readSys } from './sysinfo.ts';
 import { TuningHardware } from './TuningHardware.ts';
@@ -137,7 +137,8 @@ export const TuningHandlers = HttpApiBuilder.group(
       .handle('plan', ({ payload }) =>
         Effect.gen(function* () {
           const { model, mmproj, draft, hw } = yield* inputs(payload.spec);
-          return planSweep({ model, hw, spec: payload.spec, mmprojBytes: mmproj, draftBytes: draft });
+          const { ctxMin } = shippedSnapshot({ preset: payload.spec.preset, hw, model });
+          return planSweep({ model, hw, spec: payload.spec, ctxMin, mmprojBytes: mmproj, draftBytes: draft });
         }).pipe(Effect.provideContext(services), Effect.withSpan('TuningHandlers.plan')),
       );
   }),

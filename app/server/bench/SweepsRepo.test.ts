@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest';
+import { LEGACY_SNAPSHOTS } from '@llama-webui/presets';
 import type { BenchSpec } from '@llama-webui/shared';
 import { Array as Arr, Effect, Option } from 'effect';
-import { benchSpec, fresh, NO_HARDWARE, sweepSpec } from '../testing/bench.ts';
+import { SqlClient } from 'effect/sql';
+import { benchSpec, CHAT, fresh, NO_HARDWARE, sweepSpec } from '../testing/bench.ts';
 import { BenchRunsRepo, runFilters } from './BenchRunsRepo.ts';
 import { SweepsRepo } from './SweepsRepo.ts';
 
@@ -19,7 +21,7 @@ describe('SweepsRepo', () => {
       Effect.gen(function* () {
         const runs = yield* BenchRunsRepo;
         const sweeps = yield* SweepsRepo;
-        const s = yield* sweeps.create(sweepSpec());
+        const s = yield* sweeps.create(sweepSpec(), CHAT);
         const queued = yield* runs.enqueue(s.id, items(3));
         assert.deepStrictEqual(
           Arr.map(queued, (r) => [r.status, r.sweepId, r.sweepLabel, r.fit]),
@@ -71,7 +73,7 @@ describe('SweepsRepo', () => {
       Effect.gen(function* () {
         const runs = yield* BenchRunsRepo;
         const sweeps = yield* SweepsRepo;
-        const s = yield* sweeps.create(sweepSpec());
+        const s = yield* sweeps.create(sweepSpec(), CHAT);
         const [a] = yield* runs.enqueue(s.id, items(2));
         assert(a !== undefined);
         yield* runs.begin(a.id, { command: 'c', hardware: NO_HARDWARE });
@@ -104,7 +106,7 @@ describe('SweepsRepo', () => {
     fresh(
       Effect.gen(function* () {
         const sweeps = yield* SweepsRepo;
-        const s = yield* sweeps.create(sweepSpec());
+        const s = yield* sweeps.create(sweepSpec(), CHAT);
         const first = yield* sweeps.delete(s.id);
         assert.deepStrictEqual(first, Option.some({ runIds: [] }));
         const second = yield* sweeps.delete(s.id);
@@ -120,9 +122,9 @@ describe('SweepsRepo', () => {
       Effect.gen(function* () {
         const sweeps = yield* SweepsRepo;
         const spec = sweepSpec({ name: 'first', serverArgs: ['-c', '8192'], includeUnfit: true });
-        const a = yield* sweeps.create(spec);
-        assert.deepStrictEqual(a.spec, spec);
-        const b = yield* sweeps.create(sweepSpec({ name: 'second' }));
+        const a = yield* sweeps.create(spec, CHAT);
+        assert.deepStrictEqual(a.spec, { ...spec, preset: CHAT });
+        const b = yield* sweeps.create(sweepSpec({ name: 'second' }), CHAT);
         const none = yield* sweeps.running;
         assert.deepStrictEqual(
           Option.map(none, (sweep) => sweep.id),
@@ -139,6 +141,48 @@ describe('SweepsRepo', () => {
         assert.deepStrictEqual(
           Arr.map(list, (sweep) => sweep.name),
           ['second', 'first'],
+        );
+      }),
+    ),
+  );
+  it.effect('a sweep stored with the old preset id reads as its frozen snapshot (#176)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const sweeps = yield* SweepsRepo;
+        const s = yield* sweeps.create(sweepSpec({ preset: 'agent' }), CHAT);
+        // As the sweeps stored before the snapshots: the preset's id
+        yield* sql`UPDATE sweeps SET spec_json = json_set(spec_json, '$.preset', 'agent') WHERE id = ${s.id}`;
+        const read = yield* sweeps.get(s.id);
+        assert.deepStrictEqual(
+          Option.map(read, (sweep) => sweep.spec.preset),
+          Option.some(LEGACY_SNAPSHOTS.agent),
+        );
+      }),
+    ),
+  );
+
+  it.effect('a new sweep stores the snapshot it was created with', () =>
+    fresh(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const sweeps = yield* SweepsRepo;
+        const snap = { id: 'mine', name: 'Mine', ctxMin: 4096, score: 'pp + tg' };
+        const s = yield* sweeps.create(sweepSpec(), snap);
+        const rows = yield* sql<{
+          readonly id: string;
+          readonly name: string;
+          readonly ctxMin: number;
+          readonly score: string;
+        }>`
+          SELECT json_extract(spec_json, '$.preset.id') AS id, json_extract(spec_json, '$.preset.name') AS name,
+            json_extract(spec_json, '$.preset.ctxMin') AS ctxMin, json_extract(spec_json, '$.preset.score') AS score
+          FROM sweeps WHERE id = ${s.id}`;
+        assert.deepStrictEqual(rows, [snap]);
+        const read = yield* sweeps.get(s.id);
+        assert.deepStrictEqual(
+          Option.map(read, (sweep) => sweep.spec.preset),
+          Option.some(snap),
         );
       }),
     ),

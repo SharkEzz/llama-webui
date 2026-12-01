@@ -1,11 +1,11 @@
 import {
+  ctxFromArgs,
   estimatedSweepSeconds,
   expandSpace,
   itemLabel,
   type PlanItem,
   type PlanResult,
   type SweepSpec,
-  sweepCtx,
   type TuningHardware,
 } from '@llama-webui/shared';
 import type { ModelInfo } from '../models/gguf.ts';
@@ -16,6 +16,8 @@ export interface PlanInput {
   readonly model: ModelInfo;
   readonly hw: TuningHardware;
   readonly spec: SweepSpec;
+  /** The least context of the resolved preset: the sweep's context when its server flags set no -c. */
+  readonly ctxMin: number;
   readonly mmprojBytes: number;
   readonly draftBytes: number;
 }
@@ -24,8 +26,8 @@ export interface PlanInput {
  * The items of a sweep, each with the estimator's verdict; those that don't fit are dropped unless `includeUnfit`.
  * Each item is measured with the cache types llama.cpp gives it: `-ctv` defaults to f16, not to `-ctk`.
  */
-export const planSweep = ({ model, hw, spec, mmprojBytes, draftBytes }: PlanInput): PlanResult => {
-  const ctx = sweepCtx(spec);
+export const planSweep = ({ model, hw, spec, ctxMin, mmprojBytes, draftBytes }: PlanInput): PlanResult => {
+  const ctx = ctxFromArgs(spec.serverArgs) ?? ctxMin;
   const { items: all, droppedTs } = expandSpace(spec.base, spec.space);
   const items: Array<PlanItem> = [];
   let excluded = 0;

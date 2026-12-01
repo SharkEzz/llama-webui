@@ -1,11 +1,10 @@
-import { Exit, Schema } from 'effect';
-import { expect, test } from 'vitest';
+import { Array as Arr, Exit, Schema } from 'effect';
+import { assert, expect, test } from 'vitest';
 import { issuesOf } from './api/errors.ts';
 import type { BenchRun, Measure } from './bench.ts';
 import { withCtx } from './bench.ts';
 import { STRICT } from './profile.ts';
 import { expandSpace, itemLabel, rankRuns, StoredSweepSpec, SweepSpec, sweepCtx } from './sweep.ts';
-import { presetOf } from './tuning.ts';
 
 test('expandSpace crosses the dimensions in field order and applies -ts only where it fits', () => {
   const { items, droppedTs } = expandSpace(
@@ -44,9 +43,11 @@ const m = (tps: number): Measure => ({ tps, stddev: 0, tokens: 1 });
 const run = (id: number, tg: number | null, status: BenchRun['status'] = 'ok') =>
   ({ id, status, kind: 'bench', pp: tg === null ? null : m(1000), tg: tg === null ? null : m(tg) }) as BenchRun;
 
-test('rankRuns marks ties inside the noise band and leaves failures unranked', () => {
+const RUNS = [run(1, 44), run(2, 38), run(3, 50), run(4, 49.2), run(5, 30)];
+
+test('ranks by the score it is given', () => {
   const ranked = rankRuns([run(1, 44), run(2, null, 'failed'), run(3, 50), run(4, 49.2)], {
-    preset: 'chat',
+    score: (r) => r.tg,
     ctx: 8192,
   });
   expect(ranked.map((r) => [r.run.id, r.rank, r.tie])).toEqual([
@@ -55,7 +56,27 @@ test('rankRuns marks ties inside the noise band and leaves failures unranked', (
     [1, 3, false],
     [2, null, false],
   ]);
-  expect(rankRuns([run(1, 50), run(2, 40)], { preset: 'chat', ctx: 8192 })[0]!.tie).toBe(false);
+  expect(rankRuns([run(1, 50), run(2, 40)], { score: (r) => r.tg, ctx: 8192 })[0]!.tie).toBe(false);
+  // pp weighs: the faster prompt wins although its generation is slower
+  const fast: BenchRun = { ...run(6, 40), pp: m(2000) };
+  const agent = rankRuns([run(1, 50), fast], { score: (r) => 0.6 * r.pp + 0.4 * r.tg, ctx: 8192 });
+  expect(agent.map((r) => [r.run.id, r.rank, r.score])).toEqual([
+    [6, 1, 0.6 * 2000 + 0.4 * 40],
+    [1, 2, 0.6 * 1000 + 0.4 * 50],
+  ]);
+});
+
+test('a run whose score is null is left unranked, after the ranked ones (#176)', () => {
+  const ranked = rankRuns(RUNS, { score: (r) => (r.tg > 40 ? r.tg : null), ctx: 8192 });
+  assert.deepStrictEqual(
+    Arr.map(ranked, (r) => r.rank),
+    [1, 2, 3, null, null],
+  );
+});
+
+test('a score that grows when a run slows down gives no negative noise band (#176)', () => {
+  const ranked = rankRuns(RUNS, { score: (r) => -r.tg, ctx: 8192 });
+  assert.isFalse(Arr.some(ranked, (r) => r.tie));
 });
 
 test('SweepSpecSchema refuses an empty value list for a dimension', () => {
@@ -71,9 +92,9 @@ test('SweepSpecSchema refuses an empty value list for a dimension', () => {
 });
 
 test('sweepCtx reads -c= and the last -c, like ctxFromArgs (#24)', () => {
-  expect(sweepCtx({ serverArgs: ['-c=16384'], preset: 'chat' })).toBe(16384);
-  expect(sweepCtx({ serverArgs: ['-c', '4096', '--ctx-size', '8192'], preset: 'chat' })).toBe(8192);
-  expect(sweepCtx({ serverArgs: [], preset: 'chat' })).toBe(presetOf('chat').ctxMin);
+  expect(sweepCtx({ serverArgs: ['-c=16384'], preset: { ctxMin: 8192 } })).toBe(16384);
+  expect(sweepCtx({ serverArgs: ['-c', '4096', '--ctx-size', '8192'], preset: { ctxMin: 8192 } })).toBe(8192);
+  expect(sweepCtx({ serverArgs: [], preset: { ctxMin: 16384 } })).toBe(16384);
 });
 
 test('withCtx adds -c only when the flags set no context (#24)', () => {
@@ -97,13 +118,13 @@ test('a sweep spec stored before env and benchArgs still decodes (#175)', () => 
     p: 512,
     n: 128,
     r: 3,
-    preset: 'chat',
+    preset: { id: 'chat', name: 'Responsive chat', ctxMin: 8192, score: 'tg' },
     base: {},
     space: {},
     serverArgs: [],
     includeUnfit: false,
   };
-  const exit = Schema.decodeUnknownExit(StoredSweepSpec)(stored);
+  const exit = Schema.decodeExit(StoredSweepSpec)(stored);
   expect(Exit.isSuccess(exit) && exit.value.env).toEqual({});
   expect(Exit.isSuccess(exit) && exit.value.benchArgs).toEqual([]);
 });

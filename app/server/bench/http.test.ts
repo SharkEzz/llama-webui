@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, layer } from '@effect/vitest';
+import { LEGACY_SNAPSHOTS } from '@llama-webui/presets';
 import { BenchDraft, type BenchSpec, Profile, type Sweep } from '@llama-webui/shared';
 import {
   Array as Arr,
@@ -19,7 +20,7 @@ import { Downloads } from '../downloads/Downloads.ts';
 import { ApiRoutes, serve } from '../http/HttpLive.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
-import { benchSpec, NO_HARDWARE, sweepSpec } from '../testing/bench.ts';
+import { benchSpec, CHAT, NO_HARDWARE, sweepSpec } from '../testing/bench.ts';
 import { type KvValue, writeGguf } from '../testing/gguf.ts';
 import { ServerTest } from '../testing/http.ts';
 import { ServicesTest, ServicesWithoutBench } from '../testing/services.ts';
@@ -147,7 +148,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (i
   it.effect('the runs query filters by kind, status, model and sweep, and ignores an unknown value', () =>
     Effect.gen(function* () {
       const sweeps = yield* SweepsRepo;
-      const sweep = yield* sweeps.create(sweepSpec());
+      const sweep = yield* sweeps.create(sweepSpec(), CHAT);
       const bench = yield* saved('ok');
       const server = yield* saved('failed', { spec: benchSpec({ kind: 'server' }) });
       const other = yield* saved('ok', { spec: benchSpec({ modelPath: '/models/other.gguf' }) });
@@ -270,7 +271,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (i
   it.effect("to-profile adds the sweep context to a sweep item's flags when they set none (#24)", () =>
     Effect.gen(function* () {
       const sweeps = yield* SweepsRepo;
-      const sweep = yield* sweeps.create(sweepSpec({ preset: 'agent' }));
+      const sweep = yield* sweeps.create(sweepSpec({ preset: 'agent' }), LEGACY_SNAPSHOTS.agent);
       yield* sweeps.setStatus(sweep.id, 'done');
       const bare = yield* saved('ok', { spec: benchSpec({ kind: 'server' }), sweepId: sweep.id });
       const sized = yield* saved('ok', {
@@ -324,14 +325,14 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (i
     Effect.gen(function* () {
       const sweeps = yield* SweepsRepo;
       const runs = yield* BenchRunsRepo;
-      const running = yield* sweeps.create(sweepSpec());
+      const running = yield* sweeps.create(sweepSpec(), CHAT);
       const still = yield* failure('DELETE', `/api/sweeps/${running.id}`);
       assert.deepStrictEqual(still, {
         status: 409,
         _tag: 'SweepStillRunning',
         message: 'This sweep is still running: cancel it first',
       });
-      const done = yield* sweeps.create(sweepSpec());
+      const done = yield* sweeps.create(sweepSpec(), CHAT);
       yield* sweeps.setStatus(done.id, 'done');
       const items = yield* runs.enqueue(done.id, [
         { spec: benchSpec({ kind: 'server' }), label: 'a', fit: 'fits' },
@@ -347,7 +348,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (i
       const missing = yield* failure('DELETE', `/api/sweeps/${done.id}`);
       assert.deepStrictEqual(missing, { status: 404, _tag: 'SweepNotFound', message: 'Sweep not found' });
       // A sweep of no item: an empty `bench-deleted` all the same.
-      const empty = yield* sweeps.create(sweepSpec());
+      const empty = yield* sweeps.create(sweepSpec(), CHAT);
       yield* sweeps.setStatus(empty.id, 'cancelled');
       assert.strictEqual((yield* send('DELETE', `/api/sweeps/${empty.id}`)).status, 204);
       yield* equals(next(client, 'bench-deleted'), { ids: [] });
@@ -462,7 +463,7 @@ const Created = Schema.Struct({
 /** A sweep stored `interrupted`, its id. */
 const interruptedSweep = Effect.gen(function* () {
   const sweeps = yield* SweepsRepo;
-  const sweep = yield* sweeps.create(sweepSpec());
+  const sweep = yield* sweeps.create(sweepSpec(), CHAT);
   yield* sweeps.setStatus(sweep.id, 'interrupted');
   return sweep.id;
 });

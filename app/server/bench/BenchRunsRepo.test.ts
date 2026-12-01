@@ -19,7 +19,7 @@ import { SqlClient } from 'effect/sql';
 import { TestClock } from 'effect/testing';
 import * as Db from '../db/Db.ts';
 import { MIGRATIONS } from '../db/migrations.ts';
-import { benchSpec, fresh, NO_HARDWARE, sweepSpec } from '../testing/bench.ts';
+import { benchSpec, CHAT, fresh, NO_HARDWARE, sweepSpec } from '../testing/bench.ts';
 import { BenchRunsRepo, MAX_RUNS, runFilters } from './BenchRunsRepo.ts';
 import { SweepsRepo } from './SweepsRepo.ts';
 
@@ -79,7 +79,7 @@ describe('BenchRunsRepo', () => {
           sql<{ readonly log_excerpt: string }>`SELECT log_excerpt FROM bench_runs WHERE id = ${id}`.pipe(
             Effect.map((rows) => rows[0]?.log_excerpt),
           );
-        const s = yield* sweeps.create(sweepSpec());
+        const s = yield* sweeps.create(sweepSpec(), CHAT);
         const [item] = yield* runs.enqueue(s.id, [{ spec: benchSpec(), label: '-ncmoe 0', fit: 'fits' }]);
         assert(item !== undefined);
         yield* runs.begin(item.id, { command: 'llama-bench', hardware: NO_HARDWARE });
@@ -174,7 +174,7 @@ describe('BenchRunsRepo', () => {
           hardware: NO_HARDWARE,
           status: 'running',
         });
-        const s = yield* sweeps.create(sweepSpec());
+        const s = yield* sweeps.create(sweepSpec(), CHAT);
         const [item] = yield* runs.enqueue(s.id, [{ spec: benchSpec(), label: '-ncmoe 0', fit: 'fits' }]);
         assert(item !== undefined);
         yield* runs.finish(item.id, { status: 'failed' });
@@ -194,7 +194,7 @@ describe('BenchRunsRepo', () => {
       Effect.gen(function* () {
         const runs = yield* BenchRunsRepo;
         const sweeps = yield* SweepsRepo;
-        const s = yield* sweeps.create(sweepSpec());
+        const s = yield* sweeps.create(sweepSpec(), CHAT);
         const [item] = yield* runs.enqueue(s.id, [{ spec: benchSpec(), label: '-ncmoe 0', fit: 'tight' }]);
         assert(item !== undefined);
         assert.deepStrictEqual([item.status, item.command, item.hardware], ['queued', '', NO_HARDWARE]);

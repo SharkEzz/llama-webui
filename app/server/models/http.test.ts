@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, describe, layer } from '@effect/vitest';
+import { LEGACY_SNAPSHOTS } from '@llama-webui/presets';
 import {
   BenchSpec,
   type DownloadItem,
@@ -562,7 +563,7 @@ describe('ModelsApi', () => {
           files: { modelPath: first, mmprojPath: null, draftPath: null },
           stopServer: false,
           prepare: Effect.gen(function* () {
-            const created = yield* sweeps.create(sweepSpec);
+            const created = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS.chat);
             yield* runs.enqueue(created.id, [
               { spec: { ...item, params: { ncmoe: 1 } }, label: '-ncmoe 1', fit: 'fits' },
               { spec: { ...item, params: { ncmoe: 2 } }, label: '-ncmoe 2', fit: 'fits' },

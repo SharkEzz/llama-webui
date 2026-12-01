@@ -1,4 +1,3 @@
-import { presetOf } from '@llama-webui/shared';
 import { History } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -57,7 +56,7 @@ export function SweepHistory() {
                 <TableCell className="max-w-40 truncate font-mono text-xs" title={s.spec.modelPath}>
                   {modelName(s.spec.modelPath)}
                 </TableCell>
-                <TableCell className="text-xs">{presetOf(s.spec.preset).label}</TableCell>
+                <TableCell className="text-xs">{s.spec.preset.name}</TableCell>
                 <TableCell className="text-right num text-xs">
                   {s.counts.ok} / {s.counts.failed} / {s.counts.total}
                 </TableCell>

@@ -1,4 +1,5 @@
-import type { BenchHardware, BenchSpec, SweepSpec } from '@llama-webui/shared';
+import { LEGACY_SNAPSHOTS } from '@llama-webui/presets';
+import type { BenchHardware, BenchSpec, PresetSnapshot, SweepSpec } from '@llama-webui/shared';
 import { Effect, Layer } from 'effect';
 import type { SqlClient } from 'effect/sql';
 import { BenchRunsRepo } from '../bench/BenchRunsRepo.ts';
@@ -37,6 +38,9 @@ export const benchSpec = (fields: Partial<BenchSpec> = {}): BenchSpec => ({
   serverArgs: [],
   ...fields,
 });
+
+/** What a sweep of the chat preset keeps of it (`SweepsRepo.create`). */
+export const CHAT: PresetSnapshot = LEGACY_SNAPSHOTS.chat;
 
 /** A sweep of `/m/a.gguf` over `-ncmoe` 0, 8 and 16 with the defaults of `SweepSpec`, `fields` over them. */
 export const sweepSpec = (fields: Partial<SweepSpec> = {}): SweepSpec => ({

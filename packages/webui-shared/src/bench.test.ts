@@ -216,7 +216,7 @@ test('a run stored before draft models still decodes (#174)', () => {
     p: 512,
     n: 128,
     r: 3,
-    preset: 'chat',
+    preset: { id: 'chat', name: 'Responsive chat', ctxMin: 8192, score: 'tg' },
     base: {},
     space: {},
     serverArgs: [],

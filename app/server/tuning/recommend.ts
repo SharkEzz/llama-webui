@@ -1,6 +1,7 @@
-import { builtinPreset, estimateView, resolveObjective, resolveSpace } from '@llama-webui/presets';
-import type { Diagnostic, Estimate } from '@llama-webui/shared';
+import { builtinPreset, estimateView, resolveObjective, resolveSpace, snapshot } from '@llama-webui/presets';
+import type { Diagnostic, Estimate, PresetId, PresetSnapshot, TuningHardware } from '@llama-webui/shared';
 import { Array as Arr, Option, Result } from 'effect';
+import type { ModelInfo } from '../models/gguf.ts';
 import { type EstimateInput, estimate } from './estimate.ts';
 import { presetContext } from './presetContext.ts';
 
@@ -29,3 +30,18 @@ export const recommend = (input: RecommendInput): Estimate => {
   );
   return { ...e, space };
 };
+
+/** What a sweep keeps of the shipped preset, resolved on this machine and model: its id, name, minimum context, score. */
+export const shippedSnapshot = (o: {
+  readonly preset: PresetId;
+  readonly hw: TuningHardware;
+  readonly model: ModelInfo;
+}): PresetSnapshot =>
+  Result.getOrThrowWith(
+    snapshot({
+      id: o.preset,
+      preset: builtinPreset(o.preset).compiled,
+      context: presetContext({ hw: o.hw, model: o.model }),
+    }),
+    defect(o.preset),
+  );

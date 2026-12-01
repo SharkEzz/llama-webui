@@ -1,3 +1,4 @@
+import { scoreFn } from '@llama-webui/presets';
 import {
   type BenchRun,
   type BenchStatus,
@@ -9,7 +10,7 @@ import {
   sweepCtx,
 } from '@llama-webui/shared';
 import { Copy, ExternalLink, MoreHorizontal, Star, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   AlertDialog,
@@ -54,13 +55,16 @@ const STATUS_VARIANT: Record<BenchStatus, 'secondary' | 'outline' | 'destructive
 /** A sweep's ranking: exploration (llama-bench) and validation (server) kept apart, never mixed. */
 export function RankingTable({ sweep, runs }: { sweep: Sweep; runs: ReadonlyArray<BenchRun> }) {
   const ctx = sweepCtx(sweep.spec);
+  const source = sweep.spec.preset.score;
+  // Compiled once per score, not on every render
+  const score = useMemo(() => scoreFn(source), [source]);
   const explore = rankRuns(
     runs.filter((r) => r.kind === 'bench'),
-    { preset: sweep.spec.preset, ctx },
+    { score, ctx },
   );
   const validate = rankRuns(
     runs.filter((r) => r.kind === 'server'),
-    { preset: sweep.spec.preset, ctx },
+    { score, ctx },
   );
   // The saved best, otherwise (deleted from Benchmark) the one from the displayed ranking.
   const bestId =

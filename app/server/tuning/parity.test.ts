@@ -3,6 +3,7 @@
 // code, never a reason to write it again.
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, layer } from '@effect/vitest';
+import { LEGACY_SNAPSHOTS, scoreFn } from '@llama-webui/presets';
 import { type BenchRun, PRESET_IDS, type PresetId, rankRuns } from '@llama-webui/shared';
 import { Array as Arr, Config, Effect, FileSystem, Path, Record as Rec, Schema } from 'effect';
 import { RANKING_RUNS, TUNING_CASES } from '../testing/tuningCases.ts';
@@ -14,7 +15,12 @@ const recommendation = (input: Omit<EstimateInput, 'preset' | 'objective'>, pres
   return { estimate, space };
 };
 const ranking = (runs: ReadonlyArray<BenchRun>, preset: PresetId, ctx: number) =>
-  Arr.map(rankRuns(runs, { preset, ctx }), (r) => ({ id: r.run.id, score: r.score, rank: r.rank, tie: r.tie }));
+  Arr.map(rankRuns(runs, { score: scoreFn(LEGACY_SNAPSHOTS[preset].score), ctx }), (r) => ({
+    id: r.run.id,
+    score: r.score,
+    rank: r.rank,
+    tie: r.tie,
+  }));
 
 /** What a value is once written as JSON and read back (no `undefined` field, no -0). */
 const Json = Schema.fromJsonString(Schema.Unknown, { space: 2 });

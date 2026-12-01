@@ -12,8 +12,9 @@ import {
   serverArgsField,
   storedSpecBase,
 } from './bench.ts';
+import { PresetSnapshot } from './presets.ts';
 import { SweepSpace } from './space.ts';
-import { NOISE, PRESET_IDS, type PresetId, presetOf } from './tuning.ts';
+import { NOISE, PRESET_IDS } from './tuning.ts';
 
 const stored = <S extends Schema.Top>(field: S) => field.pipe(Schema.Array, Schema.optionalKey);
 const storedFields = StoredBenchParams.fields;
@@ -60,11 +61,11 @@ export const SweepSpec = Schema.Struct({
 export type SweepSpec = typeof SweepSpec.Type;
 export type SweepSpecInput = typeof SweepSpec.Encoded;
 
-/** A sweep's spec as it is stored: the fields of `SweepSpec` without its rules. */
+/** A sweep's spec as it is stored: the fields of `SweepSpec` without its rules, and the snapshot of its preset. */
 export const StoredSweepSpec = Schema.Struct({
   name: Schema.String,
   ...storedSpecBase,
-  preset: Preset,
+  preset: PresetSnapshot,
   base: StoredBenchParams,
   space: StoredSweepSpace,
   serverArgs: Schema.Array(Schema.String),
@@ -72,7 +73,8 @@ export const StoredSweepSpec = Schema.Struct({
 }).annotate({
   identifier: 'StoredSweepSpec',
   description: 'Stored sweep specification associated with a Sweep record.',
-}) satisfies Schema.Decoder<SweepSpec>;
+}) satisfies Schema.Decoder<Omit<SweepSpec, 'preset'> & { readonly preset: PresetSnapshot }>;
+export type StoredSweepSpec = typeof StoredSweepSpec.Type;
 
 export const SweepStatus = Schema.Literals(['running', 'done', 'cancelled', 'interrupted']).annotate({
   identifier: 'SweepStatus',
@@ -180,24 +182,25 @@ export const itemLabel: {
 });
 
 /** Context of a sweep: the -c from the other server flags (as `ctxFromArgs` reads it), otherwise the preset's minimum. */
-export function sweepCtx(spec: Pick<SweepSpec, 'serverArgs' | 'preset'>): number {
-  return ctxFromArgs(spec.serverArgs) ?? presetOf(spec.preset).ctxMin;
+export function sweepCtx(spec: {
+  readonly serverArgs: ReadonlyArray<string>;
+  readonly preset: Pick<PresetSnapshot, 'ctxMin'>;
+}): number {
+  return ctxFromArgs(spec.serverArgs) ?? spec.preset.ctxMin;
 }
 
-/** What a run is scored against: the sweep's preset and its context. */
+/** What a run is scored against: the score of the sweep's preset (null: unranked) and the sweep's context. */
 export interface ScoreOptions {
-  readonly preset: PresetId;
+  readonly score: (run: { readonly pp: number; readonly tg: number; readonly ctx: number }) => number | null;
   readonly ctx: number;
 }
 
-/** The preset's score for a successful run; null otherwise. */
+/** The preset's score for a successful run; null otherwise, or when the score gives none. */
 export const scoreOf: {
   (options: ScoreOptions): (run: Pick<BenchRun, 'status' | 'pp' | 'tg'>) => number | null;
   (run: Pick<BenchRun, 'status' | 'pp' | 'tg'>, options: ScoreOptions): number | null;
-} = dual(2, (run: Pick<BenchRun, 'status' | 'pp' | 'tg'>, { preset, ctx }: ScoreOptions): number | null =>
-  run.status === 'ok' && run.pp !== null && run.tg !== null
-    ? presetOf(preset).score({ ppTps: run.pp.tps, tgTps: run.tg.tps, ctx })
-    : null,
+} = dual(2, (run: Pick<BenchRun, 'status' | 'pp' | 'tg'>, { score, ctx }: ScoreOptions): number | null =>
+  run.status === 'ok' && run.pp !== null && run.tg !== null ? score({ pp: run.pp.tps, tg: run.tg.tps, ctx }) : null,
 );
 
 export interface Ranked {
@@ -213,7 +216,7 @@ export const rankRuns: {
   (options: ScoreOptions): (runs: ReadonlyArray<BenchRun>) => Array<Ranked>;
   (runs: ReadonlyArray<BenchRun>, options: ScoreOptions): Array<Ranked>;
 } = dual(2, (runs: ReadonlyArray<BenchRun>, options: ScoreOptions): Array<Ranked> => {
-  const { preset, ctx } = options;
+  const { score: scoreRun, ctx } = options;
   const scored = Arr.map(runs, (run) => ({ run, score: scoreOf(run, options) }));
   const ok = Arr.sort(
     Arr.getSomes(Arr.map(scored, ({ run, score }) => (score === null ? Option.none() : Option.some({ run, score })))),
@@ -223,11 +226,13 @@ export const rankRuns: {
   const best = Arr.head(ok);
   const band = Option.match(best, {
     onNone: () => 0,
-    onSome: ({ run, score }) =>
-      run.pp !== null && run.tg !== null
-        ? score -
-          presetOf(preset).score({ ppTps: run.pp.tps * (1 - NOISE.pp), tgTps: run.tg.tps * (1 - NOISE.tg), ctx })
-        : 0,
+    onSome: ({ run, score }) => {
+      if (run.pp === null || run.tg === null) return 0;
+      // The score of the best run measured at the low end of the noise; never negative (a score that grows when a
+      // run slows down)
+      const degraded = scoreRun({ pp: run.pp.tps * (1 - NOISE.pp), tg: run.tg.tps * (1 - NOISE.tg), ctx });
+      return Math.max(0, score - (degraded ?? score));
+    },
   });
   const top = Option.match(best, { onNone: () => 0, onSome: (b) => b.score });
   const ranked: Array<Ranked> = Arr.map(ok, (s, i) => ({ ...s, rank: i + 1, tie: i > 0 && top - s.score <= band }));

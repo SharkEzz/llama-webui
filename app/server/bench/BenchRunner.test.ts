@@ -1,10 +1,12 @@
 import { assert, describe, it } from '@effect/vitest';
+import { LEGACY_SNAPSHOTS } from '@llama-webui/presets';
 import {
   type BenchLive,
   type BenchRun,
   BenchSpec,
   type BenchSpecInput,
   ctxFromArgs,
+  type PresetSnapshot,
   type ServerState,
   SweepSpec,
   type SweepSpecInput,
@@ -257,9 +259,13 @@ const sweepOfId = Effect.fn(function* (id: number) {
 
 /**
  * A llama-bench sweep on the model, one item per -ncmoe value, started as `POST /api/sweeps` starts it; `fields` over
- * the sweep's spec.
+ * the sweep's spec, `snapshot` what it keeps of its preset (the chat preset's by default).
  */
-const startSweepOf = Effect.fn(function* (values: ReadonlyArray<number>, fields: Partial<SweepSpecInput> = {}) {
+const startSweepOf = Effect.fn(function* (
+  values: ReadonlyArray<number>,
+  fields: Partial<SweepSpecInput> = {},
+  snapshot: PresetSnapshot = LEGACY_SNAPSHOTS.chat,
+) {
   const runner = yield* BenchRunner;
   const runs = yield* BenchRunsRepo;
   const sweeps = yield* SweepsRepo;
@@ -276,7 +282,7 @@ const startSweepOf = Effect.fn(function* (values: ReadonlyArray<number>, fields:
     files: { modelPath: model, mmprojPath: null, draftPath: null },
     stopServer: true,
     prepare: Effect.gen(function* () {
-      const sweep = yield* sweeps.create(sweepSpec);
+      const sweep = yield* sweeps.create(sweepSpec, snapshot);
       yield* runs.enqueue(
         sweep.id,
         Arr.map(values, (v) => ({
@@ -640,7 +646,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1] },
       });
-      const sweep = yield* sweeps.create(sweepSpec);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
       const spec = yield* specOf({ kind: 'bench', modelPath: '/nulle/part.gguf', r: 1 });
       yield* runs.enqueue(sweep.id, [{ spec, label: 'x', fit: 'fits' }]);
       yield* sweeps.setStatus(sweep.id, 'interrupted');
@@ -713,7 +719,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1] },
       });
-      const sweep = yield* sweeps.create(sweepSpec);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
       const spec = yield* specOf({ kind: 'bench', modelPath: model, r: 1 });
       const [queued] = yield* runs.enqueue(sweep.id, [{ spec, label: '-ncmoe 1', fit: 'fits' }]);
       if (queued !== undefined) yield* runs.finish(queued.id, { status: 'ok' });
@@ -831,7 +837,7 @@ describe('BenchRunner', () => {
       const spec = yield* specOf({ kind: 'bench', modelPath: model });
       const run = yield* runs.create({ spec, command: 'x', hardware: HARDWARE, status: 'running' });
       const sweepSpec = yield* sweepSpecOf({ name: 's', modelPath: model, preset: 'chat', space: { ncmoe: [1] } });
-      const sweep = yield* sweeps.create(sweepSpec);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
       assert.strictEqual(sweep.status, 'running');
       const built = Effect.gen(function* () {
         const after = yield* Effect.flatMap(runs.get(run.id), Effect.fromOption).pipe(Effect.orDie);
@@ -924,7 +930,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1, 2] },
       });
-      const sweep = yield* sweeps.create(sweepSpec);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
       const [first] = yield* runs.enqueue(sweep.id, [
         { spec, label: '-ncmoe 1', fit: 'fits' },
         { spec, label: '-ncmoe 2', fit: 'fits' },
@@ -993,7 +999,7 @@ describe('BenchRunner', () => {
         r: 1,
         space: { ncmoe: [1] },
       });
-      const sweep = yield* sweeps.create(sweepSpec);
+      const sweep = yield* sweeps.create(sweepSpec, LEGACY_SNAPSHOTS[sweepSpec.preset]);
       const spec = yield* specOf({ kind: 'bench', modelPath: model, r: 1 });
       const [item] = yield* runs.enqueue(sweep.id, [{ spec, label: '-ncmoe 1', fit: 'fits' }]);
       if (item !== undefined) yield* runs.finish(item.id, { status: 'failed', error: 'Out of memory' });
@@ -1003,6 +1009,25 @@ describe('BenchRunner', () => {
       yield* gateWas([]);
       const busy = yield* runner.busy;
       assert.isFalse(busy);
+    }).pipe(withRunner(), fresh),
+  );
+
+  it.live('a sweep whose stored score does not compile has no best run and still validates nothing (#176)', () =>
+    Effect.gen(function* () {
+      const runner = yield* BenchRunner;
+      yield* useFake({ FAKE_TG_BY_ARG: '-ncmoe 8=30;-ncmoe 16=20', FAKE_BENCH_STEP_MS: '5' });
+      yield* startA;
+      const sweep = yield* startSweepOf([8, 16], {}, { ...LEGACY_SNAPSHOTS.chat, score: 'tg +' });
+      yield* sweepEnded;
+      const done = yield* itemsOf(sweep.id);
+      assert.deepStrictEqual(
+        Arr.map(done, (r) => r.status),
+        ['ok', 'ok'],
+      );
+      const final = yield* sweepOfId(sweep.id);
+      assert.deepStrictEqual([final.status, final.bestRunId], ['done', null]);
+      const refused = yield* Effect.flip(runner.validate(sweep.id, { n: 3, stopServer: true }));
+      assert.deepStrictEqual([refused._tag, refused.message], ['NothingToValidate', 'No successful run to validate']);
     }).pipe(withRunner(), fresh),
   );
 

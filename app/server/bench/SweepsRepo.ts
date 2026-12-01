@@ -1,9 +1,25 @@
-import { BenchKind, StoredSweepSpec, type Sweep, type SweepSpec, SweepStatus } from '@llama-webui/shared';
+import { LEGACY_SNAPSHOTS } from '@llama-webui/presets';
+import {
+  BenchKind,
+  PRESET_IDS,
+  PresetSnapshot,
+  StoredSweepSpec,
+  type Sweep,
+  type SweepSpec,
+  SweepStatus,
+} from '@llama-webui/shared';
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/sql';
 
-const SpecJson = Schema.fromJsonString(StoredSweepSpec);
-const encodeSpec = Schema.encodeEffect(SpecJson);
+const encodeSpec = Schema.encodeEffect(Schema.fromJsonString(StoredSweepSpec));
+
+/** A stored spec as it reads: a sweep stored before the snapshots keeps its preset's id (`LEGACY_SNAPSHOTS`). */
+const SpecJson = Schema.fromJsonString(
+  StoredSweepSpec.mapFields((fields) => ({
+    ...fields,
+    preset: Schema.Union([PresetSnapshot, Schema.Literals(PRESET_IDS)]),
+  })),
+);
 
 /** A row of `sweeps`, its spec decoded. */
 const Row = Schema.Struct({
@@ -38,8 +54,8 @@ const isCounted = (status: string): status is CountKey => Arr.contains(COUNTED, 
 export class SweepsRepo extends Context.Service<
   SweepsRepo,
   {
-    /** A new sweep, `running`; its profile is kept only if it still exists (else none). */
-    readonly create: (spec: SweepSpec) => Effect.Effect<Sweep>;
+    /** A new sweep, `running`, that keeps `preset` (the snapshot of `spec.preset`); its profile is kept only if it still exists (else none). */
+    readonly create: (spec: SweepSpec, preset: PresetSnapshot) => Effect.Effect<Sweep>;
     /** A sweep with the count of its items by status and the summary of its best run. */
     readonly get: (id: number) => Effect.Effect<Option.Option<Sweep>>;
     /** Every sweep, the newest first. */
@@ -115,7 +131,12 @@ export class SweepsRepo extends Context.Service<
           name: row.name,
           status: row.status,
           // The source profile may have been deleted since (profile_id ON DELETE SET NULL).
-          spec: { ...row.spec_json, profileId: row.profile_id },
+          spec: {
+            ...row.spec_json,
+            preset:
+              typeof row.spec_json.preset === 'string' ? LEGACY_SNAPSHOTS[row.spec_json.preset] : row.spec_json.preset,
+            profileId: row.profile_id,
+          },
           bestRunId: row.best_run_id,
           best,
           counts,
@@ -144,8 +165,8 @@ export class SweepsRepo extends Context.Service<
         );
 
       const create = Effect.fn('SweepsRepo.create')(
-        function* (spec: SweepSpec) {
-          const json = yield* encodeSpec(spec);
+        function* (spec: SweepSpec, preset: PresetSnapshot) {
+          const json = yield* encodeSpec({ ...spec, preset });
           const now = yield* Clock.currentTimeMillis;
           const rows = yield* sql<{ readonly id: number }>`INSERT INTO sweeps(name, status, model_path, profile_id,
               spec_json, created_at)

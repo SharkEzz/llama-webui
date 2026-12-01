@@ -1,3 +1,4 @@
+import { scoreFn } from '@llama-webui/presets';
 import {
   BenchFileMissing,
   type BenchKind,
@@ -69,7 +70,7 @@ export type RunFiles = Pick<BenchSpec, 'modelPath' | 'mmprojPath' | 'draftPath'>
  * and spec type, profile, flags, llama-bench flags, variables and sizes, with `params`.
  */
 export const sweepRunSpec = (options: {
-  readonly sweep: SweepSpec;
+  readonly sweep: Omit<SweepSpec, 'preset'>;
   readonly kind: BenchKind;
   readonly params: BenchParams;
   readonly serverArgs?: ReadonlyArray<string>;
@@ -529,7 +530,7 @@ export class BenchRunner extends Context.Service<
           const validated = Arr.some(all, (r) => r.kind === 'server' && r.status === 'ok');
           const ranked = rankRuns(
             Arr.filter(all, (r) => r.kind === (validated ? 'server' : 'bench')),
-            { preset: sweep.spec.preset, ctx: sweepCtx(sweep.spec) },
+            { score: scoreFn(sweep.spec.preset.score), ctx: sweepCtx(sweep.spec) },
           );
           return Option.getOrNull(
             Option.flatMap(Arr.head(ranked), (top) => (top.rank === null ? Option.none() : Option.some(top.run.id))),
@@ -660,7 +661,7 @@ export class BenchRunner extends Context.Service<
           const explored = Arr.filter(items, (r) => r.kind === 'bench');
           const best = Arr.take(
             Arr.filter(
-              rankRuns(explored, { preset: sweep.spec.preset, ctx: sweepCtx(sweep.spec) }),
+              rankRuns(explored, { score: scoreFn(sweep.spec.preset.score), ctx: sweepCtx(sweep.spec) }),
               (x) => x.rank !== null,
             ),
             request.n,

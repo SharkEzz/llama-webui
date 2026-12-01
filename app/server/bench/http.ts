@@ -17,6 +17,7 @@ import type { GgufReader } from '../models/GgufReader.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { loadTuningInputs } from '../tuning/inputs.ts';
+import { shippedSnapshot } from '../tuning/recommend.ts';
 import { planSweep } from '../tuning/space.ts';
 import { TuningHardware } from '../tuning/TuningHardware.ts';
 import { WsHub } from '../ws/WsHub.ts';
@@ -118,7 +119,8 @@ export const SweepsHandlers = HttpApiBuilder.group(
         Effect.provideService(TuningHardware, hardware),
         Effect.provideContext(files),
       );
-      const plan = planSweep({ model, hw, spec, mmprojBytes: mmproj, draftBytes: draft });
+      const preset = shippedSnapshot({ preset: spec.preset, hw, model });
+      const plan = planSweep({ model, hw, spec, ctxMin: preset.ctxMin, mmprojBytes: mmproj, draftBytes: draft });
       const sweep = yield* runner.startSweep({
         files: spec,
         stopServer,
@@ -129,7 +131,7 @@ export const SweepsHandlers = HttpApiBuilder.group(
               )
             : Effect.void,
         prepare: Effect.gen(function* () {
-          const created = yield* sweeps.create(spec);
+          const created = yield* sweeps.create(spec, preset);
           yield* runs.enqueue(
             created.id,
             Arr.map(plan.items, (item) => ({
