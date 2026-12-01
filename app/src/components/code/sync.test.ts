@@ -1,0 +1,35 @@
+import { EditorSelection, EditorState } from '@codemirror/state';
+import { assert, describe, it } from 'vitest';
+import { External, externalUpdate, LINE_SEPARATOR } from './sync';
+
+const stateOf = (doc: string, cursor: number) =>
+  EditorState.create({ doc, selection: EditorSelection.cursor(cursor), extensions: [LINE_SEPARATOR] });
+
+describe('externalUpdate', () => {
+  it('the document keeps \\r\\n, a BOM and tabs byte for byte', () => {
+    const doc = '﻿a\r\nb\tc\n';
+    assert.strictEqual(EditorState.create({ doc, extensions: [LINE_SEPARATOR] }).doc.toString(), doc);
+  });
+
+  it('an outside value is one small change that keeps the cursor', () => {
+    const state = stateOf('let a = 1\nub = 2', 3);
+    const spec = externalUpdate(state, 'let a = 1\nub = 3');
+    assert.isNotNull(spec);
+    const tr = state.update(spec);
+    assert.strictEqual(tr.newDoc.toString(), 'let a = 1\nub = 3');
+    assert.strictEqual(tr.newSelection.main.head, 3);
+    const touched: Array<[number, number]> = [];
+    tr.changes.iterChangedRanges((from, to) => touched.push([from, to]));
+    assert.deepStrictEqual(touched, [[15, 16]]);
+    assert.isTrue(tr.annotation(External) === true);
+  });
+
+  it('no update for the same value', () => {
+    assert.isNull(externalUpdate(stateOf('abc', 1), 'abc'));
+  });
+
+  it('a shorter value clamps the cursor', () => {
+    const state = stateOf('abcdef', 6);
+    assert.strictEqual(state.update(externalUpdate(state, 'ab')!).newSelection.main.head, 2);
+  });
+});
