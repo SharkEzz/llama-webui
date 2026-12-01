@@ -84,38 +84,51 @@ const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
   Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
 
 /**
- * What a stage evaluates with: the `let`s it may read, those that failed, and their diagnostics. Everything it
- * evaluates shares one step budget: once it is spent, nothing more is evaluated or reported.
+ * What a stage evaluates with: its diagnostics, and the value of an expression. Everything it evaluates shares one
+ * step budget: once it is spent, nothing more is evaluated and the budget's diagnostic is the last one.
  */
 interface Evaluator {
   readonly diagnostics: Array<Diagnostic>;
-  /** `e`'s value; none when it reads a `let` that failed (that failure is already reported). */
+  /** `e`'s value; none when it fails (its failure, or that of a `let` it reads, is then reported once). */
   readonly value: (e: Expr) => Option.Option<Value>;
 }
 
-/** Evaluates the `let`s of a stage up to `stage` once, in order, then the statements of the stage with `value`. */
+/**
+ * Evaluates the `let`s of a stage up to `stage` once, in order (a chain of them never recurses), keeping a failure
+ * instead of reporting it: it is reported when a statement evaluated reads the `let`, directly or through others.
+ */
 const evaluator = (program: Program, context: Partial<PresetContext>, stage: Stage): Evaluator => {
   const stages = new Map<string, Stage>();
-  const values = new Map<string, Value>();
-  const failed = new Set<string>();
+  const lets = new Map<string, Result.Result<Value, Diagnostic>>();
   const diagnostics: Array<Diagnostic> = [];
   const budget = steps();
-  const value = (e: Expr): Option.Option<Value> => {
-    if (budget.left < 0 || Arr.some(namesIn(e), (n) => failed.has(n))) return Option.none();
-    const r = evaluate({ expr: e, scope: { context, lets: values, steps: budget } });
-    if (Result.isSuccess(r)) return Option.some(r.success);
-    diagnostics.push(r.failure);
-    return Option.none();
+  const report = (d: Diagnostic): void => {
+    if (!Arr.some(diagnostics, (o) => o.line === d.line && o.column === d.column && o.message === d.message)) {
+      diagnostics.push(d);
+    }
   };
+  const spent = (): boolean => budget.left < 0;
+  const run = (e: Expr): Result.Result<Value, Diagnostic> =>
+    evaluate({ expr: e, scope: { context, lets, steps: budget } });
   for (const st of letsOf(program)) {
     const s = stageIn(st.expr, stages);
     stages.set(st.name, s);
     if (s > stage) continue;
-    Option.match(value(st.expr), {
-      onNone: () => failed.add(st.name),
-      onSome: (v) => values.set(st.name, v),
-    });
+    const r = run(st.expr);
+    lets.set(st.name, r);
+    // The budget is the exception: spending it fails the resolution, read or not
+    if (spent()) {
+      if (Result.isFailure(r)) report(r.failure);
+      break;
+    }
   }
+  const value = (e: Expr): Option.Option<Value> => {
+    if (spent()) return Option.none();
+    const r = run(e);
+    if (Result.isSuccess(r)) return Option.some(r.success);
+    report(r.failure);
+    return Option.none();
+  };
   return { diagnostics, value };
 };
 

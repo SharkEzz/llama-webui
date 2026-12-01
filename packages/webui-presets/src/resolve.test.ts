@@ -5,7 +5,7 @@ import { builtinPreset } from './builtinPresets.ts';
 import { compile } from './checker.ts';
 import { resolveObjective, resolveSpace, snapshot } from './resolve.ts';
 import { scoreFn } from './score.ts';
-import { CONTEXT } from './testing/context.ts';
+import { CONTEXT, NO_GPU } from './testing/context.ts';
 import { EXAMPLE, RESOLVE, RESOLVE_EXPECTED } from './testing/sources.ts';
 
 /** The failures of a source: of the objective, then of the space, then of the snapshot. */
@@ -103,6 +103,32 @@ describe('resolve', () => {
       Arr.map(d, (x) => [x.line, x.message]),
       [[2, 'division by zero']],
     );
+  });
+
+  it('a let that fails behind a branch not taken fails nothing (#176)', () => {
+    const p = compile('preset "x"\nlet share = 48000 / count(gpus)\nub = if count(gpus) == 0 then 512 else share');
+    assert.strictEqual(Result.getOrThrow(resolveObjective({ preset: p, context: NO_GPU })).ub, 512);
+    assert.strictEqual(Result.getOrThrow(resolveObjective({ preset: p, context: CONTEXT })).ub, 16000);
+  });
+
+  it('a let that fails is reported once, at its own expression, when two statements read it (#176)', () => {
+    const p = compile('preset "x"\nlet share = 48000 / count(gpus)\nlet twice = share * 2\nub = share\nctxMin = twice');
+    const r = resolveObjective({ preset: p, context: NO_GPU });
+    assert.deepStrictEqual(Result.isFailure(r) ? Arr.map(r.failure, (d) => [d.line, d.column, d.message]) : [], [
+      [2, 19, 'division by zero'],
+    ]);
+  });
+
+  it('a let that fails and that nothing reads fails nothing (#176)', () => {
+    const p = compile(
+      'preset "x"\nlet share = 48000 / count(gpus)\nlet unused = 1 / 0\nub = if count(gpus) == 0 then 512 else share',
+    );
+    assert.deepStrictEqual(
+      Arr.map(p.diagnostics, (d) => [d.message, d.severity]),
+      [['unused is never read', 'warning']],
+    );
+    assert.strictEqual(Result.getOrThrow(resolveObjective({ preset: p, context: NO_GPU })).ub, 512);
+    assert.strictEqual(Result.getOrThrow(resolveObjective({ preset: p, context: CONTEXT })).ub, 16000);
   });
 
   it('a preset that asks too much of the evaluator fails with one diagnostic (#176)', () => {

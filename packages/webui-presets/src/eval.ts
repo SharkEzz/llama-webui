@@ -28,7 +28,8 @@ export const steps = (): Steps => ({ left: LIMITS.steps });
 export interface Scope {
   readonly context: Partial<PresetContext>;
   readonly run?: RunView;
-  readonly lets: ReadonlyMap<string, Value>;
+  /** Each `let` evaluated so far: its value, or the diagnostic it failed with, which a read of it fails with. */
+  readonly lets: ReadonlyMap<string, Result.Result<Value, Diagnostic>>;
   readonly item?: Value;
   readonly steps: Steps;
 }
@@ -64,7 +65,7 @@ const name = (scope: Scope, e: Expr & { readonly _tag: 'Name' }): Evaluated => {
     if (field !== undefined) return Result.succeed(field);
   }
   const local = scope.lets.get(e.name);
-  if (local !== undefined) return Result.succeed(local);
+  if (local !== undefined) return local;
   if (Arr.contains(RUN_ROOTS, e.name) || Arr.contains(CONTEXT_ROOTS, e.name)) {
     const roots: Readonly<Record<string, Value | undefined>> = { ...scope.context, ...scope.run };
     const root = roots[e.name];

@@ -1,0 +1,11 @@
+# A let counts only when what is evaluated reads it: behind a branch not taken, or read by nothing, its failure is none
+preset "lazy-let"
+let none = 1 / (count(gpus) - 3)
+let share = 48000 / count(gpus)
+let twice = none * 2
+let unused = sum(gpus map totalMib) / 0
+ub = if count(gpus) == 3 then 512 else none
+ctxTarget = share * 4
+ctxMin = if count(gpus) > 3 then twice else 4096
+sweep t = if count(gpus) > 0 then [8] else [none]
+score = pp

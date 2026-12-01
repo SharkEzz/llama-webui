@@ -146,7 +146,7 @@ describe('evaluate', () => {
     if (st?._tag !== 'Let') throw new Error('expected the let');
     const r = evaluate({
       expr: st.expr,
-      scope: { context: {}, run: { pp: 0, tg: 0, ctx: 4 }, lets: new Map([['n', 2]]), steps: steps() },
+      scope: { context: {}, run: { pp: 0, tg: 0, ctx: 4 }, lets: new Map([['n', Result.succeed(2)]]), steps: steps() },
     });
     assert.deepStrictEqual(r, Result.succeed(8));
   });
