@@ -1,0 +1,24 @@
+preset "Errors"
+ub = @
+ub = "unterminated
+description "an \n escape"
+ctxTarget = = 3
+foo = 1
+ub = 1e400
+ub = (1 + 2
+ub = [1, 2
+ub = max(1, 2
+ub = 1 2
+let if = 3
+sweep = [1]
+score tg
+ub = estimate.
+ub = a < b < c
+ub = then
+preset
+description 3
+= 1
+ub = if a then b
+ub = if a then b else
+ub = 1 + not a
+ub = 3 # this line reads

@@ -72,6 +72,7 @@ export const AFFECTED: readonly Entry[] = [
   // The packages
   { path: 'packages/llamacpp-js/', moves: ['launch', 'dashboard', 'tps', 'collectors'] },
   { path: 'packages/webui-shared/', moves: ['load', 'wire', 'dashboard', 'chat', 'pages', 'api'] },
+  { path: 'packages/webui-presets/', moves: ['wire', 'pages', 'api'] },
   { path: 'packages/webui-theme/', moves: ['load', 'wire', 'dashboard', 'aurora', 'pages'] },
   // The build and the dependencies: anything may move
   { path: 'app/build/', moves: 'all' },

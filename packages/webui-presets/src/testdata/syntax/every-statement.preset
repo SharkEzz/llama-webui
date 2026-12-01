@@ -1,0 +1,14 @@
+preset "Every statement"
+description "Each statement of the language, once"
+let cards = count(gpus)
+ctxTarget = unlimited
+ctxMin = 8192
+kvPreferred = q8_0
+ub = 512
+placement = wide
+ramOverflow = allow
+sweep ncmoe = around(estimate.ncmoe, 4, 8)
+sweep dev = deviceSets(estimate.dev)
+sweep ub = [512, 1024, 2048]
+sweep fa = [on, off]
+score = ctx * 1000000 + tg

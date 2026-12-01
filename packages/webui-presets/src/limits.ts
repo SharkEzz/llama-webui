@@ -1,0 +1,9 @@
+/** What a preset may weigh: beyond a limit, a diagnostic. */
+export const LIMITS = {
+  /** Characters of a source. */
+  sourceChars: 65536,
+  /** Levels of nesting of an expression (parentheses, lists, calls, `if`, `not`, unary minus). */
+  depth: 64,
+  /** Values of a list. */
+  listLength: 1024,
+} as const;

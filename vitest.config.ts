@@ -57,6 +57,7 @@ export default defineConfig({
         },
       },
       { extends: true, test: { name: 'shared', include: ['packages/webui-shared/src/**/*.test.ts'] } },
+      { extends: true, test: { name: 'presets', include: ['packages/webui-presets/src/**/*.test.ts'] } },
       {
         extends: true,
         resolve: { alias: { '@': dir('./app/src') } },

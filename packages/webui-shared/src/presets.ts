@@ -1,0 +1,44 @@
+// The schemas the preset language (`@llama-webui/presets`) shares with the API: its diagnostics, what a preset asks
+// of the estimator and what a sweep keeps of its preset.
+import { Schema } from 'effect';
+
+/** A problem in a preset's source, at a place of it. */
+export const Diagnostic = Schema.Struct({
+  message: Schema.String,
+  line: Schema.Int,
+  column: Schema.Int,
+  length: Schema.Int,
+}).annotate({
+  identifier: 'Diagnostic',
+  description:
+    "A problem in a preset's source: its message, its 1-based line and column, and the length of the text it covers.",
+});
+export type Diagnostic = typeof Diagnostic.Type;
+
+/** What a preset asks of the estimator. */
+export const Objective = Schema.Struct({
+  ctxTarget: Schema.Union([Schema.Int, Schema.Literal('unlimited')]),
+  ctxMin: Schema.Int,
+  kvPreferred: Schema.Literals(['f16', 'q8_0']),
+  ub: Schema.Int,
+  placement: Schema.Literals(['auto', 'wide']),
+  ramOverflow: Schema.Literals(['refuse', 'allow']),
+}).annotate({
+  identifier: 'Objective',
+  description:
+    "What a preset asks of the estimator: the context it aims for (or the model's largest), the least context it accepts, the KV cache type it prefers, -ub, whether to spread the model over every card, and whether experts may overflow RAM.",
+});
+export type Objective = typeof Objective.Type;
+
+/** What a sweep keeps of its preset: enough to name it, to plan its context and to rank its runs. */
+export const PresetSnapshot = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  ctxMin: Schema.Int,
+  score: Schema.String,
+}).annotate({
+  identifier: 'PresetSnapshot',
+  description:
+    "What a sweep keeps of its preset: its id and name, the least context it accepts, and its score as an expression of the preset language that reads only the run's pp, tg and ctx.",
+});
+export type PresetSnapshot = typeof PresetSnapshot.Type;

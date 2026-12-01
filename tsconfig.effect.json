@@ -225,6 +225,7 @@
               "packages/webui-shared/src/logs.ts",
               "packages/webui-shared/src/models.ts",
               "packages/webui-shared/src/monitor.ts",
+              "packages/webui-shared/src/presets.ts",
               "packages/webui-shared/src/profile.ts",
               "packages/webui-shared/src/server.ts",
               "packages/webui-shared/src/settings.ts",

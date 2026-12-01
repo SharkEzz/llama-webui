@@ -16,6 +16,7 @@
     "@fontsource-variable/inter": "catalog:",
     "@fontsource-variable/jetbrains-mono": "catalog:",
     "@huggingface/gguf": "^0.4.6",
+    "@llama-webui/presets": "workspace:*",
     "@llama-webui/shared": "workspace:*",
     "@llama-webui/theme": "workspace:*",
     "@react-router/node": "catalog:",

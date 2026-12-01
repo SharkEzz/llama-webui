@@ -1,0 +1,8 @@
+{
+  // The preset language: runs in Node (the server) and in the browser bundle (the web). Node types for its tests and
+  // for the globals both have; no DOM, so a browser-only API fails here. Erasable syntax only. It follows the server's
+  // Effect rules (`tsconfig.effect.json`, no override for this package).
+  "extends": "../../tsconfig.effect.json",
+  "compilerOptions": { "types": ["node"], "erasableSyntaxOnly": true },
+  "include": ["src"]
+}

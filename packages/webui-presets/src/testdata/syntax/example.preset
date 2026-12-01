@@ -1,0 +1,12 @@
+preset "Coding agent"
+description "Long prompts on a machine with several cards"
+
+let many = count(gpus) > 1
+
+ctxTarget   = if many then 131072 else 32768   # a comment
+kvPreferred = if ram.availableBytes > gib(48) then f16 else q8_0
+ub          = 2048
+sweep ncmoe = if estimate.ncmoe > 0 then around(estimate.ncmoe, 4, 8) else []
+sweep ub    = [512, 2048]
+
+score = 0.7 * pp + 0.3 * tg

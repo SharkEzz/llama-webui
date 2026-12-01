@@ -1,0 +1,10 @@
+# A preset made mostly of comments
+preset "Comments"   # its name
+
+# description "a line in a comment is not read"
+   # an indented comment
+	# a comment after a tab
+
+ub = 512 # a comment with "quotes" and # signs
+description "a # in a string is not a comment"   # but this is
+#

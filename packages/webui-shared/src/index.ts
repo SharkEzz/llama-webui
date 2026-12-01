@@ -116,6 +116,7 @@ export * from './hf.ts';
 export * from './logs.ts';
 export * from './models.ts';
 export * from './monitor.ts';
+export * from './presets.ts';
 export * from './profile.ts';
 export * from './server.ts';
 export * from './settings.ts';

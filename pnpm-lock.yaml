@@ -336,6 +336,9 @@ importers:
       '@huggingface/gguf':
         specifier: ^0.4.6
         version: 0.4.6
+      '@llama-webui/presets':
+        specifier: workspace:*
+        version: link:../packages/webui-presets
       '@llama-webui/shared':
         specifier: workspace:*
         version: link:../packages/webui-shared
@@ -448,6 +451,19 @@ importers:
       rolldown:
         specifier: 'catalog:'
         version: 1.3.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  packages/webui-presets:
+    dependencies:
+      '@llama-webui/shared':
+        specifier: workspace:*
+        version: link:../webui-shared
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
