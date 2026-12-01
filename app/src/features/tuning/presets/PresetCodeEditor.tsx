@@ -6,10 +6,9 @@ import { useFlags } from '@/lib/flags';
 import { presetToCode } from './presetCode';
 import { formatPreset, presetLanguage } from './presetLanguage';
 
-/** What the preset editor can do to the field: put the focus or a selection in it, format it. */
+/** What the preset editor can do to the field: put the focus in it, format it. */
 export interface PresetCodeHandle {
   focus: () => void;
-  select: (from: number, to: number) => void;
   /** Formats the source as one undoable change; false when there is nothing to do. */
   format: () => boolean;
 }
@@ -42,7 +41,6 @@ export function PresetCodeEditor({
     ref,
     () => ({
       focus: () => editor.current?.focus(),
-      select: (from, to) => editor.current?.select(from, to),
       format: () => {
         const view = editor.current?.view();
         return view ? formatPreset(view) : false;

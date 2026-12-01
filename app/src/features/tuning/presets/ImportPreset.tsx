@@ -23,6 +23,7 @@ import { errorMessage } from '@/lib/api';
 import { importPreset } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
 import { FetchPreset } from './FetchPreset';
+import { PRESET_GUIDE } from './guide';
 import { type Review, reviewOf, sourceOf } from './importFile';
 import { PresetCode } from './PresetCode';
 
@@ -30,7 +31,7 @@ import { PresetCode } from './PresetCode';
 const ignore = () => {};
 
 /** The section of the guide on sharing a preset, with the allow-list. */
-const GUIDE = 'https://sharkezz.github.io/llama-webui/docs/guides/presets/#share-a-preset';
+const GUIDE = `${PRESET_GUIDE}#share-a-preset`;
 
 /** A preset under review: where it comes from (a file's name, a link), its source and what the review shows of it. */
 interface Pending {

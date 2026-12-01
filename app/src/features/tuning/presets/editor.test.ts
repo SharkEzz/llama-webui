@@ -1,7 +1,7 @@
 import { compile, complete } from '@llama-webui/presets';
 import type { Preset, PresetEvaluation } from '@llama-webui/shared';
 import { assert, describe, it } from 'vitest';
-import { accept, offsetOf, saveBlock, shownDiagnostics } from './editor';
+import { accept, offsetOf, problemsSummary, saveBlock, shownDiagnostics } from './editor';
 
 const EMPTY_EVALUATION: PresetEvaluation = {
   diagnostics: [],
@@ -65,5 +65,17 @@ describe('the preset editor', () => {
     const source = 'ub = coXunt';
     const completion = complete({ source, offset: 7 });
     assert.deepStrictEqual(accept({ source, completion, label: 'count' }), { source: 'ub = count', cursor: 10 });
+  });
+});
+
+describe('problemsSummary', () => {
+  it('the problems summary (#193)', () => {
+    assert.strictEqual(problemsSummary([]), 'No problem found.');
+    assert.strictEqual(problemsSummary([{ severity: 'error' }]), '1 error');
+    assert.strictEqual(
+      problemsSummary([{ severity: 'error' }, { severity: 'warning' }, { severity: 'error' }]),
+      '2 errors, 1 warning',
+    );
+    assert.strictEqual(problemsSummary([{ severity: 'warning' }]), '1 warning');
   });
 });

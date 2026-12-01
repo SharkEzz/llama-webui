@@ -7,9 +7,10 @@ import {
   PresetNotAllowed,
   type PresetRefusal,
 } from '@llama-webui/shared';
-import { CircleAlert, CircleX } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { COMPLETION_KEYS_HINT } from '@/components/code/keys';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -17,7 +18,8 @@ import { errorMessage } from '@/lib/api';
 import { savePreset } from '@/lib/presets';
 import { useTuning } from '@/lib/tuning';
 import { ContextTree } from './ContextTree';
-import { offsetOf, SAVED_TOAST, saveBlock, shownDiagnostics } from './editor';
+import { problemsSummary, SAVED_TOAST, saveBlock, shownDiagnostics } from './editor';
+import { PRESET_GUIDE } from './guide';
 import { MachinePanel } from './MachinePanel';
 import { PresetBadges } from './PresetBadges';
 import { PresetCode, type PresetCodeHandle } from './PresetCode';
@@ -78,11 +80,6 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
     else onClose();
   };
 
-  const goTo = (d: Diagnostic) => {
-    const at = offsetOf(draft, d);
-    code.current?.select(at, at + Math.max(d.length, 0));
-  };
-
   const save = async () => {
     setSaving(true);
     setProblem(null);
@@ -126,6 +123,15 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
                   ? 'An imported preset: its flags and variables stay held to the allow-list.'
                   : 'Its name and description come from its preset and description lines.'}
             </SheetDescription>
+            <a
+              href={PRESET_GUIDE}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex w-fit items-center gap-1 text-sm text-primary hover:underline"
+            >
+              Preset language guide
+              <ExternalLink aria-hidden className="size-3.5" />
+            </a>
           </SheetHeader>
 
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:overflow-hidden">
@@ -143,7 +149,8 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
                 aria-describedby={listId}
               />
               {!shipped && (
-                <div className="flex justify-end">
+                <div className="flex items-center justify-end gap-3">
+                  <span className="text-xs text-muted-foreground">Complete: {COMPLETION_KEYS_HINT}</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -158,34 +165,9 @@ export function PresetEditor({ preset, open, onClose, onDuplicate }: PresetEdito
                   </Button>
                 </div>
               )}
-              <ul id={listId} aria-label="Diagnostics" className="flex flex-col gap-0.5">
-                {diagnostics.length === 0 ? (
-                  <li className="text-xs text-muted-foreground">No problem found.</li>
-                ) : (
-                  diagnostics.map((d) => (
-                    <li key={`${d.line}:${d.column}:${d.message}`}>
-                      <button
-                        type="button"
-                        onClick={() => goTo(d)}
-                        className="flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                      >
-                        {d.severity === 'error' ? (
-                          <CircleX aria-label="Error" className="size-3.5 shrink-0 translate-y-0.5 text-destructive" />
-                        ) : (
-                          <CircleAlert
-                            aria-label="Warning"
-                            className="size-3.5 shrink-0 translate-y-0.5 text-warning"
-                          />
-                        )}
-                        <span className="shrink-0 font-mono text-muted-foreground">
-                          Ln {d.line}, Col {d.column}
-                        </span>
-                        <span>{d.message}</span>
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
+              <p id={listId} className="sr-only">
+                {problemsSummary(diagnostics)}
+              </p>
             </div>
             <aside
               aria-label="On this machine"
