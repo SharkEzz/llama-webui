@@ -35,6 +35,7 @@ export { KEYWORDS, OBJECTIVES, STATEMENT_WORDS, type StatementWord } from './ast
 export { type BuiltinPreset, builtinPreset, builtinPresets } from './builtinPresets.ts';
 export { type Compiled, compile } from './checker.ts';
 export { type Completion, complete } from './complete.ts';
+export { type HoverInfo, hoverAt } from './hover.ts';
 export { OBJECTIVE_DOCS, ROOT_DOCS, STATEMENT_DOCS } from './docs.ts';
 export { type EstimateView, PresetContext, type Stage1Context, typeOfSchema } from './context.ts';
 export { evaluate, type RunView, type Scope } from './eval.ts';
