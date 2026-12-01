@@ -100,6 +100,9 @@ const written = (e: Expr): string => {
 /** An expression with single spaces around its operators and only the parentheses it needs. */
 export const formatExpr = (expr: Expr): string => written(expr);
 
+/** ` when EXPR`, or nothing without a guard. */
+const guardOf = (when: Expr | null): string => (when === null ? '' : ` when ${formatExpr(when)}`);
+
 const statement = (s: Statement): string => {
   switch (s._tag) {
     case 'Preset':
@@ -111,7 +114,13 @@ const statement = (s: Statement): string => {
     case 'Objective':
       return `${s.field} = ${formatExpr(s.expr)}`;
     case 'Sweep':
-      return `sweep ${s.field} = ${formatExpr(s.expr)}`;
+      return `sweep ${s.field} = ${formatExpr(s.expr)}${guardOf(s.when)}`;
+    case 'Pin':
+      return `pin ${s.field} = ${formatExpr(s.expr)}${guardOf(s.when)}`;
+    case 'Flag':
+      return `flag ${quoted(s.name)}${s.expr === null ? '' : ` = ${formatExpr(s.expr)}`}${guardOf(s.when)}`;
+    case 'Env':
+      return `env ${quoted(s.name)} = ${formatExpr(s.expr)}${guardOf(s.when)}`;
     case 'Score':
       return `score = ${formatExpr(s.expr)}`;
   }

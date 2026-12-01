@@ -1,0 +1,9 @@
+preset "Pins"
+description "A pin, a flag and a variable, each with and without a guard"
+pin sm = tensor when count(gpus) > 1
+pin t = cpu.physicalCores
+flag "--jinja"
+flag "--numa" = "distribute" when cpu.numaNodes > 1
+env "GGML_CUDA_P2P" = 1
+env "NOTE" = model.arch when known(first(gpus))
+sweep ub = [512, 2048] when estimate.ok

@@ -1,4 +1,5 @@
 import { type BenchParams, CACHE_TYPES, FLASH_ATTN, SPLIT_MODES } from '@llama-webui/shared';
+import { Record as Rec } from 'effect';
 import type { ObjectiveName } from './ast.ts';
 import { listOf, NUMBER, STRING, symbols, type Type } from './types.ts';
 
@@ -33,4 +34,10 @@ export const FIELD_TARGETS: Readonly<Record<keyof BenchParams, Type>> = {
   t: NUMBER,
   b: NUMBER,
   ub: NUMBER,
+};
+
+/** What `pin FIELD` accepts: one value of the field, `ngl` also taking `all` and `auto`. */
+export const PIN_TARGETS: Readonly<Record<keyof BenchParams, Target>> = {
+  ...Rec.map(FIELD_TARGETS, (t): Target => [t]),
+  ngl: [NUMBER, symbols(['all', 'auto'])],
 };

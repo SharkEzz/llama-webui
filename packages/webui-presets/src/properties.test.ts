@@ -3,7 +3,7 @@ import { assert, describe, it } from 'vitest';
 import { compile } from './checker.ts';
 import { format } from './format.ts';
 import { parse } from './parser.ts';
-import { resolveObjective, resolveSpace, snapshot } from './resolve.ts';
+import { resolveEmits, resolveObjective, resolvePins, resolveSpace, snapshot } from './resolve.ts';
 import { scoreFn } from './score.ts';
 import { CONTEXT } from './testing/context.ts';
 import { randomSyntax, randomText } from './testing/generate.ts';
@@ -16,6 +16,8 @@ const everything = (source: string): void => {
   const preset = compile(source);
   resolveObjective({ preset, context: CONTEXT });
   resolveSpace({ preset, context: CONTEXT });
+  resolvePins({ preset, context: CONTEXT });
+  resolveEmits({ preset, context: CONTEXT });
   const snap = snapshot({ id: 'x', preset, context: CONTEXT });
   if (Result.isSuccess(snap)) scoreFn(snap.success.score)(RUN);
   scoreFn(source)(RUN);

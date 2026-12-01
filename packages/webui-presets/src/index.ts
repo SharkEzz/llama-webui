@@ -6,8 +6,11 @@ export type {
   BooleanLit,
   Call,
   DescriptionStatement,
+  EnvStatement,
   Expr,
+  FlagStatement,
   If,
+  It,
   LetStatement,
   List,
   Member,
@@ -15,6 +18,9 @@ export type {
   NumberLit,
   ObjectiveName,
   ObjectiveStatement,
+  PinStatement,
+  Pipe,
+  PipeOp,
   PresetStatement,
   Program,
   ScoreStatement,
@@ -34,7 +40,15 @@ export { format, formatExpr } from './format.ts';
 export { LEGACY_SNAPSHOTS } from './legacy.ts';
 export { LIMITS } from './limits.ts';
 export { parse, parseExpr } from './parser.ts';
-export { estimateView, resolveObjective, resolveSpace, snapshot } from './resolve.ts';
+export {
+  type Emits,
+  estimateView,
+  resolveEmits,
+  resolveObjective,
+  resolvePins,
+  resolveSpace,
+  snapshot,
+} from './resolve.ts';
 export { type ScoreFn, scoreFn } from './score.ts';
 export type { Type } from './types.ts';
 export type { Sym, Value } from './values.ts';

@@ -1,4 +1,6 @@
 import {
+  BENCH_FIELDS,
+  BenchParams,
   type Diagnostic,
   type Estimate,
   FIELD_ORDER,
@@ -8,7 +10,7 @@ import {
   SweepSpace,
 } from '@llama-webui/shared';
 import { Array as Arr, Option, Order, Record as Rec, Result, Schema } from 'effect';
-import type { Expr, LetStatement, ObjectiveName, Program, Span } from './ast.ts';
+import type { Expr, LetStatement, ObjectiveName, Program, Span, Statement } from './ast.ts';
 import type { Compiled } from './checker.ts';
 import { type EstimateView, type PresetContext, ROOT_STAGES, type Stage, type Stage1Context } from './context.ts';
 import { evaluate, steps } from './eval.ts';
@@ -229,6 +231,91 @@ export const resolveObjective = (o: {
   return done(diagnostics, () => ({ ...draft }));
 };
 
+/** Whether a statement's guard lets it set something: no guard, or one that is true (a guard that fails: no). */
+const allowed = (value: Evaluator['value'], when: Expr | null): boolean =>
+  when === null || Option.getOrElse(value(when), () => false) === true;
+
+/** The message of the first issue of a schema's failure, or `fallback`. */
+const firstIssue = (e: Schema.SchemaError, fallback: string): string =>
+  Option.match(Arr.head(issuesOf(e.issue)), { onNone: () => fallback, onSome: (i) => i.message });
+
+/** Stage 1: the parameters the preset pins, each decoded by its field of `BENCH_FIELDS`. */
+export const resolvePins = (o: {
+  readonly preset: Compiled;
+  readonly context: Stage1Context;
+}): Result.Result<BenchParams, Failure> => {
+  if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
+  const { diagnostics, value } = evaluator(o.preset.program, o.context, 1);
+  const pins: Record<string, unknown> = {};
+  for (const st of o.preset.program.statements) {
+    if (st._tag !== 'Pin' || !allowed(value, st.when)) continue;
+    const field = Arr.findFirst(FIELD_ORDER, (k) => k === st.field);
+    Option.map(
+      Option.flatMap(field, (f) => Option.map(value(st.expr), (v) => [f, plain(v)] as const)),
+      ([f, v]) =>
+        Result.match(Schema.decodeUnknownResult(BENCH_FIELDS[f])(v), {
+          onFailure: (e) => diagnostics.push(at(st.expr.span, `${f}: ${firstIssue(e, 'invalid value')}`)),
+          onSuccess: (decoded) => void (pins[f] = decoded),
+        }),
+    );
+  }
+  if (diagnostics.length > 0) return done(diagnostics, () => ({}));
+  return Result.mapError(Schema.decodeResult(BenchParams)(pins), (e) =>
+    Arr.map(issuesOf(e.issue), (i) => at({ line: 1, column: 1, length: 0 }, i.message)),
+  );
+};
+
+/** What a preset adds to the command line and to the environment. */
+export interface Emits {
+  readonly flags: ReadonlyArray<string>;
+  readonly env: Readonly<Record<string, string>>;
+}
+
+// oxlint-disable-next-line no-control-regex -- the control characters are what is refused
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** The value of a flag or a variable as an argument: a number written by `String`, a string as is. */
+const argument = (
+  st: Statement & { readonly name: string },
+  v: Value,
+  span: Span,
+): Result.Result<string, Diagnostic> => {
+  if (typeof v !== 'number' && typeof v !== 'string') return Result.fail(at(span, 'expected a number or a string'));
+  const text = String(v);
+  return CONTROL.test(text)
+    ? Result.fail(at(span, `${st.name}: a value cannot hold a control character`))
+    : Result.succeed(text);
+};
+
+/** Stage 2: the flags as arguments, in source order (`['--jinja', '--numa', 'distribute']`), and the variables. */
+export const resolveEmits = (o: {
+  readonly preset: Compiled;
+  readonly context: PresetContext;
+}): Result.Result<Emits, Failure> => {
+  if (!o.preset.ok) return Result.fail(errorsOf(o.preset));
+  const { diagnostics, value } = evaluator(o.preset.program, o.context, 2);
+  const flags: Array<string> = [];
+  const env: Record<string, string> = {};
+  for (const st of o.preset.program.statements) {
+    if ((st._tag !== 'Flag' && st._tag !== 'Env') || !allowed(value, st.when)) continue;
+    if (st.expr === null) {
+      flags.push(st.name);
+      continue;
+    }
+    const span = st.expr.span;
+    Option.map(value(st.expr), (v) =>
+      Result.match(argument(st, v, span), {
+        onFailure: (d) => diagnostics.push(d),
+        onSuccess: (text) => {
+          if (st._tag === 'Flag') flags.push(st.name, text);
+          else env[st.name] = text;
+        },
+      }),
+    );
+  }
+  return done(diagnostics, () => ({ flags, env }));
+};
+
 /** Stage 2: the search space around the estimate. */
 export const resolveSpace = (o: {
   readonly preset: Compiled;
@@ -238,7 +325,7 @@ export const resolveSpace = (o: {
   const { diagnostics, value } = evaluator(o.preset.program, o.context, 2);
   const space: Record<string, unknown> = {};
   for (const st of o.preset.program.statements) {
-    if (st._tag !== 'Sweep') continue;
+    if (st._tag !== 'Sweep' || !allowed(value, st.when)) continue;
     const field = Arr.findFirst(FIELD_ORDER, (k) => k === st.field);
     Option.map(
       Option.flatMap(field, () => value(st.expr)),

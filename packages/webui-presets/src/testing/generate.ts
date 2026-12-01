@@ -89,6 +89,10 @@ const WORDS = [
   'has',
   'versionAtLeast',
   'software',
+  'pin',
+  'flag',
+  'env',
+  'when',
   'n',
   'flags',
   'availableBytes',
@@ -241,9 +245,12 @@ const expr = (random: Random, depth: number): Expr => {
   }
 };
 
+/** A guard half of the time. */
+const when = (random: Random): Expr | null => (int(random, 2) === 0 ? null : expr(random, 3));
+
 const statement = (random: Random): Statement => {
   const e = (): Expr => expr(random, 5);
-  switch (int(random, 6)) {
+  switch (int(random, 9)) {
     case 0:
       return { _tag: 'Preset', name: text(random), span: SPAN };
     case 1:
@@ -258,6 +265,34 @@ const statement = (random: Random): Statement => {
         field: pick(random, ['ncmoe', 'dev', 'ub', 'ctk', 'nope']),
         fieldSpan: SPAN,
         expr: e(),
+        when: when(random),
+        span: SPAN,
+      };
+    case 5:
+      return {
+        _tag: 'Pin',
+        field: pick(random, ['sm', 't', 'ngl', 'dev', 'nope']),
+        fieldSpan: SPAN,
+        expr: e(),
+        when: when(random),
+        span: SPAN,
+      };
+    case 6:
+      return {
+        _tag: 'Flag',
+        name: pick(random, ['--jinja', '--numa', '-c', 'x', '--port']),
+        nameSpan: SPAN,
+        expr: int(random, 2) === 0 ? null : e(),
+        when: when(random),
+        span: SPAN,
+      };
+    case 7:
+      return {
+        _tag: 'Env',
+        name: pick(random, ['GGML_CUDA_P2P', 'NOTE', '1A']),
+        nameSpan: SPAN,
+        expr: e(),
+        when: when(random),
         span: SPAN,
       };
     default:

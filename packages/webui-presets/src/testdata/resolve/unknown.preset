@@ -2,10 +2,10 @@
 preset "unknown"
 let link = (first(gpus).pcieGen ?? 3) * (first(gpus).pcieWidth ?? 1)
 let peer = first(gpus).p2p ?? false
-let flag = first(cpu.flags) ?? "none"
+let firstFlag = first(cpu.flags) ?? "none"
 ub = if link >= 64 then 1024 else 512
 placement = if peer and known(first(gpus).pcieGen) then wide else auto
-kvPreferred = if flag == "avx2" then q8_0 else f16
+kvPreferred = if firstFlag == "avx2" then q8_0 else f16
 ctxTarget = first([65536, 32768]) ?? 8192
 sweep t = [first(gpus).pcieWidth ?? cpu.physicalCores, cpu.logicalThreads]
 score = pp

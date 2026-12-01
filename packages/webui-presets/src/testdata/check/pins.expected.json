@@ -1,0 +1,22 @@
+{
+  "diagnostics": [
+    [3, 5, "unknown field “x”"],
+    [4, 10, "expected none, layer, row or tensor"],
+    [5, 9, "pin is set before the estimate: it cannot read estimate"],
+    [6, 19, "pin is set before the estimate: it cannot read estimate"],
+    [7, 18, "expected a boolean"],
+    [9, 1, "pin ub is already set on line 8"],
+    [10, 6, "a flag is written as on the command line: \"--jinja\""],
+    [11, 6, "-c: the context is set by ctxTarget and ctxMin"],
+    [12, 6, "--port is managed by llama-webui (use the profile fields)"],
+    [13, 6, "-ngl: use the -ngl field"],
+    [14, 18, "expected a number or a string"],
+    [15, 17, "first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known"],
+    [16, 5, "invalid variable name “1A”"],
+    [17, 11, "env is set before the run: it cannot read tg"],
+    [18, 18, "env is set before the run: it cannot read pp"],
+    [20, 1, "env C is already set on line 19"],
+    [21, 23, "expected a boolean"],
+    [22, 24, "sweep is set before the run: it cannot read tg"]
+  ]
+}

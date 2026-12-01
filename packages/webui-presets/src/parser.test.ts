@@ -49,6 +49,30 @@ describe('parse', () => {
     );
   });
 
+  it.each([
+    ['pin = 1', [2, 5, 'expected the field to pin after pin, not “=”']],
+    ['flag jinja', [2, 6, 'expected a string in double quotes after flag']],
+    ['flag "--a" 1', [2, 12, 'expected the end of the line, not “1”']],
+    ['env "A"', [2, 8, 'expected “=” after env A, not the end of the line']],
+    ['pin t = 1 when', [2, 15, 'expected a value, not the end of the line']],
+    ['pin t = 1 when a b', [2, 18, 'expected the end of the line, not “b”']],
+    ['ub = 1 when x', [2, 8, 'expected the end of the line, not “when”']],
+    ['let when = 1', [2, 5, 'a let cannot take the name of the keyword “when”']],
+  ])('%s: a pin, a flag, a variable or a guard that does not parse (#176)', (line, expected) => {
+    const { diagnostics } = parse(`preset "x"\n${line}`);
+    assert.deepStrictEqual(
+      Arr.map(diagnostics, (d) => [d.line, d.column, d.message]),
+      [expected],
+    );
+  });
+
+  it('a guard ends the expression of its line (#176)', () => {
+    const { program } = parse('flag "--numa" = "distribute" when cpu.numaNodes > 1');
+    const st = program.statements[0];
+    assert.strictEqual(st?._tag === 'Flag' && st.expr?._tag === 'String' ? st.expr.value : '', 'distribute');
+    assert.strictEqual(st?._tag === 'Flag' ? st.when?._tag : '', 'Binary');
+  });
+
   it('a list operation reads its list, then its body up to the next operation (#176)', () => {
     const { program } = parse('let a = gpus where totalMib >= 1 map it.id');
     const st = program.statements[0];

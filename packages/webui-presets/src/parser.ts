@@ -292,6 +292,38 @@ const lastExpr = (s: State): Expr | null => {
   return t === undefined ? e : fail(s, `expected the end of the line, not ${shown(t)}`);
 };
 
+/** What ends a line that may take a guard: nothing, or `when EXPR` (none when the line does not read). */
+const guard = (s: State): Option.Option<Expr | null> => {
+  const t = peek(s);
+  if (t === undefined) return Option.some(null);
+  if (!isWord(t, 'when')) {
+    fail(s, `expected the end of the line, not ${shown(t)}`);
+    return Option.none();
+  }
+  s.pos += 1;
+  const e = lastExpr(s);
+  return e === null ? Option.none() : Option.some(e);
+};
+
+/** An expression, then its guard if any. */
+const guarded = (s: State): { readonly expr: Expr; readonly when: Expr | null } | null => {
+  const e = expr(s);
+  if (e === null) return null;
+  return Option.match(guard(s), { onNone: () => null, onSome: (when) => ({ expr: e, when }) });
+};
+
+/** `= expr`, then its guard if any. */
+const assignedGuarded = (s: State, target: string) =>
+  expectOp(s, '=', `after ${target}`) === null ? null : guarded(s);
+
+/** A string in double quotes after `keyword`, with its span. */
+const quotedName = (s: State, keyword: string): { readonly name: string; readonly span: Span } | null => {
+  const t = peek(s);
+  if (t?._tag !== 'String') return fail(s, `expected a string in double quotes after ${keyword}`);
+  s.pos += 1;
+  return { name: t.value, span: t.span };
+};
+
 /** A string that ends the line, after `keyword`. */
 const lastString = (s: State, keyword: string): string | null => {
   const t = peek(s);
@@ -333,8 +365,34 @@ const statement = (s: State): Statement | null => {
       const field = peek(s);
       if (field?._tag !== 'Word') return fail(s, `expected the field to sweep after sweep, not ${shown(field)}`);
       s.pos += 1;
-      const e = assigned(s, `sweep ${field.text}`);
-      return e === null ? null : { _tag: 'Sweep', field: field.text, fieldSpan: field.span, expr: e, span };
+      const g = assignedGuarded(s, `sweep ${field.text}`);
+      return g === null ? null : { _tag: 'Sweep', field: field.text, fieldSpan: field.span, ...g, span };
+    }
+    case 'pin': {
+      const field = peek(s);
+      if (field?._tag !== 'Word') return fail(s, `expected the field to pin after pin, not ${shown(field)}`);
+      s.pos += 1;
+      const g = assignedGuarded(s, `pin ${field.text}`);
+      return g === null ? null : { _tag: 'Pin', field: field.text, fieldSpan: field.span, ...g, span };
+    }
+    case 'flag': {
+      const name = quotedName(s, 'flag');
+      if (name === null) return null;
+      if (isOp(peek(s), ['='])) {
+        s.pos += 1;
+        const g = guarded(s);
+        return g === null ? null : { _tag: 'Flag', name: name.name, nameSpan: name.span, ...g, span };
+      }
+      return Option.match(guard(s), {
+        onNone: () => null,
+        onSome: (when): Statement => ({ _tag: 'Flag', name: name.name, nameSpan: name.span, expr: null, when, span }),
+      });
+    }
+    case 'env': {
+      const name = quotedName(s, 'env');
+      if (name === null) return null;
+      const g = assignedGuarded(s, `env ${name.name}`);
+      return g === null ? null : { _tag: 'Env', name: name.name, nameSpan: name.span, ...g, span };
     }
     case 'score': {
       const e = assigned(s, 'score');

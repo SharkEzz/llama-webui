@@ -24,6 +24,18 @@ export const SYNTAX_ERRORS =
 /** The example of the plan: a preset that reads the machine, the estimate and the run. */
 export const EXAMPLE = SYNTAX.example ?? '';
 
+/** A preset that pins, emits a flag and a variable and sweeps, most of them under a guard. */
+export const PINS = `preset "x"
+pin sm = tensor when count(gpus) > 1
+pin t = cpu.physicalCores
+pin ngl = all when count(gpus) == 0
+flag "--jinja" when has("--jinja")
+flag "--numa" = "distribute" when cpu.numaNodes > 1
+flag "--threads-batch" = cpu.logicalThreads
+env "GGML_CUDA_P2P" = 1 when all(gpus where backend == "CUDA" map p2p ?? false)
+env "NOTE" = model.arch
+sweep ub = [512, 2048] when estimate.ok`;
+
 const SPANS = new Set(['span', 'opSpan', 'nameSpan', 'fieldSpan']);
 
 /** A value without the places of its nodes (`span`, `opSpan`, `nameSpan`, `fieldSpan`): two parses compare equal. */

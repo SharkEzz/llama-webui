@@ -1,9 +1,10 @@
 import { Array as Arr, Option, Record as Rec, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
+import { builtinPreset, builtinPresets } from './builtinPresets.ts';
 import { compile, shadowing } from './checker.ts';
 import { resolveObjective } from './resolve.ts';
 import { CONTEXT } from './testing/context.ts';
-import { CHECK, CHECK_EXPECTED, EXAMPLE, expectedOf } from './testing/sources.ts';
+import { CHECK, CHECK_EXPECTED, EXAMPLE, expectedOf, PINS } from './testing/sources.ts';
 
 const messages = (source: string) => Arr.map(compile(source).diagnostics, (d) => d.message);
 
@@ -164,6 +165,57 @@ describe('compile', () => {
       ["id is the item's field here, not the let of line 2"],
     );
   });
+
+  it('a preset tells what it reads and emits, and whether it is dynamic (#176)', () => {
+    const p = compile(PINS);
+    assert.deepStrictEqual(p.reads, ['gpus', 'cpu', 'model', 'software', 'estimate']);
+    assert.deepStrictEqual(p.emits, {
+      pins: ['sm', 't', 'ngl'],
+      flags: ['--jinja', '--numa', '--threads-batch'],
+      env: ['GGML_CUDA_P2P', 'NOTE'],
+      sweeps: ['ub'],
+    });
+    assert.isTrue(p.dynamic);
+    for (const b of builtinPresets()) assert.isFalse(b.compiled.dynamic, b.id);
+    assert.deepStrictEqual(builtinPreset('chat').compiled.reads, ['gpus', 'estimate', 'tg']);
+  });
+
+  it('a sweep that reads the context is not dynamic, an objective that does is (#176)', () => {
+    assert.isFalse(compile('preset "x"\nsweep ub = [512] when count(gpus) > 1').dynamic);
+    assert.isTrue(compile('preset "x"\nlet n = count(gpus)\nub = 512 * n').dynamic);
+    assert.isFalse(compile('preset "x"\nlet n = count(gpus)\nub = 512').dynamic);
+  });
+
+  it.each([
+    ['pin x = 1', 'unknown field “x”'],
+    ['pin sm = 4', 'expected none, layer, row or tensor'],
+    ['pin t = estimate.t', 'pin is set before the estimate: it cannot read estimate'],
+    ['pin t = 4 when estimate.ok', 'pin is set before the estimate: it cannot read estimate'],
+    ['flag "--jinja" = true', 'expected a number or a string'],
+    ['flag "jinja"', 'a flag is written as on the command line: "--jinja"'],
+    ['flag "-c" = 4096', '-c: the context is set by ctxTarget and ctxMin'],
+    ['flag "--ctx-size" = 4096', '--ctx-size: the context is set by ctxTarget and ctxMin'],
+    ['flag "--port" = 1', '--port is managed by llama-webui (use the profile fields)'],
+    ['flag "-ngl" = 99', '-ngl: use the -ngl field'],
+    ['env "1A" = 1', 'invalid variable name “1A”'],
+    ['env "A" = tg', 'env is set before the run: it cannot read tg'],
+    ['flag "--a"\nflag "--a"', 'flag --a is already set on line 2'],
+    ['env "A" = 1\nenv "A" = 2', 'env A is already set on line 2'],
+    ['pin t = 1\npin t = 2', 'pin t is already set on line 2'],
+    ['pin t = 4 when 1', 'expected a boolean'],
+    ['pin ngl = auto', undefined],
+    ['pin dev = ["CUDA0"] when first(gpus).p2p ?? false', undefined],
+    ['flag "--x" = 1 when tg > 1', 'flag is set before the run: it cannot read tg'],
+    ['sweep ub = [512] when tg > 1', 'sweep is set before the run: it cannot read tg'],
+    ['sweep ub = [512] when 1', 'expected a boolean'],
+    ['flag "--x" = gpus', 'expected a number or a string'],
+    [
+      'env "A" = first(gpus).pcieGen',
+      'first(gpus).pcieGen may be unknown: give it a value with ?? or test it with known',
+    ],
+  ])('%s: pin, flag, env and when (#176)', (line, message) =>
+    assert.strictEqual(compile(`preset "x"\n${line}`).diagnostics[0]?.message, message),
+  );
 
   it('each reference program gives its diagnostics, at their place', () => {
     assert.isAbove(Rec.size(CHECK), 9);

@@ -1,0 +1,23 @@
+# Each line a pin, a flag or a variable refused, with why
+preset "Pins that do not check"
+pin x = 1
+pin sm = 4
+pin t = estimate.t
+pin ngl = 99 when estimate.ok
+pin b = 512 when 1
+pin ub = 512
+pin ub = 1024
+flag "jinja"
+flag "-c" = 4096
+flag "--port" = 1
+flag "-ngl" = 99
+flag "--jinja" = true
+flag "--seed" = first(gpus).pcieGen
+env "1A" = 1
+env "A" = tg
+env "B" = 1 when pp > 0
+env "C" = "x"
+env "C" = "y"
+sweep ub = [512] when 1
+sweep ncmoe = [0] when tg > 0
+score = tg

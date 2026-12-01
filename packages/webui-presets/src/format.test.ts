@@ -28,6 +28,18 @@ describe('format', () => {
     assert.strictEqual(format(parse(source).program), source);
   });
 
+  it.each([
+    'pin sm = tensor when count(gpus) > 1\n',
+    'flag "--jinja"\n',
+    'flag "--numa" = "distribute" when cpu.numaNodes > 1\n',
+    'env "GGML_CUDA_P2P" = 1\n',
+    'sweep ub = [512, 2048] when estimate.ok\n',
+    'pin t = if a then 1 else 2 when b\n',
+    'flag "--x" when if a then b else c\n',
+  ])('%s keeps its form: pin, flag, env and when (#176)', (source) => {
+    assert.strictEqual(format(parse(source).program), source);
+  });
+
   it('list operations are left associative (#176)', () => {
     assert.strictEqual(
       format(parse('let c = (gpus sort by -totalMib) map id').program),

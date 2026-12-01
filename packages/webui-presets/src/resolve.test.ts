@@ -3,18 +3,22 @@ import { Array as Arr, Option, Record as Rec, Result } from 'effect';
 import { assert, describe, it } from 'vitest';
 import { builtinPreset } from './builtinPresets.ts';
 import { compile } from './checker.ts';
-import { resolveObjective, resolveSpace, snapshot } from './resolve.ts';
+import { resolveEmits, resolveObjective, resolvePins, resolveSpace, snapshot } from './resolve.ts';
 import { scoreFn } from './score.ts';
 import { CONTEXT, NO_GPU } from './testing/context.ts';
-import { EXAMPLE, RESOLVE, RESOLVE_EXPECTED } from './testing/sources.ts';
+import { EXAMPLE, PINS, RESOLVE, RESOLVE_EXPECTED } from './testing/sources.ts';
 
-/** The failures of a source: of the objective, then of the space, then of the snapshot. */
+/** The failures of a source: of the objective, the pins, the space, the emits, then of the snapshot. */
 const failures = (source: string): ReadonlyArray<Diagnostic> => {
   const preset = compile(source);
   const objective = resolveObjective({ preset, context: CONTEXT });
   if (Result.isFailure(objective)) return objective.failure;
+  const pins = resolvePins({ preset, context: CONTEXT });
+  if (Result.isFailure(pins)) return pins.failure;
   const space = resolveSpace({ preset, context: CONTEXT });
   if (Result.isFailure(space)) return space.failure;
+  const emits = resolveEmits({ preset, context: CONTEXT });
+  if (Result.isFailure(emits)) return emits.failure;
   const snap = snapshot({ id: 'x', preset, context: CONTEXT });
   return Result.isFailure(snap) ? snap.failure : [];
 };
@@ -25,10 +29,19 @@ const resolved = (source: string): unknown => {
   const diagnostics = failures(source);
   if (diagnostics.length > 0) return { diagnostics: Arr.map(diagnostics, (d) => [d.line, d.column, d.message]) };
   const snap = Result.getOrThrow(snapshot({ id: 'x', preset, context: CONTEXT }));
+  const { pins, flags, env } = preset.emits;
+  // The pins and what the preset emits only for a preset that has any: the older files keep their keys
+  const emitting = pins.length + flags.length + env.length > 0;
   return {
     objective: Result.getOrThrow(resolveObjective({ preset, context: CONTEXT })),
     space: Result.getOrThrow(resolveSpace({ preset, context: CONTEXT })),
     score: snap.score,
+    ...(emitting
+      ? {
+          pins: Result.getOrThrow(resolvePins({ preset, context: CONTEXT })),
+          emits: Result.getOrThrow(resolveEmits({ preset, context: CONTEXT })),
+        }
+      : {}),
   };
 };
 
@@ -137,6 +150,50 @@ describe('resolve', () => {
     assert.deepStrictEqual(Result.isFailure(r) ? Arr.map(r.failure, (d) => d.message) : [], [
       'the preset takes more than 100000 steps to evaluate',
     ]);
+  });
+
+  it('a preset pins parameters and emits flags and variables, each under its guard (#176)', () => {
+    const preset = compile(PINS);
+    assert.deepStrictEqual(preset.diagnostics, []);
+    assert.deepStrictEqual(Result.getOrThrow(resolvePins({ preset, context: CONTEXT })), { sm: 'tensor', t: 6 });
+    assert.deepStrictEqual(Result.getOrThrow(resolveEmits({ preset, context: CONTEXT })), {
+      flags: ['--jinja', '--threads-batch', '12'],
+      env: { GGML_CUDA_P2P: '1', NOTE: 'qwen3moe' },
+    });
+    assert.deepStrictEqual(Result.getOrThrow(resolvePins({ preset, context: NO_GPU })), { t: 6, ngl: 'all' });
+  });
+
+  it('a sweep whose guard is false adds no dimension (#176)', () => {
+    const preset = compile('preset "x"\nsweep ub = [512, 2048] when not estimate.ok');
+    assert.deepStrictEqual(Result.getOrThrow(resolveSpace({ preset, context: CONTEXT })), {});
+  });
+
+  it('a pinned value is held to the rules of its field (#176)', () => {
+    const r = resolvePins({ preset: compile('preset "x"\npin t = 0'), context: CONTEXT });
+    assert.match(Result.isFailure(r) ? (r.failure[0]?.message ?? '') : '', /^t: /);
+  });
+
+  it('a value with a control character is refused, written or read from the model (#176)', () => {
+    const odd = { ...CONTEXT, model: { ...CONTEXT.model, name: 'a\u0000b' } };
+    const preset = compile('preset "x"\nflag "--alias" = "a\u0000b"\nenv "NOTE" = model.name');
+    const r = resolveEmits({ preset, context: odd });
+    assert.deepStrictEqual(Result.isFailure(r) ? Arr.map(r.failure, (d) => d.message) : [], [
+      '--alias: a value cannot hold a control character',
+      'NOTE: a value cannot hold a control character',
+    ]);
+  });
+
+  it('a guard that fails fails its statement, and a preset that does not compile pins and emits nothing (#176)', () => {
+    const preset = compile('preset "x"\npin t = 4 when 1 / 0 > 0\nflag "--jinja" when 1 / 0 > 0');
+    const pins = resolvePins({ preset, context: CONTEXT });
+    assert.deepStrictEqual(Result.isFailure(pins) ? Arr.map(pins.failure, (d) => d.message) : [], ['division by zero']);
+    const emits = resolveEmits({ preset, context: CONTEXT });
+    assert.deepStrictEqual(Result.isFailure(emits) ? Arr.map(emits.failure, (d) => d.message) : [], [
+      'division by zero',
+    ]);
+    const broken = compile('preset "x"\npin t = estimate.t');
+    assert.isTrue(Result.isFailure(resolvePins({ preset: broken, context: CONTEXT })));
+    assert.isTrue(Result.isFailure(resolveEmits({ preset: broken, context: CONTEXT })));
   });
 
   it('each reference program resolves to its expected objective, space and score, or diagnostics', () => {

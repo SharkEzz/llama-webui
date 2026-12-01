@@ -37,6 +37,10 @@ export const KEYWORDS = [
   'sort',
   'by',
   'it',
+  'pin',
+  'flag',
+  'env',
+  'when',
 ] as const;
 
 /** What a preset asks of the estimator, each set by its own statement (`ub = 512`). */
@@ -160,6 +164,35 @@ export interface SweepStatement {
   readonly field: string;
   readonly fieldSpan: Span;
   readonly expr: Expr;
+  /** `when EXPR` at the end of the line: false, the statement sets nothing. */
+  readonly when: Expr | null;
+  readonly span: Span;
+}
+/** `pin FIELD = EXPR`: a parameter of the run, set before the estimate. */
+export interface PinStatement {
+  readonly _tag: 'Pin';
+  readonly field: string;
+  readonly fieldSpan: Span;
+  readonly expr: Expr;
+  readonly when: Expr | null;
+  readonly span: Span;
+}
+/** `flag "NAME"` or `flag "NAME" = EXPR`: a flag of llama-server, without or with its value. */
+export interface FlagStatement {
+  readonly _tag: 'Flag';
+  readonly name: string;
+  readonly nameSpan: Span;
+  readonly expr: Expr | null;
+  readonly when: Expr | null;
+  readonly span: Span;
+}
+/** `env "NAME" = EXPR`: a variable of llama-server's environment. */
+export interface EnvStatement {
+  readonly _tag: 'Env';
+  readonly name: string;
+  readonly nameSpan: Span;
+  readonly expr: Expr;
+  readonly when: Expr | null;
   readonly span: Span;
 }
 export interface ScoreStatement {
@@ -173,6 +206,9 @@ export type Statement =
   | LetStatement
   | ObjectiveStatement
   | SweepStatement
+  | PinStatement
+  | FlagStatement
+  | EnvStatement
   | ScoreStatement;
 
 export interface Program {

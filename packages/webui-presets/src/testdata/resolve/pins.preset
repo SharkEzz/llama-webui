@@ -1,0 +1,17 @@
+# Pins, flags and variables on the context of the tests: three cards, one NUMA node, build 12119
+preset "pins"
+let cards = count(gpus)
+pin sm = tensor when cards > 1
+pin t = cpu.physicalCores
+pin ngl = all when cards == 0
+pin dev = gpus where backend == "CUDA" map id
+pin ts = gpus where backend == "CUDA" map totalMib / 1000
+flag "--jinja" when has("--jinja")
+flag "--numa" = "distribute" when cpu.numaNodes > 1
+flag "--threads-batch" = cpu.logicalThreads
+flag "--alias" = model.name when estimate.ok
+env "GGML_CUDA_P2P" = 1 when all(gpus where backend == "CUDA" map p2p ?? false)
+env "NOTE" = model.arch
+sweep ub = [512, 2048] when estimate.ok
+sweep ncmoe = [0, 4] when estimate.ncmoe > 0
+score = tg

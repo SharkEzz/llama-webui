@@ -1,0 +1,42 @@
+{
+  "objective": {
+    "ctxTarget": 32768,
+    "ctxMin": 8192,
+    "kvPreferred": "q8_0",
+    "ub": 512,
+    "placement": "auto",
+    "ramOverflow": "refuse"
+  },
+  "space": {
+    "ub": [
+      512,
+      2048
+    ]
+  },
+  "score": "tg",
+  "pins": {
+    "dev": [
+      "CUDA0",
+      "CUDA1"
+    ],
+    "ts": [
+      15.933,
+      15.941
+    ],
+    "sm": "tensor",
+    "t": 6
+  },
+  "emits": {
+    "flags": [
+      "--jinja",
+      "--threads-batch",
+      "12",
+      "--alias",
+      "Qwen3-30B-A3B-Q4_K_M"
+    ],
+    "env": {
+      "GGML_CUDA_P2P": "1",
+      "NOTE": "qwen3moe"
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { type Diagnostic, FIELD_ORDER } from '@llama-webui/shared';
+import { type Diagnostic, ENV_NAME, FIELD_ORDER, serverArgIssue } from '@llama-webui/shared';
 import { Array as Arr, Option, Order, Record as Rec, Result } from 'effect';
 import {
   type Expr,
@@ -13,7 +13,7 @@ import { PresetContext, ROOT_STAGES, type Stage, typeOfSchema } from './context.
 import { formatExpr } from './format.ts';
 import { parse } from './parser.ts';
 import { SIGNATURES } from './signatures.ts';
-import { FIELD_TARGETS, OBJECTIVE_TARGETS, type Target } from './targets.ts';
+import { FIELD_TARGETS, OBJECTIVE_TARGETS, PIN_TARGETS, type Target } from './targets.ts';
 import {
   accepts,
   BOOLEAN,
@@ -39,7 +39,7 @@ export interface Read {
   readonly via: Option.Option<string>;
 }
 
-/** What the checker knows of an expression: its type and, for each stage, the first root it reads of that stage. */
+/** What the checker knows of an expression: its type and the first read of each root it reads, in order. */
 export interface Annotation {
   readonly type: Type;
   readonly reads: ReadonlyArray<Read>;
@@ -54,6 +54,17 @@ export interface Compiled {
   readonly ok: boolean;
   readonly name: string;
   readonly description: string;
+  /** The roots the preset reads, in the order of the context, then of the run. */
+  readonly reads: ReadonlyArray<string>;
+  /** What its statements set, each list in source order. */
+  readonly emits: {
+    readonly pins: ReadonlyArray<string>;
+    readonly flags: ReadonlyArray<string>;
+    readonly env: ReadonlyArray<string>;
+    readonly sweeps: ReadonlyArray<string>;
+  };
+  /** The objective, a pin, a flag or a variable reads the context. */
+  readonly dynamic: boolean;
 }
 
 const RUN: Readonly<Record<string, Type>> = { pp: NUMBER, tg: NUMBER, ctx: NUMBER };
@@ -94,6 +105,10 @@ interface State {
   item: Option.Option<Type>;
   /** The names a field hid in the statement being checked, warned once per statement. */
   readonly hidden: Set<string>;
+  /** The roots the statements read (a `let` counts through what reads it). */
+  readonly reads: Set<string>;
+  /** Whether the objective, a pin, a flag or a variable reads the context. */
+  dynamic: boolean;
 }
 
 const report = (s: State, message: string, span: Span): null => {
@@ -107,12 +122,12 @@ const warn = (s: State, message: string, span: Span): void => {
   s.diagnostics.push({ message, severity: 'warning', ...span });
 };
 
-/** For each stage, the first read of the annotations, in order. */
+/** For each root, the first read of the annotations, in order. */
 const mergeReads = (annotations: ReadonlyArray<Annotation>): ReadonlyArray<Read> =>
   Arr.reduce(
     Arr.flatMap(annotations, (a) => a.reads),
     [] as ReadonlyArray<Read>,
-    (out, r) => (Arr.some(out, (o) => o.stage === r.stage) ? out : Arr.append(out, r)),
+    (out, r) => (Arr.some(out, (o) => o.root === r.root) ? out : Arr.append(out, r)),
   );
 
 const annotate = (type: Type, parts: ReadonlyArray<Annotation>): Annotation => ({ type, reads: mergeReads(parts) });
@@ -394,16 +409,42 @@ function synth(s: State, e: Expr, expected: Option.Option<Target>): Annotation |
 const reason = (r: Read): string =>
   Option.match(r.via, { onNone: () => `it cannot read ${r.root}`, onSome: (via) => `${via} reads ${r.root}` });
 
-/** The read of the highest stage among `stages`, if any. */
-const highest = (a: Annotation, stages: ReadonlyArray<Stage>): Option.Option<Read> =>
-  Arr.last(
-    Arr.sort(
-      Arr.filter(a.reads, (r) => Arr.contains(stages, r.stage)),
-      Order.mapInput(Order.Number, (r: Read) => r.stage),
-    ),
-  );
+/** The first read of the highest stage among `stages`, if any. */
+const highest = (a: Annotation, stages: ReadonlyArray<Stage>): Option.Option<Read> => {
+  const within = Arr.filter(a.reads, (r) => Arr.contains(stages, r.stage));
+  const top = Arr.reduce(within, 0, (max, r) => Math.max(max, r.stage));
+  return Arr.findFirst(within, (r) => r.stage === top);
+};
 
 const BEFORE: Readonly<Record<number, string>> = { 2: 'the estimate', 3: 'the run' };
+
+/** What a flag's or a variable's value is. */
+const VALUE: Target = [NUMBER, STRING];
+
+const FLAG_NAME = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;
+
+/** Why a preset cannot set the flag `name`: its form, the context, a flag a profile refuses or a field covers. */
+const flagIssue = (flag: string): Option.Option<string> => {
+  if (!FLAG_NAME.test(flag)) return Option.some('a flag is written as on the command line: "--jinja"');
+  if (flag === '-c' || flag === '--ctx-size') return Option.some(`${flag}: the context is set by ctxTarget and ctxMin`);
+  return serverArgIssue(flag);
+};
+
+const envIssue = (variable: string): Option.Option<string> =>
+  ENV_NAME.test(variable) ? Option.none() : Option.some(`invalid variable name “${variable}”`);
+
+/** `value` with its guard (a boolean) when it has one; null when the guard does not check. */
+const guarded = (s: State, value: Annotation, when: Expr | null): Annotation | null => {
+  if (when === null) return value;
+  const w = check(s, when, [BOOLEAN]);
+  return w === null ? null : annotate(value.type, [value, w]);
+};
+
+/** Keeps the roots a statement reads; one of the objective, a pin, a flag or a variable that reads the context makes the preset dynamic. */
+const record = (s: State, a: Annotation, counts: boolean): void => {
+  for (const r of a.reads) s.reads.add(r.root);
+  if (counts && Arr.some(a.reads, (r) => r.stage === 1 || r.stage === 2)) s.dynamic = true;
+};
 
 /** A statement written once: the line it was first written on, by key. */
 type Seen = Map<string, number>;
@@ -446,6 +487,37 @@ const statement = (s: State, seen: Seen, st: Statement): void => {
       Option.map(highest(a, [2, 3]), (r) =>
         report(s, `${st.field} is set before ${BEFORE[r.stage]}: ${reason(r)}`, r.span),
       );
+      record(s, a, true);
+      return;
+    }
+    case 'Pin': {
+      const field = Arr.findFirst(FIELD_ORDER, (k) => k === st.field);
+      if (Option.isNone(field)) {
+        report(s, `unknown field “${st.field}”`, st.fieldSpan);
+        return;
+      }
+      if (!once(s, seen, `pin ${st.field}`, `pin ${st.field}`, st)) return;
+      const value = check(s, st.expr, PIN_TARGETS[field.value]);
+      const a = value === null ? null : guarded(s, value, st.when);
+      if (a === null) return;
+      Option.map(highest(a, [2, 3]), (r) => report(s, `pin is set before ${BEFORE[r.stage]}: ${reason(r)}`, r.span));
+      record(s, a, true);
+      return;
+    }
+    case 'Flag':
+    case 'Env': {
+      const issue = st._tag === 'Flag' ? flagIssue(st.name) : envIssue(st.name);
+      if (Option.isSome(issue)) {
+        report(s, issue.value, st.nameSpan);
+        return;
+      }
+      const keyword = st._tag === 'Flag' ? 'flag' : 'env';
+      if (!once(s, seen, `${keyword} ${st.name}`, `${keyword} ${st.name}`, st)) return;
+      const value = st.expr === null ? annotate(STRING, []) : check(s, st.expr, VALUE, 'expected a number or a string');
+      const a = value === null ? null : guarded(s, value, st.when);
+      if (a === null) return;
+      Option.map(highest(a, [3]), (r) => report(s, `${keyword} is set before the run: ${reason(r)}`, r.span));
+      record(s, a, true);
       return;
     }
     case 'Sweep': {
@@ -461,7 +533,13 @@ const statement = (s: State, seen: Seen, st: Statement): void => {
       if (a.type._tag === 'Optional') report(s, mayBeUnknown(st.expr), st.expr.span);
       else if (a.type._tag !== 'List' && a.type._tag !== 'Empty') report(s, 'sweep takes a list', st.expr.span);
       else if (!accepts(target, a.type)) report(s, `expected ${show(target)}`, st.expr.span);
-      else Option.map(highest(a, [3]), (r) => report(s, `sweep is set before the run: ${reason(r)}`, r.span));
+      else {
+        const all = guarded(s, a, st.when);
+        if (all === null) return;
+        Option.map(highest(all, [3]), (r) => report(s, `sweep is set before the run: ${reason(r)}`, r.span));
+        // A sweep always reads the estimate: it does not make a preset dynamic
+        record(s, all, false);
+      }
       return;
     }
     case 'Score': {
@@ -471,6 +549,7 @@ const statement = (s: State, seen: Seen, st: Statement): void => {
       Option.map(highest(a, [1, 2]), (r) =>
         report(s, `the score reads the run only (pp, tg, ctx): ${reason(r)}`, r.span),
       );
+      record(s, a, false);
     }
   }
 };
@@ -490,7 +569,17 @@ const initial = (withContext: boolean): State => {
     ...Arr.flatMap(Rec.values(FIELD_TARGETS), symbolsOf),
   ]);
   const roots = withContext ? { ...fields, ...RUN } : RUN;
-  return { roots, known, lets: new Map(), diagnostics: [], failed: false, item: Option.none(), hidden: new Set() };
+  return {
+    roots,
+    known,
+    lets: new Map(),
+    diagnostics: [],
+    failed: false,
+    item: Option.none(),
+    hidden: new Set(),
+    reads: new Set(),
+    dynamic: false,
+  };
 };
 
 /** A score on its own (a snapshot's): a number that reads the run only. Its diagnostics, none when it checks. */
@@ -526,6 +615,13 @@ export const compile = (source: string): Compiled => {
   }
   const description = Arr.findFirst(program.statements, (st) => st._tag === 'Description');
   const diagnostics = Arr.sort([...syntax, ...s.diagnostics], bySpan);
+  const named = (tag: 'Pin' | 'Flag' | 'Env' | 'Sweep'): ReadonlyArray<string> =>
+    Arr.dedupe(
+      Arr.filterMap(program.statements, (st) => {
+        if (st._tag !== tag) return Result.failVoid;
+        return Result.succeed(st._tag === 'Flag' || st._tag === 'Env' ? st.name : st.field);
+      }),
+    );
   return {
     source,
     program,
@@ -533,5 +629,8 @@ export const compile = (source: string): Compiled => {
     ok: !Arr.some(diagnostics, (d) => d.severity === 'error'),
     name: Option.match(preset, { onNone: () => '', onSome: (p) => p.name }),
     description: Option.match(description, { onNone: () => '', onSome: (d) => d.text }),
+    reads: Arr.filter(Rec.keys(s.roots), (root) => s.reads.has(root)),
+    emits: { pins: named('Pin'), flags: named('Flag'), env: named('Env'), sweeps: named('Sweep') },
+    dynamic: s.dynamic,
   };
 };
