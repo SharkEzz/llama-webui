@@ -35,8 +35,8 @@
   "devDependencies": {
     "@effect/tsgo": "catalog:",
     "@types/node": "catalog:",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
     "oxlint-plugin-react-doctor": "catalog:",
     "oxlint-tailwindcss": "catalog:",
     "oxlint-tsgolint": "^7.0.2009",
@@ -48,5 +48,5 @@
   "engines": {
     "node": ">=26.13"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.25.1"
 }
