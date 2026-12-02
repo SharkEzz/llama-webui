@@ -5,13 +5,13 @@ import { compile } from './checker.ts';
 import { LIMITS } from './limits.ts';
 import { CONTEXT } from './testing/context.ts';
 import { MAX_VALUE_CHARS, showValue, type ValueAt, type ValueContext, valueAt } from './value.ts';
-import { sym } from './values.ts';
+import { sym, type Value } from './values.ts';
 
 const { estimate, ...machine } = CONTEXT;
 const WITH: ValueContext = { machine, estimate: Option.some(estimate) };
 const WITHOUT: ValueContext = { machine, estimate: Option.none() };
 
-/** The value of the expression of the statement on line `line` (the last one by default). */
+/** The value of the statement on line `line` (the last one by default): its expression, under its guard. */
 const at = (source: string, context: ValueContext = WITH, line?: number): Option.Option<ValueAt> => {
   const compiled = compile(`preset "x"\n${source}`);
   const statements = compiled.program.statements;
@@ -20,7 +20,8 @@ const at = (source: string, context: ValueContext = WITH, line?: number): Option
   );
   const expr: Expr | null = 'expr' in st ? st.expr : null;
   if (expr === null) throw new Error('expected a statement with an expression');
-  return valueAt(compiled, { expr, context });
+  const when = 'when' in st && st.when !== null ? st.when : undefined;
+  return valueAt(compiled, { expr, context, when });
 };
 
 const text = (v: Option.Option<ValueAt>): string => {
@@ -76,6 +77,48 @@ describe('valueAt', () => {
     assert.strictEqual(Option.getOrThrow(hover())._tag, 'Value');
   });
 
+  it('a value that lets share is cut like any other (#193)', () => {
+    // 1000 numbers under four levels of ten reads of the level before: ten million numbers, a few steps
+    const levels = Arr.makeBy(4, (i) => `let l${i + 1} = [${Arr.join(Arr.replicate(`l${i}`, 10), ', ')}]`);
+    const shown = text(at(Arr.join(['let l0 = range(1, 1000)', ...levels], '\n')));
+    assert.strictEqual(shown.length, MAX_VALUE_CHARS);
+    assert.isTrue(Str.startsWith('[[[[[1, 2, 3, ')(shown));
+  });
+
+  it('a statement whose guard is false sets nothing, whatever its expression gives (#193)', () => {
+    assert.strictEqual(text(at('flag "--numa" = "distribute" when count(gpus) > 0')), '"distribute"');
+    assert.deepStrictEqual(
+      at('flag "--numa" = "distribute" when count(gpus) > 99'),
+      Option.some({ _tag: 'NotSet' } as const),
+    );
+    assert.deepStrictEqual(
+      at('env "N" = 1 / (count(gpus) - count(gpus)) when count(gpus) > 99'),
+      Option.some({ _tag: 'NotSet' } as const),
+    );
+  });
+
+  it('a guard that fails is the failure (#193)', () => {
+    assert.deepStrictEqual(
+      at('env "N" = 1 when 1 / (count(gpus) - count(gpus)) > 0'),
+      Option.some({ _tag: 'Failed', message: 'division by zero' } as const),
+    );
+  });
+
+  it('a guard that reads the estimate waits for one (#193)', () => {
+    assert.deepStrictEqual(
+      at('env "N" = 1 when estimate.ctx > 0', WITHOUT),
+      Option.some({ _tag: 'NeedsEstimate' } as const),
+    );
+    assert.strictEqual(text(at('env "N" = 1 when estimate.ctx > 0')), '1');
+  });
+
+  it('a value before the estimate does not pay for the lets that read it (#193)', () => {
+    const costly = 'sum(range(1, 1000) map sum(range(1, 1000) map it))';
+    const source = `let late = estimate.ctx + ${costly}\nub = count(gpus)`;
+    assert.strictEqual(text(at(source)), String(CONTEXT.gpus.length));
+    assert.strictEqual(Option.getOrThrow(at(`${source}\nenv "N" = late`))._tag, 'Failed');
+  });
+
   it('a size in bytes also shows in GiB (#193)', () => {
     const v = Option.getOrThrow(at('ub = ram.totalBytes'));
     assert.deepStrictEqual(v._tag === 'Value' ? v.bytes : Option.none(), Option.some('61.0 GiB'));
@@ -100,5 +143,42 @@ describe('showValue', () => {
     const long = showValue(Array.from({ length: 1000 }, (_, i) => i));
     assert.strictEqual(long.length, MAX_VALUE_CHARS);
     assert.isTrue(Str.endsWith('…')(long));
+  });
+
+  it('a value of exactly the limit is whole, one character more is cut (#193)', () => {
+    const whole = showValue(Str.repeat(MAX_VALUE_CHARS - 2)('a'));
+    assert.strictEqual(whole.length, MAX_VALUE_CHARS);
+    assert.isTrue(Str.endsWith('"')(whole));
+    const cut = showValue(Str.repeat(MAX_VALUE_CHARS - 1)('a'));
+    assert.strictEqual(cut.length, MAX_VALUE_CHARS);
+    assert.isTrue(Str.endsWith('a…')(cut));
+  });
+
+  it('a value is read only as far as it is written (#193)', () => {
+    // Thirty levels of ten reads of the level before, over 1000 numbers: more items than could ever be read
+    let reads = 0;
+    const counted = (items: ReadonlyArray<Value>): ReadonlyArray<Value> =>
+      new Proxy(items, {
+        get: (target, key, receiver) => {
+          reads += 1;
+          if (reads > 10_000) throw new Error('the value is read past what is shown');
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+    let shared = counted(Arr.makeBy(1000, (i) => i));
+    for (let level = 0; level < 30; level++) shared = counted(Arr.replicate(shared, 10));
+    const shown = showValue(shared);
+    assert.strictEqual(shown.length, MAX_VALUE_CHARS);
+    assert.isTrue(Str.startsWith(`${Str.repeat(31)('[')}0, 1, 2, `)(shown));
+    assert.isBelow(reads, 2000);
+  });
+
+  it('a value nested deeper than the stack is cut, a record like a list (#193)', () => {
+    let nested: Value = 1;
+    for (let i = 0; i < 100_000; i++) nested = i % 2 === 0 ? [nested] : { a: nested };
+    const shown = showValue(nested);
+    assert.strictEqual(shown.length, MAX_VALUE_CHARS);
+    assert.isTrue(Str.startsWith('{ a: [{ a: [')(shown));
+    assert.isTrue(Str.endsWith('…')(shown));
   });
 });

@@ -24,11 +24,16 @@ export interface HoverInfo {
   /**
    * The expression whose value the hover shows (`valueAt`): the statement's for its name or field, the call for a
    * builtin, the place itself otherwise; none for a statement word, inside a `where`/`map`/`sort by` body, or when the
-   * checker could not type it.
+   * checker could not type it or its statement's guard.
    */
   readonly expr: Option.Option<Expr>;
   /** The name that value is bound to when it is not the expression's own: a `let`'s, hovered where it is bound. */
   readonly name: Option.Option<string>;
+  /**
+   * The `when` of the statement hovered by its name or field: `expr` is what the statement sets, only when its guard
+   * is true. None inside the statement's expression, whose value is its own whatever the guard.
+   */
+  readonly when: Option.Option<Expr>;
 }
 
 /** A place found on a line: its columns (1-based, `end` excluded) and what it tells. */
@@ -40,13 +45,25 @@ interface Found {
   readonly flag: Option.Option<string>;
   readonly expr: Option.Option<Expr>;
   readonly name: Option.Option<string>;
+  readonly when: Option.Option<Expr>;
+}
+
+/** What a statement sets, for the hover of its name or field. */
+interface Stated {
+  readonly expr: Option.Option<Expr>;
+  readonly when: Option.Option<Expr>;
 }
 
 const found = (
   column: number,
   length: number,
   title: string,
-  more: { readonly doc?: string; readonly flag?: string; readonly expr?: Option.Option<Expr> } = {},
+  more: {
+    readonly doc?: string;
+    readonly flag?: string;
+    readonly expr?: Option.Option<Expr>;
+    readonly when?: Option.Option<Expr>;
+  } = {},
 ): Found => ({
   column,
   end: column + length,
@@ -55,11 +72,20 @@ const found = (
   flag: Option.fromNullishOr(more.flag),
   expr: more.expr ?? Option.none(),
   name: Option.none(),
+  when: more.when ?? Option.none(),
 });
 
 /** `e` when the checker typed it: an expression with a value to show. */
 const valued = (compiled: Compiled, e: Expr | null): Option.Option<Expr> =>
   e !== null && compiled.types.has(e) ? Option.some(e) : Option.none();
+
+/** The expression of a guarded statement with its guard; no value when the checker could not type the guard. */
+const stated = (compiled: Compiled, st: { readonly expr: Expr | null; readonly when: Expr | null }): Stated => {
+  const when = valued(compiled, st.when);
+  return st.when !== null && Option.isNone(when)
+    ? { expr: Option.none(), when }
+    : { expr: valued(compiled, st.expr), when };
+};
 
 const holds = (column: number, from: number, length: number): boolean => column >= from && column < from + length;
 const inSpan = (column: number, span: Span): boolean => holds(column, span.column, span.length);
@@ -237,7 +263,7 @@ const wordsAt = (compiled: Compiled, st: Statement, column: number): Option.Opti
       return Option.some(
         found(st.fieldSpan.column, st.fieldSpan.length, `${st.field}: ${targetText(target)}`, {
           flag: fieldFlag(field.value),
-          expr: valued(compiled, st.expr),
+          ...stated(compiled, st),
         }),
       );
     }
@@ -246,15 +272,13 @@ const wordsAt = (compiled: Compiled, st: Statement, column: number): Option.Opti
         ? Option.some(
             found(st.nameSpan.column, st.nameSpan.length, `flag "${st.name}"`, {
               flag: st.name,
-              expr: valued(compiled, st.expr),
+              ...stated(compiled, st),
             }),
           )
         : Option.none();
     case 'Env':
       return inSpan(column, st.nameSpan)
-        ? Option.some(
-            found(st.nameSpan.column, st.nameSpan.length, `env "${st.name}"`, { expr: valued(compiled, st.expr) }),
-          )
+        ? Option.some(found(st.nameSpan.column, st.nameSpan.length, `env "${st.name}"`, stated(compiled, st)))
         : Option.none();
     case 'Let':
       return inSpan(column, st.nameSpan)
@@ -294,6 +318,7 @@ export const hoverAt: {
         flag: f.flag,
         expr: f.expr,
         name: f.name,
+        when: f.when,
       }),
     );
   });

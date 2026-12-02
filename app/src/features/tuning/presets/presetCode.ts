@@ -139,10 +139,14 @@ export const presetValues = (
         evaluating: evaluated.evaluating,
       };
 
-/** The value a hover shows under its title: the place's on this machine, why it fails, or that it waits for the estimate. */
+/**
+ * The value a hover shows under its title: the place's on this machine, why it fails, that its statement's `when` does
+ * not hold here, or that it waits for the estimate.
+ */
 export type HoverValue =
   | { kind: 'value'; text: string; bytes: string | null }
   | { kind: 'failed'; message: string }
+  | { kind: 'unset' }
   | { kind: 'evaluating' };
 
 /** What a hover shows: the place's range, its title in code, its doc, the help of the flag it stands for, its value. */
@@ -161,12 +165,21 @@ let last: Compiled | null = null;
 /** The value of the hovered expression on the machine of `values`; null without an evaluation or a value to show. */
 const hoverValue = (
   compiled: Compiled,
-  hover: { readonly expr: Option.Option<Expr>; readonly name: Option.Option<string> },
+  hover: {
+    readonly expr: Option.Option<Expr>;
+    readonly name: Option.Option<string>;
+    readonly when: Option.Option<Expr>;
+  },
   values: PresetValues | null,
 ): HoverValue | null => {
   if (values === null || Option.isNone(hover.expr)) return null;
-  const context = { machine: values.machine, estimate: Option.fromNullishOr(values.estimate) };
-  return Option.match(valueAt(compiled, { expr: hover.expr.value, context, name: Option.getOrUndefined(hover.name) }), {
+  const query = {
+    expr: hover.expr.value,
+    context: { machine: values.machine, estimate: Option.fromNullishOr(values.estimate) },
+    name: Option.getOrUndefined(hover.name),
+    when: Option.getOrUndefined(hover.when),
+  };
+  return Option.match(valueAt(compiled, query), {
     onNone: () => null,
     onSome: (v): HoverValue | null => {
       switch (v._tag) {
@@ -174,6 +187,8 @@ const hoverValue = (
           return { kind: 'value', text: v.text, bytes: Option.getOrNull(v.bytes) };
         case 'Failed':
           return { kind: 'failed', message: v.message };
+        case 'NotSet':
+          return { kind: 'unset' };
         case 'NeedsEstimate':
           return values.evaluating ? { kind: 'evaluating' } : null;
       }

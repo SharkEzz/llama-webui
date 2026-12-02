@@ -267,15 +267,27 @@ const stageIn = (e: Expr, lets: ReadonlyMap<string, Stage>): Stage => {
 export const letsOf = (program: Program): ReadonlyArray<LetStatement> =>
   Arr.filter(program.statements, (st): st is LetStatement => st._tag === 'Let');
 
-// The let stages of each program `stageOf` was asked about: a hover asks again for each place of the same source
-const knownStages = new WeakMap<Program, ReadonlyMap<string, Stage>>();
+/** The stage of each `let` of a program: of each statement, and by name as a later read finds it. */
+interface LetStages {
+  readonly of: ReadonlyMap<LetStatement, Stage>;
+  readonly named: ReadonlyMap<string, Stage>;
+}
+
+// The let stages of each program asked about: every resolution of a preset and every hover of a source ask again
+const knownStages = new WeakMap<Program, LetStages>();
 
 /** The stage of each `let` of a program, in order: what its expression reads, `let`s before it followed. */
-const letStages = (program: Program): ReadonlyMap<string, Stage> => {
+const letStages = (program: Program): LetStages => {
   const known = knownStages.get(program);
   if (known !== undefined) return known;
-  const stages = new Map<string, Stage>();
-  for (const st of letsOf(program)) stages.set(st.name, stageIn(st.expr, stages));
+  const of = new Map<LetStatement, Stage>();
+  const named = new Map<string, Stage>();
+  for (const st of letsOf(program)) {
+    const stage = stageIn(st.expr, named);
+    of.set(st, stage);
+    named.set(st.name, stage);
+  }
+  const stages = { of, named };
   knownStages.set(program, stages);
   return stages;
 };
@@ -284,7 +296,7 @@ const letStages = (program: Program): ReadonlyMap<string, Stage> => {
 export const stageOf: {
   (expr: Expr): (program: Program) => Stage;
   (program: Program, expr: Expr): Stage;
-} = dual(2, (program: Program, expr: Expr): Stage => stageIn(expr, letStages(program)));
+} = dual(2, (program: Program, expr: Expr): Stage => stageIn(expr, letStages(program).named));
 
 /**
  * What a stage evaluates with: its diagnostics, and the value of an expression. Everything it evaluates shares one
@@ -308,7 +320,7 @@ export const evaluator = (o: {
   readonly stage: Stage;
 }): Evaluator => {
   const { program, context, stage } = o;
-  const stages = new Map<string, Stage>();
+  const stages = letStages(program).of;
   const lets = new Map<string, Result.Result<Value, Diagnostic>>();
   const diagnostics: Array<Diagnostic> = [];
   const budget = steps();
@@ -321,10 +333,8 @@ export const evaluator = (o: {
   const run = (e: Expr): Result.Result<Value, Diagnostic> =>
     evaluate({ expr: e, scope: { context, lets, steps: budget } });
   for (const st of letsOf(program)) {
-    const s = stageIn(st.expr, stages);
-    stages.set(st.name, s);
     // A `let` of a later stage is not known yet: a read of it fails rather than taking its name for a symbol
-    if (s > stage) {
+    if ((stages.get(st) ?? 0) > stage) {
       lets.set(st.name, failAt(st.expr.span, `${st.name} is not known yet`));
       continue;
     }

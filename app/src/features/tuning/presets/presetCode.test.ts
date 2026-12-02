@@ -177,6 +177,23 @@ describe('presetHover values', () => {
     assert.deepStrictEqual(valueOf(text, values()), { kind: 'value', text: String(estimate.ctx), bytes: null });
   });
 
+  it('a statement whose when is false is not set, its expression still has its value (#193)', () => {
+    const none = 'preset "x"\nenv "N" = 1 / (count(gpus) - count(gpus)) when count(gpus) > 99';
+    assert.deepStrictEqual(valueOf(none.replace('"N', '"N|'), values()), { kind: 'unset' });
+    assert.deepStrictEqual(valueOf(none.replace('1 /', '1 /|'), values()), {
+      kind: 'failed',
+      message: 'division by zero',
+    });
+    assert.deepStrictEqual(valueOf('preset "x"\nenv "N|" = 1 when count(gpus) > 0', values()), {
+      kind: 'value',
+      text: '1',
+      bytes: null,
+    });
+    // A guard that waits for the estimate: the statement's value waits with it
+    const late = 'preset "x"\nenv "N|" = 1 when estimate.ctx > 0';
+    assert.deepStrictEqual(valueOf(late, values({ estimate: null, evaluating: true })), { kind: 'evaluating' });
+  });
+
   it('a failure shows its message (#193)', () => {
     assert.deepStrictEqual(valueOf('preset "x"\nub = 1 /| (count(gpus) - count(gpus))', values()), {
       kind: 'failed',

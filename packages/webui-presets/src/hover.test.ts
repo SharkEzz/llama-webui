@@ -102,4 +102,26 @@ describe('hoverAt', () => {
     const expr = Option.flatMap(at(text), (h) => h.expr);
     assert.strictEqual(Option.match(expr, { onNone: () => null, onSome: formatExpr }), expected);
   });
+
+  it.each([
+    [
+      'a flag name',
+      'preset "x"\nflag "--nu|ma" = "distribute" when count(gpus) > 1',
+      '"distribute"',
+      'count(gpus) > 1',
+    ],
+    ['a variable name', 'preset "x"\nenv "N|" = 1 when count(gpus) > 1', '1', 'count(gpus) > 1'],
+    ['a pin field', 'preset "x"\npin n|gl = 99 when count(gpus) > 1', '99', 'count(gpus) > 1'],
+    ['a sweep field', 'preset "x"\nsweep n|gl = [1, 2] when count(gpus) > 1', '[1, 2]', 'count(gpus) > 1'],
+    ['no guard', 'preset "x"\npin n|gl = 99', '99', null],
+    ['the expression itself', 'preset "x"\nenv "N" = cou|nt(gpus) when count(gpus) > 1', 'count(gpus)', null],
+    ['inside the guard', 'preset "x"\nenv "N" = 1 when cou|nt(gpus) > 1', 'count(gpus)', null],
+    ['a guard that does not check', 'preset "x"\nenv "N|" = 1 when count(nope) > 1', null, null],
+  ])('the guard a hover evaluates before the value: %s (#193)', (_, text, expr, when) => {
+    const shown = (e: Option.Option<Parameters<typeof formatExpr>[0]>) =>
+      Option.match(e, { onNone: () => null, onSome: formatExpr });
+    const hover = at(text);
+    assert.strictEqual(shown(Option.flatMap(hover, (h) => h.expr)), expr);
+    assert.strictEqual(shown(Option.flatMap(hover, (h) => h.when)), when);
+  });
 });

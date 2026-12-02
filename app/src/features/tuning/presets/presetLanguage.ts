@@ -65,7 +65,10 @@ const sentence = (text: string): HTMLElement => {
   return p;
 };
 
-/** The line of a hover that tells the value on this machine, why it fails, or that it waits for the estimate. */
+/**
+ * The line of a hover that tells the value on this machine, why it fails, that the statement's `when` does not hold
+ * here, or that it waits for the estimate.
+ */
 const valueLine = (value: HoverValue): HTMLElement => {
   const p = document.createElement('p');
   if (value.kind === 'failed') {
@@ -76,6 +79,10 @@ const valueLine = (value: HoverValue): HTMLElement => {
   p.className = 'cm-hover-value';
   if (value.kind === 'evaluating') {
     p.textContent = 'evaluating…';
+    return p;
+  }
+  if (value.kind === 'unset') {
+    p.textContent = 'Not set on this machine';
     return p;
   }
   const code = document.createElement('code');
