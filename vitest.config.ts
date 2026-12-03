@@ -8,6 +8,7 @@ declare global {
   namespace NodeJS {
     interface ProcessEnv {
       VITEST_ENABLE_CONSOLE_LOG?: string | undefined;
+      VITEST_BLOB_REPORT?: string | undefined;
     }
   }
 }
@@ -37,7 +38,29 @@ export default defineConfig({
     environment: 'node',
     // A promise, a timer or a handle a test file leaves behind is reported, and fails the run.
     detectAsyncLeaks: true,
-    reporters: [...configDefaults.reporters, failOnAsyncLeaks()],
+    // `VITEST_BLOB_REPORT=1` (CI) also writes the blob report a shard leaves for `--merge-reports`: set here, since a
+    // `--reporter` on the command line would replace this list, failOnAsyncLeaks included.
+    reporters: [...configDefaults.reporters, failOnAsyncLeaks(), ...(process.env.VITEST_BLOB_REPORT ? ['blob'] : [])],
+    // Off unless asked (`pnpm test:coverage`, `--coverage`). Every source file is listed, at 0 % when no test loads it.
+    // Only what runs in the Vitest workers is measured: the build that lifecycle, contract and build tests start in
+    // their own process is not. llamacpp-js is left out: node:test runs its tests.
+    coverage: {
+      provider: 'v8',
+      include: [
+        'app/server/**/*.ts',
+        'app/build/**/*.ts',
+        'app/bin/**/*.ts',
+        'app/src/**/*.{ts,tsx}',
+        'packages/webui-shared/src/**/*.ts',
+        'scripts/**/*.ts',
+        'site/src/**/*.{ts,tsx}',
+        'site/scripts/**/*.ts',
+      ],
+      exclude: ['**/*.test.ts', '**/testing/**', '**/testdata/**', '**/components/ui/**', '**/*.d.ts'],
+      reporter: ['text-summary', 'lcov', 'json-summary'],
+      reportsDirectory: 'coverage',
+      reportOnFailure: true,
+    },
     logHeapUsage: true,
     // Hide what is written on the console to allow better reading by default.
     onConsoleLog: () => {

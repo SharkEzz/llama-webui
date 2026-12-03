@@ -252,15 +252,16 @@ When the change touches `site/`, including its pages, also run `pnpm site:build`
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `master` (or by hand, `workflow_dispatch`, when
 a push did not start it), on Ubuntu with Node.js 26.13 and pnpm. Its jobs run in parallel, each on its own runner: the
-run lasts as long as the longest one (a half of the tests), and a lint or type error shows within a minute.
+run lasts as long as the longest one (a half of the tests, then the coverage merge), and a lint or type error shows within a minute.
 
-| Job                      | Commands                                                                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lint, types, llamacpp-js | `pnpm lint`, `pnpm check`, `pnpm --filter llamacpp-js test`                                                                                                   |
-| Tests (1/2) and (2/2)    | `pnpm test:unit --shard=1/2` and `--shard=2/2`: each half of the Vitest files, with its own production build                                                  |
-| Build and package        | `pnpm build`, `node scripts/smoke.ts` (help, version, UI, WebSocket), `node scripts/smoke.ts --tarball` (the same, on the package installed from its tarball) |
-| Website                  | `pnpm site:build`, `pnpm --dir site check-links`                                                                                                              |
-| llamacpp-js on Node 24   | The tests of `packages/llamacpp-js/` on Node.js 24, the lowest version it supports, without any install                                                       |
+| Job                      | Commands                                                                                                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint, types, llamacpp-js | `pnpm lint`, `pnpm check`, `pnpm --filter llamacpp-js test`                                                                                                                                          |
+| Tests (1/2) and (2/2)    | `pnpm test:unit --shard=1/2` and `--shard=2/2`: each half of the Vitest files, with its own production build and coverage (`--coverage`)                                                             |
+| Coverage                 | After both halves: `vitest --merge-reports --coverage` merges their blob reports into one coverage report, its figures in the job summary, `lcov.info` and the HTML pages in the `coverage` artifact |
+| Build and package        | `pnpm build`, `node scripts/smoke.ts` (help, version, UI, WebSocket), `node scripts/smoke.ts --tarball` (the same, on the package installed from its tarball)                                        |
+| Website                  | `pnpm site:build`, `pnpm --dir site check-links`                                                                                                                                                     |
+| llamacpp-js on Node 24   | The tests of `packages/llamacpp-js/` on Node.js 24, the lowest version it supports, without any install                                                                                              |
 
 Every job but the last installs through `.github/actions/setup` (pnpm, Node.js with the pnpm store cached,
 `pnpm install --frozen-lockfile`, site included). `--frozen-lockfile` fails when the lockfile is out of date: commit
