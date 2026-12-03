@@ -124,237 +124,250 @@ const pcieCheck = (family: CheckFamily, g: GpuSample): Check => {
   };
 };
 
-/** The checks of the machine, in a fixed order: NVIDIA cards, AMD cards, CPU and memory, the build, kernel and disk. */
-export const runChecks = (ctx: CheckContext): Array<Check> => {
-  const { readings: r, estimate } = ctx;
+/** The model does not fit on the cards: part of it stays in RAM (a partial offload or MoE experts on the CPU). */
+const spillsOver = (estimate: Estimate | null): boolean =>
+  estimate?.ok === true &&
+  (estimate.params.ngl !== 'all' || (estimate.params.ncmoe !== undefined && estimate.params.ncmoe !== 0));
+
+/** Each NVIDIA card (persistence, power limit, PCIe link, resizable BAR), then the driver and nvidia_uvm. */
+const nvidiaChecks = (ctx: CheckContext, nvidia: ReadonlyArray<GpuSample>): Array<Check> => {
   const out: Array<Check> = [];
   const push = (c: Check): void => {
     out.push(c);
   };
+  const { readings: r } = ctx;
   const retained = (bus: string): boolean => Arr.contains(ctx.retainedBusIds, bus);
-  const overflow =
-    estimate?.ok === true &&
-    (estimate.params.ngl !== 'all' || (estimate.params.ncmoe !== undefined && estimate.params.ncmoe !== 0));
-  const nvidia = Arr.filter(ctx.gpus, (g) => g.vendor === 'nvidia');
-  const amd = Arr.filter(ctx.gpus, (g) => g.vendor === 'amd');
-
-  if (Arr.isArrayNonEmpty(nvidia)) {
-    for (const g of nvidia) {
-      const bus = g.busId;
-      const on = retained(bus);
-      // nvidia-smi's own index need not match ours (sorted by bus id): the UUID names the card unambiguously.
-      const smiId = Str.startsWith('nvidia:')(g.key) ? Str.slice('nvidia:'.length)(g.key) : bus;
-      // persistence
-      {
-        const id = `nvidia.persistence.${bus}`;
-        const label = `Persistence ${g.name}`;
-        const impact = 'slower first load and card wake-up';
-        if (!on) push({ id, family: 'nvidia', label, state: 'na', detail: NA, impact });
-        else if (Predicate.isNullish(g.persistence))
-          push({ id, family: 'nvidia', label, state: 'unknown', detail: 'not reported by NVML', impact });
-        else if (g.persistence) push({ id, family: 'nvidia', label, state: 'ok', detail: 'enabled', impact });
-        else
-          push({
-            id,
-            family: 'nvidia',
-            label,
-            state: 'warn',
-            detail: 'disabled',
-            command: `sudo nvidia-smi -i ${smiId} -pm 1`,
-            persistence: 'session',
-            impact,
-          });
-      }
-      // power limit
-      {
-        const id = `nvidia.powerlimit.${bus}`;
-        const label = `Power limit ${g.name}`;
-        const impact = 'clocks capped under load';
-        const { powerLimitW: limit, powerDefaultLimitW: byDefault } = g;
-        if (!on) push({ id, family: 'nvidia', label, state: 'na', detail: NA, impact });
-        else if (Predicate.isNullish(limit) || Predicate.isNullish(byDefault))
-          push({ id, family: 'nvidia', label, state: 'unknown', detail: 'unknown limit', impact });
-        else if (limit < byDefault - 1)
-          push({
-            id,
-            family: 'nvidia',
-            label,
-            state: 'warn',
-            detail: `${Math.round(limit)} W, default ${Math.round(byDefault)} W`,
-            command: `sudo nvidia-smi -i ${smiId} -pl ${Math.round(byDefault)}`,
-            persistence: 'session',
-            impact,
-          });
-        else
-          push({
-            id,
-            family: 'nvidia',
-            label,
-            state: 'ok',
-            detail: `${Math.round(limit)} W (default)`,
-            impact,
-          });
-      }
-      push(pcieCheck('nvidia', g));
-      // resizable BAR
-      {
-        const id = `nvidia.rebar.${bus}`;
-        const label = `Resizable BAR ${g.name}`;
-        const impact = 'host→VRAM transfers through a 256 MiB window';
-        const bar = r.bar1Bytes[bus];
-        if (bar === undefined || g.vramTotalBytes <= 0)
-          push({ id, family: 'nvidia', label, state: 'unknown', detail: 'unknown BAR1 size', impact });
-        else if (bar < g.vramTotalBytes)
-          push({
-            id,
-            family: 'nvidia',
-            label,
-            state: 'warn',
-            detail: `BAR1 ${fmtBytes(bar)} < VRAM ${fmtBytes(g.vramTotalBytes)}: enable Resizable BAR / Above 4G decoding in the BIOS`,
-            persistence: 'permanent',
-            impact,
-          });
-        else push({ id, family: 'nvidia', label, state: 'ok', detail: `BAR1 ${fmtBytes(bar)}`, impact });
-      }
-    }
+  for (const g of nvidia) {
+    const bus = g.busId;
+    const on = retained(bus);
+    // nvidia-smi's own index need not match ours (sorted by bus id): the UUID names the card unambiguously.
+    const smiId = Str.startsWith('nvidia:')(g.key) ? Str.slice('nvidia:'.length)(g.key) : bus;
+    // persistence
     {
-      const id = 'nvidia.driver';
-      const label = 'NVIDIA driver';
-      const impact = 'the build’s CUDA backend fails to start';
-      const cuda =
-        r.cudaDriver === null
-          ? ''
-          : `, CUDA ${Math.floor(r.cudaDriver / 1000)}.${Math.floor((r.cudaDriver % 1000) / 10)}`;
-      if (r.cudaDriverError)
-        push({
-          id,
-          family: 'nvidia',
-          label,
-          state: 'warn',
-          detail: `too old for the build’s CUDA (driver ${r.driver ?? '?'}${cuda}): update the driver`,
-          persistence: 'permanent',
-          impact,
-        });
-      else if (r.driver === null)
-        push({ id, family: 'nvidia', label, state: 'unknown', detail: 'unknown version', impact });
-      else push({ id, family: 'nvidia', label, state: 'ok', detail: `driver ${r.driver}${cuda}`, impact });
-    }
-    {
-      const id = 'nvidia.uvm';
-      const label = 'Module nvidia_uvm';
-      const impact = 'CUDA fails to initialize';
-      if (!Arr.isReadonlyArrayNonEmpty(r.modules))
-        push({ id, family: 'nvidia', label, state: 'unknown', detail: '/proc/modules unreadable', impact });
-      else if (Arr.contains(r.modules, 'nvidia_uvm'))
-        push({ id, family: 'nvidia', label, state: 'ok', detail: 'loaded', impact });
+      const id = `nvidia.persistence.${bus}`;
+      const label = `Persistence ${g.name}`;
+      const impact = 'slower first load and card wake-up';
+      if (!on) push({ id, family: 'nvidia', label, state: 'na', detail: NA, impact });
+      else if (Predicate.isNullish(g.persistence))
+        push({ id, family: 'nvidia', label, state: 'unknown', detail: 'not reported by NVML', impact });
+      else if (g.persistence) push({ id, family: 'nvidia', label, state: 'ok', detail: 'enabled', impact });
       else
         push({
           id,
           family: 'nvidia',
           label,
           state: 'warn',
-          detail: 'missing',
-          command: 'sudo modprobe nvidia_uvm',
+          detail: 'disabled',
+          command: `sudo nvidia-smi -i ${smiId} -pm 1`,
           persistence: 'session',
           impact,
         });
     }
-  }
-
-  if (Arr.isArrayNonEmpty(amd)) {
-    const anyRetained = Arr.some(amd, (g) => retained(g.busId));
-    for (const g of amd) {
-      const id = `amd.dpm.${g.busId}`;
-      const label = `DPM level ${g.name}`;
-      const impact = 'clocks fluctuate under load';
-      const dpm = r.amdDpm[g.busId];
-      if (!retained(g.busId)) push({ id, family: 'amd', label, state: 'na', detail: NA, impact });
-      else if (dpm === undefined)
-        push({
-          id,
-          family: 'amd',
-          label,
-          state: 'unknown',
-          detail: 'power_dpm_force_performance_level unreadable',
-          impact,
-        });
-      else if (dpm.level === 'auto')
-        push({
-          id,
-          family: 'amd',
-          label,
-          state: 'warn',
-          detail: 'auto',
-          command: `echo high | sudo tee ${dpm.path}`,
-          persistence: 'session',
-          impact,
-        });
-      else push({ id, family: 'amd', label, state: 'ok', detail: dpm.level, impact });
-      push(pcieCheck('amd', g));
-    }
+    // power limit
     {
-      const id = 'amd.hip';
-      const label = 'Backend ROCm/HIP';
-      const impact = 'the AMD card runs on Vulkan, slower';
-      if (!anyRetained) push({ id, family: 'amd', label, state: 'na', detail: NA, impact });
-      else if (!Arr.isReadonlyArrayNonEmpty(r.backendLibs))
-        push({ id, family: 'amd', label, state: 'unknown', detail: 'build libraries not found', impact });
-      else if (Arr.some(r.backendLibs, Str.startsWith('libggml-hip')))
-        push({ id, family: 'amd', label, state: 'ok', detail: 'present', impact });
+      const id = `nvidia.powerlimit.${bus}`;
+      const label = `Power limit ${g.name}`;
+      const impact = 'clocks capped under load';
+      const { powerLimitW: limit, powerDefaultLimitW: byDefault } = g;
+      if (!on) push({ id, family: 'nvidia', label, state: 'na', detail: NA, impact });
+      else if (Predicate.isNullish(limit) || Predicate.isNullish(byDefault))
+        push({ id, family: 'nvidia', label, state: 'unknown', detail: 'unknown limit', impact });
+      else if (limit < byDefault - 1)
+        push({
+          id,
+          family: 'nvidia',
+          label,
+          state: 'warn',
+          detail: `${Math.round(limit)} W, default ${Math.round(byDefault)} W`,
+          command: `sudo nvidia-smi -i ${smiId} -pl ${Math.round(byDefault)}`,
+          persistence: 'session',
+          impact,
+        });
       else
         push({
           id,
-          family: 'amd',
+          family: 'nvidia',
           label,
-          state: 'warn',
-          detail: 'missing: rebuild llama.cpp with -DGGML_HIP=ON, otherwise Vulkan',
-          persistence: 'permanent',
+          state: 'ok',
+          detail: `${Math.round(limit)} W (default)`,
           impact,
         });
     }
-    for (const g of amd) {
-      const id = `amd.rocm-gfx.${g.busId}`;
-      const label = `ROCm target ${g.name}`;
-      const impact = 'HIP cannot run on the card: llama-server fails, or falls back to Vulkan';
-      const gfx = r.amdGfx[g.busId];
-      if (!retained(g.busId)) push({ id, family: 'amd', label, state: 'na', detail: NA, impact });
-      else if (gfx === undefined)
+    push(pcieCheck('nvidia', g));
+    // resizable BAR
+    {
+      const id = `nvidia.rebar.${bus}`;
+      const label = `Resizable BAR ${g.name}`;
+      const impact = 'host→VRAM transfers through a 256 MiB window';
+      const bar = r.bar1Bytes[bus];
+      if (bar === undefined || g.vramTotalBytes <= 0)
+        push({ id, family: 'nvidia', label, state: 'unknown', detail: 'unknown BAR1 size', impact });
+      else if (bar < g.vramTotalBytes)
         push({
           id,
-          family: 'amd',
+          family: 'nvidia',
           label,
           state: 'warn',
-          detail: 'not seen by ROCm (no KFD node): check the amdgpu driver and the render group',
+          detail: `BAR1 ${fmtBytes(bar)} < VRAM ${fmtBytes(g.vramTotalBytes)}: enable Resizable BAR / Above 4G decoding in the BIOS`,
           persistence: 'permanent',
           impact,
         });
-      else if (r.hipTargets === null)
-        push({ id, family: 'amd', label, state: 'unknown', detail: `${gfx}: no HIP build to check`, impact });
-      else if (!Arr.isReadonlyArrayNonEmpty(r.hipTargets))
-        push({
-          id,
-          family: 'amd',
-          label,
-          state: 'unknown',
-          detail: `${gfx}: the targets of libggml-hip.so cannot be read`,
-          impact,
-        });
-      else if (Arr.some(r.hipTargets, (target) => target === gfx || target === genericOf(gfx)))
-        push({ id, family: 'amd', label, state: 'ok', detail: `${gfx}, in the build`, impact });
-      else
-        push({
-          id,
-          family: 'amd',
-          label,
-          state: 'warn',
-          detail: `${gfx} not in the build (${Arr.join(r.hipTargets, ', ')}): rebuild with -DAMDGPU_TARGETS=${gfx}, or set HSA_OVERRIDE_GFX_VERSION`,
-          persistence: 'permanent',
-          impact,
-        });
+      else push({ id, family: 'nvidia', label, state: 'ok', detail: `BAR1 ${fmtBytes(bar)}`, impact });
     }
   }
+  {
+    const id = 'nvidia.driver';
+    const label = 'NVIDIA driver';
+    const impact = 'the build’s CUDA backend fails to start';
+    const cuda =
+      r.cudaDriver === null
+        ? ''
+        : `, CUDA ${Math.floor(r.cudaDriver / 1000)}.${Math.floor((r.cudaDriver % 1000) / 10)}`;
+    if (r.cudaDriverError)
+      push({
+        id,
+        family: 'nvidia',
+        label,
+        state: 'warn',
+        detail: `too old for the build’s CUDA (driver ${r.driver ?? '?'}${cuda}): update the driver`,
+        persistence: 'permanent',
+        impact,
+      });
+    else if (r.driver === null)
+      push({ id, family: 'nvidia', label, state: 'unknown', detail: 'unknown version', impact });
+    else push({ id, family: 'nvidia', label, state: 'ok', detail: `driver ${r.driver}${cuda}`, impact });
+  }
+  {
+    const id = 'nvidia.uvm';
+    const label = 'Module nvidia_uvm';
+    const impact = 'CUDA fails to initialize';
+    if (!Arr.isReadonlyArrayNonEmpty(r.modules))
+      push({ id, family: 'nvidia', label, state: 'unknown', detail: '/proc/modules unreadable', impact });
+    else if (Arr.contains(r.modules, 'nvidia_uvm'))
+      push({ id, family: 'nvidia', label, state: 'ok', detail: 'loaded', impact });
+    else
+      push({
+        id,
+        family: 'nvidia',
+        label,
+        state: 'warn',
+        detail: 'missing',
+        command: 'sudo modprobe nvidia_uvm',
+        persistence: 'session',
+        impact,
+      });
+  }
+  return out;
+};
 
-  // CPU / memory
+/** Each AMD card (DPM level, PCIe link), the HIP backend, then the ROCm target of each card. */
+const amdChecks = (ctx: CheckContext, amd: ReadonlyArray<GpuSample>): Array<Check> => {
+  const out: Array<Check> = [];
+  const push = (c: Check): void => {
+    out.push(c);
+  };
+  const { readings: r } = ctx;
+  const retained = (bus: string): boolean => Arr.contains(ctx.retainedBusIds, bus);
+  const anyRetained = Arr.some(amd, (g) => retained(g.busId));
+  for (const g of amd) {
+    const id = `amd.dpm.${g.busId}`;
+    const label = `DPM level ${g.name}`;
+    const impact = 'clocks fluctuate under load';
+    const dpm = r.amdDpm[g.busId];
+    if (!retained(g.busId)) push({ id, family: 'amd', label, state: 'na', detail: NA, impact });
+    else if (dpm === undefined)
+      push({
+        id,
+        family: 'amd',
+        label,
+        state: 'unknown',
+        detail: 'power_dpm_force_performance_level unreadable',
+        impact,
+      });
+    else if (dpm.level === 'auto')
+      push({
+        id,
+        family: 'amd',
+        label,
+        state: 'warn',
+        detail: 'auto',
+        command: `echo high | sudo tee ${dpm.path}`,
+        persistence: 'session',
+        impact,
+      });
+    else push({ id, family: 'amd', label, state: 'ok', detail: dpm.level, impact });
+    push(pcieCheck('amd', g));
+  }
+  {
+    const id = 'amd.hip';
+    const label = 'Backend ROCm/HIP';
+    const impact = 'the AMD card runs on Vulkan, slower';
+    if (!anyRetained) push({ id, family: 'amd', label, state: 'na', detail: NA, impact });
+    else if (!Arr.isReadonlyArrayNonEmpty(r.backendLibs))
+      push({ id, family: 'amd', label, state: 'unknown', detail: 'build libraries not found', impact });
+    else if (Arr.some(r.backendLibs, Str.startsWith('libggml-hip')))
+      push({ id, family: 'amd', label, state: 'ok', detail: 'present', impact });
+    else
+      push({
+        id,
+        family: 'amd',
+        label,
+        state: 'warn',
+        detail: 'missing: rebuild llama.cpp with -DGGML_HIP=ON, otherwise Vulkan',
+        persistence: 'permanent',
+        impact,
+      });
+  }
+  for (const g of amd) {
+    const id = `amd.rocm-gfx.${g.busId}`;
+    const label = `ROCm target ${g.name}`;
+    const impact = 'HIP cannot run on the card: llama-server fails, or falls back to Vulkan';
+    const gfx = r.amdGfx[g.busId];
+    if (!retained(g.busId)) push({ id, family: 'amd', label, state: 'na', detail: NA, impact });
+    else if (gfx === undefined)
+      push({
+        id,
+        family: 'amd',
+        label,
+        state: 'warn',
+        detail: 'not seen by ROCm (no KFD node): check the amdgpu driver and the render group',
+        persistence: 'permanent',
+        impact,
+      });
+    else if (r.hipTargets === null)
+      push({ id, family: 'amd', label, state: 'unknown', detail: `${gfx}: no HIP build to check`, impact });
+    else if (!Arr.isReadonlyArrayNonEmpty(r.hipTargets))
+      push({
+        id,
+        family: 'amd',
+        label,
+        state: 'unknown',
+        detail: `${gfx}: the targets of libggml-hip.so cannot be read`,
+        impact,
+      });
+    else if (Arr.some(r.hipTargets, (target) => target === gfx || target === genericOf(gfx)))
+      push({ id, family: 'amd', label, state: 'ok', detail: `${gfx}, in the build`, impact });
+    else
+      push({
+        id,
+        family: 'amd',
+        label,
+        state: 'warn',
+        detail: `${gfx} not in the build (${Arr.join(r.hipTargets, ', ')}): rebuild with -DAMDGPU_TARGETS=${gfx}, or set HSA_OVERRIDE_GFX_VERSION`,
+        persistence: 'permanent',
+        impact,
+      });
+  }
+  return out;
+};
+
+/** CPU and memory: governor, transparent hugepages, memlock, swappiness, NUMA. */
+const cpuChecks = (ctx: CheckContext, overflow: boolean): Array<Check> => {
+  const out: Array<Check> = [];
+  const push = (c: Check): void => {
+    out.push(c);
+  };
+  const { readings: r, estimate } = ctx;
   {
     const id = 'cpu.governor';
     const label = 'CPU governor';
@@ -467,15 +480,23 @@ export const runChecks = (ctx: CheckContext): Array<Check> => {
         impact,
       });
   }
+  return out;
+};
 
-  // Build llama.cpp
+/** The llama.cpp build: CUDA backend, SIMD instructions, age. */
+const buildChecks = (ctx: CheckContext, nvidia: ReadonlyArray<GpuSample>): Array<Check> => {
+  const out: Array<Check> = [];
+  const push = (c: Check): void => {
+    out.push(c);
+  };
+  const { readings: r } = ctx;
   {
     const id = 'build.cuda';
     const label = 'Backend CUDA';
     const impact = 'NVIDIA cards go unused';
     const cudaListed = Arr.some(ctx.devices, (d) => d.backend === 'CUDA');
     if (cudaListed) push({ id, family: 'build', label, state: 'ok', detail: 'present', impact });
-    else if (!Arr.isArrayNonEmpty(nvidia))
+    else if (!Arr.isReadonlyArrayNonEmpty(nvidia))
       push({ id, family: 'build', label, state: 'ok', detail: 'no NVIDIA card', impact });
     else if (!Arr.isReadonlyArrayNonEmpty(r.backendLibs))
       push({ id, family: 'build', label, state: 'unknown', detail: 'build libraries not found', impact });
@@ -552,8 +573,16 @@ export const runChecks = (ctx: CheckContext): Array<Check> => {
       else push({ id, family: 'build', label, state: 'ok', detail: days(age), impact });
     }
   }
+  return out;
+};
 
-  // Kernel / disk
+/** Kernel and model disk: IOMMU, disk type, disk bandwidth, swap. */
+const kernelChecks = (ctx: CheckContext, overflow: boolean): Array<Check> => {
+  const out: Array<Check> = [];
+  const push = (c: Check): void => {
+    out.push(c);
+  };
+  const { readings: r } = ctx;
   {
     const id = 'kernel.iommu';
     const label = 'IOMMU';
@@ -672,6 +701,20 @@ export const runChecks = (ctx: CheckContext): Array<Check> => {
   }
 
   return out;
+};
+
+/** The checks of the machine, in a fixed order: NVIDIA cards, AMD cards, CPU and memory, the build, kernel and disk. */
+export const runChecks = (ctx: CheckContext): Array<Check> => {
+  const overflow = spillsOver(ctx.estimate);
+  const nvidia = Arr.filter(ctx.gpus, (g) => g.vendor === 'nvidia');
+  const amd = Arr.filter(ctx.gpus, (g) => g.vendor === 'amd');
+  return [
+    ...(Arr.isArrayNonEmpty(nvidia) ? nvidiaChecks(ctx, nvidia) : []),
+    ...(Arr.isArrayNonEmpty(amd) ? amdChecks(ctx, amd) : []),
+    ...cpuChecks(ctx, overflow),
+    ...buildChecks(ctx, nvidia),
+    ...kernelChecks(ctx, overflow),
+  ];
 };
 
 /** The number of checks in each state. */
