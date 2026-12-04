@@ -1,4 +1,4 @@
-import { pcieBps, type TopologyGraph, type TopologyLink, type TopologyNode } from '@llama-webui/shared';
+import type { TopologyGraph } from '@llama-webui/shared';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   type PointerEvent as ReactPointerEvent,
@@ -10,24 +10,16 @@ import {
   useState,
 } from 'react';
 import { GLASS } from '@/components/glass/glass';
-import { TONE_VAR, type Tone } from '@/components/glass/tones';
+import type { Tone } from '@/components/glass/tones';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { type Camera, fitCamera, panBy, resolveCamera, reveal, ZOOM_MAX, ZOOM_STEP, zoomAt } from './camera';
 import { detailPopover } from './detailPopover';
-import {
-  type Level,
-  type LinkFlow,
-  linkBadge,
-  type NodeLive,
-  type PeerFlow,
-  type PeerLink,
-  linkShown,
-  peerBadge,
-} from './flows';
+import { type Level, type LinkFlow, type NodeLive, type PeerFlow, type PeerLink, peerBadge } from './flows';
 import { layerTooltip } from './layerTooltip';
-import { createStreakLoop, laneStates, peerLaneStates, type StreakLoop, trackLook } from './streaks';
+import { linkChip, peerStroke, stageLinks, streakTone, trackStroke } from './stageLook';
+import { createStreakLoop, laneStates, peerLaneStates, type StreakLoop } from './streaks';
 import { resolveColor } from './themeColors';
 import type { ViewLayout } from './tree';
 
@@ -64,8 +56,6 @@ export interface StageProps extends Pick<
   children: ReactNode;
 }
 
-/** Widest PCIe link there is: the thickest track. */
-const WIDEST_BPS = pcieBps(5, 16) ?? 1;
 /** Canvas pixels per px of the drawing, at most: a large drawing on a dense screen stays a reasonable canvas. */
 const MAX_RATIO = 2;
 /** How far the pointer goes, in px, before a press on the drawing is a drag and no longer a click. */
@@ -76,7 +66,6 @@ const PINCH_RATE = 0.01;
 /** Height of a line, in px, for a wheel that counts in lines. */
 const WHEEL_LINE = 16;
 
-const LEVEL_COLOR: Record<Exclude<Level, 'ok'>, string> = { warn: 'var(--warning)', crit: 'var(--destructive)' };
 const LEVEL_TEXT: Record<Level, string> = {
   ok: 'text-muted-foreground',
   warn: 'text-warning',
@@ -87,19 +76,6 @@ const CHIP_BOX =
   'pointer-events-none absolute rounded-lg border border-surface-border bg-popover px-1.5 py-0.5 text-[11px] leading-snug whitespace-nowrap text-muted-foreground';
 /** A label centered on its point. */
 const CHIP = cn(CHIP_BOX, '-translate-x-1/2 -translate-y-1/2');
-
-function trackWidth(link: TopologyLink, flow: LinkFlow | undefined): number {
-  if (link.kind === 'memory') return 9;
-  if (link.kind === 'internal') return 2;
-  return 3 + 6.5 * Math.sqrt(Math.max(0, flow?.maxBps ?? 0) / WIDEST_BPS);
-}
-
-/** A link's own color: the tone of the GPU it reaches, indigo for the memory, teal for the rest. */
-function toneOfLink(link: TopologyLink, to: TopologyNode | undefined, tones: Map<string, Tone>): string {
-  if (link.kind === 'memory') return 'var(--tone-indigo)';
-  const tone = to?.kind === 'gpu' ? tones.get(to.id) : undefined;
-  return tone ? TONE_VAR[tone] : 'var(--tone-teal)';
-}
 
 export function Stage({
   graph,
@@ -212,16 +188,7 @@ export function Stage({
     }, 0);
   };
 
-  const links = useMemo(() => {
-    const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
-    const byId = new Map(graph.links.map((l) => [l.id, l]));
-    return layout.links.flatMap((geo) => {
-      const link = byId.get(geo.id);
-      if (!link) return [];
-      const to = nodes.get(link.to);
-      return [{ geo, link, to, tone: toneOfLink(link, to, tones) }];
-    });
-  }, [graph, layout, tones]);
+  const links = useMemo(() => stageLinks(graph, layout, tones), [graph, layout, tones]);
   const peerById = useMemo(() => new Map(peers.map((p) => [p.id, p])), [peers]);
   const states = useMemo(
     () =>
@@ -250,13 +217,9 @@ export function Stage({
   }, [layout]);
   useEffect(() => {
     const toneOf = new Map(links.map((l) => [l.geo.id, l.tone]));
-    loop.current?.setStates(states, (id, level, direction) => {
-      // The dots of a peer-to-peer link take the color of the card that sends them
-      const peer = peerById.get(id);
-      const sender = peer ? tones.get(direction === 'fwd' ? peer.from : peer.to) : undefined;
-      const tone = sender ? TONE_VAR[sender] : (toneOf.get(id) ?? 'var(--tone-teal)');
-      return resolveColor(level === 'ok' ? tone : LEVEL_COLOR[level], theme);
-    });
+    loop.current?.setStates(states, (id, level, direction) =>
+      resolveColor(streakTone(id, level, direction, toneOf, peerById, tones), theme),
+    );
   }, [states, links, peerById, tones, theme]);
 
   return (
@@ -307,36 +270,28 @@ export function Stage({
             strokeLinejoin="round"
           >
             {links.map(({ geo, link, tone }) => {
-              const flow = flows.get(link.id);
-              const { share, dashed } = trackLook(link, flow, busy, reducedMotion);
-              const color = flow && flow.level !== 'ok' ? LEVEL_COLOR[flow.level] : tone;
+              const look = trackStroke(link, flows.get(link.id), tone, busy, reducedMotion);
               return (
                 <path
                   key={geo.id}
                   d={geo.route.d}
-                  strokeWidth={trackWidth(link, flow).toFixed(1)}
-                  strokeDasharray={dashed ? '10 8' : undefined}
-                  stroke={
-                    share === null
-                      ? 'color-mix(in oklch, var(--foreground) 13%, transparent)'
-                      : `color-mix(in oklch, ${color} ${share}%, transparent)`
-                  }
+                  strokeWidth={look.width}
+                  strokeDasharray={look.dash}
+                  stroke={look.stroke}
                   className="transition-[stroke] duration-300 ease-[steps(3,end)] motion-reduce:transition-none"
                 />
               );
             })}
             {layout.peers.map((peer) => {
-              const flow = peerFlows.get(peer.id);
-              // Under reduced motion a link with traffic is drawn stronger, in place of its dots
-              const strong = reducedMotion && flow !== undefined && linkShown(flow, busy);
+              const look = peerStroke(peer, peerFlows.get(peer.id), busy, reducedMotion);
               return (
                 <path
                   key={peer.id}
                   d={peer.route.d}
-                  stroke={strong ? 'var(--foreground)' : 'var(--muted-foreground)'}
-                  strokeWidth={strong ? 2.5 : 1.5}
+                  stroke={look.stroke}
+                  strokeWidth={look.width}
                   strokeDasharray="2 7"
-                  opacity={peer.confirmed ? 0.85 : 0.5}
+                  opacity={look.opacity}
                 />
               );
             })}
@@ -351,10 +306,9 @@ export function Stage({
           />
           {links.map(({ geo, link, to }) => {
             if (!geo.badge || !to) return null;
-            const flow = flows.get(link.id);
-            const spec = specs.get(link.id);
-            const badge = flow ? linkBadge(link, to, flow, busy) : null;
-            if (!spec && !badge) return null;
+            const chip = linkChip(link, to, flows.get(link.id), specs.get(link.id), busy);
+            if (!chip) return null;
+            const { spec, badge } = chip;
             return (
               <div key={geo.id} className={CHIP} style={{ left: geo.badge.x, top: geo.badge.y }}>
                 <span className="sr-only">{link.kind === 'memory' ? 'Memory link' : `Link of ${to.label}`}: </span>

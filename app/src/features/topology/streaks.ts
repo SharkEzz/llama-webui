@@ -206,7 +206,7 @@ export interface StreakLoop {
   readonly running: boolean;
 }
 
-type Direction = 'fwd' | 'back';
+export type Direction = 'fwd' | 'back';
 type ColorOf = (id: string, level: Level, direction: Direction) => string;
 
 interface Running {
