@@ -1,18 +1,17 @@
 import type { TopologyGraph } from '@llama-webui/shared';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useMemo, useRef } from 'react';
 import { GLASS } from '@/components/glass/glass';
 import type { Tone } from '@/components/glass/tones';
 import { Button } from '@/components/ui/button';
-import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { canvasRatio, ZOOM_MAX, ZOOM_STEP } from './camera';
 import { type Level, type LinkFlow, type NodeLive, type PeerFlow, type PeerLink, peerBadge } from './flows';
-import { linkChip, peerStroke, stageLinks, streakTone, trackStroke } from './stageLook';
-import { createStreakLoop, laneStates, peerLaneStates, type StreakLoop } from './streaks';
-import { resolveColor } from './themeColors';
-import type { ViewLayout } from './tree';
-import { useStageCamera } from './useStageCamera';
+import { linkChip, peerStroke, type StageLink, stageLinks, trackStroke } from './stageLook';
+import { laneStates, peerLaneStates } from './streaks';
+import type { PeerGeo, ViewLayout } from './tree';
+import { type StageCamera, useStageCamera } from './useStageCamera';
+import { useStreaks } from './useStreaks';
 
 /*
  * The frame both views draw in: the drawing at its natural size, whole in the room it has until someone zooms or
@@ -72,14 +71,10 @@ export function Stage({
   children,
 }: StageProps) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
-  const loop = useRef<StreakLoop | null>(null);
-  const theme = useTheme((s) => s.resolved);
-
   const natural = useMemo(() => ({ w: layout.width, h: layout.height }), [layout.width, layout.height]);
   const view = useStageCamera(natural);
   const { camera, room } = view;
-  const { scale } = camera;
-  const ratio = canvasRatio(scale, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
+  const ratio = canvasRatio(camera.scale, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
 
   const links = useMemo(() => stageLinks(graph, layout, tones), [graph, layout, tones]);
   const peerById = useMemo(() => new Map(peers.map((p) => [p.id, p])), [peers]);
@@ -91,29 +86,7 @@ export function Stage({
       ]),
     [graph, flows, peerFlows, busy, reducedMotion],
   );
-
-  // The streak loop lives as long as the canvas; it only runs a timer while a link has streaks
-  useEffect(() => {
-    if (!canvas.current) return;
-    const created = createStreakLoop(canvas.current);
-    loop.current = created;
-    return () => {
-      created.stop();
-      loop.current = null;
-    };
-  }, []);
-  useEffect(() => {
-    loop.current?.resize(layout.width, layout.height, ratio);
-  }, [layout.width, layout.height, ratio]);
-  useEffect(() => {
-    loop.current?.setLinks([...layout.links, ...layout.peers]);
-  }, [layout]);
-  useEffect(() => {
-    const toneOf = new Map(links.map((l) => [l.geo.id, l.tone]));
-    loop.current?.setStates(states, (id, level, direction) =>
-      resolveColor(streakTone(id, level, direction, toneOf, peerById, tones), theme),
-    );
-  }, [states, links, peerById, tones, theme]);
+  useStreaks({ canvas, layout, ratio, states, links, peerById, tones });
 
   return (
     <div className="relative size-full">
@@ -130,46 +103,20 @@ export function Stage({
           style={{
             width: layout.width,
             height: layout.height,
-            transform: `translate(${Math.round(camera.x)}px, ${Math.round(camera.y)}px) scale(${scale})`,
+            transform: `translate(${Math.round(camera.x)}px, ${Math.round(camera.y)}px) scale(${camera.scale})`,
           }}
         >
           {backdrop}
-          <svg
-            aria-hidden="true"
+          <Tracks
+            links={links}
+            peers={layout.peers}
+            flows={flows}
+            peerFlows={peerFlows}
+            busy={busy}
+            reducedMotion={reducedMotion}
             width={layout.width}
             height={layout.height}
-            className="absolute inset-0 overflow-visible"
-            fill="none"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {links.map(({ geo, link, tone }) => {
-              const look = trackStroke(link, flows.get(link.id), tone, busy, reducedMotion);
-              return (
-                <path
-                  key={geo.id}
-                  d={geo.route.d}
-                  strokeWidth={look.width}
-                  strokeDasharray={look.dash}
-                  stroke={look.stroke}
-                  className="transition-[stroke] duration-300 ease-[steps(3,end)] motion-reduce:transition-none"
-                />
-              );
-            })}
-            {layout.peers.map((peer) => {
-              const look = peerStroke(peer, peerFlows.get(peer.id), busy, reducedMotion);
-              return (
-                <path
-                  key={peer.id}
-                  d={peer.route.d}
-                  stroke={look.stroke}
-                  strokeWidth={look.width}
-                  strokeDasharray="2 7"
-                  opacity={look.opacity}
-                />
-              );
-            })}
-          </svg>
+          />
           {children}
           {/* Above the blocks, which it never covers: a block's glass does not blur again at each frame */}
           <canvas
@@ -178,98 +125,198 @@ export function Stage({
             className="pointer-events-none absolute inset-0"
             style={{ width: layout.width, height: layout.height }}
           />
-          {links.map(({ geo, link, to }) => {
-            if (!geo.badge || !to) return null;
-            const chip = linkChip(link, to, flows.get(link.id), specs.get(link.id), busy);
-            if (!chip) return null;
-            const { spec, badge } = chip;
-            return (
-              <div key={geo.id} className={CHIP} style={{ left: geo.badge.x, top: geo.badge.y }}>
-                <span className="sr-only">{link.kind === 'memory' ? 'Memory link' : `Link of ${to.label}`}: </span>
-                {spec && <span className="block text-center num text-faint-foreground">{spec}</span>}
-                {badge && (
-                  <span className="grid grid-cols-[auto_auto] gap-x-2">
-                    {badge.lines.map((line) => (
-                      <span key={line.label} className="contents">
-                        <span>{line.label}</span>
-                        <span className="text-right num text-foreground">{line.value}</span>
-                      </span>
-                    ))}
-                  </span>
-                )}
-                {badge?.pct && (
-                  <span className={cn('block text-center num font-medium', LEVEL_TEXT[badge.level])}>
-                    {badge.pct} of capacity
-                  </span>
-                )}
-              </div>
-            );
-          })}
-          {layout.peers.map((geo) => {
-            const peer = peerById.get(geo.id);
-            if (!peer) return null;
-            const badge = peerBadge(graph, peer, peerFlows.get(geo.id), busy);
-            const row = geo.anchor === 'left';
-            return (
-              <div
-                key={geo.id}
-                className={cn(CHIP_BOX, row ? 'flex -translate-y-1/2 gap-x-3' : '-translate-x-1/2')}
-                style={{ left: geo.tag.x, top: geo.tag.y }}
-              >
-                <span className="block text-center">
-                  <span className={cn('font-medium', peer.confirmed && 'text-foreground')}>{badge.title}</span>
-                  {badge.capacity && <span className="num text-faint-foreground"> · {badge.capacity}</span>}
-                </span>
-                {badge.lines.length > 0 && (
-                  <span className={row ? 'flex gap-x-3' : 'grid grid-cols-[auto_auto] gap-x-2'}>
-                    {badge.lines.map((line) => (
-                      <span key={line.label} className={row ? 'flex gap-x-1.5' : 'contents'}>
-                        <span>{line.label}</span>
-                        <span className="text-right num text-foreground">{line.value}</span>
-                      </span>
-                    ))}
-                  </span>
-                )}
-              </div>
-            );
-          })}
+          <LinkChips links={links} flows={flows} specs={specs} busy={busy} />
+          <PeerChips graph={graph} peers={layout.peers} peerById={peerById} peerFlows={peerFlows} busy={busy} />
         </div>
       </div>
-      <div role="group" aria-label="Zoom" className="absolute right-3 bottom-3 flex flex-col gap-1">
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          className={GLASS}
-          aria-label="Zoom in"
-          title="Zoom in"
-          disabled={scale >= ZOOM_MAX}
-          onClick={() => view.zoom(ZOOM_STEP)}
-        >
-          <ZoomIn aria-hidden="true" />
-        </Button>
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          className={GLASS}
-          aria-label="Reset zoom"
-          title="Reset zoom"
-          disabled={view.chosen === null}
-          onClick={view.reset}
-        >
-          <Maximize aria-hidden="true" />
-        </Button>
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          className={GLASS}
-          aria-label="Zoom out"
-          title="Zoom out"
-          disabled={scale <= view.fit.scale}
-          onClick={() => view.zoom(1 / ZOOM_STEP)}
-        >
-          <ZoomOut aria-hidden="true" />
-        </Button>
+      <ZoomButtons camera={view} />
+    </div>
+  );
+}
+
+/** The tracks of the links and the dotted lines of the peer-to-peer links. */
+function Tracks({
+  links,
+  peers,
+  flows,
+  peerFlows,
+  busy,
+  reducedMotion,
+  width,
+  height,
+}: {
+  links: StageLink[];
+  peers: readonly PeerGeo[];
+  flows: Map<string, LinkFlow>;
+  peerFlows: Map<string, PeerFlow>;
+  busy: boolean;
+  reducedMotion: boolean;
+  width: number;
+  height: number;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={width}
+      height={height}
+      className="absolute inset-0 overflow-visible"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {links.map(({ geo, link, tone }) => {
+        const look = trackStroke(link, flows.get(link.id), tone, busy, reducedMotion);
+        return (
+          <path
+            key={geo.id}
+            d={geo.route.d}
+            strokeWidth={look.width}
+            strokeDasharray={look.dash}
+            stroke={look.stroke}
+            className="transition-[stroke] duration-300 ease-[steps(3,end)] motion-reduce:transition-none"
+          />
+        );
+      })}
+      {peers.map((peer) => {
+        const look = peerStroke(peer, peerFlows.get(peer.id), busy, reducedMotion);
+        return (
+          <path
+            key={peer.id}
+            d={peer.route.d}
+            stroke={look.stroke}
+            strokeWidth={look.width}
+            strokeDasharray="2 7"
+            opacity={look.opacity}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+/** The label of each link: its current state and its traffic. */
+function LinkChips({
+  links,
+  flows,
+  specs,
+  busy,
+}: {
+  links: StageLink[];
+  flows: Map<string, LinkFlow>;
+  specs: Map<string, string>;
+  busy: boolean;
+}) {
+  return links.map(({ geo, link, to }) => {
+    if (!geo.badge || !to) return null;
+    const chip = linkChip(link, to, flows.get(link.id), specs.get(link.id), busy);
+    if (!chip) return null;
+    const { spec, badge } = chip;
+    return (
+      <div key={geo.id} className={CHIP} style={{ left: geo.badge.x, top: geo.badge.y }}>
+        <span className="sr-only">{link.kind === 'memory' ? 'Memory link' : `Link of ${to.label}`}: </span>
+        {spec && <span className="block text-center num text-faint-foreground">{spec}</span>}
+        {badge && (
+          <span className="grid grid-cols-[auto_auto] gap-x-2">
+            {badge.lines.map((line) => (
+              <span key={line.label} className="contents">
+                <span>{line.label}</span>
+                <span className="text-right num text-foreground">{line.value}</span>
+              </span>
+            ))}
+          </span>
+        )}
+        {badge?.pct && (
+          <span className={cn('block text-center num font-medium', LEVEL_TEXT[badge.level])}>
+            {badge.pct} of capacity
+          </span>
+        )}
       </div>
+    );
+  });
+}
+
+/** The label of each peer-to-peer link: which link it is, its capacity and its estimated traffic. */
+function PeerChips({
+  graph,
+  peers,
+  peerById,
+  peerFlows,
+  busy,
+}: {
+  graph: TopologyGraph;
+  peers: readonly PeerGeo[];
+  peerById: Map<string, PeerLink>;
+  peerFlows: Map<string, PeerFlow>;
+  busy: boolean;
+}) {
+  return peers.map((geo) => {
+    const peer = peerById.get(geo.id);
+    if (!peer) return null;
+    const badge = peerBadge(graph, peer, peerFlows.get(geo.id), busy);
+    const row = geo.anchor === 'left';
+    return (
+      <div
+        key={geo.id}
+        className={cn(CHIP_BOX, row ? 'flex -translate-y-1/2 gap-x-3' : '-translate-x-1/2')}
+        style={{ left: geo.tag.x, top: geo.tag.y }}
+      >
+        <span className="block text-center">
+          <span className={cn('font-medium', peer.confirmed && 'text-foreground')}>{badge.title}</span>
+          {badge.capacity && <span className="num text-faint-foreground"> · {badge.capacity}</span>}
+        </span>
+        {badge.lines.length > 0 && (
+          <span className={row ? 'flex gap-x-3' : 'grid grid-cols-[auto_auto] gap-x-2'}>
+            {badge.lines.map((line) => (
+              <span key={line.label} className={row ? 'flex gap-x-1.5' : 'contents'}>
+                <span>{line.label}</span>
+                <span className="text-right num text-foreground">{line.value}</span>
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
+    );
+  });
+}
+
+/** Zoom in, back to the whole drawing, zoom out. */
+function ZoomButtons({ camera }: { camera: StageCamera }) {
+  const { scale } = camera.camera;
+  return (
+    <div role="group" aria-label="Zoom" className="absolute right-3 bottom-3 flex flex-col gap-1">
+      <Button
+        variant="secondary"
+        size="icon-sm"
+        className={GLASS}
+        aria-label="Zoom in"
+        title="Zoom in"
+        disabled={scale >= ZOOM_MAX}
+        onClick={() => camera.zoom(ZOOM_STEP)}
+      >
+        <ZoomIn aria-hidden="true" />
+      </Button>
+      <Button
+        variant="secondary"
+        size="icon-sm"
+        className={GLASS}
+        aria-label="Reset zoom"
+        title="Reset zoom"
+        disabled={camera.chosen === null}
+        onClick={camera.reset}
+      >
+        <Maximize aria-hidden="true" />
+      </Button>
+      <Button
+        variant="secondary"
+        size="icon-sm"
+        className={GLASS}
+        aria-label="Zoom out"
+        title="Zoom out"
+        disabled={scale <= camera.fit.scale}
+        onClick={() => camera.zoom(1 / ZOOM_STEP)}
+      >
+        <ZoomOut aria-hidden="true" />
+      </Button>
     </div>
   );
 }
