@@ -57,3 +57,6 @@ data/
 
 # agent tooling
 .serena/
+
+# Vitest blob reports (CI shards, merged by --merge-reports)
+.vitest

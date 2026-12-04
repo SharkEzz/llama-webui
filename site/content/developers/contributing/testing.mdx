@@ -36,15 +36,16 @@ production build (`pnpm run build`, into `app/.output`), which the suites that s
 lifecycle, build output). `LLAMA_WEBUI_TEST_BUILD=0` skips it and reuses the build already there, to rerun a test
 quickly after a change that does not touch the build.
 
-| Command                                                                      | Runs                                                        |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `pnpm exec vitest run app/server/bench`                                      | Test files whose path contains `app/server/bench`           |
-| `LLAMA_WEBUI_TEST_BUILD=0 pnpm exec vitest run app/server/lifecycle.test.ts` | One file, on the existing build                             |
-| `pnpm exec vitest run --project web`                                         | The tests of one project                                    |
-| `pnpm exec vitest run -t 'sweep'`                                            | Tests whose name matches the regular expression             |
-| `pnpm exec vitest run --changed`                                             | Test files that import a file changed since the last commit |
-| `pnpm exec vitest`                                                           | Watch mode: reruns the tests a change affects               |
-| `VITEST_ENABLE_CONSOLE_LOG=1 pnpm exec vitest run app/server/bench`          | The same files, with what their tests write on the console  |
+| Command                                                                      | Runs                                                                |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `pnpm exec vitest run app/server/bench`                                      | Test files whose path contains `app/server/bench`                   |
+| `LLAMA_WEBUI_TEST_BUILD=0 pnpm exec vitest run app/server/lifecycle.test.ts` | One file, on the existing build                                     |
+| `pnpm exec vitest run --project web`                                         | The tests of one project                                            |
+| `pnpm exec vitest run -t 'sweep'`                                            | Tests whose name matches the regular expression                     |
+| `pnpm exec vitest run --changed`                                             | Test files that import a file changed since the last commit         |
+| `pnpm exec vitest`                                                           | Watch mode: reruns the tests a change affects                       |
+| `VITEST_ENABLE_CONSOLE_LOG=1 pnpm exec vitest run app/server/bench`          | The same files, with what their tests write on the console          |
+| `pnpm test:coverage`                                                         | Every Vitest file, with the coverage report ([Coverage](#coverage)) |
 
 The report hides what a test writes on the console (`onConsoleLog` in `vitest.config.ts`), so that failures stay
 readable: `VITEST_ENABLE_CONSOLE_LOG=1` shows it. Each file is listed with the heap it used (`logHeapUsage`).
@@ -59,6 +60,29 @@ select them. Use them as a quick loop while working, and run the full `pnpm test
 
 A test has 5 seconds by default. The tests that start `vite dev` pass a longer timeout as the last argument of
 `test()` (`}, 90_000);` in `app/server/dev.test.ts`); an effect that waits bounds its own wait with `Effect.timeout`.
+
+### Coverage
+
+`pnpm test:coverage` (`vitest run --coverage`) runs every Vitest file and measures their coverage with V8
+(`@vitest/coverage-v8`, `coverage` in `vitest.config.ts`): a summary at the end of the report, `coverage/lcov.info`
+and its HTML pages in `coverage/lcov-report/`. Every source file of the Vitest projects is listed, at 0 % when no test
+loads it; `llamacpp-js`, tested under `node:test`, is left out. Only what runs in Vitest's workers is measured: the
+production build that the contract, lifecycle and build suites start in its own process counts for nothing, which
+leaves `main.ts`, `App.ts` and the launcher low although these suites run them.
+
+CI measures each half of the tests and merges them (`vitest --merge-reports --coverage`, with a JUnit report) in its
+Coverage job, which reports them on the pull request:
+
+- a **Test results** check, with each failing test annotated on its line, and a comment with the counts
+  ([publish-unit-test-result-action](https://github.com/EnricoMi/publish-unit-test-result-action));
+- a comment with the coverage against the last green run of the base branch, and the coverage of each file the pull
+  request changes, with its uncovered lines ([vitest-coverage-report-action](https://github.com/davelosert/vitest-coverage-report-action),
+  from `coverage-summary.json` and `coverage-final.json`).
+
+Both comments are edited on each push. A pull request from a fork gets neither (its token cannot write), only the job
+summary. The report itself is in the `coverage` artifact. It is a report, without a threshold. Each half of the tests
+also annotates its failures and writes its own summary (Vitest's `github-actions` reporter, on by default in GitHub
+Actions).
 
 ## Where tests live
 

@@ -1,5 +1,6 @@
 # Quality gate for the whole repo (app + website): oxfmt and oxlint, type check, tests, builds. Parallel jobs: the run
-# lasts as long as its longest one (a test shard), and a lint or type error shows within a minute.
+# lasts as long as its longest one (a test shard, then the coverage merge), and a lint or type error shows within a
+# minute.
 name: CI
 
 on:
@@ -30,7 +31,8 @@ jobs:
       - run: pnpm --filter llamacpp-js test
 
   # `pnpm test:unit` (Vitest) in two halves: the suites wait on processes and sockets, the runner's cores are the limit,
-  # not the longest file. Each half makes its own production build (the server project's globalSetup).
+  # not the longest file. Each half makes its own production build (the server project's globalSetup), measures its
+  # coverage and leaves a blob report for the coverage job.
   test:
     name: Tests (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
@@ -41,7 +43,79 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: pnpm test:unit --shard=${{ matrix.shard }}/2
+      # The blob reporter comes from vitest.config.ts: a `--reporter` here would replace failOnAsyncLeaks.
+      - run: pnpm test:unit --shard=${{ matrix.shard }}/2 --coverage
+        env:
+          VITEST_BLOB_REPORT: "1"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-${{ matrix.shard }}
+          path: .vitest/blob/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true # a job run again uploads under the same name
+
+  # The two halves merged into one report, shown on the pull request: a "Test results" check (each failure annotated on
+  # its line) and two comments edited on each push, the test counts and the coverage (a report, no threshold) against
+  # the last green run of the base branch, with the files the pull request changes. Not for a pull request from a fork:
+  # its token cannot write. Also in the job summary, and the `coverage` artifact (lcov.info, HTML, JSON) that the next
+  # pull requests compare against (`repowise coverage add coverage/lcov.info` reads it too).
+  coverage:
+    name: Coverage
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the base branch's coverage, from its last run
+      checks: write # the Test results check
+      pull-requests: write # the comments
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: blob-*
+          path: .vitest/blob
+          merge-multiple: true
+      # Fails when a test did: the steps below still run, to report it.
+      - run: pnpm exec vitest --merge-reports --coverage --reporter=default --reporter=junit --outputFile.junit=junit.xml
+      - name: Coverage of the base branch
+        id: base
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          id=$(gh run list --workflow ci.yml --branch "$BASE" --event push --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$id" ] && gh run download "$id" --name coverage --dir "$RUNNER_TEMP/base"; then
+            echo "summary=$RUNNER_TEMP/base/coverage-summary.json" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test results
+        if: ${{ !cancelled() && env.SAME_REPO == 'true' }}
+        uses: EnricoMi/publish-unit-test-result-action/linux@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
+        with:
+          files: junit.xml
+          comment_mode: ${{ github.event_name == 'pull_request' && 'always' || 'off' }}
+      - name: Coverage report
+        if: ${{ !cancelled() }}
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          json-summary-compare-path: ${{ steps.base.outputs.summary }}
+          comment-on: ${{ env.SAME_REPO == 'true' && 'pr' || 'none' }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+          overwrite: true
 
   build:
     name: Build and package
