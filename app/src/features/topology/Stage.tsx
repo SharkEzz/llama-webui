@@ -14,7 +14,19 @@ import type { Tone } from '@/components/glass/tones';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import { type Camera, fitCamera, panBy, resolveCamera, reveal, ZOOM_MAX, ZOOM_STEP, zoomAt } from './camera';
+import {
+  type Camera,
+  canvasRatio,
+  fitCamera,
+  isDrag,
+  panBy,
+  resolveCamera,
+  reveal,
+  wheelFactor,
+  ZOOM_MAX,
+  ZOOM_STEP,
+  zoomAt,
+} from './camera';
 import { detailPopover } from './detailPopover';
 import { type Level, type LinkFlow, type NodeLive, type PeerFlow, type PeerLink, peerBadge } from './flows';
 import { layerTooltip } from './layerTooltip';
@@ -55,16 +67,6 @@ export interface StageProps extends Pick<
   /** The blocks, each at its rectangle of the layout. */
   children: ReactNode;
 }
-
-/** Canvas pixels per px of the drawing, at most: a large drawing on a dense screen stays a reasonable canvas. */
-const MAX_RATIO = 2;
-/** How far the pointer goes, in px, before a press on the drawing is a drag and no longer a click. */
-const DRAG_START = 4;
-/** Scale change per px of wheel: a notch of a mouse wheel (100 px) is about 16%; a pinch of a touchpad counts more. */
-const WHEEL_RATE = 0.0015;
-const PINCH_RATE = 0.01;
-/** Height of a line, in px, for a wheel that counts in lines. */
-const WHEEL_LINE = 16;
 
 const LEVEL_TEXT: Record<Level, string> = {
   ok: 'text-muted-foreground',
@@ -117,11 +119,7 @@ export function Stage({
   const camera = resolveCamera(chosen, room ?? { w: 0, h: 0 }, natural);
   const fit = fitCamera(room ?? { w: 0, h: 0 }, natural);
   const { scale } = camera;
-  // A step of a quarter: the canvas is not allocated again at each notch of the wheel
-  const ratio = Math.min(
-    MAX_RATIO,
-    Math.ceil(scale * (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1) * 4) / 4,
-  );
+  const ratio = canvasRatio(scale, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
 
   /** Zooms around a point of the frame, its center by default. */
   const zoom = (factor: number, at?: { x: number; y: number }) => {
@@ -138,8 +136,7 @@ export function Stage({
     // The wheel zooms here: it does not scroll the page under the drawing
     event.preventDefault();
     const box = el.getBoundingClientRect();
-    const delta = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : 1);
-    zoom(Math.exp(-delta * (event.ctrlKey ? PINCH_RATE : WHEEL_RATE)), {
+    zoom(wheelFactor(event.deltaY, event.deltaMode === WheelEvent.DOM_DELTA_LINE, event.ctrlKey), {
       x: event.clientX - box.left,
       y: event.clientY - box.top,
     });
@@ -163,7 +160,7 @@ export function Stage({
     const dx = event.clientX - d.x;
     const dy = event.clientY - d.y;
     if (!d.moved) {
-      if (Math.hypot(dx, dy) < DRAG_START) return;
+      if (!isDrag(dx, dy)) return;
       d.moved = true;
       // From here the press is a drag: the frame keeps the pointer, and the block under it gets no click
       event.currentTarget.setPointerCapture(event.pointerId);

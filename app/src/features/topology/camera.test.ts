@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'vitest';
-import { type Camera, fitCamera, panBy, resolveCamera, reveal, ZOOM_MAX, zoomAt } from './camera';
+import {
+  type Camera,
+  canvasRatio,
+  fitCamera,
+  isDrag,
+  panBy,
+  resolveCamera,
+  reveal,
+  wheelFactor,
+  ZOOM_MAX,
+  zoomAt,
+} from './camera';
 
 const frame = { w: 1000, h: 600 };
 const natural = { w: 500, h: 500 };
@@ -76,5 +87,34 @@ describe('resolveCamera', () => {
 
   test('a frame not measured yet gives a usable camera', () => {
     expect(resolveCamera(close, { w: 0, h: 0 }, natural).scale).toBeGreaterThan(0);
+  });
+});
+
+describe('wheelFactor', () => {
+  test('a notch of a mouse wheel zooms by about 16%, the other way out', () => {
+    expect(wheelFactor(100, false, false)).toBeCloseTo(Math.exp(-0.15), 9);
+    expect(wheelFactor(-100, false, false)).toBeGreaterThan(1);
+  });
+
+  test('a wheel that counts in lines counts 16 px a line, and a pinch counts more', () => {
+    expect(wheelFactor(3, true, false)).toBeCloseTo(Math.exp(-0.072), 9);
+    expect(wheelFactor(10, false, true)).toBeCloseTo(Math.exp(-0.1), 9);
+  });
+});
+
+describe('isDrag', () => {
+  test('a press becomes a drag once the pointer has gone 4 px', () => {
+    expect(isDrag(3, 0)).toBe(false);
+    expect(isDrag(0, 4)).toBe(true);
+    expect(isDrag(3, 3)).toBe(true);
+  });
+});
+
+describe('canvasRatio', () => {
+  test('the canvas follows the scale by quarters, up to twice the drawing', () => {
+    expect(canvasRatio(1, 1)).toBe(1);
+    expect(canvasRatio(1.1, 1)).toBe(1.25);
+    expect(canvasRatio(0.3, 1)).toBe(0.5);
+    expect(canvasRatio(1.5, 2)).toBe(2);
   });
 });
