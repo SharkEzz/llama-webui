@@ -91,9 +91,9 @@ describe('resolveCamera', () => {
 });
 
 describe('wheelFactor', () => {
-  test('a notch of a mouse wheel zooms by about 16%, the other way out', () => {
+  test('a notch of a mouse wheel zooms out by about 14%, a notch the other way in by about 16%', () => {
     expect(wheelFactor(100, false, false)).toBeCloseTo(Math.exp(-0.15), 9);
-    expect(wheelFactor(-100, false, false)).toBeGreaterThan(1);
+    expect(wheelFactor(-100, false, false)).toBeCloseTo(Math.exp(0.15), 9);
   });
 
   test('a wheel that counts in lines counts 16 px a line, and a pinch counts more', () => {

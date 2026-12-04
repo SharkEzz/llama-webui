@@ -2,7 +2,8 @@ import { fitScale, type Point, type Rect } from './geometry';
 
 /*
  * Where the drawing stands in its frame once it can be zoomed and moved: pure functions of the camera, the frame
- * and the drawing's natural size.
+ * and the drawing's natural size; what a wheel event or a move of the pointer means for it; and how dense the canvas
+ * of the streaks is at a given scale.
  */
 
 /** A point `p` of the drawing shows at `x + p.x * scale`, `y + p.y * scale` of its frame. */
