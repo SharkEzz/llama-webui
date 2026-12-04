@@ -57,13 +57,25 @@ jobs:
           retention-days: 1
           overwrite: true # a job run again uploads under the same name
 
-  # The two halves merged into one coverage report (a report, no threshold): the figures in the job summary, the lcov
-  # file and its HTML pages in the `coverage` artifact (`repowise coverage add coverage/lcov.info` reads it).
+  # The two halves merged into one report, shown on the pull request: a "Test results" check (each failure annotated on
+  # its line) and two comments edited on each push, the test counts and the coverage (a report, no threshold) against
+  # the last green run of the base branch, with the files the pull request changes. Not for a pull request from a fork:
+  # its token cannot write. Also in the job summary, and the `coverage` artifact (lcov.info, HTML, JSON) that the next
+  # pull requests compare against (`repowise coverage add coverage/lcov.info` reads it too).
   coverage:
     name: Coverage
     needs: test
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the base branch's coverage, from its last run
+      checks: write # the Test results check
+      pull-requests: write # the comments
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -72,15 +84,31 @@ jobs:
           pattern: blob-*
           path: .vitest/blob
           merge-multiple: true
-      - run: pnpm exec vitest --merge-reports --coverage
-      - name: Summary
-        if: ${{ !cancelled() }}
+      # Fails when a test did: the steps below still run, to report it.
+      - run: pnpm exec vitest --merge-reports --coverage --reporter=default --reporter=junit --outputFile.junit=junit.xml
+      - name: Coverage of the base branch
+        id: base
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.base_ref }}
         run: |
-          node -e '
-            const { total } = JSON.parse(require("node:fs").readFileSync("coverage/coverage-summary.json", "utf8"));
-            const row = (k) => `| ${k[0].toUpperCase()}${k.slice(1)} | ${total[k].pct} % | ${total[k].covered} / ${total[k].total} |`;
-            console.log(["## Coverage", "", "| | Covered | |", "| --- | --- | --- |", ...["lines", "statements", "functions", "branches"].map(row)].join("\n"));
-          ' >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh run list --workflow ci.yml --branch "$BASE" --event push --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$id" ] && gh run download "$id" --name coverage --dir "$RUNNER_TEMP/base"; then
+            echo "summary=$RUNNER_TEMP/base/coverage-summary.json" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test results
+        if: ${{ !cancelled() && env.SAME_REPO == 'true' }}
+        uses: EnricoMi/publish-unit-test-result-action/linux@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
+        with:
+          files: junit.xml
+          comment_mode: ${{ github.event_name == 'pull_request' && 'always' || 'off' }}
+      - name: Coverage report
+        if: ${{ !cancelled() }}
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          json-summary-compare-path: ${{ steps.base.outputs.summary }}
+          comment-on: ${{ env.SAME_REPO == 'true' && 'pr' || 'none' }}
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

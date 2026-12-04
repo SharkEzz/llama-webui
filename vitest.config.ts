@@ -57,7 +57,8 @@ export default defineConfig({
         'site/scripts/**/*.ts',
       ],
       exclude: ['**/*.test.ts', '**/testing/**', '**/testdata/**', '**/components/ui/**', '**/*.d.ts'],
-      reporter: ['text-summary', 'lcov', 'json-summary'],
+      // json-summary and json: the coverage comment on a pull request (CI).
+      reporter: ['text-summary', 'lcov', 'json-summary', 'json'],
       reportsDirectory: 'coverage',
       reportOnFailure: true,
     },
