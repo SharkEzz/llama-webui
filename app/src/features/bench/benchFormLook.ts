@@ -9,7 +9,7 @@ import {
 } from '@llama-webui/shared';
 import { Option } from 'effect';
 import { parseEnv } from '@/components/args/argsText';
-import { type BenchForm, splitArgs } from '@/lib/bench';
+import { type BenchForm, type FormField, splitArgs } from '@/lib/bench';
 import { fmt } from '@/lib/format';
 
 /*
@@ -99,4 +99,20 @@ export const confirmName = (state: ServerState | undefined): string =>
 export const draftPatch = (path: string, draftType: DraftType | null, specType: string): Partial<BenchForm> => ({
   draftPath: path,
   ...(specType.trim() === '' ? { specType: specTypeFor(draftType) } : {}),
+});
+
+/** A field of the form typed as text. */
+export type TextKey = { [K in FormField]: BenchForm[K] extends string ? K : never }[FormField];
+
+/** The id, value, invalid state and change handler of a text field of the form. */
+export const fieldProps = (
+  form: BenchForm,
+  errors: Partial<Record<FormField, string>>,
+  setForm: (patch: Partial<BenchForm>) => void,
+  k: TextKey,
+) => ({
+  id: `bench-${k}`,
+  value: form[k],
+  'aria-invalid': errors[k] ? true : undefined,
+  onChange: (e: { target: { value: string } }) => setForm({ [k]: e.target.value }),
 });

@@ -1,11 +1,4 @@
-import {
-  benchArgIssue,
-  CACHE_TYPES,
-  type DraftType,
-  FLASH_ATTN,
-  SPLIT_MODES,
-  serverArgIssue,
-} from '@llama-webui/shared';
+import { benchArgIssue, CACHE_TYPES, FLASH_ATTN, SPLIT_MODES, serverArgIssue } from '@llama-webui/shared';
 import { Play, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
@@ -28,32 +21,28 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { ModelPicker } from '@/features/models/ModelPicker';
-import { type BenchForm as Form, type FormField, useBench } from '@/lib/bench';
-import type { PickerKind } from '@/lib/models';
+import { type BenchForm as Form, useBench } from '@/lib/bench';
 import { useProfiles } from '@/lib/profiles';
 import { useServer } from '@/lib/server';
+import { FieldMessage, OptionField, PathField, TextField } from './BenchFields';
 import {
   argsFieldError,
   confirmName,
   draftPatch,
+  fieldProps,
   envFieldError,
   ignoredFlags,
   KIND_HINTS,
   runDisabled,
   shownDevices as listDevices,
+  type TextKey,
   toggleDevice,
 } from './benchFormLook';
 
-const DEFAULT = '__default';
 const NO_PROFILE = '__none';
-
-/** A field of the form typed as text. */
-type TextKey = { [K in FormField]: Form[K] extends string ? K : never }[FormField];
 
 /** Run form: model, tool, one field per flag, other server flags; asks for confirmation if the server is running. */
 export function BenchForm() {
@@ -84,12 +73,7 @@ export function BenchForm() {
     if (r === 'confirm') setConfirm(confirmName(server?.state));
   };
 
-  const field = (k: TextKey) => ({
-    id: `bench-${k}`,
-    value: form[k],
-    'aria-invalid': errors[k] ? true : undefined,
-    onChange: (e: { target: { value: string } }) => setForm({ [k]: e.target.value }),
-  });
+  const field = (k: TextKey) => fieldProps(form, errors, setForm, k);
 
   const profileItems = [
     { value: NO_PROFILE, label: 'None: model and flags' },
@@ -384,105 +368,5 @@ export function BenchForm() {
         </AlertDialogContent>
       </AlertDialog>
     </GlassCard>
-  );
-}
-
-function FieldMessage({ error, hint }: { error?: string | undefined; hint?: string | undefined }) {
-  if (error) return <p className="text-xs text-destructive">{error}</p>;
-  return hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null;
-}
-
-interface TextFieldProps {
-  id: string;
-  label: string;
-  hint?: string | undefined;
-  error?: string | undefined;
-  value: string;
-  onChange: (e: { target: { value: string } }) => void;
-}
-
-function TextField({ id, label, hint, error, value, onChange }: TextFieldProps) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={id} className="font-mono">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={onChange}
-        aria-invalid={error ? true : undefined}
-        placeholder="default"
-        className="font-mono"
-      />
-      <FieldMessage error={error} hint={hint} />
-    </div>
-  );
-}
-
-function PathField({
-  id,
-  label,
-  kind,
-  hint,
-  error,
-  value,
-  onChange,
-  onPick,
-}: TextFieldProps & { kind: PickerKind; onPick: (p: string, draftType: DraftType | null) => void }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <InputGroup>
-        <InputGroupInput
-          id={id}
-          value={value}
-          onChange={onChange}
-          aria-invalid={error ? true : undefined}
-          placeholder="/absolute/path/to/model.gguf"
-          className="font-mono text-xs"
-        />
-        <InputGroupAddon align="inline-end">
-          <ModelPicker kind={kind} onSelect={onPick} />
-        </InputGroupAddon>
-      </InputGroup>
-      <FieldMessage error={error} hint={hint} />
-    </div>
-  );
-}
-
-function OptionField(props: {
-  label: string;
-  options: readonly string[];
-  value: string;
-  error?: string | undefined;
-  onChange: (v: string) => void;
-}) {
-  const items = [{ value: DEFAULT, label: 'default' }, ...props.options.map((o) => ({ value: o, label: o }))];
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Label className="font-mono">{props.label}</Label>
-      <Select
-        items={items}
-        value={props.value || DEFAULT}
-        onValueChange={(v) => props.onChange(v && v !== DEFAULT ? v : '')}
-      >
-        <SelectTrigger
-          className="w-full font-mono"
-          aria-label={props.label}
-          aria-invalid={props.error ? true : undefined}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((i) => (
-            <SelectItem key={i.value} value={i.value} className="font-mono">
-              {i.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <FieldMessage error={props.error} />
-    </div>
   );
 }
