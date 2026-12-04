@@ -1,10 +1,12 @@
-import { type BenchDevice, serverArgIssue, specTypeFor } from '@llama-webui/shared';
-import { describe, expect, test } from 'vitest';
+import { type BenchDevice, type ServerState, serverArgIssue, specTypeFor } from '@llama-webui/shared';
+import { describe, expect, test, vi } from 'vitest';
+import { type BenchForm, EMPTY_FORM } from '@/lib/bench';
 import {
   argsFieldError,
   confirmName,
   draftPatch,
   envFieldError,
+  fieldProps,
   ignoredFlags,
   KIND_HINTS,
   runDisabled,
@@ -37,7 +39,7 @@ describe('shownDevices', () => {
     ]);
   });
 
-  test('the role is read against every device, not only those shown', () => {
+  test('the copy of a card seen through another backend is marked duplicate', () => {
     const copy = device({ id: 'Vulkan0', name: 'NVIDIA GeForce RTX 5070 Ti' });
     expect(shownDevices([gpu, copy], [])[1]).toMatchObject({ id: 'Vulkan0', badge: 'duplicate' });
   });
@@ -100,8 +102,16 @@ describe('runDisabled', () => {
 
 describe('confirmName', () => {
   test('the profile that will be stopped, or the active one when the state has none', () => {
-    const ready = { kind: 'ready', profile: 'Qwen 32B', profileId: 3, pid: 7, host: '127.0.0.1', port: 8080, since: 0 };
-    expect(confirmName(ready as Parameters<typeof confirmName>[0])).toBe('Qwen 32B');
+    const ready: ServerState = {
+      kind: 'ready',
+      profile: 'Qwen 32B',
+      profileId: 3,
+      pid: 7,
+      host: '127.0.0.1',
+      port: 8080,
+      since: 0,
+    };
+    expect(confirmName(ready)).toBe('Qwen 32B');
     expect(confirmName({ kind: 'idle' })).toBe('the active profile');
     expect(confirmName(undefined)).toBe('the active profile');
   });
@@ -115,6 +125,18 @@ describe('draftPatch', () => {
 
   test('a spec type already typed is kept', () => {
     expect(draftPatch('/m/d.gguf', 'mtp', 'ngram-mod')).toEqual({ draftPath: '/m/d.gguf' });
+  });
+});
+
+describe('fieldProps', () => {
+  test('a text field of the form: its id, its value, invalid when it has an error, and its change patches the form', () => {
+    const setForm = vi.fn<(patch: Partial<BenchForm>) => void>();
+    const form = { ...EMPTY_FORM, ngl: '99' };
+    const props = fieldProps(form, {}, setForm, 'ngl');
+    expect(props).toMatchObject({ id: 'bench-ngl', value: '99', 'aria-invalid': undefined });
+    expect(fieldProps(form, { ngl: 'bad' }, setForm, 'ngl')['aria-invalid']).toBe(true);
+    props.onChange({ target: { value: 'all' } });
+    expect(setForm).toHaveBeenCalledWith({ ngl: 'all' });
   });
 });
 

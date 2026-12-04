@@ -18,7 +18,7 @@ import { fmt } from '@/lib/format';
  */
 
 /** The hint of a field llama-bench does not read. */
-export const IGNORED_BY_BENCH = 'Ignored by llama-bench, kept for “Create profile” and “Rerun”.';
+const IGNORED_BY_BENCH = 'Ignored by llama-bench, kept for “Create profile” and “Rerun”.';
 
 /** The hints that change with the tool: under its tabs, under the fields it ignores, under each flags editor. */
 export const KIND_HINTS: Record<
@@ -40,7 +40,7 @@ export const KIND_HINTS: Record<
 };
 
 /** The editor already says what is wrong with these flags: they do not parse, or one is refused. */
-export const editorShowsProblem = (text: string, issue: (arg: string) => Option.Option<string>) => {
+const editorShowsProblem = (text: string, issue: (arg: string) => Option.Option<string>) => {
   const args = splitArgs(text);
   return !Array.isArray(args) || args.some((arg) => Option.isSome(issue(arg)));
 };
