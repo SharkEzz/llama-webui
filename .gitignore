@@ -60,3 +60,6 @@ data/
 
 # Vitest blob reports (CI shards, merged by --merge-reports)
 .vitest
+
+# Repowise index, caches and local state
+.repowise
