@@ -343,6 +343,13 @@ a `family` (`nvidia`, `amd`, `cpu`, `build`, `kernel`), a `label`, a `state` (`o
 `detail`, the exact `command` to run when there is one, `persistence` (`session` until reboot, or `permanent`) and its
 `impact`. `summarize()` counts the states.
 
+Each check is a small function from its readings to a `Check` (`persistenceCheck`, `governorCheck`, `diskCheck`…):
+`checkOf(family, id, label, impact)` sets the fixed parts once and returns a function that takes the `state`, the
+`detail` and, for a warning, the `command` and `persistence`. One function per family (`nvidiaChecks`, `amdChecks`,
+`cpuChecks`, `buildChecks`, `kernelChecks`) lists its checks, and `runChecks` lists the families, NVIDIA and AMD only
+when the machine has such a card. A new check goes in its family's list, at the place it takes in the answer;
+the order is pinned by a test of `checks.test.ts`.
+
 ### Readings
 
 `readSys(options)` (`app/server/tuning/sysinfo.ts`) gathers the readings; each one is tolerant and gives `null` or an
