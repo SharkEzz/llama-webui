@@ -90,6 +90,41 @@ const spilling = (): Estimate =>
   });
 
 describe('runChecks', () => {
+  it('the checks come in a fixed order: NVIDIA cards, AMD cards, CPU and memory, build, kernel and disk', () => {
+    const c = ctx({ gpus: [cuda0, cuda1, rx], retainedBusIds: [cuda0.busId, cuda1.busId, rx.busId] });
+    const nvidiaCard = (bus: string) => [
+      `nvidia.persistence.${bus}`,
+      `nvidia.powerlimit.${bus}`,
+      `nvidia.pcie.${bus}`,
+      `nvidia.rebar.${bus}`,
+    ];
+    assert.deepStrictEqual(
+      Arr.map(runChecks(c), (x) => x.id),
+      [
+        ...nvidiaCard(cuda0.busId),
+        ...nvidiaCard(cuda1.busId),
+        'nvidia.driver',
+        'nvidia.uvm',
+        `amd.dpm.${rx.busId}`,
+        `amd.pcie.${rx.busId}`,
+        'amd.hip',
+        `amd.rocm-gfx.${rx.busId}`,
+        'cpu.governor',
+        'cpu.thp',
+        'cpu.memlock',
+        'cpu.swappiness',
+        'cpu.numa',
+        'build.cuda',
+        'build.simd',
+        'build.age',
+        'kernel.iommu',
+        'kernel.disk',
+        'kernel.disk-speed',
+        'kernel.swap',
+      ],
+    );
+  });
+
   it('a governor other than performance is a warning with the exact command', () => {
     const g = byId(ctx(), 'cpu.governor');
     assert.strictEqual(g.state, 'warn');
