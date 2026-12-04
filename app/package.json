@@ -19,7 +19,7 @@
     "@llama-webui/shared": "workspace:*",
     "@llama-webui/theme": "workspace:*",
     "@react-router/node": "catalog:",
-    "@tanstack/react-virtual": "^3.14.31",
+    "@tanstack/react-virtual": "^3.14.32",
     "class-variance-authority": "catalog:",
     "cmdk": "catalog:",
     "cn": "catalog:",
