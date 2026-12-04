@@ -1,20 +1,14 @@
 import {
   benchArgIssue,
   CACHE_TYPES,
-  DEVICE_ROLE_BADGE,
-  deviceRole,
   type DraftType,
   FLASH_ATTN,
-  ignoredByBench,
   SPLIT_MODES,
   serverArgIssue,
-  specTypeFor,
 } from '@llama-webui/shared';
-import { Option } from 'effect';
 import { Play, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
-import { parseEnv } from '@/components/args/argsText';
 import { EnvEditor } from '@/components/args/EnvEditor';
 import { SpecTypeField } from '@/components/args/SpecTypeField';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -39,20 +33,24 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ModelPicker } from '@/features/models/ModelPicker';
-import { type BenchForm as Form, type FormField, splitArgs, useBench } from '@/lib/bench';
-import { fmt } from '@/lib/format';
+import { type BenchForm as Form, type FormField, useBench } from '@/lib/bench';
 import type { PickerKind } from '@/lib/models';
 import { useProfiles } from '@/lib/profiles';
 import { useServer } from '@/lib/server';
+import {
+  argsFieldError,
+  confirmName,
+  draftPatch,
+  envFieldError,
+  ignoredFlags,
+  KIND_HINTS,
+  runDisabled,
+  shownDevices as listDevices,
+  toggleDevice,
+} from './benchFormLook';
 
 const DEFAULT = '__default';
 const NO_PROFILE = '__none';
-
-/** The editor already says what is wrong with these flags: they do not parse, or one is refused. */
-const editorShowsProblem = (text: string, issue: (arg: string) => Option.Option<string>) => {
-  const args = splitArgs(text);
-  return !Array.isArray(args) || args.some((arg) => Option.isSome(issue(arg)));
-};
 
 /** A field of the form typed as text. */
 type TextKey = { [K in FormField]: Form[K] extends string ? K : never }[FormField];
@@ -76,28 +74,14 @@ export function BenchForm() {
   }, [reloadProfiles]);
 
   const external = server?.state.kind === 'external';
-  const ignored = useMemo(() => {
-    const split = splitArgs(form.serverArgs);
-    return Array.isArray(split) ? ignoredByBench(split) : [];
-  }, [form.serverArgs]);
-  const gpuDevices = (devices ?? []).filter((d) => d.totalMib > 0);
-  // A form -dev (from a profile or a rerun) missing from --list-devices stays listed, checked, so it can be removed.
-  const missing = form.dev.filter((id) => !gpuDevices.some((d) => d.id === id));
-  const shownDevices = [
-    ...gpuDevices.map((d) => ({
-      id: d.id,
-      label: `${d.name} · ${fmt(d.totalMib / 1024, 1)} GiB`,
-      badge: DEVICE_ROLE_BADGE[deviceRole(d, devices ?? [])],
-    })),
-    ...missing.map((id) => ({ id, label: 'missing from --list-devices', badge: null })),
-  ];
+  const ignored = useMemo(() => ignoredFlags(form.serverArgs), [form.serverArgs]);
+  const shownDevices = listDevices(devices, form.dev);
+  const hints = KIND_HINTS[form.kind];
+  const envError = envFieldError(form.env, errors.env);
 
   const launch = async (stopServer = false) => {
     const r = await useBench.getState().launch(stopServer);
-    if (r === 'confirm') {
-      const s = server?.state;
-      setConfirm(s && 'profile' in s ? s.profile : 'the active profile');
-    }
+    if (r === 'confirm') setConfirm(confirmName(server?.state));
   };
 
   const field = (k: TextKey) => ({
@@ -150,11 +134,7 @@ export function BenchForm() {
                 <TabsTrigger value="server">Server</TabsTrigger>
               </TabsList>
             </Tabs>
-            <p className="text-xs text-muted-foreground">
-              {form.kind === 'bench'
-                ? 'Raw llama.cpp measurement: no speculative decoding, no profile context.'
-                : 'A real llama-server: a warm-up, then r chat requests (≈ p text tokens + instruction, n generated tokens).'}
-            </p>
+            <p className="text-xs text-muted-foreground">{hints.tool}</p>
           </div>
         </div>
 
@@ -169,7 +149,7 @@ export function BenchForm() {
           label="Projector (optional)"
           kind="mmproj"
           error={errors.mmprojPath}
-          hint={form.kind === 'bench' ? IGNORED_BY_BENCH : undefined}
+          hint={hints.ignored}
           {...field('mmprojPath')}
           onPick={(p) => setForm({ mmprojPath: p })}
         />
@@ -177,12 +157,10 @@ export function BenchForm() {
           label="Draft model (optional)"
           kind="draft"
           error={errors.draftPath}
-          hint={form.kind === 'bench' ? IGNORED_BY_BENCH : undefined}
+          hint={hints.ignored}
           {...field('draftPath')}
           // An empty spec type gets the one the draft calls for.
-          onPick={(p, draftType) =>
-            setForm({ draftPath: p, ...(form.specType.trim() === '' ? { specType: specTypeFor(draftType) } : {}) })
-          }
+          onPick={(p, draftType) => setForm(draftPatch(p, draftType, form.specType))}
         />
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="bench-specType">Speculative decoding (optional)</Label>
@@ -192,7 +170,7 @@ export function BenchForm() {
             onChange={(text) => setForm({ specType: text })}
             error={errors.specType}
           />
-          {form.kind === 'bench' && <FieldMessage hint={IGNORED_BY_BENCH} />}
+          {hints.ignored && <FieldMessage hint={hints.ignored} />}
         </div>
 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -248,9 +226,7 @@ export function BenchForm() {
                     <Checkbox
                       id={`dev-${d.id}`}
                       checked={on}
-                      onCheckedChange={(c) =>
-                        setForm({ dev: c ? [...form.dev, d.id] : form.dev.filter((x) => x !== d.id) })
-                      }
+                      onCheckedChange={(c) => setForm({ dev: toggleDevice(form.dev, d.id, c) })}
                     />
                     <Label htmlFor={`dev-${d.id}`} className="min-w-0 flex-1 font-normal">
                       <span className="font-mono text-xs">{d.id}</span>
@@ -323,12 +299,8 @@ export function BenchForm() {
             issue={serverArgIssue}
           />
           <FieldMessage
-            error={editorShowsProblem(form.serverArgs, serverArgIssue) ? undefined : errors.serverArgs}
-            hint={
-              form.kind === 'bench'
-                ? 'Ignored by llama-bench (kept for a server run or a profile).'
-                : 'Passed as-is to llama-server.'
-            }
+            error={argsFieldError(form.serverArgs, serverArgIssue, errors.serverArgs)}
+            hint={hints.serverArgs}
           />
         </div>
 
@@ -345,12 +317,8 @@ export function BenchForm() {
             catalog={false}
           />
           <FieldMessage
-            error={editorShowsProblem(form.benchArgs, benchArgIssue) ? undefined : errors.benchArgs}
-            hint={
-              form.kind === 'bench'
-                ? 'Passed as-is to llama-bench.'
-                : 'Ignored by a server run (kept for a llama-bench run).'
-            }
+            error={argsFieldError(form.benchArgs, benchArgIssue, errors.benchArgs)}
+            hint={hints.benchArgs}
           />
         </div>
 
@@ -363,7 +331,7 @@ export function BenchForm() {
             hint="One variable per line, KEY=value. Added to the variables of Settings and of the source profile, which they override."
             rows={3}
           />
-          {errors.env && !('error' in parseEnv(form.env)) && <p className="text-xs text-destructive">{errors.env}</p>}
+          {envError && <p className="text-xs text-destructive">{envError}</p>}
         </div>
 
         {form.kind === 'bench' && ignored.length > 0 && (
@@ -387,7 +355,7 @@ export function BenchForm() {
           {external && (
             <p className="text-xs text-muted-foreground">An external llama-server is running: stop it first.</p>
           )}
-          <Button type="submit" disabled={live !== null || launching || external || form.modelPath.trim() === ''}>
+          <Button type="submit" disabled={runDisabled({ live, launching, external, modelPath: form.modelPath })}>
             <Play /> Run
           </Button>
         </div>
@@ -418,9 +386,6 @@ export function BenchForm() {
     </GlassCard>
   );
 }
-
-/** The hint of a field llama-bench does not read. */
-const IGNORED_BY_BENCH = 'Ignored by llama-bench, kept for “Create profile” and “Rerun”.';
 
 function FieldMessage({ error, hint }: { error?: string | undefined; hint?: string | undefined }) {
   if (error) return <p className="text-xs text-destructive">{error}</p>;
