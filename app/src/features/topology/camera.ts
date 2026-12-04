@@ -2,7 +2,8 @@ import { fitScale, type Point, type Rect } from './geometry';
 
 /*
  * Where the drawing stands in its frame once it can be zoomed and moved: pure functions of the camera, the frame
- * and the drawing's natural size.
+ * and the drawing's natural size; what a wheel event or a move of the pointer means for it; and how dense the canvas
+ * of the streaks is at a given scale.
  */
 
 /** A point `p` of the drawing shows at `x + p.x * scale`, `y + p.y * scale` of its frame. */
@@ -12,7 +13,7 @@ export interface Camera {
   y: number;
 }
 
-interface Size {
+export interface Size {
   w: number;
   h: number;
 }
@@ -23,6 +24,16 @@ export const ZOOM_MAX = 4;
 export const ZOOM_STEP = 1.25;
 /** Room kept between a block brought into view and the edge of the frame, in px. */
 const REVEAL_MARGIN = 16;
+
+/** Canvas pixels per px of the drawing, at most: a large drawing on a dense screen stays a reasonable canvas. */
+const MAX_RATIO = 2;
+/** How far the pointer goes, in px, before a press on the drawing is a drag and no longer a click. */
+const DRAG_START = 4;
+/** Scale change per px of wheel: a notch of a mouse wheel (100 px) is about 16%; a pinch of a touchpad counts more. */
+const WHEEL_RATE = 0.0015;
+const PINCH_RATE = 0.01;
+/** Height of a line, in px, for a wheel that counts in lines. */
+const WHEEL_LINE = 16;
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
@@ -84,4 +95,19 @@ export function reveal(camera: Camera, rect: Rect, frame: Size, natural: Size): 
 export function resolveCamera(chosen: Camera | null, frame: Size, natural: Size): Camera {
   const fit = fitCamera(frame, natural);
   return chosen === null || chosen.scale < fit.scale ? fit : bounded(chosen, frame, natural);
+}
+
+/** What a wheel event multiplies the scale by: `inLines`, its delta counts in lines; `pinch`, a touchpad pinch. */
+export function wheelFactor(deltaY: number, inLines: boolean, pinch: boolean): number {
+  return Math.exp(-deltaY * (inLines ? WHEEL_LINE : 1) * (pinch ? PINCH_RATE : WHEEL_RATE));
+}
+
+/** A press that moved this far is a drag. */
+export function isDrag(dx: number, dy: number): boolean {
+  return Math.hypot(dx, dy) >= DRAG_START;
+}
+
+/** Canvas pixels per px of the drawing, by quarters: the canvas is not allocated again at each notch of the wheel. */
+export function canvasRatio(scale: number, pixelRatio: number): number {
+  return Math.min(MAX_RATIO, Math.ceil(scale * pixelRatio * 4) / 4);
 }

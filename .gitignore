@@ -60,3 +60,8 @@ data/
 
 # Vitest blob reports (CI shards, merged by --merge-reports)
 .vitest
+
+# Repowise index, caches, local state and the instructions it writes (Copilot, Claude Code)
+.repowise
+.github/copilot-instructions.md
+.claude/CLAUDE.md
