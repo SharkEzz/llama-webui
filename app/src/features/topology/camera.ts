@@ -12,7 +12,7 @@ export interface Camera {
   y: number;
 }
 
-interface Size {
+export interface Size {
   w: number;
   h: number;
 }

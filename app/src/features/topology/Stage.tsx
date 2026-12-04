@@ -1,39 +1,18 @@
 import type { TopologyGraph } from '@llama-webui/shared';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
-import {
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { GLASS } from '@/components/glass/glass';
 import type { Tone } from '@/components/glass/tones';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import {
-  type Camera,
-  canvasRatio,
-  fitCamera,
-  isDrag,
-  panBy,
-  resolveCamera,
-  reveal,
-  wheelFactor,
-  ZOOM_MAX,
-  ZOOM_STEP,
-  zoomAt,
-} from './camera';
-import { detailPopover } from './detailPopover';
+import { canvasRatio, ZOOM_MAX, ZOOM_STEP } from './camera';
 import { type Level, type LinkFlow, type NodeLive, type PeerFlow, type PeerLink, peerBadge } from './flows';
-import { layerTooltip } from './layerTooltip';
 import { linkChip, peerStroke, stageLinks, streakTone, trackStroke } from './stageLook';
 import { createStreakLoop, laneStates, peerLaneStates, type StreakLoop } from './streaks';
 import { resolveColor } from './themeColors';
 import type { ViewLayout } from './tree';
+import { useStageCamera } from './useStageCamera';
 
 /*
  * The frame both views draw in: the drawing at its natural size, whole in the room it has until someone zooms or
@@ -92,98 +71,15 @@ export function Stage({
   backdrop,
   children,
 }: StageProps) {
-  const frame = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const loop = useRef<StreakLoop | null>(null);
-  const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
   const theme = useTheme((s) => s.resolved);
 
-  useEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    const observer = new ResizeObserver((entries) => {
-      const box = entries[0]?.contentRect;
-      if (box) setRoom({ w: box.width, h: box.height });
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  // What someone zoomed or moved to; null shows the whole drawing, whatever the size of the frame
-  const [chosen, setChosen] = useState<Camera | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
-  const dragged = useRef(false);
-
   const natural = useMemo(() => ({ w: layout.width, h: layout.height }), [layout.width, layout.height]);
-  const camera = resolveCamera(chosen, room ?? { w: 0, h: 0 }, natural);
-  const fit = fitCamera(room ?? { w: 0, h: 0 }, natural);
+  const view = useStageCamera(natural);
+  const { camera, room } = view;
   const { scale } = camera;
   const ratio = canvasRatio(scale, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
-
-  /** Zooms around a point of the frame, its center by default. */
-  const zoom = (factor: number, at?: { x: number; y: number }) => {
-    if (!room) return;
-    // The details and tooltips stand beside a block that is about to move
-    detailPopover.close();
-    layerTooltip.close();
-    const next = zoomAt(camera, factor, at ?? { x: room.w / 2, y: room.h / 2 }, room, natural);
-    setChosen(next.scale <= fit.scale ? null : next);
-  };
-  const onWheel = useEffectEvent((event: WheelEvent) => {
-    const el = frame.current;
-    if (!el) return;
-    // The wheel zooms here: it does not scroll the page under the drawing
-    event.preventDefault();
-    const box = el.getBoundingClientRect();
-    zoom(wheelFactor(event.deltaY, event.deltaMode === WheelEvent.DOM_DELTA_LINE, event.ctrlKey), {
-      x: event.clientX - box.left,
-      y: event.clientY - box.top,
-    });
-  });
-  // React's wheel listener is passive: it cannot keep the page from scrolling
-  useEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    const listener = (event: WheelEvent) => onWheel(event);
-    el.addEventListener('wheel', listener, { passive: false });
-    return () => el.removeEventListener('wheel', listener);
-  }, []);
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d || d.id !== event.pointerId || !room) return;
-    const dx = event.clientX - d.x;
-    const dy = event.clientY - d.y;
-    if (!d.moved) {
-      if (!isDrag(dx, dy)) return;
-      d.moved = true;
-      // From here the press is a drag: the frame keeps the pointer, and the block under it gets no click
-      event.currentTarget.setPointerCapture(event.pointerId);
-      detailPopover.close();
-      layerTooltip.close();
-      setDragging(true);
-    }
-    d.x = event.clientX;
-    d.y = event.clientY;
-    setChosen(panBy(camera, dx, dy, room, natural));
-  };
-  const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d || d.id !== event.pointerId) return;
-    drag.current = null;
-    if (!d.moved) return;
-    setDragging(false);
-    // The click that follows a drag is not one: it is dropped, and so is the mark if no click comes
-    dragged.current = true;
-    setTimeout(() => {
-      dragged.current = false;
-    }, 0);
-  };
 
   const links = useMemo(() => stageLinks(graph, layout, tones), [graph, layout, tones]);
   const peerById = useMemo(() => new Map(peers.map((p) => [p.id, p])), [peers]);
@@ -222,31 +118,12 @@ export function Stage({
   return (
     <div className="relative size-full">
       <div
-        ref={frame}
+        ref={view.frame}
         className={cn(
           'relative size-full touch-none overflow-clip select-none',
-          dragging ? 'cursor-grabbing' : 'cursor-grab',
+          view.dragging ? 'cursor-grabbing' : 'cursor-grab',
         )}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerEnd}
-        onClickCapture={(event) => {
-          if (!dragged.current) return;
-          dragged.current = false;
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-        onFocus={(event) => {
-          // A block reached with the keyboard comes into view; one clicked is already under the pointer
-          const el = frame.current;
-          if (!el || !room || !event.target.matches(':focus-visible')) return;
-          const box = el.getBoundingClientRect();
-          const block = event.target.getBoundingClientRect();
-          const rect = { x: block.left - box.left, y: block.top - box.top, w: block.width, h: block.height };
-          const next = reveal(camera, rect, room, natural);
-          if (next !== camera) setChosen(next);
-        }}
+        {...view.frameProps}
       >
         <div
           className={cn('absolute top-0 left-0 origin-top-left', room === null && 'invisible')}
@@ -366,7 +243,7 @@ export function Stage({
           aria-label="Zoom in"
           title="Zoom in"
           disabled={scale >= ZOOM_MAX}
-          onClick={() => zoom(ZOOM_STEP)}
+          onClick={() => view.zoom(ZOOM_STEP)}
         >
           <ZoomIn aria-hidden="true" />
         </Button>
@@ -376,12 +253,8 @@ export function Stage({
           className={GLASS}
           aria-label="Reset zoom"
           title="Reset zoom"
-          disabled={chosen === null}
-          onClick={() => {
-            detailPopover.close();
-            layerTooltip.close();
-            setChosen(null);
-          }}
+          disabled={view.chosen === null}
+          onClick={view.reset}
         >
           <Maximize aria-hidden="true" />
         </Button>
@@ -391,8 +264,8 @@ export function Stage({
           className={GLASS}
           aria-label="Zoom out"
           title="Zoom out"
-          disabled={scale <= fit.scale}
-          onClick={() => zoom(1 / ZOOM_STEP)}
+          disabled={scale <= view.fit.scale}
+          onClick={() => view.zoom(1 / ZOOM_STEP)}
         >
           <ZoomOut aria-hidden="true" />
         </Button>
