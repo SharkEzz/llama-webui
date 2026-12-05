@@ -1,8 +1,7 @@
-import { flagOf, flagSuggestions } from '@llama-webui/shared';
+import { flagSuggestions } from '@llama-webui/shared';
 import { Option } from 'effect';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CodeTextarea } from '@/components/CodeTextarea';
-import { Command, CommandItem, CommandList } from '@/components/ui/command';
 import { useFlags } from '@/lib/flags';
 import {
   acceptFlag,
@@ -13,26 +12,12 @@ import {
   pickSuggestion,
   reservedIssue,
   stepActive,
-  suggestionHelp,
   tracksCursor,
 } from './argsEditorLook';
+import { ArgsMessages, FlagSuggestions } from './ArgsEditorParts';
 import { parseArgs, wordAt } from './argsText';
 import { highlightArgs } from './highlight';
-
-/**
- * Copies onto the field the ids cmdk assigns itself (it writes `id` after the props it is given): the list's in
- * `aria-controls`, the selected option's in `aria-activedescendant`; without a list, neither.
- */
-function copyListIds(field: HTMLElement, list: HTMLElement | null) {
-  const ids = {
-    'aria-controls': list?.id,
-    'aria-activedescendant': list?.querySelector<HTMLElement>('[cmdk-item][data-selected=true]')?.id,
-  };
-  for (const [name, id] of Object.entries(ids)) {
-    if (id) field.setAttribute(name, id);
-    else field.removeAttribute(name);
-  }
-}
+import { useListAria } from './useListAria';
 
 interface ArgsEditorProps {
   id?: string;
@@ -91,27 +76,7 @@ export function ArgsEditor({
   };
 
   const open = suggestions.length > 0;
-  // aria-controls and aria-activedescendant are written on the textarea here, not rendered: they are ids cmdk sets in
-  // the DOM, and the selected one moves when cmdk re-marks `data-selected`, without a render of this component. No
-  // state, so nothing here can render again. cmdk gives its list a new composed ref on every render: an object ref,
-  // never a callback with effects.
-  useLayoutEffect(() => {
-    const field = ref.current;
-    const list = open ? listRef.current : null;
-    if (!field) return;
-    copyListIds(field, list);
-    if (!list) return;
-    const observer = new MutationObserver(() => copyListIds(field, list));
-    observer.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-selected'] });
-    return () => observer.disconnect();
-    // The refs are listed although stable: they are handed to other components (CodeTextarea, cmdk's list)
-  }, [open, ref, listRef]);
-
-  // Every matching flag is listed: keep the highlighted one in view while the arrows move through the list.
-  useLayoutEffect(() => {
-    if (open) listRef.current?.querySelector('[cmdk-item][data-selected=true]')?.scrollIntoView({ block: 'nearest' });
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- active is a trigger: cmdk marks the item from it
-  }, [open, active, listRef]);
+  useListAria(ref, listRef, open, active);
 
   const track = () => setCursor(ref.current?.selectionStart ?? 0);
 
@@ -127,7 +92,7 @@ export function ArgsEditor({
           fixed={fixed}
           placeholder={placeholder}
           aria-invalid={!Array.isArray(parsed) || problems.refused.length > 0}
-          // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- aria-controls is written by the layout effect above, from the id cmdk gives its list
+          // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- aria-controls is written by useListAria, from the id cmdk gives its list
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={open}
@@ -157,61 +122,23 @@ export function ArgsEditor({
           }}
         />
         {open && (
-          <Command
-            shouldFilter={false}
-            loop
-            value={suggestions[active] ?? ''}
-            onValueChange={(v) => {
-              const i = suggestions.indexOf(v);
-              if (i >= 0) setActive(i);
-            }}
-            // keep focus in the textarea while clicking a suggestion
-            onMouseDown={(e) => e.preventDefault()}
-            className="absolute inset-x-0 top-full z-20 mt-1 h-auto rounded-lg! border border-border shadow-surface inset-shadow-highlight backdrop-blur-(--surface-blur)"
-          >
-            <CommandList ref={listRef} aria-label="Suggested flags">
-              {suggestions.map((name) => {
-                const flag = catalog ? flagOf(catalog, name) : undefined;
-                return (
-                  <CommandItem
-                    key={name}
-                    value={name}
-                    onSelect={() => accept(name)}
-                    className="items-baseline gap-3 [&>svg:last-child]:hidden"
-                  >
-                    <span className="shrink-0 font-mono text-xs">
-                      {name}
-                      {flag?.value && <span className="text-muted-foreground"> {flag.value}</span>}
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground">{flag && suggestionHelp(flag.help)}</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandList>
-          </Command>
+          <FlagSuggestions
+            suggestions={suggestions}
+            active={active}
+            catalog={catalog}
+            listRef={listRef}
+            onActive={setActive}
+            onAccept={accept}
+          />
         )}
       </div>
 
-      {!Array.isArray(parsed) && <p className="text-sm text-destructive">Could not parse: {parsed.error}</p>}
-      {problems.refused.map((message) => (
-        <p key={message} className="text-sm text-destructive">
-          {message}
-        </p>
-      ))}
-      {problems.unknown.length > 0 && (
-        <p className="text-sm text-warning">Unknown to this llama-server: {problems.unknown.join(', ')}</p>
-      )}
-      {hint?.kind === 'flag' && (
-        <p className="rounded-md bg-well px-3 py-2 font-mono text-xs leading-5 text-muted-foreground inset-shadow-well">
-          {hint.text}
-        </p>
-      )}
-      {hint?.kind === 'unavailable' && (
-        <p className="text-xs text-muted-foreground">Flag help unavailable: {hint.error}</p>
-      )}
-      {hint?.kind === 'usage' && (
-        <p className="text-xs text-muted-foreground">Type “-” to see flags; Tab completes, ↑ ↓ then Enter picks.</p>
-      )}
+      <ArgsMessages
+        parseError={Array.isArray(parsed) ? null : parsed.error}
+        refused={problems.refused}
+        unknown={problems.unknown}
+        hint={hint}
+      />
     </div>
   );
 }
