@@ -170,231 +170,257 @@ function windowFigures(scenario: ScenarioName, w: Window, push: (f: Omit<Figure,
     });
 }
 
+type Push = (f: Omit<Figure, 'scenario'>) => void;
+type Of<S extends ScenarioName> = NonNullable<Results['scenarios'][S]>;
+
+const plain = { profiled: false, headline: false };
+
+function startupFigures(startup: Of<'startup'>, push: Push): void {
+  push({
+    ...plain,
+    id: 'startup.startMs',
+    label: 'start to /api/health (median)',
+    value: median(startup.startMs),
+    kind: 'duration',
+    headline: true,
+  });
+  push({
+    ...plain,
+    id: 'startup.stopMs',
+    label: 'SIGTERM to exit (median)',
+    value: median(startup.stopMs),
+    kind: 'duration',
+  });
+  push({
+    ...plain,
+    id: 'startup.bareNodeMs',
+    label: 'bare Node start (median)',
+    value: median(startup.bareNodeMs),
+    kind: 'duration',
+  });
+  push({
+    id: 'startup.profile.activeMs',
+    label: 'profiled launch, active',
+    value: startup.launchProfile.activeMs,
+    kind: 'duration',
+    profiled: true,
+    headline: false,
+  });
+}
+
+function loadFigures(load: Of<'load'>, push: Push): void {
+  for (const cache of ['cold', 'warm'] as const) {
+    const loads = load.loads.filter((l) => l.cache === cache);
+    if (loads.length === 0) continue;
+    for (const { field, label, kind } of LOAD_FIELDS)
+      push({
+        ...plain,
+        id: `load.${cache}.${field}`,
+        label: `Dashboard load, ${cache} cache: ${label} (median)`,
+        value: median(loads.map((l) => Number(l[field]))),
+        kind,
+        headline: field === 'fcpMs',
+      });
+  }
+}
+
+function wireFigures(wire: Of<'wire'>, push: Push): void {
+  for (const p of wire.pages) {
+    const page: [string, string, number, FigureKind][] = [
+      ['requests', 'requests', p.requests, 'requests'],
+      ['apiRequests', 'API requests', p.apiRequests, 'requests'],
+      ['jsRequests', 'JS files', p.jsRequests, 'requests'],
+      ['jsBytes', 'JS on the wire', p.jsBytes, 'assetBytes'],
+      ['cssBytes', 'CSS on the wire', p.cssBytes, 'assetBytes'],
+    ];
+    for (const [field, label, value, kind] of page)
+      push({ ...plain, id: `wire.${p.path}.${field}`, label: `${p.path}: ${label}`, value, kind, headline: false });
+    for (const [type, f] of Object.entries(p.connect)) {
+      push({
+        ...plain,
+        id: `wire.${p.path}.connect.${type}.count`,
+        label: `${p.path}: /ws ${type} frames at connect`,
+        value: f.count,
+        kind: 'requests',
+      });
+      push({
+        ...plain,
+        id: `wire.${p.path}.connect.${type}.bytes`,
+        label: `${p.path}: /ws ${type} bytes at connect`,
+        value: f.bytes,
+        kind: 'apiBytes',
+      });
+    }
+  }
+  for (const r of wire.routes)
+    push({ ...plain, id: `wire.${r.url}.bytes`, label: `${r.url}: body`, value: r.bytes, kind: 'apiBytes' });
+}
+
+function launchFigures(launch: Of<'launch'>, push: Push): void {
+  push({
+    ...plain,
+    id: 'launch.readyMs',
+    label: 'profile start to ready',
+    value: launch.readyMs,
+    kind: 'duration',
+    headline: true,
+  });
+  push({
+    ...plain,
+    id: 'launch.logLines',
+    label: 'log lines during the start',
+    value: launch.logLines,
+    kind: 'count',
+  });
+}
+
+function soakFigures(soak: Of<'soak'>, push: Push): void {
+  const last = soak.readings.at(-1);
+  if (last) {
+    push({
+      ...plain,
+      id: 'soak.heapMb.end',
+      label: 'page JS heap after GC, end',
+      value: last.heapMb * MB,
+      kind: 'size',
+    });
+    push({ ...plain, id: 'soak.nodes.end', label: 'DOM nodes, end', value: last.nodes, kind: 'count' });
+    push({ ...plain, id: 'soak.listeners.end', label: 'event listeners, end', value: last.listeners, kind: 'count' });
+  }
+  const gc = soak.serverAfterGc;
+  push({
+    ...plain,
+    id: 'soak.server.rssAfterGc',
+    label: 'server RSS after GC, end',
+    value: gc.end.rssMb * MB,
+    kind: 'size',
+  });
+  push({
+    ...plain,
+    id: 'soak.server.heapAfterGc',
+    label: 'server heap after GC, end',
+    value: gc.end.heapMb * MB,
+    kind: 'size',
+  });
+  push({
+    ...plain,
+    id: 'soak.server.rssGrowth',
+    label: 'server RSS after GC, growth over the soak',
+    value: (gc.end.rssMb - gc.start.rssMb) * MB,
+    kind: 'size',
+  });
+}
+
+function chatFigures(chat: Of<'chat'>, push: Push): void {
+  push({
+    ...plain,
+    id: 'chat.reply.tokensPerSec',
+    label: 'chat reply tokens per second',
+    value: chat.reply.tokensPerSec,
+    kind: 'tps',
+  });
+}
+
+function pagesFigures(pages: Of<'pages'>, push: Push): void {
+  for (const page of pages.pages)
+    for (const { field, label, kind } of LOAD_FIELDS)
+      push({
+        ...plain,
+        id: `pages.${page.path}.${field}`,
+        label: `${page.path}: ${label}`,
+        value: Number(page.load[field]),
+        kind,
+      });
+}
+
+function apiFigures(api: Of<'api'>, push: Push): void {
+  for (const r of api.routes) {
+    push({ ...plain, id: `api.${r.url}.firstMs`, label: `${r.url}: first`, value: r.firstMs, kind: 'duration' });
+    push({ ...plain, id: `api.${r.url}.p50Ms`, label: `${r.url}: p50`, value: r.p50Ms, kind: 'duration' });
+    push({ ...plain, id: `api.${r.url}.p95Ms`, label: `${r.url}: p95`, value: r.p95Ms, kind: 'duration' });
+    push({ ...plain, id: `api.${r.url}.bytes`, label: `${r.url}: size`, value: r.bytes, kind: 'size' });
+  }
+}
+
+function tpsFigures(tps: Of<'tps'>, push: Push): void {
+  for (const m of tps.modes)
+    push({
+      ...plain,
+      id: `tps.${m.id}.tokensPerSec`,
+      label: `llama-server tokens per second, ${m.id} (mean)`,
+      value: mean(m.tokensPerSec),
+      kind: 'tps',
+      headline: true,
+    });
+}
+
+function collectorsFigures(collectors: Of<'collectors'>, push: Push): void {
+  const { nvml } = collectors;
+  if (nvml) {
+    push({
+      ...plain,
+      id: 'collectors.nvml.sampleCpuMs',
+      label: 'NVML full sample, CPU',
+      value: nvml.sampleCpuMs,
+      kind: 'duration',
+    });
+    if (nvml.lightCpuMs !== undefined)
+      push({
+        ...plain,
+        id: 'collectors.nvml.lightCpuMs',
+        label: 'NVML light sample, CPU',
+        value: nvml.lightCpuMs,
+        kind: 'duration',
+      });
+    if (nvml.avgCpuMs !== undefined)
+      push({
+        ...plain,
+        id: 'collectors.nvml.avgCpuMs',
+        label: 'NVML sample on average at 1 Hz, CPU',
+        value: nvml.avgCpuMs,
+        kind: 'duration',
+      });
+    for (const c of nvml.calls)
+      push({
+        ...plain,
+        id: `collectors.nvml.${c.call}.cpuMs`,
+        label: `NVML ${c.call}, CPU`,
+        value: c.cpuMs,
+        kind: 'duration',
+      });
+  }
+  for (const r of collectors.reads)
+    push({
+      ...plain,
+      id: `collectors.read.${r.label}.cpuMs`,
+      label: `read ${r.label}, CPU`,
+      value: r.cpuMs,
+      kind: 'duration',
+    });
+}
+
+/** The scenarios whose measures are windows, in the order their figures follow every scenario's own. */
+const WINDOWED = ['idle', 'launch', 'dashboard', 'soak', 'aurora', 'generation', 'chat', 'pages'] as const;
+
 export function figures(results: Results): Figure[] {
   const out: Figure[] = [];
   const s = results.scenarios;
-  const add = (scenario: ScenarioName) => (f: Omit<Figure, 'scenario'>) => out.push({ ...f, scenario });
-  const plain = { profiled: false, headline: false };
-  if (s.startup) {
-    const push = add('startup');
-    push({
-      ...plain,
-      id: 'startup.startMs',
-      label: 'start to /api/health (median)',
-      value: median(s.startup.startMs),
-      kind: 'duration',
-      headline: true,
-    });
-    push({
-      ...plain,
-      id: 'startup.stopMs',
-      label: 'SIGTERM to exit (median)',
-      value: median(s.startup.stopMs),
-      kind: 'duration',
-    });
-    push({
-      ...plain,
-      id: 'startup.bareNodeMs',
-      label: 'bare Node start (median)',
-      value: median(s.startup.bareNodeMs),
-      kind: 'duration',
-    });
-    push({
-      id: 'startup.profile.activeMs',
-      label: 'profiled launch, active',
-      value: s.startup.launchProfile.activeMs,
-      kind: 'duration',
-      profiled: true,
-      headline: false,
-    });
-  }
-  if (s.load) {
-    const push = add('load');
-    for (const cache of ['cold', 'warm'] as const) {
-      const loads = s.load.loads.filter((l) => l.cache === cache);
-      if (loads.length === 0) continue;
-      for (const { field, label, kind } of LOAD_FIELDS)
-        push({
-          ...plain,
-          id: `load.${cache}.${field}`,
-          label: `Dashboard load, ${cache} cache: ${label} (median)`,
-          value: median(loads.map((l) => Number(l[field]))),
-          kind,
-          headline: field === 'fcpMs',
-        });
-    }
-  }
-  if (s.wire) {
-    const push = add('wire');
-    for (const p of s.wire.pages) {
-      const page: [string, string, number, FigureKind][] = [
-        ['requests', 'requests', p.requests, 'requests'],
-        ['apiRequests', 'API requests', p.apiRequests, 'requests'],
-        ['jsRequests', 'JS files', p.jsRequests, 'requests'],
-        ['jsBytes', 'JS on the wire', p.jsBytes, 'assetBytes'],
-        ['cssBytes', 'CSS on the wire', p.cssBytes, 'assetBytes'],
-      ];
-      for (const [field, label, value, kind] of page)
-        push({ ...plain, id: `wire.${p.path}.${field}`, label: `${p.path}: ${label}`, value, kind, headline: false });
-      for (const [type, f] of Object.entries(p.connect)) {
-        push({
-          ...plain,
-          id: `wire.${p.path}.connect.${type}.count`,
-          label: `${p.path}: /ws ${type} frames at connect`,
-          value: f.count,
-          kind: 'requests',
-        });
-        push({
-          ...plain,
-          id: `wire.${p.path}.connect.${type}.bytes`,
-          label: `${p.path}: /ws ${type} bytes at connect`,
-          value: f.bytes,
-          kind: 'apiBytes',
-        });
-      }
-    }
-    for (const r of s.wire.routes)
-      push({ ...plain, id: `wire.${r.url}.bytes`, label: `${r.url}: body`, value: r.bytes, kind: 'apiBytes' });
-  }
-  if (s.launch) {
-    const push = add('launch');
-    push({
-      ...plain,
-      id: 'launch.readyMs',
-      label: 'profile start to ready',
-      value: s.launch.readyMs,
-      kind: 'duration',
-      headline: true,
-    });
-    push({
-      ...plain,
-      id: 'launch.logLines',
-      label: 'log lines during the start',
-      value: s.launch.logLines,
-      kind: 'count',
-    });
-  }
-  if (s.soak) {
-    const push = add('soak');
-    const last = s.soak.readings.at(-1);
-    if (last) {
-      push({
-        ...plain,
-        id: 'soak.heapMb.end',
-        label: 'page JS heap after GC, end',
-        value: last.heapMb * MB,
-        kind: 'size',
-      });
-      push({ ...plain, id: 'soak.nodes.end', label: 'DOM nodes, end', value: last.nodes, kind: 'count' });
-      push({ ...plain, id: 'soak.listeners.end', label: 'event listeners, end', value: last.listeners, kind: 'count' });
-    }
-    const gc = s.soak.serverAfterGc;
-    push({
-      ...plain,
-      id: 'soak.server.rssAfterGc',
-      label: 'server RSS after GC, end',
-      value: gc.end.rssMb * MB,
-      kind: 'size',
-    });
-    push({
-      ...plain,
-      id: 'soak.server.heapAfterGc',
-      label: 'server heap after GC, end',
-      value: gc.end.heapMb * MB,
-      kind: 'size',
-    });
-    push({
-      ...plain,
-      id: 'soak.server.rssGrowth',
-      label: 'server RSS after GC, growth over the soak',
-      value: (gc.end.rssMb - gc.start.rssMb) * MB,
-      kind: 'size',
-    });
-  }
-  if (s.chat) {
-    const push = add('chat');
-    push({
-      ...plain,
-      id: 'chat.reply.tokensPerSec',
-      label: 'chat reply tokens per second',
-      value: s.chat.reply.tokensPerSec,
-      kind: 'tps',
-    });
-  }
-  if (s.pages)
-    for (const page of s.pages.pages)
-      for (const { field, label, kind } of LOAD_FIELDS)
-        add('pages')({
-          ...plain,
-          id: `pages.${page.path}.${field}`,
-          label: `${page.path}: ${label}`,
-          value: Number(page.load[field]),
-          kind,
-        });
-  if (s.api)
-    for (const r of s.api.routes) {
-      const push = add('api');
-      push({ ...plain, id: `api.${r.url}.firstMs`, label: `${r.url}: first`, value: r.firstMs, kind: 'duration' });
-      push({ ...plain, id: `api.${r.url}.p50Ms`, label: `${r.url}: p50`, value: r.p50Ms, kind: 'duration' });
-      push({ ...plain, id: `api.${r.url}.p95Ms`, label: `${r.url}: p95`, value: r.p95Ms, kind: 'duration' });
-      push({ ...plain, id: `api.${r.url}.bytes`, label: `${r.url}: size`, value: r.bytes, kind: 'size' });
-    }
-  if (s.tps)
-    for (const m of s.tps.modes)
-      add('tps')({
-        ...plain,
-        id: `tps.${m.id}.tokensPerSec`,
-        label: `llama-server tokens per second, ${m.id} (mean)`,
-        value: mean(m.tokensPerSec),
-        kind: 'tps',
-        headline: true,
-      });
-  if (s.collectors) {
-    const push = add('collectors');
-    const { nvml } = s.collectors;
-    if (nvml) {
-      push({
-        ...plain,
-        id: 'collectors.nvml.sampleCpuMs',
-        label: 'NVML full sample, CPU',
-        value: nvml.sampleCpuMs,
-        kind: 'duration',
-      });
-      if (nvml.lightCpuMs !== undefined)
-        push({
-          ...plain,
-          id: 'collectors.nvml.lightCpuMs',
-          label: 'NVML light sample, CPU',
-          value: nvml.lightCpuMs,
-          kind: 'duration',
-        });
-      if (nvml.avgCpuMs !== undefined)
-        push({
-          ...plain,
-          id: 'collectors.nvml.avgCpuMs',
-          label: 'NVML sample on average at 1 Hz, CPU',
-          value: nvml.avgCpuMs,
-          kind: 'duration',
-        });
-      for (const c of nvml.calls)
-        push({
-          ...plain,
-          id: `collectors.nvml.${c.call}.cpuMs`,
-          label: `NVML ${c.call}, CPU`,
-          value: c.cpuMs,
-          kind: 'duration',
-        });
-    }
-    for (const r of s.collectors.reads)
-      push({
-        ...plain,
-        id: `collectors.read.${r.label}.cpuMs`,
-        label: `read ${r.label}, CPU`,
-        value: r.cpuMs,
-        kind: 'duration',
-      });
-  }
-  for (const scenario of ['idle', 'launch', 'dashboard', 'soak', 'aurora', 'generation', 'chat', 'pages'] as const)
+  const add =
+    (scenario: ScenarioName): Push =>
+    (f) =>
+      out.push({ ...f, scenario });
+  // Each scenario's own figures, then the windows' figures of every scenario that has them.
+  if (s.startup) startupFigures(s.startup, add('startup'));
+  if (s.load) loadFigures(s.load, add('load'));
+  if (s.wire) wireFigures(s.wire, add('wire'));
+  if (s.launch) launchFigures(s.launch, add('launch'));
+  if (s.soak) soakFigures(s.soak, add('soak'));
+  if (s.chat) chatFigures(s.chat, add('chat'));
+  if (s.pages) pagesFigures(s.pages, add('pages'));
+  if (s.api) apiFigures(s.api, add('api'));
+  if (s.tps) tpsFigures(s.tps, add('tps'));
+  if (s.collectors) collectorsFigures(s.collectors, add('collectors'));
+  for (const scenario of WINDOWED)
     for (const w of windowsOf(results, scenario)) windowFigures(scenario, w, add(scenario));
   return out;
 }
