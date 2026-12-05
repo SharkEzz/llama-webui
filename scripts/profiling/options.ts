@@ -154,34 +154,36 @@ function integer(value: string, what: string): number {
   return n;
 }
 
-export function parseOptions(argv: string[], now: Date): Options {
+/** The options of the command line, as `parseArgs` reads them. */
+const FLAGS = {
+  list: { type: 'boolean' },
+  name: { type: 'string' },
+  compare: { type: 'string' },
+  base: { type: 'string' },
+  affected: { type: 'boolean' },
+  'fail-on-growth': { type: 'boolean' },
+  profile: { type: 'string' },
+  'data-dir': { type: 'string' },
+  host: { type: 'string' },
+  port: { type: 'string' },
+  chrome: { type: 'string' },
+  'no-build': { type: 'boolean' },
+} as const;
+
+function readArgs(argv: string[]) {
   const args = argv[0] === '--' ? argv.slice(1) : argv;
-  let parsed;
   try {
-    parsed = parseArgs({
-      args,
-      allowPositionals: true,
-      strict: true,
-      options: {
-        list: { type: 'boolean' },
-        name: { type: 'string' },
-        compare: { type: 'string' },
-        base: { type: 'string' },
-        affected: { type: 'boolean' },
-        'fail-on-growth': { type: 'boolean' },
-        profile: { type: 'string' },
-        'data-dir': { type: 'string' },
-        host: { type: 'string' },
-        port: { type: 'string' },
-        chrome: { type: 'string' },
-        'no-build': { type: 'boolean' },
-      },
-    });
+    return parseArgs({ args, allowPositionals: true, strict: true, options: FLAGS });
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
-  const { values, positionals } = parsed;
-  const options: Options = {
+}
+
+type Values = ReturnType<typeof readArgs>['values'];
+
+/** The options the flags give, each checked on its own, before the command and the scenarios are known. */
+function optionsOf(values: Values, now: Date): Options {
+  return {
     command: 'run',
     scenarios: [],
     name: values.name === undefined ? stamp(now) : runName(values.name, '--name'),
@@ -196,13 +198,18 @@ export function parseOptions(argv: string[], now: Date): Options {
     chrome: values.chrome ?? '/usr/bin/chromium',
     build: values['no-build'] !== true,
   };
-  if (values.list === true) return { ...options, command: 'list' };
-  if (positionals[0] === 'report') {
-    const [, run, ...rest] = positionals;
-    if (run === undefined) throw new UsageError('report: name the run to rewrite');
-    if (rest.length > 0) throw new UsageError(`report takes one run, got: ${positionals.slice(1).join(' ')}`);
-    return { ...options, command: 'report', name: runName(run, 'the run') };
-  }
+}
+
+/** `report <run>`: the run to rewrite, and nothing else. */
+function reportOptions(options: Options, positionals: string[]): Options {
+  const [, run, ...rest] = positionals;
+  if (run === undefined) throw new UsageError('report: name the run to rewrite');
+  if (rest.length > 0) throw new UsageError(`report takes one run, got: ${positionals.slice(1).join(' ')}`);
+  return { ...options, command: 'report', name: runName(run, 'the run') };
+}
+
+/** The reference a run is compared with, and the flags that go with it: the first mistake is the one reported. */
+function checkReference(options: Options): void {
   if (options.affected && options.compare !== null)
     throw new UsageError('--affected measures the base then the working tree: it does not take --compare');
   if (options.affected && !options.build)
@@ -218,7 +225,11 @@ export function parseOptions(argv: string[], now: Date): Options {
   }
   if (options.failOnGrowth && options.base === null && options.compare === null)
     throw new UsageError('--fail-on-growth needs a reference: --base <ref> or --compare <run>');
-  if (options.affected && positionals.length === 0) return { ...options, scenarios: [...SCENARIO_NAMES] };
+}
+
+/** The scenarios named, in the order of the list; all of them for `--affected` without a name. */
+function scenariosOf(positionals: string[], affected: boolean): ScenarioName[] {
+  if (affected && positionals.length === 0) return [...SCENARIO_NAMES];
   if (positionals.length === 0) throw new UsageError(`name at least one scenario: ${SCENARIO_NAMES.join(', ')}, all`);
   const asked = new Set<ScenarioName>();
   for (const word of positionals) {
@@ -226,7 +237,16 @@ export function parseOptions(argv: string[], now: Date): Options {
     else if (isScenarioName(word)) asked.add(word);
     else throw new UsageError(`unknown scenario ${word}: the scenarios are ${SCENARIO_NAMES.join(', ')}, all`);
   }
-  return { ...options, scenarios: SCENARIO_NAMES.filter((name) => asked.has(name)) };
+  return SCENARIO_NAMES.filter((name) => asked.has(name));
+}
+
+export function parseOptions(argv: string[], now: Date): Options {
+  const { values, positionals } = readArgs(argv);
+  const options = optionsOf(values, now);
+  if (values.list === true) return { ...options, command: 'list' };
+  if (positionals[0] === 'report') return reportOptions(options, positionals);
+  checkReference(options);
+  return { ...options, scenarios: scenariosOf(positionals, options.affected) };
 }
 
 export function listScenarios(): string {
