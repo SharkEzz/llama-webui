@@ -32,12 +32,14 @@ export const questionScores = (items: ReadonlyArray<QualityItem>): ReadonlyMap<s
 
 /** The Wilson score interval (z = 1.96) of `correct` out of `n`. */
 export const wilson = (correct: number, n: number): { low: number; high: number } => {
+  if (n <= 0) return { low: 0, high: 1 };
   const p = correct / n;
   const z2 = Z_975 * Z_975;
   const denominator = 1 + z2 / n;
   const centre = (p + z2 / (2 * n)) / denominator;
   const half = (Z_975 * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / denominator;
-  return { low: clamp01(centre - half), high: clamp01(centre + half) };
+  // Exact at the edges: the formula leaves rounding noise (2.8e-17, 0.9999999999999999) where the bound is 0 or 1.
+  return { low: correct <= 0 ? 0 : clamp01(centre - half), high: correct >= n ? 1 : clamp01(centre + half) };
 };
 
 /** The mean of `values` with its t interval (sample standard deviation, n − 1); null with fewer than two values. */

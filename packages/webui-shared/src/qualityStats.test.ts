@@ -37,8 +37,15 @@ test('wilson(0, 10) starts at 0 and stays above it at the top', () => {
   expect(high).toBeCloseTo(0.2775, 4);
 });
 
-test('wilson(10, 10) ends at 1', () => {
-  expect(wilson(10, 10).high).toBe(1);
+test('wilson ends exactly at 0 for no correct answer and at 1 for all of them', () => {
+  for (let n = 1; n <= 50; n++) {
+    expect(wilson(0, n).low).toBe(0);
+    expect(wilson(n, n).high).toBe(1);
+  }
+});
+
+test('wilson of no answer at all is the whole range, not NaN', () => {
+  expect(wilson(0, 0)).toEqual({ low: 0, high: 1 });
 });
 
 test('questionScores averages the samples of a question and skips the errors', () => {
@@ -66,7 +73,7 @@ test('runInterval counts what an error left unanswered out of the proportion', (
 });
 
 test('runInterval with several samples is a t interval over the question scores', () => {
-  // Two samples of five questions scoring 1, 0.5, 0, 1, 1: mean 0.7, s² = 0.3 / 4 over n = 5 → df 4, t = 2.776.
+  // Two samples of five questions scoring 1, 0.5, 0, 1, 1: mean 0.7, s² = 0.8 / 4 = 0.2 over n = 5 → df 4, t = 2.776.
   const items = [
     item('q0', 'correct', 0),
     item('q0', 'correct', 1),
