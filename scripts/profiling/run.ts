@@ -173,15 +173,27 @@ function affectedOptions(options: Options, base: string): Options | null {
   return { ...options, scenarios: chosen };
 }
 
-export async function runCommand(asked: Options): Promise<number> {
-  // A closed stdout (piped to head) must not stop a run before its undo.
-  process.stdout.on('error', () => undefined);
+/** What the command measures, once its checks passed: nothing has started yet. */
+interface Plan {
+  options: Options;
+  /** the commit `--base` names */
+  baseCommit: string | null;
+  /** the run the base is measured as */
+  baseName: string | null;
+  needsModel: boolean;
+}
+
+/**
+ * The checks before anything starts: the base names a commit, `--affected` narrows the scenarios, the runs are new,
+ * the reference exists, earlier runs are undone, the port is free and, for a model, no llama-server runs. Null when
+ * `--affected` leaves nothing to measure.
+ */
+async function preflight(asked: Options): Promise<Plan | null> {
   const baseCommit = asked.base === null ? null : commitOf(asked.base);
   if (asked.base !== null && baseCommit === null)
     throw new UsageError(`--base: ${asked.base} names no commit of this repository`);
-  const narrowed = asked.affected && baseCommit !== null ? affectedOptions(asked, baseCommit) : asked;
-  if (narrowed === null) return 0;
-  const options = narrowed;
+  const options = asked.affected && baseCommit !== null ? affectedOptions(asked, baseCommit) : asked;
+  if (options === null) return null;
   const baseName = options.base === null ? null : baseRunName(options.name);
   for (const name of baseName === null ? [options.name] : [options.name, baseName]) {
     const dir = runDir(name);
@@ -202,68 +214,79 @@ export async function runCommand(asked: Options): Promise<number> {
         `a llama-server is running (pid ${running.join(', ')}): stop it first, a scenario with a model needs the GPUs to itself`,
       );
   }
-  const head = newPass(options, options.name, HEAD, baseName ?? options.compare);
-  const base = baseName === null ? null : newPass(options, baseName, targetAt(runDir(baseName).file('src')), null);
-  const passes = base === null ? [head] : [base, head];
-  for (const pass of passes) {
-    // run.json first: an undo after a kill reads the address there.
-    writeRunInfo(pass.run, pass.info);
-    // Who owns the run: another `pnpm profiling` does not undo it while this one runs.
-    pass.run.writeState({ ...pass.run.readState(), toolPid: process.pid, toolStart: startTime(process.pid) });
-  }
-  let profileId: number | null = options.profile;
-  // What the pass under measure has started: a signal undoes it from here.
-  const live: { pass: Pass; instance: Instance | null; browser: Browser | null } = {
-    pass: head,
-    instance: null,
-    browser: null,
-  };
+  return { options, baseCommit, baseName, needsModel };
+}
 
-  const writeOut = async (pass: Pass): Promise<string> => {
-    const { run, info, results } = pass;
-    const mine = live.pass === pass;
-    // The GPUs are listed once the monitor has sampled them, so at the end rather than at the start.
-    if (mine && live.instance !== null && info.machine.gpus.length === 0) {
-      const system = await live.instance.api('/api/system/info').catch(() => null);
-      if (isRecord(system))
-        info.machine.gpus = arr(system.gpus).flatMap((g) => (isRecord(g) ? [str(g.name, 'GPU')] : []));
-    }
-    if (mine && live.browser !== null) {
-      await live.browser.close().catch(() => undefined);
-      live.browser = null;
-      run.writeState({ ...run.readState(), chromePid: null, chromeStart: null });
-    }
-    report('profiling: ', await undo(run));
-    if (mine) live.instance = null;
-    info.endedAt = new Date().toISOString();
-    writeRunInfo(run, info);
-    run.writeResults(results);
-    // A base that was never measured has no results: the head's report is then written without comparison.
-    const reference =
-      pass.compare !== null && runDir(pass.compare).exists() ? runDir(pass.compare).readResults() : null;
-    const comparison = reference === null ? null : compare(results, reference);
-    pass.grown = comparison?.grown.length ?? 0;
-    const out = run.file('report.html');
-    writeFileSync(out, renderReport(results, comparison));
-    if (reference !== null && comparison !== null)
-      writeFileSync(run.file('summary.md'), summary(results, reference, comparison));
-    return out;
-  };
+/** What the pass under measure has started: a signal undoes it from here. */
+interface Live {
+  pass: Pass;
+  instance: Instance | null;
+  browser: Browser | null;
+}
+
+/**
+ * Writes a pass out: its GPUs, the browser closed, its undo, its run.json and results.json, then its report and, with
+ * a reference, its summary. Returns the report's path.
+ */
+async function writeOut(pass: Pass, live: Live): Promise<string> {
+  const { run, info, results } = pass;
+  const mine = live.pass === pass;
+  // The GPUs are listed once the monitor has sampled them, so at the end rather than at the start.
+  if (mine && live.instance !== null && info.machine.gpus.length === 0) {
+    const system = await live.instance.api('/api/system/info').catch(() => null);
+    if (isRecord(system))
+      info.machine.gpus = arr(system.gpus).flatMap((g) => (isRecord(g) ? [str(g.name, 'GPU')] : []));
+  }
+  if (mine && live.browser !== null) {
+    await live.browser.close().catch(() => undefined);
+    live.browser = null;
+    run.writeState({ ...run.readState(), chromePid: null, chromeStart: null });
+  }
+  report('profiling: ', await undo(run));
+  if (mine) live.instance = null;
+  info.endedAt = new Date().toISOString();
+  writeRunInfo(run, info);
+  run.writeResults(results);
+  // A base that was never measured has no results: the head's report is then written without comparison.
+  const reference = pass.compare !== null && runDir(pass.compare).exists() ? runDir(pass.compare).readResults() : null;
+  const comparison = reference === null ? null : compare(results, reference);
+  pass.grown = comparison?.grown.length ?? 0;
+  const out = run.file('report.html');
+  writeFileSync(out, renderReport(results, comparison));
+  if (reference !== null && comparison !== null)
+    writeFileSync(run.file('summary.md'), summary(results, reference, comparison));
+  return out;
+}
+
+/** What the command and its signal handlers share while the passes run. */
+interface Session {
+  live: Live;
+  /** Writes a pass out, once: a later call waits for the first. */
+  finish: (pass: Pass) => Promise<string>;
+  /** Undoes the passes that were not written out: the worktree of a base that was never measured. */
+  undoRest: () => Promise<void>;
+  /** A signal came: read through a function so the checks of the callers are not narrowed away. */
+  stopping: () => boolean;
+  listen: () => void;
+  unlisten: () => void;
+}
+
+function newSession(passes: Pass[], head: Pass): Session {
+  const live: Live = { pass: head, instance: null, browser: null };
   // Once per pass: a signal that arrives while a pass is being written out waits for it instead of undoing it twice.
   const written = new Map<Pass, Promise<string>>();
   const finish = (pass: Pass): Promise<string> => {
     let out = written.get(pass);
     if (out === undefined) {
-      out = writeOut(pass);
+      out = writeOut(pass, live);
       written.set(pass, out);
     }
     return out;
   };
-  /** Undoes the passes that were not written out: the worktree of a base that was never measured. */
   const undoRest = async (): Promise<void> => {
     for (const pass of passes) if (!written.has(pass)) report('profiling: ', await undo(pass.run));
   };
-  // Set by a signal handler: read through a function so the checks below are not narrowed away.
+  // Set by a signal handler.
   const signalled = { stopping: false };
   const stopping = () => signalled.stopping;
   const onSignal = (signal: NodeJS.Signals) => {
@@ -287,131 +310,179 @@ export async function runCommand(asked: Options): Promise<number> {
         },
       );
   };
-  process.on('SIGINT', onSignal);
-  process.on('SIGTERM', onSignal);
-
-  const measurePass = async (pass: Pass): Promise<void> => {
-    const { run, info, results, target } = pass;
-    const passOptions: Options = { ...options, name: info.name, profile: profileId, dataDir: pass.dataDir };
-    const context = (scenario: ScenarioName): Context => ({
-      run,
-      target,
-      options: passOptions,
-      get instance(): Instance {
-        if (live.instance === null) throw new Error('the server is not started');
-        return live.instance;
-      },
-      browser: live.browser,
-      scenario,
-      log: (line) => say(`[${scenario}] ${line}`),
-    });
-    const runScenario = async (name: ScenarioName) => {
-      if (stopping()) return;
-      say(`[${name}] ${SCENARIOS[name].summary}`);
-      const t0 = Date.now();
-      try {
-        setResult(results, name, await SCENARIO_RUNNERS[name].run(context(name)));
-        say(`[${name}] done in ${String(Math.round((Date.now() - t0) / 1000))} s`);
-      } catch (error) {
-        if (stopping()) return;
-        const message = error instanceof Error ? error.message : String(error);
-        results.failed.push({ scenario: name, error: message });
-        say(`[${name}] failed: ${message}`);
-      }
-      run.writeResults(results);
-    };
-
-    if (options.scenarios.includes('startup')) await runScenario('startup');
-    const rest = options.scenarios.filter((s) => s !== 'startup');
-    if (rest.length === 0 || stopping()) return;
-    const instance = await startInstance(run, passOptions, target);
-    live.instance = instance;
-    const health = await instance.api('/api/health');
-    info.versions.app = isRecord(health) ? str(health.version, 'unknown') : 'unknown';
-    if (rest.some((s) => SCENARIOS[s].needsBrowser)) {
-      const chromium = await startBrowser(run, options.chrome);
-      live.browser = chromium.browser;
-      info.versions.chromium = chromium.version;
-      info.gpuCompositing = chromium.gpuCompositing;
-    }
-    writeRunInfo(run, info);
-    for (const name of rest.filter((s) => !SCENARIOS[s].needsModel)) await runScenario(name);
-    const withModel = rest.filter((s) => SCENARIOS[s].needsModel);
-    if (withModel.length > 0 && profileId !== null && !stopping()) {
-      if (!withModel.includes('launch')) {
-        const { readyMs } = await instance.startProfile();
-        say(`profiling: profile #${String(profileId)} ready in ${(readyMs / 1000).toFixed(1)} s`);
-      }
-      const profile = await instance.api(`/api/profiles/${String(profileId)}`);
-      info.profile = { id: profileId, name: isRecord(profile) ? str(profile.name, `#${String(profileId)}`) : '' };
-      for (const name of withModel) await runScenario(name);
-    }
+  return {
+    live,
+    finish,
+    undoRest,
+    stopping,
+    listen: () => {
+      process.on('SIGINT', onSignal);
+      process.on('SIGTERM', onSignal);
+    },
+    unlisten: () => {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+    },
   };
-  /** A failure outside a scenario, charged to the first one asked. */
-  const fail = (pass: Pass, error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    say(`profiling: ${message}`);
-    pass.results.failed.push({
-      scenario: SCENARIO_NAMES.find((s) => options.scenarios.includes(s)) ?? 'startup',
-      error: message,
-    });
-  };
+}
 
-  // Everything is checked out and built before the first measure: a build that fails stops the command there, and
-  // the two sides are measured one right after the other.
-  let ready = true;
-  try {
-    if (base !== null && baseCommit !== null) {
-      say(`profiling: checking out ${options.base ?? ''} (${baseCommit.slice(0, 9)}) in a worktree and installing it`);
-      await checkoutBase(base.run, base.target, baseCommit);
-      const source = repoDataDir(options.dataDir);
-      say(`profiling: each side runs on its own copy of the data directory ${source}`);
-      for (const pass of passes) pass.dataDir = copyDataDir(pass.run, source);
-    }
-    for (const pass of passes) {
-      const side = base === null ? '' : pass === base ? ' the base' : ' the working tree';
-      say(
-        options.build ? `profiling: building${side} with hidden source maps` : 'profiling: reusing the existing build',
-      );
-      pass.info.symbolicated = (await prepareBuild(pass.run, options.build, pass.target)).symbolicated;
-    }
-    // Under the signal handlers: the short start that reads the default profile is undone too.
-    if (needsModel) profileId = await profileToLaunch(head.run, { ...options, dataDir: head.dataDir }, head.target);
-    for (const pass of passes) {
-      pass.info.options.profileId = profileId;
-      writeRunInfo(pass.run, pass.info);
-    }
-  } catch (error) {
-    if (stopping()) return never();
-    fail(head, error);
-    ready = false;
+/** A failure outside a scenario, charged to the first one asked. */
+function fail(pass: Pass, options: Options, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  say(`profiling: ${message}`);
+  pass.results.failed.push({
+    scenario: SCENARIO_NAMES.find((s) => options.scenarios.includes(s)) ?? 'startup',
+    error: message,
+  });
+}
+
+/**
+ * Everything checked out and built before the first measure, so a build that fails stops the command there and the
+ * two sides are measured one right after the other. Returns the profile a model scenario launches.
+ */
+async function preparePasses(plan: Plan, passes: Pass[], base: Pass | null, head: Pass): Promise<number | null> {
+  const { options, baseCommit, needsModel } = plan;
+  if (base !== null && baseCommit !== null) {
+    say(`profiling: checking out ${options.base ?? ''} (${baseCommit.slice(0, 9)}) in a worktree and installing it`);
+    await checkoutBase(base.run, base.target, baseCommit);
+    const source = repoDataDir(options.dataDir);
+    say(`profiling: each side runs on its own copy of the data directory ${source}`);
+    for (const pass of passes) pass.dataDir = copyDataDir(pass.run, source);
   }
-  if (ready)
-    for (const pass of passes) {
-      if (stopping()) return never();
-      live.pass = pass;
-      if (base !== null)
-        say(`profiling: measuring ${pass === base ? `the base (${options.base ?? ''})` : 'the working tree'}`);
-      try {
-        await measurePass(pass);
-      } catch (error) {
-        if (stopping()) return never();
-        fail(pass, error);
-      }
-      if (stopping()) return never();
-      if (pass !== passes.at(-1)) say(await finish(pass));
+  for (const pass of passes) {
+    const side = base === null ? '' : pass === base ? ' the base' : ' the working tree';
+    say(options.build ? `profiling: building${side} with hidden source maps` : 'profiling: reusing the existing build');
+    pass.info.symbolicated = (await prepareBuild(pass.run, options.build, pass.target)).symbolicated;
+  }
+  // Under the signal handlers: the short start that reads the default profile is undone too.
+  const profileId = needsModel
+    ? await profileToLaunch(head.run, { ...options, dataDir: head.dataDir }, head.target)
+    : options.profile;
+  for (const pass of passes) {
+    pass.info.options.profileId = profileId;
+    writeRunInfo(pass.run, pass.info);
+  }
+  return profileId;
+}
+
+/** One pass: `startup` first, then the server and the browser, the scenarios without a model, then those with one. */
+async function measurePass(session: Session, pass: Pass, options: Options, profileId: number | null): Promise<void> {
+  const { live, stopping } = session;
+  const { run, info, results, target } = pass;
+  const passOptions: Options = { ...options, name: info.name, profile: profileId, dataDir: pass.dataDir };
+  const context = (scenario: ScenarioName): Context => ({
+    run,
+    target,
+    options: passOptions,
+    get instance(): Instance {
+      if (live.instance === null) throw new Error('the server is not started');
+      return live.instance;
+    },
+    browser: live.browser,
+    scenario,
+    log: (line) => say(`[${scenario}] ${line}`),
+  });
+  const runScenario = async (name: ScenarioName) => {
+    if (stopping()) return;
+    say(`[${name}] ${SCENARIOS[name].summary}`);
+    const t0 = Date.now();
+    try {
+      setResult(results, name, await SCENARIO_RUNNERS[name].run(context(name)));
+      say(`[${name}] done in ${String(Math.round((Date.now() - t0) / 1000))} s`);
+    } catch (error) {
+      if (stopping()) return;
+      const message = error instanceof Error ? error.message : String(error);
+      results.failed.push({ scenario: name, error: message });
+      say(`[${name}] failed: ${message}`);
     }
-  if (stopping()) return never();
-  process.off('SIGINT', onSignal);
-  process.off('SIGTERM', onSignal);
-  // The head first, while its server still answers; then what a failed preparation left of the base.
-  const out = await finish(head);
-  await undoRest();
-  say(out);
+    run.writeResults(results);
+  };
+
+  if (options.scenarios.includes('startup')) await runScenario('startup');
+  const rest = options.scenarios.filter((s) => s !== 'startup');
+  if (rest.length === 0 || stopping()) return;
+  const instance = await startInstance(run, passOptions, target);
+  live.instance = instance;
+  const health = await instance.api('/api/health');
+  info.versions.app = isRecord(health) ? str(health.version, 'unknown') : 'unknown';
+  if (rest.some((s) => SCENARIOS[s].needsBrowser)) {
+    const chromium = await startBrowser(run, options.chrome);
+    live.browser = chromium.browser;
+    info.versions.chromium = chromium.version;
+    info.gpuCompositing = chromium.gpuCompositing;
+  }
+  writeRunInfo(run, info);
+  for (const name of rest.filter((s) => !SCENARIOS[s].needsModel)) await runScenario(name);
+  const withModel = rest.filter((s) => SCENARIOS[s].needsModel);
+  if (withModel.length > 0 && profileId !== null && !stopping()) {
+    if (!withModel.includes('launch')) {
+      const { readyMs } = await instance.startProfile();
+      say(`profiling: profile #${String(profileId)} ready in ${(readyMs / 1000).toFixed(1)} s`);
+    }
+    const profile = await instance.api(`/api/profiles/${String(profileId)}`);
+    info.profile = { id: profileId, name: isRecord(profile) ? str(profile.name, `#${String(profileId)}`) : '' };
+    for (const name of withModel) await runScenario(name);
+  }
+}
+
+/** 1 when a scenario failed on either side, 3 when a deterministic figure grew under `--fail-on-growth`, else 0. */
+function exitCode(passes: Pass[], options: Options, head: Pass): number {
   if (passes.some((pass) => pass.results.failed.length > 0)) return 1;
   if (options.failOnGrowth && head.grown > 0) {
     say(`profiling: ${String(head.grown)} deterministic figure(s) grew past their threshold (--fail-on-growth)`);
     return 3;
   }
   return 0;
+}
+
+export async function runCommand(asked: Options): Promise<number> {
+  // A closed stdout (piped to head) must not stop a run before its undo.
+  process.stdout.on('error', () => undefined);
+  const plan = await preflight(asked);
+  if (plan === null) return 0;
+  const { options, baseName } = plan;
+  const head = newPass(options, options.name, HEAD, baseName ?? options.compare);
+  const base = baseName === null ? null : newPass(options, baseName, targetAt(runDir(baseName).file('src')), null);
+  const passes = base === null ? [head] : [base, head];
+  for (const pass of passes) {
+    // run.json first: an undo after a kill reads the address there.
+    writeRunInfo(pass.run, pass.info);
+    // Who owns the run: another `pnpm profiling` does not undo it while this one runs.
+    pass.run.writeState({ ...pass.run.readState(), toolPid: process.pid, toolStart: startTime(process.pid) });
+  }
+  const session = newSession(passes, head);
+  const { stopping } = session;
+  session.listen();
+
+  let profileId: number | null = options.profile;
+  let ready = true;
+  try {
+    profileId = await preparePasses(plan, passes, base, head);
+  } catch (error) {
+    if (stopping()) return never();
+    fail(head, options, error);
+    ready = false;
+  }
+  if (ready)
+    for (const pass of passes) {
+      if (stopping()) return never();
+      session.live.pass = pass;
+      if (base !== null)
+        say(`profiling: measuring ${pass === base ? `the base (${options.base ?? ''})` : 'the working tree'}`);
+      try {
+        await measurePass(session, pass, options, profileId);
+      } catch (error) {
+        if (stopping()) return never();
+        fail(pass, options, error);
+      }
+      if (stopping()) return never();
+      if (pass !== passes.at(-1)) say(await session.finish(pass));
+    }
+  if (stopping()) return never();
+  session.unlisten();
+  // The head first, while its server still answers; then what a failed preparation left of the base.
+  const out = await session.finish(head);
+  await session.undoRest();
+  say(out);
+  return exitCode(passes, options, head);
 }
