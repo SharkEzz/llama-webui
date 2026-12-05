@@ -1,5 +1,8 @@
+import { Result } from 'effect';
 import { describe, expect, it } from 'vitest';
-import { parseCsv } from './csv.ts';
+import { parseCsv as parse } from './csv.ts';
+
+const parseCsv = (text: string) => Result.getOrThrow(parse(text));
 
 describe('parseCsv', () => {
   it('reads plain rows', () => {
@@ -50,5 +53,11 @@ describe('parseCsv', () => {
 
   it('drops a byte order mark', () => {
     expect(parseCsv('﻿a,b\n')).toEqual([['a', 'b']]);
+  });
+
+  it('fails on a quote left open at the end of the text', () => {
+    expect(Result.isFailure(parse('a,b\n1,"2\n'))).toBe(true);
+    expect(Result.isFailure(parse('"'))).toBe(true);
+    expect(Result.isSuccess(parse('a,b\n1,"2"'))).toBe(true);
   });
 });

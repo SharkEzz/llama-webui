@@ -1,4 +1,4 @@
-import { type HfRateLimited, HfUnreachable, QualityBenchmark } from '@llama-webui/shared';
+import { HfRateLimited, HfUnreachable, QualityBenchmark } from '@llama-webui/shared';
 import {
   Array as Arr,
   ConfigProvider,
@@ -15,7 +15,7 @@ import {
   Semaphore,
   String as Str,
 } from 'effect';
-import { HttpClientRequest } from 'effect/http';
+import { type HttpClientError, HttpClientRequest } from 'effect/http';
 import { AppConfig } from '../config/AppConfig.ts';
 import { type HubError, hubError, reasonOf } from '../hf/HfClient.ts';
 import { HfHttp } from '../hf/HfHttp.ts';
@@ -76,7 +76,10 @@ const GPQA_COLUMNS = {
 /** The questions of a GPQA Diamond CSV: `[correct, incorrect 1..3]`, the right one first (the shuffle comes later). */
 const gpqaQuestions = (text: string): Effect.Effect<ReadonlyArray<McqQuestion>, DatasetInvalid> =>
   Effect.gen(function* () {
-    const rows = Arr.filter(parseCsv(text), (row) => !(row.length === 1 && row[0] === ''));
+    const parsed = yield* Effect.fromResult(parseCsv(text)).pipe(
+      Effect.mapError((reason) => invalid(`${GPQA_FILE} is truncated: ${reason}`)),
+    );
+    const rows = Arr.filter(parsed, (row) => !(row.length === 1 && row[0] === ''));
     const [header = []] = rows;
     const column = (name: string) => Arr.findFirstIndex(header, (cell) => Str.trim(cell) === name);
     const index = (name: string) =>
@@ -164,9 +167,16 @@ const mmluQuestion = (row: RowsPage['rows'][number]['row']): Effect.Effect<McqQu
 const unreachable = (reason: string): HfUnreachable =>
   HfUnreachable.make({ message: `Hugging Face unreachable: ${reason}` });
 
-/** A failure the next attempt may not have: the network, a page that stalls, the 408 and 5xx and the rate limit. */
-const isTransient = (error: HubError | DatasetInvalid): error is HfUnreachable | HfRateLimited =>
-  error._tag === 'HfUnreachable' || error._tag === 'HfRateLimited';
+/**
+ * A failure the next attempt may not have, and the error it ends with when none is left: the network (a request that
+ * gets no answer, a body that breaks off), a page that stalls, the 408, the 429 and the 5xx. Any other failure is final.
+ */
+class Transient extends Schema.TaggedError<Transient, { readonly Transient: unique symbol }>()('Transient', {
+  error: Schema.Union([HfUnreachable, HfRateLimited]),
+}) {}
+
+const transport = (error: HttpClientError.HttpClientError): Transient =>
+  Transient.make({ error: error.pipe(reasonOf, unreachable) });
 
 /** A file of a cache folder and when it was last modified (ms). */
 interface Stamped {
@@ -187,8 +197,9 @@ export class QualityDatasets extends Context.Service<
   QualityDatasets,
   {
     /**
-     * The dataset of `benchmark`: the newest file of `<data dir>/quality/<benchmark>/` when there is one (taken as it
-     * is), else downloaded (GPQA: one file of the Hub at a pinned revision, its redirects followed by hand and the
+     * The dataset of `benchmark`: its file in `<data dir>/quality/<benchmark>/` when there is one (taken as it is: GPQA's
+     * is the one of the pinned revision, so a new revision downloads again; MMLU-Pro's the newest, its version being
+     * the hash of its content), else downloaded (GPQA: one file of the Hub at a pinned revision, its redirects followed by hand and the
      * token sent to the endpoint only; MMLU-Pro: the pages of the datasets server, without a token), normalised,
      * put in fixed order and written once complete. A download that fails leaves nothing behind.
      */
@@ -250,6 +261,14 @@ export class QualityDatasets extends Context.Service<
           );
         });
 
+        /** The file `load` takes: GPQA's version is known (the pinned revision), MMLU-Pro's is the newest file's. */
+        const existing = Effect.fnUntraced(function* (benchmark: QualityBenchmark) {
+          if (benchmark === 'mmlu-pro') return yield* newest(benchmark);
+          const file = path.join(dirOf(benchmark), fileName(GPQA_REVISION));
+          const found = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false));
+          return found ? Option.some(file) : Option.none<string>();
+        });
+
         const read = (file: string, benchmark: QualityBenchmark) =>
           fs.readFileString(file).pipe(
             Effect.mapError((error) => invalid(`Cannot read the ${benchmark} dataset ${file}: ${error.message}`)),
@@ -281,12 +300,15 @@ export class QualityDatasets extends Context.Service<
         };
 
         /** `attempt`, asked again after each of the delays while it fails in a transient way. */
-        const retrying = <A>(attempt: Effect.Effect<A, LoadError>, what: string): Effect.Effect<A, LoadError> => {
+        const retrying = <A>(
+          attempt: Effect.Effect<A, LoadError | Transient>,
+          what: string,
+        ): Effect.Effect<A, LoadError> => {
           const next = (done: number): Effect.Effect<A, LoadError> =>
             attempt.pipe(
-              Effect.catch((error) => {
+              Effect.catchTag('Transient', ({ error }) => {
                 const delay = Arr.get(delays, done);
-                if (!isTransient(error) || Option.isNone(delay)) return Effect.fail(error);
+                if (Option.isNone(delay)) return Effect.fail(error);
                 return Effect.logWarning(`[llama-webui] ${what}: ${error.message}, retrying`).pipe(
                   Effect.andThen(Effect.sleep(delay.value)),
                   Effect.andThen(next(done + 1)),
@@ -297,13 +319,15 @@ export class QualityDatasets extends Context.Service<
         };
 
         /** `effect` in a scope of its own, under the page timeout: the request is aborted when either ends. */
-        const bounded = <A>(effect: Effect.Effect<A, LoadError, Scope.Scope>) =>
+        const bounded = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
           effect.pipe(
             Effect.scoped,
             Effect.timeoutOrElse({
               duration: pageTimeout,
               orElse: () =>
-                Effect.fail(unreachable(`no answer in ${Math.round(Duration.toMillis(pageTimeout) / 1000)} s`)),
+                Transient.make({
+                  error: unreachable(`no answer in ${Math.round(Duration.toMillis(pageTimeout) / 1000)} s`),
+                }),
             }),
           );
 
@@ -333,7 +357,10 @@ export class QualityDatasets extends Context.Service<
               return yield* response.text.pipe(Effect.mapError((error) => error.pipe(reasonOf, unreachable)));
             }
           }),
-        ).pipe(Effect.flatMap(gpqaQuestions));
+        ).pipe(
+          Effect.catchTag('Transient', ({ error }) => Effect.fail(error)),
+          Effect.flatMap(gpqaQuestions),
+        );
 
         /** One page of MMLU-Pro rows, no token: the datasets server is not the Hub. */
         const rowsPage = (offset: number) =>
@@ -352,11 +379,17 @@ export class QualityDatasets extends Context.Service<
                     ],
                   }),
                 )
-                .pipe(Effect.mapError((error) => error.pipe(reasonOf, unreachable)));
+                .pipe(Effect.mapError(transport));
               if (response.status < 200 || response.status >= 300) {
-                return yield* hubError(response, { repo: MMLU_PRO_REPO, hasToken: false });
+                // No token goes to the datasets server: the hint to set one does not apply (`hasToken: true`).
+                const error = hubError(response, { repo: MMLU_PRO_REPO, hasToken: true });
+                const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+                if (retryable && (error._tag === 'HfUnreachable' || error._tag === 'HfRateLimited')) {
+                  return yield* Transient.make({ error });
+                }
+                return yield* error;
               }
-              const text = yield* response.text.pipe(Effect.mapError((error) => error.pipe(reasonOf, unreachable)));
+              const text = yield* response.text.pipe(Effect.mapError(transport));
               return yield* Schema.decodeEffect(Schema.fromJsonString(RowsPage))(text).pipe(
                 Effect.mapError(() =>
                   invalid(`The datasets server sent a page of MMLU-Pro (offset ${offset}) that is not rows`),
@@ -416,7 +449,7 @@ export class QualityDatasets extends Context.Service<
         };
 
         const load = Effect.fn('QualityDatasets.load')(function* (benchmark: QualityBenchmark) {
-          const file = yield* newest(benchmark);
+          const file = yield* existing(benchmark);
           if (Option.isSome(file)) return yield* read(file.value, benchmark);
           yield* Effect.logInfo(`[llama-webui] downloading the ${benchmark} dataset`);
           const dataset = yield* download(benchmark);
@@ -431,7 +464,7 @@ export class QualityDatasets extends Context.Service<
             locks[benchmark]
               .withPermits(1)(load(benchmark))
               .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config)),
-          cached: (benchmark) => newest(benchmark).pipe(Effect.map(Option.isSome)),
+          cached: (benchmark) => existing(benchmark).pipe(Effect.map(Option.isSome)),
         });
       }),
     );

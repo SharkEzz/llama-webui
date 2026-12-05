@@ -55,7 +55,11 @@ export const offsetOf = (url: string): number => Number(new URL(url, 'http://stu
  * the status that page answers instead (`attempt` counts the requests of that very URL, the current one included).
  */
 export const rowsHandler =
-  (seen: Array<Seen>, fail: (offset: number, attempt: number) => number | undefined = () => undefined): Handler =>
+  (
+    seen: Array<Seen>,
+    fail: (offset: number, attempt: number) => number | undefined = () => undefined,
+    total: number = MMLU_TOTAL,
+  ): Handler =>
   (req, res) => {
     seen.push(seenOf(req));
     const url = req.url ?? '';
@@ -67,11 +71,11 @@ export const rowsHandler =
       return;
     }
     const length = Number(new URL(url, 'http://stub').searchParams.get('length'));
-    const count = Math.max(0, Math.min(length, MMLU_TOTAL - offset));
+    const count = Math.max(0, Math.min(length, total - offset));
     rowsReply(
       res,
       Array.from({ length: count }, (_, i) => mmluRow(offset + i)),
-      MMLU_TOTAL,
+      total,
     );
   };
 

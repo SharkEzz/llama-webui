@@ -9,6 +9,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Order,
   Path,
   Schema,
   String as Str,
@@ -106,7 +107,8 @@ const cacheDir = Effect.fnUntraced(function* (dataDir: string, benchmark: Qualit
 const cacheFiles = Effect.fnUntraced(function* (dataDir: string, benchmark: QualityBenchmark) {
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* cacheDir(dataDir, benchmark);
-  return yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
+  const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
+  return Arr.sort(names, Order.String);
 });
 
 const temp = Effect.gen(function* () {
@@ -267,6 +269,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
           csvOf(HEADER, 'r1,q1,a,b'),
           // An empty question.
           csvOf(HEADER, 'r1,,a,b,c,d,Dom'),
+          // A quote left open: the file is cut short.
+          csvOf(HEADER, 'r1,"q1,a,b,c,d,Dom'),
           // No question at all.
           csvOf(HEADER),
         ];
@@ -449,6 +453,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
         const datasets = yield* datasetsOn({ hub, rows, dataDir });
         const error = yield* failsWith(datasets.load('mmlu-pro'));
         assert.strictEqual(error._tag, 'HfNotFound');
+        assert.isFalse(Str.includes(error.message, 'HF_TOKEN'));
         assert.strictEqual(rows.requests(), 1);
       }),
     ),
@@ -499,6 +504,78 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
           assert.strictEqual(rows.requests(), 1);
         }
         yield* hasFiles(dataDir, 'mmlu-pro', []);
+      }),
+    ),
+  );
+
+  it.effect('MMLU-Pro: a last page shorter than 100 rows ends the download', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const { hub, rows } = yield* stubs(
+          (_, res) => res.writeHead(500).end(),
+          rowsHandler(seen, () => undefined, 250),
+        );
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        const dataset = yield* datasets.load('mmlu-pro');
+        assert.strictEqual(dataset.questions.length, 250);
+        assert.deepStrictEqual(
+          Arr.map(seen, (s) => offsetOf(s.url)),
+          [0, 100, 200],
+        );
+        yield* hasFiles(dataDir, 'mmlu-pro', [`${dataset.version}.json`]);
+      }),
+    ),
+  );
+
+  it.effect('MMLU-Pro: a 400 is not retried', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const { hub, rows } = yield* stubs(
+          (_, res) => res.writeHead(500).end(),
+          rowsHandler(seen, (offset) => (offset === 100 ? 400 : undefined)),
+        );
+        const datasets = yield* datasetsOn({ hub, rows, dataDir, retryDelays: ['1 millis', '1 millis'] });
+        const error = yield* failsWith(datasets.load('mmlu-pro'));
+        assert.strictEqual(error._tag, 'HfUnreachable');
+        assert.isFalse(Str.includes(error.message, 'HF_TOKEN'));
+        assert.deepStrictEqual(
+          Arr.map(seen, (s) => offsetOf(s.url)),
+          [0, 100],
+        );
+        yield* hasFiles(dataDir, 'mmlu-pro', []);
+      }),
+    ),
+  );
+
+  it.effect('GPQA: a file of another revision is not the dataset: it downloads, and keeps both files', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dataDir = yield* temp;
+        const older: Dataset = {
+          benchmark: 'gpqa-diamond',
+          version: 'an-older-revision',
+          questions: [{ id: 'old', question: 'Invented?', choices: ['x', 'y'], answer: 0, category: null }],
+        };
+        const dir = yield* cacheDir(dataDir, 'gpqa-diamond');
+        yield* fs.makeDirectory(dir, { recursive: true });
+        const text = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(older);
+        yield* fs.writeFileString(`${dir}/an-older-revision.json`, text);
+        const { hub, rows } = yield* stubs((req, res) => {
+          if (req.url === GPQA_PATH) csvReply(res, GPQA_CSV);
+          else res.writeHead(404).end();
+        });
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        yield* isCached(datasets, 'gpqa-diamond', false);
+        const dataset = yield* datasets.load('gpqa-diamond');
+        assert.strictEqual(dataset.version, GPQA_REVISION);
+        assert.strictEqual(hub.requests(), 1);
+        yield* hasFiles(dataDir, 'gpqa-diamond', [`${GPQA_REVISION}.json`, 'an-older-revision.json']);
+        yield* isCached(datasets, 'gpqa-diamond', true);
       }),
     ),
   );
@@ -569,7 +646,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
         const dataDir = yield* temp;
         const dir = yield* cacheDir(dataDir, 'gpqa-diamond');
         yield* fs.makeDirectory(dir, { recursive: true });
-        yield* fs.writeFileString(`${dir}/broken.json`, '{"benchmark":"gpqa-diamond"');
+        yield* fs.writeFileString(`${dir}/${GPQA_REVISION}.json`, '{"benchmark":"gpqa-diamond"');
         const { hub, rows } = yield* stubs(
           (_, res) => res.writeHead(500).end(),
           (_, res) => res.writeHead(500).end(),

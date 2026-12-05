@@ -1,10 +1,11 @@
-import { Array as Arr } from 'effect';
+import { Array as Arr, Result } from 'effect';
 
 /**
  * The rows of an RFC 4180 CSV text: fields separated by commas, rows by CRLF (or LF), a field quoted by `"` may hold
  * commas and line breaks, `""` is one quote. No row for the line break that ends the text; a byte order mark is dropped.
+ * A quote left open at the end of the text (a truncated file) is a failure, with what it says.
  */
-export const parseCsv = (text: string): ReadonlyArray<ReadonlyArray<string>> => {
+export const parseCsv = (text: string): Result.Result<ReadonlyArray<ReadonlyArray<string>>, string> => {
   const rows: Array<Array<string>> = [];
   let row: Array<string> = [];
   let field = '';
@@ -46,6 +47,7 @@ export const parseCsv = (text: string): ReadonlyArray<ReadonlyArray<string>> => 
       started = true;
     }
   }
+  if (quoted) return Result.fail('a quoted field is not closed at the end of the text');
   if (started) endRow();
-  return rows;
+  return Result.succeed(rows);
 };
