@@ -178,7 +178,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
 
   /** A change of the state that may launch a stream: uninterruptible, so no stream runs that the state does not name. */
   const changeStream = (f: (h: Held) => Effect.Effect<Held>) =>
-    held.pipe(SynchronizedRef.updateEffect(f), Effect.uninterruptible);
+    SynchronizedRef.updateEffect(held, f).pipe(Effect.uninterruptible);
 
   const start = changeStream((h) => (Option.isSome(h.stream) || !h.available ? Effect.succeed(h) : launch(h))).pipe(
     Effect.withSpan('NvidiaSmi.start'),
@@ -261,7 +261,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
           if (Option.isSome(running) && !(yield* Deferred.isDone(running.value)))
             return [running.value, running] as const;
           const gone = yield* Deferred.make<void>();
-          yield* gone.pipe(queryApps, Effect.forkIn(ops));
+          yield* queryApps(gone).pipe(Effect.forkIn(ops));
           return [gone, Option.some(gone)] as const;
         }),
       );

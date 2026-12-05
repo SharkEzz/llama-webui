@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { Array as Arr, Clock, Duration, Effect, Fiber, Ref } from 'effect';
+import { Array as Arr, Clock, Duration, Effect, Fiber, Number as Num, Ref } from 'effect';
 import { TestClock } from 'effect/testing';
 import { MEASURE_ALL } from '../gpu.ts';
 import type { NvmlSnapshot } from './protocol.ts';
@@ -18,7 +18,7 @@ const roundsOver = Effect.fnUntraced(function* (options: {
 }) {
   const starts = yield* Ref.make<ReadonlyArray<number>>([]);
   const sent = yield* Ref.make(0);
-  const sampling = yield* makeSampling(() => Ref.update(sent, (n) => n + 1));
+  const sampling = yield* makeSampling(() => Ref.update(sent, Num.increment));
   yield* sampling.apply({ intervalMs: options.intervalMs, needs: MEASURE_ALL });
   const origin = yield* Clock.currentTimeMillis;
   const read: Round = (_needs, at) =>

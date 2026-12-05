@@ -17,6 +17,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Number as Num,
   Option,
   Order,
   Path,
@@ -260,7 +261,7 @@ describe('ModelsApi', () => {
           { dir: models, setting: '~/models', home },
         );
         const after = yield* Clock.currentTimeMillis;
-        assert.isTrue(list.scannedAt >= before && list.scannedAt <= after);
+        assert.isTrue(Num.between(list.scannedAt, { minimum: before, maximum: after }));
         assert.deepStrictEqual(
           Arr.map(list.models, (m) => [m.relPath, m.ok, m.ok ? m.kind : null]),
           [

@@ -16,6 +16,7 @@ import {
   Layer,
   Logger,
   Metric,
+  Number as Num,
   Option,
   Path,
   Queue,
@@ -397,11 +398,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
           collectors.disk,
           Option.map(
             Struct.assign({
-              resolveModelDisk: () =>
-                lookups.pipe(
-                  Ref.update((n) => n + 1),
-                  Effect.andThen(Effect.never),
-                ),
+              resolveModelDisk: () => Ref.update(lookups, Num.increment).pipe(Effect.andThen(Effect.never)),
             }),
           ),
         ),
@@ -471,7 +468,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
         const firstHeld = yield* Deferred.make<void>();
         const counted = (collectors: Collectors['Service']): Collectors['Service'] => ({
           ...collectors,
-          system: Effect.tap(collectors.system, () => Ref.update(ticks, (n) => n + 1)),
+          system: Effect.tap(collectors.system, () => Ref.update(ticks, Num.increment)),
           nvidia: {
             ...collectors.nvidia,
             refreshApps: Effect.gen(function* () {
@@ -540,8 +537,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
       const calls = yield* Ref.make(0);
       const dyingOnce = (collectors: Collectors['Service']): Collectors['Service'] => ({
         ...collectors,
-        system: calls.pipe(
-          Ref.getAndUpdate((n) => n + 1),
+        system: Ref.getAndUpdate(calls, Num.increment).pipe(
           Effect.flatMap((n) => (n === 0 ? Effect.die(new Error('boom')) : collectors.system)),
         ),
       });

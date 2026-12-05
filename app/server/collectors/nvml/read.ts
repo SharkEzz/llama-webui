@@ -1,5 +1,5 @@
 import type { GpuP2pStatus, GpuPeer, GpuReading } from '@llama-webui/shared';
-import { Array as Arr, Record } from 'effect';
+import { Array as Arr, Number as Num, Record } from 'effect';
 import { dual } from 'effect/Function';
 import { type GpuNeeds, gpuSkipped, identityReading, normalizeBusId } from '../gpu.ts';
 import type { NvmlProc, NvmlSnapshot, NvmlSystem } from './protocol.ts';
@@ -57,7 +57,7 @@ export const LIMITS_PERIOD_MS = 10_000;
 /** The NUL-terminated string at `from` of `buf`, `to` at most. */
 const cString = (buf: Buffer, from = 0, to = buf.length): string => {
   const end = buf.indexOf(0, from);
-  return buf.toString('utf8', from, end < 0 || end > to ? to : end);
+  return buf.toString('utf8', from, Num.between(end, { minimum: 0, maximum: to }) ? end : to);
 };
 
 /** The handle of each device NVML gives; the ones it refuses are left out. */

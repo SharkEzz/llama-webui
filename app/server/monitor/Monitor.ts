@@ -397,10 +397,7 @@ export class Monitor extends Context.Service<
 
         return Monitor.of({
           latest: Ref.get(latest),
-          history: held.pipe(
-            Ref.get,
-            Effect.flatMap((h) => h.history.dump()),
-          ),
+          history: Ref.get(held).pipe(Effect.flatMap((h) => h.history.dump())),
           nvidiaSource: collectorsUp.pipe(
             Effect.flatMap((collectors) => collectors.nvidiaSource),
             Effect.orElseSucceed((): NvidiaSource => 'nvidia-smi'),

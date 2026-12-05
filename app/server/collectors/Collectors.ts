@@ -188,28 +188,13 @@ export class Collectors extends Context.Service<
         yield* Metric.update(MonitorMetrics.gpuSource, source.kind);
         /** The reader of the moment: a switch of source is seen by the next call. */
         const nvidia: NvidiaReader = {
-          gpus: current.pipe(
-            Ref.get,
-            Effect.flatMap((s) => s.reader.gpus),
-          ),
-          procVram: (pid) =>
-            current.pipe(
-              Ref.get,
-              Effect.flatMap((s) => s.reader.procVram(pid)),
-            ),
-          refreshApps: current.pipe(
-            Ref.get,
-            Effect.flatMap((s) => s.reader.refreshApps),
-          ),
+          gpus: Ref.get(current).pipe(Effect.flatMap((s) => s.reader.gpus)),
+          procVram: (pid) => Ref.get(current).pipe(Effect.flatMap((s) => s.reader.procVram(pid))),
+          refreshApps: Ref.get(current).pipe(Effect.flatMap((s) => s.reader.refreshApps)),
           // Kept for the next source; a switch applies the last one after it (a change made meanwhile is not lost).
           configure: (o) =>
             Ref.set(lastConfig, o).pipe(
-              Effect.andThen(
-                current.pipe(
-                  Ref.get,
-                  Effect.flatMap((s) => s.reader.configure(o)),
-                ),
-              ),
+              Effect.andThen(Ref.get(current).pipe(Effect.flatMap((s) => s.reader.configure(o)))),
             ),
         };
         /** `next` the source, the last settings applied to it. */
@@ -333,12 +318,8 @@ export class Collectors extends Context.Service<
 
         return Collectors.of({
           nvidia,
-          nvidiaSource: current.pipe(
-            Ref.get,
-            Effect.map((s) => s.kind),
-          ),
-          nvmlSystem: current.pipe(
-            Ref.get,
+          nvidiaSource: Ref.get(current).pipe(Effect.map((s) => s.kind)),
+          nvmlSystem: Ref.get(current).pipe(
             Effect.flatMap((s) => (s.kind === 'nvml' ? s.reader.system : Effect.succeed(null))),
           ),
           amd: {

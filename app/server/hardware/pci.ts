@@ -1,5 +1,16 @@
 import type { CpuInfo, TopologyGraph, TopologyLink, TopologyNode } from '@llama-webui/shared';
-import { Array as Arr, Clock, Effect, FileSystem, HashSet, Option, Order, Path, String as Str } from 'effect';
+import {
+  Array as Arr,
+  Clock,
+  Effect,
+  FileSystem,
+  HashSet,
+  Number as Num,
+  Option,
+  Order,
+  Path,
+  String as Str,
+} from 'effect';
 import { physicalDisks } from '../collectors/disk.ts';
 import { readTrimmed } from '../collectors/read.ts';
 import { readCpuInfo } from './cpu.ts';
@@ -165,7 +176,7 @@ const ramNode = Effect.fnUntraced(function* (sysRoot: string, procRoot: string) 
     detail: {
       totalBytes: Number.isFinite(kb) ? kb * 1024 : null,
       dimms: temps.length > 0 ? temps.length : null,
-      tempC: temps.length > 0 ? Math.max(...temps) : null,
+      tempC: Arr.isReadonlyArrayNonEmpty(temps) ? Arr.max(temps, Num.Order) : null,
     },
   } satisfies TopologyNode;
 });

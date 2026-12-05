@@ -8,10 +8,9 @@ export interface Memo<A> {
 }
 
 const makeMemo = <A>() =>
-  HashMap.empty<string, A>().pipe(
-    Ref.make,
+  Ref.make(HashMap.empty<string, A>()).pipe(
     Effect.map((ref): Memo<A> => ({
-      get: (path) => ref.pipe(Ref.get, Effect.map(HashMap.get(path))),
+      get: (path) => Ref.get(ref).pipe(Effect.map(HashMap.get(path))),
       set: (path, value) => Ref.update(ref, HashMap.set(path, value)),
     })),
   );

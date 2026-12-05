@@ -36,7 +36,7 @@ const clientOn = (hub: FakeHub, env: Record<string, string> = {}) => clientAt(hu
 const clientWith = (hub: FakeHub, change: (http: HfHttp['Service']) => HfHttp['Service']) =>
   Layer.build(
     HfClient.layer.pipe(
-      Layer.provide(HfHttp.pipe(Effect.service, Effect.map(change), Layer.effect(HfHttp), Layer.provide(HfHttp.layer))),
+      Layer.provide(Effect.service(HfHttp).pipe(Effect.map(change), Layer.effect(HfHttp), Layer.provide(HfHttp.layer))),
     ),
   ).pipe(
     Effect.map(Context.get(HfClient)),

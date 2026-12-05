@@ -263,36 +263,32 @@ export class HfClient extends Context.Service<
        * the next status asks again.
        */
       const accountOf = (token: string) =>
-        accounts.pipe(
-          SynchronizedRef.modifyEffect((known) => {
-            const pending = known.get(token);
-            if (pending !== undefined) return Effect.as(cacheLookup('whoami'), [pending, known] as const);
-            return Effect.gen(function* () {
-              yield* cacheLookup('whoami');
-              yield* cacheLoad('whoami');
-              const asked = yield* Deferred.make<Account>();
-              yield* askAccount(token).pipe(
-                Effect.flatMap(({ account, keep }) =>
-                  Effect.andThen(
-                    keep ? Effect.void : SynchronizedRef.update(accounts, (now) => forget(now, token, asked)),
-                    Deferred.succeed(asked, account),
-                  ),
+        SynchronizedRef.modifyEffect(accounts, (known) => {
+          const pending = known.get(token);
+          if (pending !== undefined) return Effect.as(cacheLookup('whoami'), [pending, known] as const);
+          return Effect.gen(function* () {
+            yield* cacheLookup('whoami');
+            yield* cacheLoad('whoami');
+            const asked = yield* Deferred.make<Account>();
+            yield* askAccount(token).pipe(
+              Effect.flatMap(({ account, keep }) =>
+                Effect.andThen(
+                  keep ? Effect.void : SynchronizedRef.update(accounts, (now) => forget(now, token, asked)),
+                  Deferred.succeed(asked, account),
                 ),
-                // Interrupted with the client, or a defect: forgotten, and those waiting get no account rather than
-                // wait forever; the next status asks again.
-                Effect.onError(() =>
-                  accounts.pipe(
-                    SynchronizedRef.update((now) => forget(now, token, asked)),
-                    Effect.andThen(Deferred.succeed(asked, { user: null, invalid: false })),
-                  ),
+              ),
+              // Interrupted with the client, or a defect: forgotten, and those waiting get no account rather than
+              // wait forever; the next status asks again.
+              Effect.onError(() =>
+                SynchronizedRef.update(accounts, (now) => forget(now, token, asked)).pipe(
+                  Effect.andThen(Deferred.succeed(asked, { user: null, invalid: false })),
                 ),
-                Effect.forkIn(scope),
-              );
-              return [asked, new Map([...known, [token, asked]])] as const;
-            });
-          }),
-          Effect.flatMap(Deferred.await),
-        );
+              ),
+              Effect.forkIn(scope),
+            );
+            return [asked, new Map([...known, [token, asked]])] as const;
+          });
+        }).pipe(Effect.flatMap(Deferred.await));
 
       const status = Effect.gen(function* () {
         const { token, source } = yield* hfToken;

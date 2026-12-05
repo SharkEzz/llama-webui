@@ -49,8 +49,7 @@ const homeConfig = ConfigProvider.layerAdd(
 );
 
 /** The API and `/ws` as the app serves them, on a real server, the services of the app and a home of its own. */
-const served = ApiRoutes.pipe(
-  Layer.merge(WsHub.route),
+const served = Layer.merge(ApiRoutes, WsHub.route).pipe(
   serve,
   Layer.provideMerge(ServicesTest),
   Layer.provideMerge(ServerTest),

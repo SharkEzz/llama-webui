@@ -8,6 +8,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Number as Num,
   Option,
   Path,
   Ref,
@@ -248,7 +249,7 @@ describe('execute', () => {
         for (const kind of ['bench', 'server'] as const) {
           // A card holding 1 GiB when the run starts, 3 GiB afterwards.
           const calls = yield* Ref.make(0);
-          const gpus = Ref.getAndUpdate(calls, (n) => n + 1).pipe(
+          const gpus = Ref.getAndUpdate(calls, Num.increment).pipe(
             Effect.map((n): ReadonlyArray<GpuSample> => [
               {
                 key: 'g0',

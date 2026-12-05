@@ -7,8 +7,8 @@ import {
   Order,
   Path,
   Record as Rec,
-  String as Str,
   Stream,
+  String as Str,
 } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { which } from '../bench/which.ts';
@@ -247,7 +247,7 @@ export const readSys = Effect.fn('tuning.readSys')(function* (options: SysOption
   const memlockLimitBytes =
     memlockRaw === undefined ? null : memlockRaw === 'unlimited' ? Number.POSITIVE_INFINITY : Number(memlockRaw);
   const swapRaw = yield* text(path.join(proc, 'sys/vm/swappiness'));
-  const swappiness = swapRaw === null || Number.isNaN(Number(swapRaw)) ? null : Number(swapRaw);
+  const swappiness = swapRaw === null ? null : Option.getOrNull(Num.parse(swapRaw));
   const cmdline = yield* textOr(path.join(proc, 'cmdline'), '');
   const iommuEntries = yield* listDir(path.join(sys, 'class/iommu'));
   const iommuActive = Option.match(iommuEntries, { onNone: () => null, onSome: Arr.isReadonlyArrayNonEmpty });

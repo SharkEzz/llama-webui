@@ -724,21 +724,12 @@ export class Supervisor extends Context.Service<
         );
 
         return Supervisor.of({
-          state: held.pipe(
-            SynchronizedRef.get,
-            Effect.map((h) => h.state),
-          ),
-          lastCommand: held.pipe(
-            SynchronizedRef.get,
-            Effect.map((h) => h.last),
-          ),
-          view: held.pipe(SynchronizedRef.get, Effect.map(viewOf)),
-          changes: states.pipe(PubSub.subscribe, Effect.map(Stream.fromSubscription)),
-          memory: held.pipe(
-            SynchronizedRef.get,
-            Effect.map((h) => h.memory),
-          ),
-          memoryChanges: memories.pipe(PubSub.subscribe, Effect.map(Stream.fromSubscription)),
+          state: SynchronizedRef.get(held).pipe(Effect.map((h) => h.state)),
+          lastCommand: SynchronizedRef.get(held).pipe(Effect.map((h) => h.last)),
+          view: SynchronizedRef.get(held).pipe(Effect.map(viewOf)),
+          changes: PubSub.subscribe(states).pipe(Effect.map(Stream.fromSubscription)),
+          memory: SynchronizedRef.get(held).pipe(Effect.map((h) => h.memory)),
+          memoryChanges: PubSub.subscribe(memories).pipe(Effect.map(Stream.fromSubscription)),
           start,
           switchTo,
           stop,

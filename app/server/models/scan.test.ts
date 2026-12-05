@@ -1,6 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, describe, it } from '@effect/vitest';
-import { Array as Arr, Context, Effect, FileSystem, Layer, Metric, Option, Path, Ref, type Scope } from 'effect';
+import {
+  Array as Arr,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Metric,
+  Number as Num,
+  Option,
+  Path,
+  Ref,
+  type Scope,
+} from 'effect';
 import { SqlClient } from 'effect/sql';
 import * as Db from '../db/Db.ts';
 import { CacheMetrics, ModelMetrics } from '../runtime/Metrics.ts';
@@ -25,7 +37,7 @@ const Counted = Layer.effect(
     const reads = yield* Reads;
     return GgufReader.of({
       stamp: real.stamp,
-      read: Effect.fn((path) => Ref.update(reads, (n) => n + 1).pipe(Effect.andThen(real.read(path)))),
+      read: Effect.fn((path) => Ref.update(reads, Num.increment).pipe(Effect.andThen(real.read(path)))),
     });
   }),
 ).pipe(Layer.provide(GgufReader.layer));

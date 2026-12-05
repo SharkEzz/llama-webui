@@ -57,7 +57,7 @@ it.live('events arrive as they are produced, then the response ends', () =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<Event, Cause.Done>();
     const ctx = yield* HttpRouter.add('GET', '/events', sseResponse(Stream.fromQueue(events))).pipe(app, Layer.build);
-    const reader = yield* ctx.pipe(Context.get(HttpClient.HttpClient), read);
+    const reader = yield* Context.get(ctx, HttpClient.HttpClient).pipe(read);
     assert.strictEqual(reader.res.headers['content-type'], 'text/event-stream');
     assert.strictEqual(reader.res.headers['x-accel-buffering'], 'no');
     assert.strictEqual(reader.res.headers.connection, 'close');
@@ -79,7 +79,7 @@ it.live('a ping comment is sent while no event comes', () =>
       '/events',
       sseResponse(Stream.fromQueue(events), { pingInterval: '50 millis' }),
     ).pipe(app, Layer.build);
-    const reader = yield* ctx.pipe(Context.get(HttpClient.HttpClient), read);
+    const reader = yield* Context.get(ctx, HttpClient.HttpClient).pipe(read);
     yield* reader.until(': ping\n\n');
     yield* Queue.end(events);
     const text = yield* Fiber.join(reader.fiber);
@@ -125,7 +125,7 @@ it.live('a Shutdown.before step that ends the source lets the client read the la
       ),
       scope,
     );
-    const reader = yield* ctx.pipe(Context.get(HttpClient.HttpClient), read);
+    const reader = yield* Context.get(ctx, HttpClient.HttpClient).pipe(read);
     yield* Queue.offer(events, { data: 'first' });
     yield* reader.until('data: first');
     // The app stops while the client reads.

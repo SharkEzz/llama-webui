@@ -17,10 +17,7 @@ const queryOf = (endpoint: { readonly query: Schema.Top | undefined }) => {
 
 /** The issues of an input refused by `decode`, none when it decodes. */
 const refused = (exit: Exit.Exit<unknown, Schema.SchemaError>) =>
-  exit.pipe(
-    Exit.findErrorOption,
-    Option.map((error) => issuesOf(error.issue)),
-  );
+  Exit.findErrorOption(exit).pipe(Option.map((error) => issuesOf(error.issue)));
 
 test('the search query is trimmed and refused when empty or over 200 characters', () => {
   const decode = queryOf(HfApi.endpoints.search);

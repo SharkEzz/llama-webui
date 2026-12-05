@@ -260,7 +260,7 @@ the last message of the hub. It is registered while the service is built:
         yield* shutdown.before(
           Effect.gen(function* () {
             const running = yield* SynchronizedRef.modifyEffect(state, (s) =>
-              Effect.as(Ref.set(closing, true), [s.loop, s] as const),
+              Ref.set(closing, true).pipe(Effect.as([s.loop, s] as const)),
             );
             if (Option.isSome(running)) yield* Fiber.interrupt(running.value);
           }).pipe(Effect.withSpan('Downloads.shutdown')),

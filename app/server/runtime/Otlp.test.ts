@@ -404,7 +404,7 @@ describe('Otlp export', () => {
       yield* Effect.gen(function* () {
         yield* Effect.void.pipe(Effect.withSpan('stub.span'));
         yield* (yield* OtlpExporter.Flusher).flush;
-      }).pipe(runWithLayer(env, stubClient.pipe(Layer.succeed(HttpClient.HttpClient), Otlp.layerWithClient)));
+      }).pipe(runWithLayer(env, Layer.succeed(HttpClient.HttpClient, stubClient).pipe(Otlp.layerWithClient)));
       assert.deepStrictEqual(urls, ['http://collector.invalid:4318/v1/traces']);
     }),
   );
@@ -436,7 +436,7 @@ describe('Otlp export', () => {
         OTEL_METRICS_EXPORTER: 'none',
       };
       const combined = wrapper.pipe(
-        Layer.provideMerge(stubClient.pipe(Layer.succeed(HttpClient.HttpClient), Otlp.layerWithClient)),
+        Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, stubClient).pipe(Otlp.layerWithClient)),
       );
       yield* Effect.gen(function* () {
         yield* Effect.void.pipe(Effect.withSpan('chained.span'));

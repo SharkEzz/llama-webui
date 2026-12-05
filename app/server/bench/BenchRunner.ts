@@ -264,10 +264,7 @@ export class BenchRunner extends Context.Service<
         const state = yield* SynchronizedRef.make<State>(IDLE);
         const throttle = yield* makeThrottle(options.liveThrottle);
 
-        const closing = state.pipe(
-          SynchronizedRef.get,
-          Effect.map((s) => s.closing),
-        );
+        const closing = SynchronizedRef.get(state).pipe(Effect.map((s) => s.closing));
         /** Publishes unless llama-webui is stopping. */
         const publish = (message: Parameters<typeof hub.publish>[0]) =>
           Effect.flatMap(closing, (stopping) => (stopping ? Effect.void : hub.publish(message)));
@@ -553,8 +550,7 @@ export class BenchRunner extends Context.Service<
           return yield* executed(current, queued.spec, run);
         });
 
-        const sweepCancelled = state.pipe(
-          SynchronizedRef.get,
+        const sweepCancelled = SynchronizedRef.get(state).pipe(
           Effect.map((s) => Option.exists(s.sweep, (sweep) => sweep.cancelled)),
         );
 
@@ -774,8 +770,7 @@ export class BenchRunner extends Context.Service<
 
         return BenchRunner.of({
           busy,
-          live: state.pipe(
-            SynchronizedRef.get,
+          live: SynchronizedRef.get(state).pipe(
             Effect.map((s) =>
               s.current.pipe(
                 Option.map((c) => c.live),
@@ -783,12 +778,8 @@ export class BenchRunner extends Context.Service<
               ),
             ),
           ),
-          sweepLive: state.pipe(
-            SynchronizedRef.get,
-            Effect.map((s) => Option.getOrNull(s.sweepLive)),
-          ),
-          files: state.pipe(
-            SynchronizedRef.get,
+          sweepLive: SynchronizedRef.get(state).pipe(Effect.map((s) => Option.getOrNull(s.sweepLive))),
+          files: SynchronizedRef.get(state).pipe(
             Effect.map((s) =>
               Arr.dedupe([
                 ...Option.match(s.current, { onNone: () => [], onSome: (c) => filesOf(c.files) }),

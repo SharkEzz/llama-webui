@@ -170,10 +170,7 @@ export class Placement extends Context.Service<
         ).pipe(Stream.runForEach(follow), Effect.forkScoped);
 
         return Placement.of({
-          current: held.pipe(
-            Ref.get,
-            Effect.map((h) => h.current),
-          ),
+          current: Ref.get(held).pipe(Effect.map((h) => h.current)),
         });
       }),
     );

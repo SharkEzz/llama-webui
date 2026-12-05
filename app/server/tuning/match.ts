@@ -1,5 +1,5 @@
 import { type BenchDevice, baseName, type GpuSample, gpuDevices, MiB } from '@llama-webui/shared';
-import { Array as Arr, Option, Order } from 'effect';
+import { Array as Arr, Number as Num, Option, Order } from 'effect';
 import { dual } from 'effect/Function';
 
 const vendorOf = (d: BenchDevice): Option.Option<GpuSample['vendor']> => {
@@ -89,7 +89,7 @@ export const withLiveMemory: {
     const liveFreeMib = (g.vramTotalBytes - g.vramUsedBytes) / MiB;
     return {
       ...d,
-      freeMib: Math.round(Math.max(0, Math.min(d.totalMib, liveFreeMib))),
+      freeMib: Math.round(Num.clamp(liveFreeMib, { minimum: 0, maximum: d.totalMib })),
       otherUsedMib: Math.round(Math.max(0, d.totalMib - liveFreeMib - g.procVramBytes / MiB)),
     };
   });

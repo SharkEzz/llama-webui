@@ -121,24 +121,20 @@ const isDone = (event: ChatEvent) => event.type === 'done';
 
 /** The events of `run` from the subscription on: the replay and the subscription are taken in one step. */
 const replyOf = (run: Run): ChatReply => ({
-  events: run.written.pipe(
-    SynchronizedRef.modifyEffect((written) =>
-      Option.match(written.final, {
-        onSome: () => Effect.succeed(Stream.fromIterable(replayOf(run, written))),
-        onNone: () =>
-          run.events.pipe(
-            PubSub.subscribe,
-            Effect.map((subscription) =>
-              Stream.concat(
-                Stream.fromIterable(replayOf(run, written)),
-                Stream.fromSubscription(subscription).pipe(Stream.takeUntil(isDone)),
-              ),
+  events: SynchronizedRef.modifyEffect(run.written, (written) =>
+    Option.match(written.final, {
+      onSome: () => Effect.succeed(Stream.fromIterable(replayOf(run, written))),
+      onNone: () =>
+        PubSub.subscribe(run.events).pipe(
+          Effect.map((subscription) =>
+            Stream.concat(
+              Stream.fromIterable(replayOf(run, written)),
+              Stream.fromSubscription(subscription).pipe(Stream.takeUntil(isDone)),
             ),
           ),
-      }).pipe(Effect.map((events) => [events, written] as const)),
-    ),
-    Stream.unwrap,
-  ),
+        ),
+    }).pipe(Effect.map((events) => [events, written] as const)),
+  ).pipe(Stream.unwrap),
 });
 
 /** The first choice's delta of a chunk: a null text is no text. */
@@ -463,10 +459,7 @@ export class ChatRuns extends Context.Service<
         }, countRefusal);
 
         const runOf = (id: number) =>
-          runs.pipe(
-            SynchronizedRef.get,
-            Effect.map((now) => Option.fromNullishOr(now.get(id))),
-          );
+          SynchronizedRef.get(runs).pipe(Effect.map((now) => Option.fromNullishOr(now.get(id))));
 
         /** The runs, read under their lock: after a start in flight, which a plain read would miss. */
         const lockedRuns = SynchronizedRef.modify(runs, (now) => [now, now] as const);
@@ -502,7 +495,7 @@ export class ChatRuns extends Context.Service<
         yield* shutdown.before(
           Effect.gen(function* () {
             const now = yield* SynchronizedRef.modifyEffect(runs, (held) =>
-              closing.pipe(Ref.set(true), Effect.as([held, held])),
+              Ref.set(closing, true).pipe(Effect.as([held, held])),
             );
             yield* Effect.forEach(
               now.values(),

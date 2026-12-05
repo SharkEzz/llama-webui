@@ -22,6 +22,7 @@ import {
   FileSystem,
   Layer,
   Metric,
+  Number as Num,
   Option,
   Path,
   Ref,
@@ -1089,14 +1090,13 @@ describe('BenchRunner', () => {
         stopping: Effect.succeed(false),
         stoppedCommand: Effect.succeedNone,
         acquire: () =>
-          held.pipe(
-            Ref.set(true),
+          Ref.set(held, true).pipe(
             Effect.andThen(Deferred.succeed(taken, undefined)),
             Effect.andThen(Deferred.await(latch)),
             Effect.uninterruptible,
           ),
         ready: Effect.void,
-        release: () => Ref.update(releases, (n) => n + 1).pipe(Effect.andThen(Ref.set(held, false))),
+        release: () => Ref.update(releases, Num.increment).pipe(Effect.andThen(Ref.set(held, false))),
       };
       const run = Effect.gen(function* () {
         const runner = yield* BenchRunner;

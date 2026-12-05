@@ -76,18 +76,12 @@ export class LogRing extends Context.Service<
         return {
           push,
           since,
-          seq: held.pipe(
-            SynchronizedRef.get,
-            Effect.map((h) => h.next),
-          ),
-          batches: published.pipe(PubSub.subscribe, Effect.map(Stream.fromSubscription)),
+          seq: SynchronizedRef.get(held).pipe(Effect.map((h) => h.next)),
+          batches: PubSub.subscribe(published).pipe(Effect.map(Stream.fromSubscription)),
         };
       }),
     );
 
-  /**
-   * The last 10 000 lines.
-   * @todo Make the capacity configurable directly from the options
-   */
+  /** The last 10 000 lines. */
   static readonly layer: Layer.Layer<LogRing, never, WsHub> = LogRing.layerWith({ capacity: 10_000 });
 }

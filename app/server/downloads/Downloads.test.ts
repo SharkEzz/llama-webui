@@ -345,7 +345,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Downloads', (it)
             Option.exists(
               refused,
               (exit) =>
-                Exit.isFailure(exit) && exit.cause.pipe(Cause.findErrorOption, Option.exists(Schema.is(AlreadyQueued))),
+                Exit.isFailure(exit) && Cause.findErrorOption(exit.cause).pipe(Option.exists(Schema.is(AlreadyQueued))),
             ),
           );
           const active = yield* repo.active;

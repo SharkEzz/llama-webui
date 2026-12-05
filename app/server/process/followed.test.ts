@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, layer } from '@effect/vitest';
-import { Array as Arr, Duration, Effect, Exit, Logger, Ref, Result, Scope, Stream } from 'effect';
+import { Array as Arr, Duration, Effect, Exit, Logger, Number as Num, Ref, Result, Scope, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { isAlive } from '../llama/procScan.ts';
 import { linesOf } from '../logs/lines.ts';
@@ -64,9 +64,9 @@ layer(NodeServices.layer, { excludeTestServices: true })('followProgram', (it) =
           command: ChildProcess.make('/nonexistent/llama-webui-test', [], { stdin: 'ignore' }),
           parent,
           name: 'the test program',
-          onSpawn: () => Ref.update(calls, (n) => n + 1),
-          read: () => Ref.update(calls, (n) => n + 1),
-          onExit: () => Ref.update(calls, (n) => n + 1),
+          onSpawn: () => Ref.update(calls, Num.increment),
+          read: () => Ref.update(calls, Num.increment),
+          onExit: () => Ref.update(calls, Num.increment),
         }),
       );
       assert.strictEqual(error._tag, 'PlatformError');
@@ -87,7 +87,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('followProgram', (it) =
           parent,
           name: 'the test program',
           read: () => Effect.void,
-          onExit: () => Ref.update(exits, (n) => n + 1),
+          onExit: () => Ref.update(exits, Num.increment),
         }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, stuck.spawner));
         const [elapsed] = yield* Effect.timed(program.stop);
         assert.isAtLeast(Duration.toMillis(elapsed), Duration.toMillis(CLOSE_BOUND) - 50);

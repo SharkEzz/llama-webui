@@ -339,10 +339,9 @@ export class Downloads extends Context.Service<
         /** Runs the transfer until it ends or the item is canceled; a cancel waits for the transfer to stop. */
         const process = Effect.fnUntraced(function* (item: DownloadItem, canceled: Deferred.Deferred<void>) {
           const fiber = yield* Effect.forkChild(transfer(item, report(item.id)).pipe(Effect.provideContext(context)));
-          const outcome = yield* fiber.pipe(
-            Fiber.await,
+          const outcome = yield* Fiber.await(fiber).pipe(
             Effect.map(outcomeOf),
-            Effect.raceFirst(canceled.pipe(Deferred.await, Effect.as({ _tag: 'canceled' } as const))),
+            Effect.raceFirst(Deferred.await(canceled).pipe(Effect.as({ _tag: 'canceled' } as const))),
             Effect.onInterrupt(() => Fiber.interrupt(fiber)),
           );
           if (outcome._tag === 'canceled') yield* Fiber.interrupt(fiber);
@@ -526,7 +525,7 @@ export class Downloads extends Context.Service<
         yield* shutdown.before(
           Effect.gen(function* () {
             const running = yield* SynchronizedRef.modifyEffect(state, (s) =>
-              closing.pipe(Ref.set(true), Effect.as([s.loop, s] as const)),
+              Ref.set(closing, true).pipe(Effect.as([s.loop, s] as const)),
             );
             if (Option.isSome(running)) yield* Fiber.interrupt(running.value);
           }).pipe(Effect.withSpan('Downloads.shutdown')),

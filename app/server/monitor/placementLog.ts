@@ -7,7 +7,7 @@ import {
   type P2pStatus,
   type PlacementBuffer,
 } from '@llama-webui/shared';
-import { Array as Arr, Option, String as Str } from 'effect';
+import { Array as Arr, Number as Num, Option, String as Str } from 'effect';
 
 /*
  * How the loaded model is split across devices, read from llama-server's startup logs: “using device CUDA0
@@ -266,7 +266,7 @@ const spreadMeta = (
           Option.getOrElse(() => 0),
         ),
   );
-  const max = Math.max(...weights);
+  const max = Arr.isReadonlyArrayNonEmpty(weights) ? Arr.max(weights, Num.Order) : 0;
   if (!(max > 0)) return buffers;
   const out = Arr.filter(buffers, (b) => !isMeta(b));
   Arr.forEach(members, (device, i) => {
