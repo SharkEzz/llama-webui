@@ -1,16 +1,21 @@
-import {
-  describeFlag,
-  flagOf,
-  flagSuggestions,
-  reservedFlag,
-  reservedFlagMessage,
-  unknownFlags,
-} from '@llama-webui/shared';
+import { flagOf, flagSuggestions } from '@llama-webui/shared';
 import { Option } from 'effect';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CodeTextarea } from '@/components/CodeTextarea';
 import { Command, CommandItem, CommandList } from '@/components/ui/command';
 import { useFlags } from '@/lib/flags';
+import {
+  acceptFlag,
+  argsProblems,
+  editorHint,
+  flagUnderCursor,
+  keyAction,
+  pickSuggestion,
+  reservedIssue,
+  stepActive,
+  suggestionHelp,
+  tracksCursor,
+} from './argsEditorLook';
 import { parseArgs, wordAt } from './argsText';
 import { highlightArgs } from './highlight';
 
@@ -28,10 +33,6 @@ function copyListIds(field: HTMLElement, list: HTMLElement | null) {
     else field.removeAttribute(name);
   }
 }
-
-/** A reserved flag: what a profile may not set. */
-const reservedIssue = (arg: string): Option.Option<string> =>
-  Option.map(Option.fromUndefinedOr(reservedFlag(arg)), reservedFlagMessage);
 
 interface ArgsEditorProps {
   id?: string;
@@ -74,23 +75,13 @@ export function ArgsEditor({
   const parsed = useMemo(() => parseArgs(value), [value]);
   const at = wordAt(value, cursor);
   const suggestions = catalog && !dismissed ? flagSuggestions(catalog, at.word) : [];
-  const helpFlag = catalog
-    ? (flagOf(catalog, at.word) ?? (!at.word.startsWith('-') ? flagOf(catalog, at.previous) : undefined))
-    : undefined;
+  const hint = editorHint(flagUnderCursor(catalog, at), catalogError, withCatalog);
 
-  const problems = useMemo(() => {
-    if (!Array.isArray(parsed)) return { refused: [], unknown: [] };
-    const refusedArgs = parsed.filter((arg) => Option.isSome(issue(arg)));
-    const refused = [...new Set(refusedArgs.flatMap((arg) => Option.toArray(issue(arg))))];
-    const refusedFlags = new Set(refusedArgs.map((arg) => arg.split('=')[0]));
-    const unknown = catalog ? [...new Set(unknownFlags(catalog, parsed))].filter((f) => !refusedFlags.has(f)) : [];
-    return { refused, unknown };
-  }, [parsed, catalog, issue]);
+  const problems = useMemo(() => argsProblems(parsed, catalog, issue), [parsed, catalog, issue]);
 
   const accept = (name: string) => {
-    const next = `${value.slice(0, at.start)}${name} ${value.slice(at.end).replace(/^ /, '')}`;
-    onChange(next);
-    const pos = at.start + name.length + 1;
+    const { text, cursor: pos } = acceptFlag(value, at, name);
+    onChange(text);
     requestAnimationFrame(() => {
       ref.current?.setSelectionRange(pos, pos);
       setCursor(pos);
@@ -150,24 +141,18 @@ export function ArgsEditor({
           onSelect={track}
           onClick={track}
           onKeyUp={(e) => {
-            if (!['ArrowUp', 'ArrowDown', 'Tab', 'Enter', 'Escape'].includes(e.key)) track();
+            if (tracksCursor(e.key)) track();
           }}
           onBlur={() => setDismissed(true)}
           onFocus={() => setDismissed(false)}
           onKeyDown={(e) => {
-            if (suggestions.length === 0) return;
-            if (e.key === 'ArrowDown') {
-              setActive((a) => (a + 1) % suggestions.length);
+            const action = keyAction(e.key, suggestions.length, navigated.current, e.nativeEvent.isComposing);
+            if (action === null) return;
+            if (action === 'next' || action === 'previous') {
+              setActive((a) => stepActive(a, action, suggestions.length));
               navigated.current = true;
-            } else if (e.key === 'ArrowUp') {
-              setActive((a) => (a - 1 + suggestions.length) % suggestions.length);
-              navigated.current = true;
-            } else if (e.key === 'Tab') accept(suggestions[active] ?? suggestions[0]!);
-            // An Enter that ends an IME composition picks the text, it does not complete the flag
-            else if (e.key === 'Enter' && navigated.current && !e.nativeEvent.isComposing)
-              accept(suggestions[active] ?? suggestions[0]!);
-            else if (e.key === 'Escape') setDismissed(true);
-            else return;
+            } else if (action === 'accept') accept(pickSuggestion(suggestions, active));
+            else setDismissed(true);
             e.preventDefault();
           }}
         />
@@ -198,9 +183,7 @@ export function ArgsEditor({
                       {name}
                       {flag?.value && <span className="text-muted-foreground"> {flag.value}</span>}
                     </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {flag?.help.replaceAll(/\s*\(env: [A-Z0-9_]+\)/g, '')}
-                    </span>
+                    <span className="truncate text-xs text-muted-foreground">{flag && suggestionHelp(flag.help)}</span>
                   </CommandItem>
                 );
               })}
@@ -218,15 +201,17 @@ export function ArgsEditor({
       {problems.unknown.length > 0 && (
         <p className="text-sm text-warning">Unknown to this llama-server: {problems.unknown.join(', ')}</p>
       )}
-      {helpFlag ? (
+      {hint?.kind === 'flag' && (
         <p className="rounded-md bg-well px-3 py-2 font-mono text-xs leading-5 text-muted-foreground inset-shadow-well">
-          {describeFlag(helpFlag)}
+          {hint.text}
         </p>
-      ) : catalogError ? (
-        <p className="text-xs text-muted-foreground">Flag help unavailable: {catalogError}</p>
-      ) : withCatalog ? (
+      )}
+      {hint?.kind === 'unavailable' && (
+        <p className="text-xs text-muted-foreground">Flag help unavailable: {hint.error}</p>
+      )}
+      {hint?.kind === 'usage' && (
         <p className="text-xs text-muted-foreground">Type “-” to see flags; Tab completes, ↑ ↓ then Enter picks.</p>
-      ) : null}
+      )}
     </div>
   );
 }
