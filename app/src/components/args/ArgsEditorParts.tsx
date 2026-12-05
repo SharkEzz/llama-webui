@@ -68,17 +68,16 @@ export function ArgsMessages({ parseError, refused, unknown, hint }: ArgsMessage
         </p>
       ))}
       {unknown.length > 0 && <p className="text-sm text-warning">Unknown to this llama-server: {unknown.join(', ')}</p>}
-      {hint?.kind === 'flag' && (
+      {/* One slot, as before the split: the node is kept when the hint changes kind. */}
+      {hint?.kind === 'flag' ? (
         <p className="rounded-md bg-well px-3 py-2 font-mono text-xs leading-5 text-muted-foreground inset-shadow-well">
           {hint.text}
         </p>
-      )}
-      {hint?.kind === 'unavailable' && (
+      ) : hint?.kind === 'unavailable' ? (
         <p className="text-xs text-muted-foreground">Flag help unavailable: {hint.error}</p>
-      )}
-      {hint?.kind === 'usage' && (
+      ) : hint?.kind === 'usage' ? (
         <p className="text-xs text-muted-foreground">Type “-” to see flags; Tab completes, ↑ ↓ then Enter picks.</p>
-      )}
+      ) : null}
     </>
   );
 }

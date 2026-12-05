@@ -29,7 +29,7 @@ const ctx = catalog.byName.get('--ctx-size')!;
 
 describe('argsProblems', () => {
   test('a refused flag is reported once, and not also as unknown, even written --x=1', () => {
-    const parsed = parseArgs('--port 1 --port=2 --host 0.0.0.0 --nope --jinja');
+    const parsed = parseArgs('--port 1 --port=2 --host=0.0.0.0 --nope --jinja');
     expect(argsProblems(parsed, catalog, serverArgIssue)).toEqual({
       refused: [...new Set(['--port', '--host'].flatMap((f) => Option.toArray(serverArgIssue(f))))],
       unknown: ['--nope'],
