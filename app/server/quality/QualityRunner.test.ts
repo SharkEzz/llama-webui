@@ -3,6 +3,7 @@ import { HfGated, type QualityRun, type QualityRunRequest, runInterval, type WsM
 import {
   Array as Arr,
   Context,
+  Deferred,
   type Duration,
   Effect,
   Layer,
@@ -21,9 +22,10 @@ import { Shutdown } from '../runtime/Shutdown.ts';
 import { freePort, type QualityReply, type QualityStub, qualityStub } from '../testing/llama.ts';
 import { ServicesWithoutBench } from '../testing/services.ts';
 import { WsHub } from '../ws/WsHub.ts';
+import { PROMPT_VERSION } from './graders/mcq.ts';
 import { type Dataset, type McqQuestion, QualityDatasets } from './QualityDatasets.ts';
 import { QualityRunner } from './QualityRunner.ts';
-import { QualityRunsRepo } from './QualityRunsRepo.ts';
+import { type NewQualityRun, QualityRunsRepo } from './QualityRunsRepo.ts';
 
 /** What the runner under test published, in order. */
 class Published extends Context.Service<Published, Ref.Ref<ReadonlyArray<WsMessage>>>()(
@@ -68,18 +70,34 @@ const PROPS = {
 
 const REQUEST: QualityRunRequest = { benchmark: 'mmlu-pro', size: 4 };
 
+/** A run of `REQUEST` as `start` stores it on the stub (an external server), its dataset read. */
+const STORED: NewQualityRun = {
+  benchmark: 'mmlu-pro',
+  size: 4,
+  samples: 1,
+  concurrency: 2,
+  sampling: {},
+  server: { profileId: null, profileName: null, command: null, modelPath: '/m.gguf', props: PROPS },
+  modelPath: '/m.gguf',
+  profileId: null,
+  datasetVersion: 'test-v1',
+  promptVersion: PROMPT_VERSION,
+  totalItems: 4,
+};
+
 /** The runner under test, built in the test's scope, on the stub's server by default. */
 const runnerWith = (options: {
   readonly target: Effect.Effect<Option.Option<ChatTarget>>;
   readonly datasets?: Layer.Layer<QualityDatasets>;
   readonly itemTimeout?: Duration.Input;
+  readonly liveThrottle?: Duration.Input;
   /** How many items the runner's `putItem` writes before it dies on the next one. */
   readonly putItemDiesAfter?: number;
 }) =>
   Layer.build(
     QualityRunner.layerWith({
       itemTimeout: options.itemTimeout ?? '10 seconds',
-      liveThrottle: '0 millis',
+      liveThrottle: options.liveThrottle ?? '0 millis',
       target: options.target,
     }).pipe(
       Layer.provide(
@@ -428,11 +446,17 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
     }),
   );
 
-  it.effect('a reply past the item deadline is an error item, timed out, and the run still ends done', () =>
+  it.effect('a reply past the item deadline is an error item, timed out, and a resume asks it again', () =>
     Effect.gen(function* () {
+      let slowDone = false;
       const llama = yield* qualityStub({
         props: PROPS,
-        reply: (body) => (Str.includes('Zorb2')(promptOf(body)) ? answerA(5000) : answerA(0)),
+        // Question 2 is too slow the first time it is asked only.
+        reply: (body) => {
+          const late = Str.includes('Zorb2')(promptOf(body)) && !slowDone;
+          if (late) slowDone = true;
+          return late ? answerA(5000) : answerA(0);
+        },
       });
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), itemTimeout: '200 millis' });
       const run = yield* runner.start(REQUEST);
@@ -449,6 +473,65 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       );
       // Out of the score: two correct of three scored.
       assert.strictEqual(done.score, 2 / 3);
+      yield* free(runner);
+
+      // A run done with an error item is resumed: only that item is asked again (R13).
+      const asked = llama.bodies().length;
+      const resumed = yield* runner.resume(run.id);
+      assert.strictEqual(resumed.status, 'preparing');
+      const retried = yield* ended(run.id);
+      assert.deepStrictEqual(
+        [retried.status, retried.counts.error, retried.counts.done, retried.counts.wrong, retried.counts.correct],
+        ['done', 0, 4, 2, 2],
+      );
+      const again = Arr.map(Arr.drop(llama.bodies(), asked), promptOf);
+      assert.strictEqual(again.length, 1);
+      assert.isTrue(Arr.every(again, Str.includes('Zorb2')));
+      const nothing = yield* Effect.flip(runner.resume(run.id));
+      assert.strictEqual(nothing._tag, 'QualityNothingToResume');
+      yield* free(runner);
+    }),
+  );
+
+  it.effect('an error reply of any length is stored within the content limit', () =>
+    Effect.gen(function* () {
+      const body = Arr.join(Arr.replicate('x', 20_000), '');
+      const llama = yield* qualityStub({
+        props: PROPS,
+        reply: () => ({ ...answerA(0), error: { status: 500, body } }),
+      });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const run = yield* runner.start(REQUEST);
+      const done = yield* ended(run.id);
+      assert.deepStrictEqual([done.status, done.counts.error], ['done', 4]);
+      const items = yield* itemsOf(run.id);
+      for (const item of items) {
+        assert.isTrue(Str.startsWith('llama-server: HTTP 500')(item.content));
+        assert.strictEqual(new TextEncoder().encode(item.content).length, 8192);
+      }
+    }),
+  );
+
+  it.effect('a live the throttle dropped is published once its quiet period ends', () =>
+    Effect.gen(function* () {
+      // Three quick replies, then a slow one: without a trailing publication the progress would stay at the first.
+      const llama = yield* qualityStub({
+        props: { ...PROPS, total_slots: 1 },
+        reply: (body) => (Str.includes('Zorb4')(promptOf(body)) ? answerA(1500) : answerA(0)),
+      });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), liveThrottle: '300 millis' });
+      const run = yield* runner.start(REQUEST);
+      yield* waitFor(
+        Effect.sync(() => llama.bodies().length),
+        (n) => n === 4,
+      );
+      const progress = yield* waitFor(lastLive, (live) => Option.exists(live, (l) => l?.done === 3));
+      assert.deepStrictEqual(
+        Option.map(progress, (l) => [l?.runId, l?.done, l?.total]),
+        Option.some([run.id, 3, 4]),
+      );
+      const done = yield* ended(run.id);
+      assert.strictEqual(done.status, 'done');
     }),
   );
 
@@ -523,6 +606,131 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const live = yield* lastLive;
       assert.deepStrictEqual(live, Option.some(null));
       yield* free(runner);
+    }),
+  );
+
+  it.effect('cancel while the dataset is read: cancelled, nothing asked, the lock given back', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
+      const gate = yield* Deferred.make<void>();
+      const slow = Layer.succeed(
+        QualityDatasets,
+        QualityDatasets.of({
+          load: () => Deferred.await(gate).pipe(Effect.as(DATASET)),
+          cached: () => Effect.succeed(true),
+        }),
+      );
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: slow });
+      const run = yield* runner.start(REQUEST);
+      assert.strictEqual(run.status, 'preparing');
+      yield* runner.cancel(run.id);
+      const cancelled = yield* runOf(run.id);
+      assert.deepStrictEqual([cancelled.status, cancelled.error], ['cancelled', null]);
+      yield* free(runner);
+      // The dataset arrives after the cancel: nothing is asked or written.
+      yield* Deferred.succeed(gate, undefined);
+      yield* Effect.sleep('200 millis');
+      const items = yield* itemsOf(run.id);
+      assert.deepStrictEqual([items.length, llama.bodies().length], [0, 0]);
+      const after = yield* runOf(run.id);
+      assert.strictEqual(after.status, 'cancelled');
+    }),
+  );
+
+  it.effect('a cancel right after the start, twice at once: one cancels, the lock is given back', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(100) });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const run = yield* runner.start({ benchmark: 'mmlu-pro', size: 6 });
+      // No wait: the run's fiber may not have run its first step yet.
+      const both = yield* Effect.all([runner.cancel(run.id), runner.cancel(run.id)], {
+        concurrency: 'unbounded',
+        mode: 'result',
+      });
+      const refused = Arr.flatMap(both, (r) => (Result.isFailure(r) ? [r.failure._tag] : []));
+      assert.deepStrictEqual(refused, ['QualityRunNotRunning']);
+      const cancelled = yield* runOf(run.id);
+      assert.strictEqual(cancelled.status, 'cancelled');
+      yield* free(runner);
+    }),
+  );
+
+  it.effect('a run asked with other prompts, or of another dataset version, is not resumed', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const repo = yield* QualityRunsRepo;
+      const stopped = Effect.fnUntraced(function* (fields: Partial<NewQualityRun>) {
+        const run = yield* repo.create({ ...STORED, ...fields });
+        return yield* repo.setStatus(run.id, 'interrupted', { finishedAt: 1 });
+      });
+      const message = 'The prompts or the dataset of this benchmark changed since this run: start a new run';
+      const oldPrompts = yield* stopped({ promptVersion: PROMPT_VERSION - 1 });
+      const prompts = yield* Effect.flip(runner.resume(oldPrompts.id));
+      assert.deepStrictEqual([prompts._tag, prompts.message], ['QualityConfigChanged', message]);
+      const oldDataset = yield* stopped({ datasetVersion: 'test-v0' });
+      const dataset = yield* Effect.flip(runner.resume(oldDataset.id));
+      assert.deepStrictEqual([dataset._tag, dataset.message], ['QualityConfigChanged', message]);
+      yield* free(runner);
+      assert.strictEqual(llama.bodies().length, 0);
+      // The same version: resumed, its version kept.
+      const same = yield* stopped({ datasetVersion: 'test-v1' });
+      yield* runner.resume(same.id);
+      const done = yield* ended(same.id);
+      assert.deepStrictEqual([done.status, done.datasetVersion, done.counts.done], ['done', 'test-v1', 4]);
+    }),
+  );
+
+  it.effect('an edit of the running profile does not stop the run: what runs is compared', () =>
+    Effect.gen(function* () {
+      const profiles = yield* ProfilesRepo;
+      const port = yield* freePort;
+      const a = yield* profiles
+        .create({ name: 'A', model: 'm.gguf', host: '127.0.0.1', port, args: [], env: {} })
+        .pipe(Effect.orDie);
+      // As `chatTarget` resolves it: the profile's model as it is now, edited after the second request.
+      let model = '/models/m.gguf';
+      let asked = 0;
+      const llama = yield* qualityStub({
+        props: { ...PROPS, total_slots: 1 },
+        reply: () => {
+          asked++;
+          if (asked === 2) model = '/models/other.gguf';
+          return answerA(0);
+        },
+      });
+      const runner = yield* runnerWith({
+        target: Effect.sync(() => Option.some({ ...targetOf(llama, a.id), modelPath: model })),
+      });
+      const run = yield* runner.start(REQUEST);
+      const done = yield* ended(run.id);
+      assert.deepStrictEqual([done.status, done.error, done.counts.done], ['done', null, 4]);
+    }),
+  );
+
+  it.effect('a size beyond the dataset asks every question once, its total corrected', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const run = yield* runner.start({ benchmark: 'mmlu-pro', size: 10 });
+      assert.strictEqual(run.counts.total, 10);
+      const done = yield* ended(run.id);
+      assert.deepStrictEqual([done.status, done.size, done.counts.total, done.counts.done], ['done', 10, 6, 6]);
+      assert.strictEqual(llama.bodies().length, 6);
+    }),
+  );
+
+  it.effect('a run left running in the database is interrupted when the runner is built', () =>
+    Effect.gen(function* () {
+      const repo = yield* QualityRunsRepo;
+      const created = yield* repo.create(STORED);
+      yield* repo.setStatus(created.id, 'running', { startedAt: 1 });
+      yield* runnerWith({ target: Effect.succeedNone });
+      const after = yield* runOf(created.id);
+      assert.deepStrictEqual(
+        [after.status, after.error],
+        ['interrupted', { tag: 'Interrupted', message: 'interrupted (llama-webui stopped)' }],
+      );
     }),
   );
 

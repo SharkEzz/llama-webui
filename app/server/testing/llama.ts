@@ -155,6 +155,8 @@ export interface QualityReply {
   readonly finishReason: 'stop' | 'length';
   readonly tokens: number;
   readonly delayMs?: number;
+  /** An error status and body answered in place of the stream. */
+  readonly error?: { readonly status: number; readonly body: string };
 }
 
 /** A llama-server for the quality runs: `/props` and concurrent streamed replies computed from each request. */
@@ -210,6 +212,10 @@ export const qualityStub = (options: {
           const body: unknown = JSON.parse(Buffer.concat(chunks).toString());
           bodies.push(body);
           const reply = options.reply(body);
+          if (reply.error !== undefined) {
+            res.writeHead(reply.error.status, { 'content-type': 'text/plain' }).end(reply.error.body);
+            return;
+          }
           res.writeHead(200, { 'content-type': 'text/event-stream' });
           res.flushHeaders();
           active++;

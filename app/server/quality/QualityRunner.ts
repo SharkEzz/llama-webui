@@ -34,7 +34,6 @@ import {
   SynchronizedRef,
 } from 'effect';
 import { probeUrl } from 'llamacpp-js/client';
-import { makeThrottle } from '../bench/BenchRunner.ts';
 import { failureMessage } from '../chat/request.ts';
 import { type ChatTarget, chatTarget } from '../chat/target.ts';
 import { type ChatStreamFailure, streamChat } from '../llama/chatStream.ts';
@@ -43,7 +42,7 @@ import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { QualityMetrics } from '../runtime/Metrics.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
-import type { Supervisor } from '../supervisor/Supervisor.ts';
+import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { gradeMcq, mcqPrompt, PROMPT_VERSION } from './graders/mcq.ts';
 import {
@@ -58,7 +57,7 @@ import {
   slotContextOf,
   totalSlotsOf,
 } from './plan.ts';
-import { QualityDatasets } from './QualityDatasets.ts';
+import { type Dataset, QualityDatasets } from './QualityDatasets.ts';
 import { QualityRunsRepo } from './QualityRunsRepo.ts';
 import { sameConfig, snapshotAt } from './serverSnapshot.ts';
 
@@ -77,6 +76,8 @@ const CONFIG_CHANGED: RunError = {
   tag: 'QualityConfigChanged',
   message: 'llama-server now runs another model or profile',
 };
+/** Why a stopped run cannot be resumed though its server is the same: its questions or its prompts changed. */
+const CONTENT_CHANGED = 'The prompts or the dataset of this benchmark changed since this run: start a new run';
 /** The content of an item whose reply did not come within the item's deadline. */
 const TIMED_OUT = 'timed out';
 
@@ -98,6 +99,10 @@ interface Progress {
   readonly since: number;
   /** Items finished since `since`. */
   readonly finished: number;
+  /** When the live was last published. */
+  readonly publishedAt: number;
+  /** A live not published yet (dropped by the throttle): the flush of the run sends it. */
+  readonly pending: boolean;
 }
 
 /** The run of the moment. */
@@ -121,7 +126,11 @@ interface State {
 interface Job {
   readonly run: QualityRun;
   readonly origin: ChatTarget;
+  /** The command line the managed server ran at the start (`Supervisor.lastCommand`), null for an external one. */
+  readonly command: string | null;
   readonly slotContext: number | null;
+  /** The dataset a resume already read to check its version. */
+  readonly dataset: Option.Option<Dataset>;
 }
 
 /** A reply gathered: its content (never its reasoning), how it ended and its generated tokens. */
@@ -144,7 +153,10 @@ export class QualityRunner extends Context.Service<
     readonly start: (
       request: QualityRunRequest,
     ) => Effect.Effect<QualityRun, QualityRunning | BenchRunning | ServerNotReady | QualityServerUnsupported>;
-    /** Runs the missing and `error` items of an `interrupted` or `cancelled` run, on the same configuration. */
+    /**
+     * Runs the missing and `error` items of an `interrupted` or `cancelled` run, or the `error` items of a `done` one, on
+     * the same configuration (the same server, prompts and dataset).
+     */
     readonly resume: (
       id: number,
     ) => Effect.Effect<
@@ -198,16 +210,17 @@ export class QualityRunner extends Context.Service<
         const hub = yield* WsHub;
         const shutdown = yield* Shutdown;
         const http = yield* LlamaHttp;
+        const supervisor = yield* Supervisor;
         const scope = yield* Effect.scope;
         const context = yield* Effect.context<Supervisor | ProfilesRepo | Path.Path | LlamaHttp>();
         const target = options.target ?? chatTarget.pipe(Effect.provideContext(context));
         const itemTimeout = Duration.fromInputUnsafe(options.itemTimeout);
+        const throttleMs = Duration.toMillis(Duration.fromInputUnsafe(options.liveThrottle));
 
         // The last run's orphans, before any request is served.
         yield* repo.stopOrphans;
 
         const state = yield* SynchronizedRef.make<State>({ current: Option.none(), closing: false });
-        const throttle = yield* makeThrottle(options.liveThrottle);
 
         const publishRun = (run: QualityRun) => hub.publish({ type: 'quality-run', payload: run });
         const publishLive = (live: QualityLive | null) => hub.publish({ type: 'quality-progress', payload: live });
@@ -241,7 +254,8 @@ export class QualityRunner extends Context.Service<
         const begin = (
           active: Active,
           fields: {
-            readonly datasetVersion: string;
+            /** None keeps the stored one (a resume). */
+            readonly datasetVersion: Option.Option<string>;
             readonly totalItems: number;
             readonly startedAt: number | null;
             readonly done: number;
@@ -254,7 +268,10 @@ export class QualityRunner extends Context.Service<
               : Effect.gen(function* () {
                   const now = yield* Clock.currentTimeMillis;
                   const saved = yield* repo.setStatus(active.runId, 'running', {
-                    datasetVersion: fields.datasetVersion,
+                    ...Option.match(fields.datasetVersion, {
+                      onNone: () => ({}),
+                      onSome: (datasetVersion) => ({ datasetVersion }),
+                    }),
                     totalItems: fields.totalItems,
                     ...(fields.startedAt === null ? { startedAt: now } : {}),
                   });
@@ -266,8 +283,8 @@ export class QualityRunner extends Context.Service<
                     correct: fields.correct,
                     etaMs: null,
                   };
-                  yield* throttle(false, publishLive(live));
-                  return [true, { ...p, live, since: now, finished: 0 }] as const;
+                  yield* publishLive(live);
+                  return [true, { ...p, live, since: now, finished: 0, publishedAt: now, pending: false }] as const;
                 }),
           ).pipe(Effect.uninterruptible);
 
@@ -288,10 +305,24 @@ export class QualityRunner extends Context.Service<
                     correct: p.live.correct + (item.status === 'correct' ? 1 : 0),
                     etaMs: etaOf({ elapsedMs: now - p.since, finished, remaining: p.live.total - done }),
                   };
-                  yield* throttle(true, publishLive(live));
-                  return { ...p, live, finished };
+                  // At most one live every `throttleMs`; one dropped is sent by the run's flush.
+                  if (now - p.publishedAt < throttleMs) return { ...p, live, finished, pending: true };
+                  yield* publishLive(live);
+                  return { ...p, live, finished, publishedAt: now, pending: false };
                 }),
           ).pipe(Effect.uninterruptible);
+
+        /** Publishes the live the throttle dropped, unless the run's result is saved already. */
+        const flush = (active: Active) =>
+          SynchronizedRef.updateEffect(active.progress, (p) =>
+            p.final || !p.pending
+              ? Effect.succeed(p)
+              : Effect.gen(function* () {
+                  const now = yield* Clock.currentTimeMillis;
+                  yield* publishLive(p.live);
+                  return { ...p, publishedAt: now, pending: false };
+                }),
+          );
 
         /** One streamed request: its content gathered, its last `finish_reason` and its generated tokens. */
         const answerOf = (baseUrl: string, body: unknown): Effect.Effect<Answer, ChatStreamFailure> =>
@@ -313,16 +344,20 @@ export class QualityRunner extends Context.Service<
 
         /**
          * Asks one item, grades and stores it. The server gone (none any more, a request refused, a reply cut) or
-         * changed (another profile or model) stops the run (`Halt`); a failed request or a reply past the deadline is
-         * an `error` item.
+         * changed (another profile, or another command line launched) stops the run (`Halt`); a failed request or a
+         * reply past the deadline is an `error` item. What is compared is what runs, not the stored profile: editing or
+         * deleting the profile during the run changes nothing until llama-server is restarted with it.
          */
         const ask = Effect.fnUntraced(function* (active: Active, job: Job, item: PlannedItem) {
           const { run, origin } = job;
           const to = yield* target;
           if (Option.isNone(to)) return yield* halt(SERVER_GONE);
-          if (to.value.profileId !== origin.profileId || to.value.modelPath !== origin.modelPath) {
-            return yield* halt(CONFIG_CHANGED);
-          }
+          const last = yield* supervisor.lastCommand;
+          const command = Option.filter(last, (c) => c.profileId === to.value.profileId).pipe(
+            Option.map((c) => c.display),
+            Option.getOrNull,
+          );
+          if (to.value.profileId !== origin.profileId || command !== job.command) return yield* halt(CONFIG_CHANGED);
           const { prompt, letters, expected } = mcqPrompt(item.question, run.benchmark === 'gpqa-diamond');
           const body = requestBody({
             prompt,
@@ -341,7 +376,8 @@ export class QualityRunner extends Context.Service<
             if (failure._tag === 'LlamaUnreachable' || failure._tag === 'LlamaStreamCut') {
               return yield* halt(SERVER_GONE);
             }
-            const content = failureMessage(failure);
+            // An error body can be of any length: stored within the same limit as a reply.
+            const content = failure.pipe(failureMessage, cutContent(CONTENT_LIMIT));
             return yield* record(active, { ...base, status: 'error', extracted: null, tokens: null, content });
           }
           if (Option.isNone(answer.success)) {
@@ -369,7 +405,10 @@ export class QualityRunner extends Context.Service<
         const work = (active: Active, job: Job) =>
           Effect.gen(function* () {
             const { run } = job;
-            const loaded = yield* datasets.load(run.benchmark).pipe(Effect.result);
+            const loaded = yield* Option.match(job.dataset, {
+              onNone: () => datasets.load(run.benchmark),
+              onSome: Effect.succeed,
+            }).pipe(Effect.result);
             if (Result.isFailure(loaded)) {
               yield* finish(active, 'failed', { tag: loaded.failure._tag, message: loaded.failure.message });
               return;
@@ -386,17 +425,27 @@ export class QualityRunner extends Context.Service<
             });
             const totalItems = questions.length * run.samples;
             const began = yield* begin(active, {
-              datasetVersion: dataset.version,
+              // A resume keeps the version its items were asked at (checked equal to the one read).
+              datasetVersion: run.datasetVersion === '' ? Option.some(dataset.version) : Option.none(),
               totalItems,
               startedAt: run.startedAt,
               done: totalItems - plan.length,
               correct: Arr.filter(kept, (i) => i.status === 'correct').length,
             });
             if (!began) return;
-            yield* Effect.forEach(plan, (item) => ask(active, job, item), {
-              concurrency: run.concurrency,
-              discard: true,
-            });
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                // The trailing edge of the throttle: a live it dropped is sent within `throttleMs`, so a slow item
+                // after a burst does not leave the progress behind.
+                if (throttleMs > 0) {
+                  yield* flush(active).pipe(Effect.delay(options.liveThrottle), Effect.forever, Effect.forkScoped);
+                }
+                yield* Effect.forEach(plan, (item) => ask(active, job, item), {
+                  concurrency: run.concurrency,
+                  discard: true,
+                });
+              }),
+            );
             yield* finish(active, 'done', null);
           }).pipe(Effect.catchTag('QualityHalt', (stop) => finish(active, 'interrupted', stop).pipe(Effect.asVoid)));
 
@@ -429,7 +478,7 @@ export class QualityRunner extends Context.Service<
          * `prepare` saves the run `preparing`, it is published, and its work is forked in the layer's scope and
          * registered.
          */
-        const launch = (prepare: Effect.Effect<QualityRun>, origin: ChatTarget, slotContext: number | null) =>
+        const launch = (prepare: Effect.Effect<QualityRun>, job: Omit<Job, 'run'>) =>
           SynchronizedRef.modifyEffect(state, (s) =>
             s.closing
               ? Effect.fail(notReady())
@@ -446,17 +495,24 @@ export class QualityRunner extends Context.Service<
                   };
                   const active: Active = {
                     runId: run.id,
-                    progress: yield* SynchronizedRef.make<Progress>({ final: false, live, since, finished: 0 }),
+                    progress: yield* SynchronizedRef.make<Progress>({
+                      final: false,
+                      live,
+                      since,
+                      finished: 0,
+                      publishedAt: since,
+                      pending: false,
+                    }),
                   };
-                  yield* throttle(false, publishLive(live));
-                  const job: Job = { run, origin, slotContext };
-                  // A span of its own: the run outlives the request that started it.
-                  const fiber = yield* Effect.forkIn(
-                    work(active, job).pipe(
-                      Effect.onExit(end(active)),
-                      Effect.withSpan('QualityRunner.run', { root: true, attributes: { runId: run.id } }),
-                    ),
-                    scope,
+                  yield* publishLive(live);
+                  // The fiber starts uninterruptible and its `end` is attached before the work becomes interruptible:
+                  // an interruption sent before its first step (a cancel right after the start) still runs `end`, which
+                  // gives the lock back. A span of its own: the run outlives the request that started it.
+                  const fiber = yield* work(active, { ...job, run }).pipe(
+                    Effect.withSpan('QualityRunner.run', { root: true, attributes: { runId: run.id } }),
+                    Effect.interruptible,
+                    Effect.onExit(end(active)),
+                    Effect.forkIn(scope, { uninterruptible: true }),
                   );
                   return [run, { ...s, current: Option.some({ active, fiber }) }] as const;
                 }),
@@ -498,7 +554,12 @@ export class QualityRunner extends Context.Service<
               promptVersion: PROMPT_VERSION,
               totalItems: request.size * samples,
             });
-            return launch(create, origin, slotContextOf(server.props));
+            return launch(create, {
+              origin,
+              command: server.command,
+              slotContext: slotContextOf(server.props),
+              dataset: Option.none(),
+            });
           });
         });
 
@@ -511,7 +572,10 @@ export class QualityRunner extends Context.Service<
           ),
         );
 
-        /** The run of `id` when it can be resumed: stopped (`interrupted` or `cancelled`) with an item left to run. */
+        /**
+         * The run of `id` when it can be resumed: stopped (`interrupted` or `cancelled`) with an item left to run, or
+         * `done` with `error` items, and asked with the prompts of now.
+         */
         const resumable = Effect.fnUntraced(function* (id: number) {
           const found = yield* repo.get(id);
           if (Option.isNone(found)) return yield* notFound();
@@ -522,9 +586,13 @@ export class QualityRunner extends Context.Service<
             });
           }
           const left = run.counts.total - (run.counts.done - run.counts.error);
-          if ((run.status !== 'interrupted' && run.status !== 'cancelled') || left <= 0) {
+          const stopped = run.status === 'interrupted' || run.status === 'cancelled';
+          const retried = run.status === 'done' && run.counts.error > 0;
+          if (!(stopped || retried) || left <= 0) {
             return yield* QualityNothingToResume.make({ message: 'Nothing to resume in this quality run' });
           }
+          if (run.promptVersion !== PROMPT_VERSION)
+            return yield* QualityConfigChanged.make({ message: CONTENT_CHANGED });
           return run;
         });
 
@@ -540,14 +608,30 @@ export class QualityRunner extends Context.Service<
                   message: 'llama-server no longer runs the configuration of this quality run',
                 });
               }
+              // The dataset its items were asked from: read now (from its cache, as a rule) to compare its version, and
+              // handed to the work. A failure to read it is the work's to report (the run `failed`).
+              const dataset =
+                run.datasetVersion === ''
+                  ? Option.none<Dataset>()
+                  : yield* datasets.load(run.benchmark).pipe(Effect.option, Effect.interruptible);
+              if (Option.exists(dataset, (d) => d.version !== run.datasetVersion)) {
+                return yield* QualityConfigChanged.make({ message: CONTENT_CHANGED });
+              }
               const reset = repo.setStatus(id, 'preparing', { error: null, finishedAt: null });
-              return yield* launch(reset, origin, slotContextOf(run.server.props));
+              return yield* launch(reset, {
+                origin,
+                command: server.command,
+                slotContext: slotContextOf(run.server.props),
+                dataset,
+              });
             }),
           );
         });
 
         const cancel = Effect.fn('QualityRunner.cancel')(function* (id: number) {
-          const s = yield* SynchronizedRef.get(state);
+          // Read under the state's lock: a start in flight (its row stored, its fork not yet registered) is waited for,
+          // so a run that answered `preparing` can be cancelled at once.
+          const s = yield* SynchronizedRef.modify(state, (held) => [held, held] as const);
           const current = Option.filter(s.current, (c) => c.active.runId === id);
           if (Option.isNone(current)) {
             const found = yield* repo.get(id);
