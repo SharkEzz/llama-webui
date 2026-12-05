@@ -3,6 +3,7 @@ import { BenchLive, BenchRun } from './bench.ts';
 import { DownloadItem, DownloadLive } from './hf.ts';
 import { LogLine } from './logs.ts';
 import { Snapshot } from './monitor.ts';
+import { QualityLive, QualityRun } from './quality.ts';
 import { ServerView } from './server.ts';
 import { Sweep, SweepLive } from './sweep.ts';
 import { ModelPlacement } from './topology.ts';
@@ -76,6 +77,21 @@ export const WsSweepDeleted = Schema.Struct({
   payload: Schema.Struct({ id: Schema.Int }),
 });
 
+/** The live state of the quality run in progress, at most every 500 ms; null when none runs. */
+export const WsQualityProgress = Schema.Struct({
+  type: Schema.Literal('quality-progress'),
+  payload: Schema.NullOr(QualityLive),
+});
+
+/** A quality run, sent when it is created and on every change of its status. */
+export const WsQualityRun = Schema.Struct({ type: Schema.Literal('quality-run'), payload: QualityRun });
+
+/** A quality run removed, with its items. */
+export const WsQualityDeleted = Schema.Struct({
+  type: Schema.Literal('quality-deleted'),
+  payload: Schema.Struct({ id: Schema.Int }),
+});
+
 /** The messages of the /ws push channel, one member per message; each later milestone adds its own. */
 export const WsMessage = Schema.Union([
   WsHello,
@@ -94,5 +110,8 @@ export const WsMessage = Schema.Union([
   WsSweepProgress,
   WsSweep,
   WsSweepDeleted,
+  WsQualityProgress,
+  WsQualityRun,
+  WsQualityDeleted,
 ]);
 export type WsMessage = typeof WsMessage.Type;

@@ -171,6 +171,19 @@ describe('QualityRunsRepo', () => {
     ),
   );
 
+  it.effect('setStatus corrects the number of items planned once the dataset is known', () =>
+    fresh(
+      Effect.gen(function* () {
+        const repo = yield* QualityRunsRepo;
+        const run = yield* repo.create(newRun({ size: 50, samples: 2, totalItems: 100 }));
+        const running = yield* repo.setStatus(run.id, 'running', { totalItems: 60 });
+        assert.strictEqual(running.counts.total, 60);
+        const done = yield* repo.setStatus(run.id, 'done', { finishedAt: 9 });
+        assert.strictEqual(done.counts.total, 60);
+      }),
+    ),
+  );
+
   it.effect('list gives every run, the newest first', () =>
     fresh(
       Effect.gen(function* () {

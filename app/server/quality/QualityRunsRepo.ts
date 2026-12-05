@@ -106,13 +106,14 @@ export class QualityRunsRepo extends Context.Service<
     readonly items: (id: number) => Effect.Effect<ReadonlyArray<QualityItem>>;
     /** Writes an item, replacing the one of the same question and sample (an error retried). */
     readonly putItem: (runId: number, item: QualityItem) => Effect.Effect<void>;
-    /** Sets the status, and the error, the dataset version and the times when given. */
+    /** Sets the status, and the error, the dataset version, the number of items planned and the times when given. */
     readonly setStatus: (
       id: number,
       status: QualityRunStatus,
       options?: {
         readonly error?: RunError | null;
         readonly datasetVersion?: string;
+        readonly totalItems?: number;
         readonly startedAt?: number;
         readonly finishedAt?: number | null;
       },
@@ -272,6 +273,7 @@ export class QualityRunsRepo extends Context.Service<
           options: {
             readonly error?: RunError | null;
             readonly datasetVersion?: string;
+            readonly totalItems?: number;
             readonly startedAt?: number;
             readonly finishedAt?: number | null;
           } = {},
@@ -282,6 +284,7 @@ export class QualityRunsRepo extends Context.Service<
             status,
             ...(errorJson === undefined ? {} : { error_json: errorJson }),
             ...(options.datasetVersion === undefined ? {} : { dataset_version: options.datasetVersion }),
+            ...(options.totalItems === undefined ? {} : { total_items: options.totalItems }),
             ...(options.startedAt === undefined ? {} : { started_at: options.startedAt }),
             ...(options.finishedAt === undefined ? {} : { finished_at: options.finishedAt }),
           })} WHERE id = ${id}`;

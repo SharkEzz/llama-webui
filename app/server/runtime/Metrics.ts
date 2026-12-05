@@ -114,6 +114,15 @@ export const BenchMetrics = {
   trialLoad: timer('bench_trial_load_duration', 'Time a trial llama-server took to load, to its first 200 on /health'),
 };
 
+/** The quality benchmarks. */
+export const QualityMetrics = {
+  /** Attribute `status`: `correct`, `wrong`, `unparsed`, `truncated`, `error`. */
+  items: counter('quality_items', 'Quality benchmark items that ended, by status'),
+  /** Attribute `status`: `done`, `cancelled`, `interrupted`, `failed`. */
+  runs: counter('quality_runs', 'Quality benchmark runs that ended, by status'),
+  crashed: counter('quality_crashed', 'Quality benchmark works that stopped on a defect (logged)'),
+};
+
 /** The requests to Hugging Face's API (the downloads are `DownloadMetrics`). */
 export const HfMetrics = {
   requests: frequency('hf_api_requests', 'Requests to the Hub API, by result: ok, or the tag of the error'),

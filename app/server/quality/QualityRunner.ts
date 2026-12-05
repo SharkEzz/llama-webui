@@ -1,0 +1,590 @@
+import {
+  type BenchRunning,
+  QualityConfigChanged,
+  type QualityItem,
+  type QualityLive,
+  QualityNothingToResume,
+  type QualityRun,
+  type QualityRunning,
+  type QualityRunRequest,
+  QualityRunNotFound,
+  QualityRunNotRunning,
+  type QualityRunStatus,
+  QualityRunStillRunning,
+  type QualityServer,
+  type QualityServerUnsupported,
+  ServerNotReady,
+} from '@llama-webui/shared';
+import {
+  Array as Arr,
+  Cause,
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Metric,
+  Option,
+  type Path,
+  Result,
+  Schema,
+  Stream,
+  SynchronizedRef,
+} from 'effect';
+import { probeUrl } from 'llamacpp-js/client';
+import { makeThrottle } from '../bench/BenchRunner.ts';
+import { failureMessage } from '../chat/request.ts';
+import { type ChatTarget, chatTarget } from '../chat/target.ts';
+import { type ChatStreamFailure, streamChat } from '../llama/chatStream.ts';
+import { LlamaHttp } from '../llama/LlamaHttp.ts';
+import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
+import { QualityMetrics } from '../runtime/Metrics.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
+import { Shutdown } from '../runtime/Shutdown.ts';
+import type { Supervisor } from '../supervisor/Supervisor.ts';
+import { WsHub } from '../ws/WsHub.ts';
+import { gradeMcq, mcqPrompt, PROMPT_VERSION } from './graders/mcq.ts';
+import {
+  CONTENT_LIMIT,
+  cutContent,
+  etaOf,
+  itemKey,
+  itemPlan,
+  maxTokensOf,
+  type PlannedItem,
+  requestBody,
+  slotContextOf,
+  totalSlotsOf,
+} from './plan.ts';
+import { QualityDatasets } from './QualityDatasets.ts';
+import { QualityRunsRepo } from './QualityRunsRepo.ts';
+import { sameConfig, snapshotAt } from './serverSnapshot.ts';
+
+/** Why a run ended other than `done`, as it is saved. */
+interface RunError {
+  readonly tag: string;
+  readonly message: string;
+}
+
+/** llama-webui stopped during the run (the same error as a run found left running at the next start). */
+const INTERRUPTED: RunError = { tag: 'Interrupted', message: 'interrupted (llama-webui stopped)' };
+/** The server stopped answering: a reply cut, a request refused, or no server any more. */
+const SERVER_GONE: RunError = { tag: 'LlamaUnreachable', message: 'llama-server stopped during the run' };
+/** The server now runs another profile or model than the one the run measures. */
+const CONFIG_CHANGED: RunError = {
+  tag: 'QualityConfigChanged',
+  message: 'llama-server now runs another model or profile',
+};
+/** The content of an item whose reply did not come within the item's deadline. */
+const TIMED_OUT = 'timed out';
+
+/** An item stopped the whole run: the run is saved `interrupted` with `error`. */
+class Halt extends Schema.TaggedError<Halt, { readonly Halt: unique symbol }>()('QualityHalt', {
+  tag: Schema.String,
+  message: Schema.String,
+}) {}
+
+const halt = (error: RunError) => Halt.make({ tag: error.tag, message: error.message });
+const notReady = () => ServerNotReady.make({ message: 'llama-server is not ready' });
+const notFound = () => QualityRunNotFound.make({ message: 'Quality run not found' });
+
+/** What the run of the moment has done, under its own lock: once `final`, its result is saved and it writes nothing. */
+interface Progress {
+  readonly final: boolean;
+  readonly live: QualityLive;
+  /** When the items of this start began (the ETA's clock). */
+  readonly since: number;
+  /** Items finished since `since`. */
+  readonly finished: number;
+}
+
+/** The run of the moment. */
+interface Active {
+  readonly runId: number;
+  readonly progress: SynchronizedRef.SynchronizedRef<Progress>;
+}
+
+interface Current {
+  readonly active: Active;
+  readonly fiber: Fiber.Fiber<void>;
+}
+
+interface State {
+  readonly current: Option.Option<Current>;
+  /** llama-webui is stopping: no run starts any more. */
+  readonly closing: boolean;
+}
+
+/** What a run asks of: the server it started on, and the context of a slot (`max_tokens`' cap). */
+interface Job {
+  readonly run: QualityRun;
+  readonly origin: ChatTarget;
+  readonly slotContext: number | null;
+}
+
+/** A reply gathered: its content (never its reasoning), how it ended and its generated tokens. */
+interface Answer {
+  readonly content: string;
+  readonly finishReason: string | null;
+  readonly tokens: number | null;
+}
+
+/**
+ * The quality benchmarks: one run at a time, on the llama-server already running (managed or external), its questions
+ * asked in parallel up to the server's slots, each reply graded and stored as it ends. The run holds `ServerLock`
+ * (no speed benchmark meanwhile) from its start to its end; it runs in a fiber of the layer's scope and publishes
+ * `quality-run` and `quality-progress`.
+ */
+export class QualityRunner extends Context.Service<
+  QualityRunner,
+  {
+    /** A new run: the lock taken, the server recorded, the run saved `preparing` and started in the background. */
+    readonly start: (
+      request: QualityRunRequest,
+    ) => Effect.Effect<QualityRun, QualityRunning | BenchRunning | ServerNotReady | QualityServerUnsupported>;
+    /** Runs the missing and `error` items of an `interrupted` or `cancelled` run, on the same configuration. */
+    readonly resume: (
+      id: number,
+    ) => Effect.Effect<
+      QualityRun,
+      | QualityRunning
+      | BenchRunning
+      | ServerNotReady
+      | QualityServerUnsupported
+      | QualityRunNotFound
+      | QualityRunStillRunning
+      | QualityNothingToResume
+      | QualityConfigChanged
+    >;
+    /** Saves the current run `cancelled` if it has this id, then stops it and waits for its end. */
+    readonly cancel: (id: number) => Effect.Effect<void, QualityRunNotFound | QualityRunNotRunning>;
+    readonly live: Effect.Effect<QualityLive | null>;
+    /** The id of the run in progress. */
+    readonly current: Effect.Effect<number | null>;
+  }
+>()('@llama-webui/app/server/quality/QualityRunner') {
+  /**
+   * The runner. `itemTimeout`: how long one reply may take (past it, the item is `error`, `timed out`, retried by a
+   * resume); `liveThrottle`: the most frequent `quality-progress` of finished items; `target`: the server asked
+   * (`chatTarget` by default). At its build, the runs left `preparing` or `running` become `interrupted`. Its shutdown
+   * step saves the run in progress `interrupted`, then stops it: it belongs above the supervisor, so it runs while
+   * llama-server still answers and before the supervisor stops it.
+   */
+  static readonly layerWith = (options: {
+    readonly itemTimeout: Duration.Input;
+    readonly liveThrottle: Duration.Input;
+    readonly target?: Effect.Effect<Option.Option<ChatTarget>>;
+  }): Layer.Layer<
+    QualityRunner,
+    never,
+    | QualityRunsRepo
+    | QualityDatasets
+    | ServerLock
+    | WsHub
+    | Shutdown
+    | LlamaHttp
+    | Supervisor
+    | ProfilesRepo
+    | Path.Path
+  > =>
+    Layer.effect(
+      QualityRunner,
+      Effect.gen(function* () {
+        const repo = yield* QualityRunsRepo;
+        const datasets = yield* QualityDatasets;
+        const lock = yield* ServerLock;
+        const hub = yield* WsHub;
+        const shutdown = yield* Shutdown;
+        const http = yield* LlamaHttp;
+        const scope = yield* Effect.scope;
+        const context = yield* Effect.context<Supervisor | ProfilesRepo | Path.Path | LlamaHttp>();
+        const target = options.target ?? chatTarget.pipe(Effect.provideContext(context));
+        const itemTimeout = Duration.fromInputUnsafe(options.itemTimeout);
+
+        // The last run's orphans, before any request is served.
+        yield* repo.stopOrphans;
+
+        const state = yield* SynchronizedRef.make<State>({ current: Option.none(), closing: false });
+        const throttle = yield* makeThrottle(options.liveThrottle);
+
+        const publishRun = (run: QualityRun) => hub.publish({ type: 'quality-run', payload: run });
+        const publishLive = (live: QualityLive | null) => hub.publish({ type: 'quality-progress', payload: live });
+
+        /** The server that answers and its record, or why there is none to measure. */
+        const locate = Effect.gen(function* () {
+          const to = yield* target;
+          if (Option.isNone(to)) return yield* notReady();
+          const server = yield* snapshotAt(to.value).pipe(Effect.provideContext(context));
+          return { origin: to.value, server };
+        });
+
+        /**
+         * Saves the end of the run, unless it is saved already (by a cancel, the shutdown step or an item that
+         * stopped it): whether this call saved it.
+         */
+        const finish = (active: Active, status: QualityRunStatus, error: RunError | null) =>
+          SynchronizedRef.modifyEffect(active.progress, (p) =>
+            p.final
+              ? Effect.succeed([false, p] as const)
+              : Effect.gen(function* () {
+                  const finishedAt = yield* Clock.currentTimeMillis;
+                  const saved = yield* repo.setStatus(active.runId, status, { error, finishedAt });
+                  yield* QualityMetrics.runs.pipe(Metric.withAttributes({ status }), Metric.update(1));
+                  yield* publishRun(saved);
+                  return [true, { ...p, final: true }] as const;
+                }),
+          ).pipe(Effect.uninterruptible);
+
+        /** The run goes `running` once its dataset is read, its live counted from the items it keeps. */
+        const begin = (
+          active: Active,
+          fields: {
+            readonly datasetVersion: string;
+            readonly totalItems: number;
+            readonly startedAt: number | null;
+            readonly done: number;
+            readonly correct: number;
+          },
+        ) =>
+          SynchronizedRef.modifyEffect(active.progress, (p) =>
+            p.final
+              ? Effect.succeed([false, p] as const)
+              : Effect.gen(function* () {
+                  const now = yield* Clock.currentTimeMillis;
+                  const saved = yield* repo.setStatus(active.runId, 'running', {
+                    datasetVersion: fields.datasetVersion,
+                    totalItems: fields.totalItems,
+                    ...(fields.startedAt === null ? { startedAt: now } : {}),
+                  });
+                  yield* publishRun(saved);
+                  const live: QualityLive = {
+                    runId: active.runId,
+                    done: fields.done,
+                    total: fields.totalItems,
+                    correct: fields.correct,
+                    etaMs: null,
+                  };
+                  yield* throttle(false, publishLive(live));
+                  return [true, { ...p, live, since: now, finished: 0 }] as const;
+                }),
+          ).pipe(Effect.uninterruptible);
+
+        /** Stores an item that ended and counts it, unless the run's result is saved already. */
+        const record = (active: Active, item: QualityItem) =>
+          SynchronizedRef.updateEffect(active.progress, (p) =>
+            p.final
+              ? Effect.succeed(p)
+              : Effect.gen(function* () {
+                  yield* repo.putItem(active.runId, item);
+                  yield* QualityMetrics.items.pipe(Metric.withAttributes({ status: item.status }), Metric.update(1));
+                  const now = yield* Clock.currentTimeMillis;
+                  const done = p.live.done + 1;
+                  const finished = p.finished + 1;
+                  const live: QualityLive = {
+                    ...p.live,
+                    done,
+                    correct: p.live.correct + (item.status === 'correct' ? 1 : 0),
+                    etaMs: etaOf({ elapsedMs: now - p.since, finished, remaining: p.live.total - done }),
+                  };
+                  yield* throttle(true, publishLive(live));
+                  return { ...p, live, finished };
+                }),
+          ).pipe(Effect.uninterruptible);
+
+        /** One streamed request: its content gathered, its last `finish_reason` and its generated tokens. */
+        const answerOf = (baseUrl: string, body: unknown): Effect.Effect<Answer, ChatStreamFailure> =>
+          streamChat(baseUrl, body).pipe(
+            Stream.runFold(
+              (): Answer => ({ content: '', finishReason: null, tokens: null }),
+              (answer, chunk): Answer => {
+                const choice = Option.getOrUndefined(Arr.head(chunk.choices ?? []));
+                const content = choice?.delta?.content ?? '';
+                return {
+                  content: answer.content + content,
+                  finishReason: choice?.finish_reason ?? answer.finishReason,
+                  tokens: chunk.timings?.predicted_n ?? answer.tokens,
+                };
+              },
+            ),
+            Effect.provideService(LlamaHttp, http),
+          );
+
+        /**
+         * Asks one item, grades and stores it. The server gone (none any more, a request refused, a reply cut) or
+         * changed (another profile or model) stops the run (`Halt`); a failed request or a reply past the deadline is
+         * an `error` item.
+         */
+        const ask = Effect.fnUntraced(function* (active: Active, job: Job, item: PlannedItem) {
+          const { run, origin } = job;
+          const to = yield* target;
+          if (Option.isNone(to)) return yield* halt(SERVER_GONE);
+          if (to.value.profileId !== origin.profileId || to.value.modelPath !== origin.modelPath) {
+            return yield* halt(CONFIG_CHANGED);
+          }
+          const { prompt, letters, expected } = mcqPrompt(item.question, run.benchmark === 'gpqa-diamond');
+          const body = requestBody({
+            prompt,
+            maxTokens: maxTokensOf({ benchmark: run.benchmark, sampling: run.sampling, slotContext: job.slotContext }),
+            sampling: run.sampling,
+          });
+          const started = yield* Clock.currentTimeMillis;
+          const answer = yield* answerOf(probeUrl(to.value.host, to.value.port), body).pipe(
+            Effect.timeoutOption(itemTimeout),
+            Effect.result,
+          );
+          const durationMs = (yield* Clock.currentTimeMillis) - started;
+          const base = { questionId: item.question.id, sample: item.sample, expected, durationMs };
+          if (Result.isFailure(answer)) {
+            const failure = answer.failure;
+            if (failure._tag === 'LlamaUnreachable' || failure._tag === 'LlamaStreamCut') {
+              return yield* halt(SERVER_GONE);
+            }
+            const content = failureMessage(failure);
+            return yield* record(active, { ...base, status: 'error', extracted: null, tokens: null, content });
+          }
+          if (Option.isNone(answer.success)) {
+            return yield* record(active, {
+              ...base,
+              status: 'error',
+              extracted: null,
+              tokens: null,
+              content: TIMED_OUT,
+            });
+          }
+          const reply = answer.success.value;
+          // Graded on the whole reply: its `Answer: X` is at its end, past what is stored.
+          const grade = gradeMcq(reply, letters, expected);
+          yield* record(active, {
+            ...base,
+            status: grade.status,
+            extracted: grade.extracted,
+            tokens: reply.tokens,
+            content: cutContent(reply.content, CONTENT_LIMIT),
+          });
+        });
+
+        /** The work of a run: its dataset read, its items asked (those kept skipped), its end saved. */
+        const work = (active: Active, job: Job) =>
+          Effect.gen(function* () {
+            const { run } = job;
+            const loaded = yield* datasets.load(run.benchmark).pipe(Effect.result);
+            if (Result.isFailure(loaded)) {
+              yield* finish(active, 'failed', { tag: loaded.failure._tag, message: loaded.failure.message });
+              return;
+            }
+            const dataset = loaded.success;
+            const questions = Arr.take(dataset.questions, run.size);
+            const planned = new Set(Arr.map(questions, (q) => q.id));
+            const stored = yield* repo.items(run.id);
+            const kept = Arr.filter(stored, (i) => i.status !== 'error' && planned.has(i.questionId));
+            const plan = itemPlan({
+              questions,
+              samples: run.samples,
+              kept: new Set(Arr.map(kept, (i) => itemKey(i))),
+            });
+            const totalItems = questions.length * run.samples;
+            const began = yield* begin(active, {
+              datasetVersion: dataset.version,
+              totalItems,
+              startedAt: run.startedAt,
+              done: totalItems - plan.length,
+              correct: Arr.filter(kept, (i) => i.status === 'correct').length,
+            });
+            if (!began) return;
+            yield* Effect.forEach(plan, (item) => ask(active, job, item), {
+              concurrency: run.concurrency,
+              discard: true,
+            });
+            yield* finish(active, 'done', null);
+          }).pipe(Effect.catchTag('QualityHalt', (stop) => finish(active, 'interrupted', stop).pipe(Effect.asVoid)));
+
+        /**
+         * The end of a run's fiber, however it ended: a defect is logged and the run saved `failed` (unless saved
+         * already); then the run leaves the state, no live is published and the lock is given back. Each step on its
+         * own: one that fails is logged and the next ones still run.
+         */
+        const end = (active: Active) => (exit: Exit.Exit<void>) =>
+          Effect.gen(function* () {
+            const step = <A>(effect: Effect.Effect<A>) =>
+              effect.pipe(Effect.catchCause((failed) => Effect.logError('the end of a quality run failed', failed)));
+            if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+              yield* Effect.logError('a quality run stopped on a defect', exit.cause);
+              yield* Metric.update(QualityMetrics.crashed, 1);
+              const defect = Cause.squash(exit.cause);
+              const message = `internal error: ${defect instanceof Error ? defect.message : String(defect)}`;
+              yield* step(finish(active, 'failed', { tag: 'InternalError', message }));
+            }
+            yield* SynchronizedRef.update(state, (s) => ({
+              ...s,
+              current: Option.filter(s.current, (c) => c.active !== active),
+            }));
+            yield* step(publishLive(null));
+            yield* lock.releaseQuality;
+          });
+
+        /**
+         * The last step of a start, under the state's lock and uninterrupted: refused while llama-webui stops, else
+         * `prepare` saves the run `preparing`, it is published, and its work is forked in the layer's scope and
+         * registered.
+         */
+        const launch = (prepare: Effect.Effect<QualityRun>, origin: ChatTarget, slotContext: number | null) =>
+          SynchronizedRef.modifyEffect(state, (s) =>
+            s.closing
+              ? Effect.fail(notReady())
+              : Effect.gen(function* () {
+                  const run = yield* prepare;
+                  yield* publishRun(run);
+                  const since = yield* Clock.currentTimeMillis;
+                  const live: QualityLive = {
+                    runId: run.id,
+                    done: run.counts.done - run.counts.error,
+                    total: run.counts.total,
+                    correct: run.counts.correct,
+                    etaMs: null,
+                  };
+                  const active: Active = {
+                    runId: run.id,
+                    progress: yield* SynchronizedRef.make<Progress>({ final: false, live, since, finished: 0 }),
+                  };
+                  yield* throttle(false, publishLive(live));
+                  const job: Job = { run, origin, slotContext };
+                  // A span of its own: the run outlives the request that started it.
+                  const fiber = yield* Effect.forkIn(
+                    work(active, job).pipe(
+                      Effect.onExit(end(active)),
+                      Effect.withSpan('QualityRunner.run', { root: true, attributes: { runId: run.id } }),
+                    ),
+                    scope,
+                  );
+                  return [run, { ...s, current: Option.some({ active, fiber }) }] as const;
+                }),
+          ).pipe(Effect.uninterruptible);
+
+        /**
+         * The lock taken, then `prepare` given the server located and recorded: a refusal or a failure before the
+         * fork gives the lock back; the location is interruptible, the rest is not.
+         */
+        const withLock = <E>(
+          prepare: (located: {
+            readonly origin: ChatTarget;
+            readonly server: QualityServer;
+          }) => Effect.Effect<QualityRun, E>,
+        ) =>
+          Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+              yield* lock.takeForQuality;
+              return yield* restore(locate).pipe(
+                Effect.flatMap(prepare),
+                Effect.onError(() => lock.releaseQuality),
+              );
+            }),
+          );
+
+        const start = Effect.fn('QualityRunner.start')(function* (request: QualityRunRequest) {
+          return yield* withLock(({ origin, server }) => {
+            const samples = request.samples ?? 1;
+            const create = repo.create({
+              benchmark: request.benchmark,
+              size: request.size,
+              samples,
+              concurrency: request.concurrency ?? totalSlotsOf(server.props) ?? 1,
+              sampling: request.sampling ?? {},
+              server,
+              modelPath: server.modelPath,
+              profileId: server.profileId,
+              datasetVersion: '',
+              promptVersion: PROMPT_VERSION,
+              totalItems: request.size * samples,
+            });
+            return launch(create, origin, slotContextOf(server.props));
+          });
+        });
+
+        const currentId = SynchronizedRef.get(state).pipe(
+          Effect.map((s) =>
+            s.current.pipe(
+              Option.map((c) => c.active.runId),
+              Option.getOrNull,
+            ),
+          ),
+        );
+
+        const resume = Effect.fn('QualityRunner.resume')(function* (id: number) {
+          const found = yield* repo.get(id);
+          if (Option.isNone(found)) return yield* notFound();
+          const run = found.value;
+          if (run.status === 'preparing' || run.status === 'running' || (yield* currentId) === id) {
+            return yield* QualityRunStillRunning.make({
+              message: 'This quality run is still running: cancel it first',
+            });
+          }
+          const left = run.counts.total - (run.counts.done - run.counts.error);
+          if ((run.status !== 'interrupted' && run.status !== 'cancelled') || left <= 0) {
+            return yield* QualityNothingToResume.make({ message: 'Nothing to resume in this quality run' });
+          }
+          return yield* withLock(
+            Effect.fnUntraced(function* ({ origin, server }) {
+              if (!sameConfig(run.server, server)) {
+                return yield* QualityConfigChanged.make({
+                  message: 'llama-server no longer runs the configuration of this quality run',
+                });
+              }
+              const reset = repo.setStatus(id, 'preparing', { error: null, finishedAt: null });
+              return yield* launch(reset, origin, slotContextOf(run.server.props));
+            }),
+          );
+        });
+
+        const cancel = Effect.fn('QualityRunner.cancel')(function* (id: number) {
+          const s = yield* SynchronizedRef.get(state);
+          const current = Option.filter(s.current, (c) => c.active.runId === id);
+          if (Option.isNone(current)) {
+            const found = yield* repo.get(id);
+            if (Option.isNone(found)) return yield* notFound();
+            return yield* QualityRunNotRunning.make({ message: 'This quality run is not running' });
+          }
+          // Saved first: the work, once stopped, finds its result saved and writes nothing after it.
+          const saved = yield* finish(current.value.active, 'cancelled', null);
+          if (!saved) return yield* QualityRunNotRunning.make({ message: 'This quality run is not running' });
+          yield* Fiber.interrupt(current.value.fiber);
+        });
+
+        // While the clients are still connected and llama-server still answers: the run in progress is saved
+        // `interrupted` (its finished items kept, a resume continues it), then its work is stopped, which publishes no
+        // live and gives the lock back. Read and closed in one step under the state's lock: a start that comes after
+        // it is refused.
+        yield* shutdown.before(
+          Effect.gen(function* () {
+            const s = yield* SynchronizedRef.modify(state, (held) => [held, { ...held, closing: true }] as const);
+            if (Option.isNone(s.current)) return;
+            yield* finish(s.current.value.active, 'interrupted', INTERRUPTED);
+            yield* Fiber.interrupt(s.current.value.fiber).pipe(
+              Effect.interruptible,
+              Effect.timeout('2 seconds'),
+              Effect.ignore,
+            );
+          }).pipe(Effect.withSpan('QualityRunner.shutdown')),
+        );
+
+        return QualityRunner.of({
+          start,
+          resume,
+          cancel,
+          live: SynchronizedRef.get(state).pipe(
+            Effect.flatMap((s) =>
+              Option.match(s.current, {
+                onNone: () => Effect.succeed(null),
+                onSome: (c) => SynchronizedRef.get(c.active.progress).pipe(Effect.map((p) => p.live)),
+              }),
+            ),
+          ),
+          current: currentId,
+        });
+      }),
+    );
+
+  /** The app's runner: 30 minutes per reply, a `quality-progress` every 500 ms at most, on `chatTarget`'s server. */
+  static readonly layer = QualityRunner.layerWith({ itemTimeout: '30 minutes', liveThrottle: '500 millis' });
+}

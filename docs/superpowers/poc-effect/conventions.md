@@ -236,7 +236,7 @@ The model is `app/server/supervisor/Supervisor.ts`.
   it and undone before them.
   - From the bottom: the database, `AppInfo`, the hub and the repositories (`ConversationsRepo` with them), the ring,
     `LlamaHttp`, `CpuInfo` and `PciIds`, `Flags` (with `BenchHardware`), the supervisor, the monitor, the placement, the chat's
-    `ChatRuns` and the downloads, the bench's `BenchRunner`, the watch (the bench's repositories with the others).
+    `ChatRuns`, the `QualityRunner` and the downloads, the bench's `BenchRunner`, the watch (the bench's repositories with the others).
   - The watch ends first (no look while the rest stops), then the runner (its run and loop interrupted, their
     programs killed). The monitor and `ChatRuns` end before the supervisor, the
     collectors' programs with the monitor, the replies left by the shutdown step interrupted with `ChatRuns`. The
@@ -337,7 +337,7 @@ The model is the NVML sampler, `app/server/collectors/nvml/`.
 
 - **Declared in the catalog**: every `Metric` of the server is a constant of `app/server/runtime/Metrics.ts`, in the
   group of its domain (`HttpMetrics`, `WsMetrics`, `ChatMetrics`, `LlamaMetrics`, `DownloadMetrics`,
-  `MonitorMetrics`, `BenchMetrics`, `HfMetrics`, `LlamaHttpMetrics`, `CacheMetrics`, `ModelMetrics`,
+  `MonitorMetrics`, `BenchMetrics`, `QualityMetrics`, `HfMetrics`, `LlamaHttpMetrics`, `CacheMetrics`, `ModelMetrics`,
   `ShutdownMetrics`), named `llama_webui_<domain>_<what>` with a `description`; a call site only updates it
   (`Metric.update`, `Effect.trackDuration`), never builds one. A counter is `incremental`.
 - **Closed attributes**: `Metric.withAttributes(metric, { status })` takes a value from a closed set (a status, a kind,
