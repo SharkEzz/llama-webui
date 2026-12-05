@@ -136,9 +136,15 @@ export interface LlamaTimings {
   draft_n_accepted?: number;
 }
 
-/** One event of a streamed `/v1/chat/completions`, as far as llama-server fills it. */
+/**
+ * One event of a streamed `/v1/chat/completions`, as far as llama-server fills it. A choice's `finish_reason` (`stop`,
+ * `length`, ...) is null until the last chunk of the choice, which may carry no `delta`.
+ */
 export interface ChatCompletionChunk {
-  choices?: { delta?: { content?: string | null; reasoning_content?: string | null } }[];
+  choices?: {
+    delta?: { content?: string | null; reasoning_content?: string | null };
+    finish_reason?: string | null;
+  }[];
   timings?: LlamaTimings;
   error?: LlamaError;
 }
@@ -178,13 +184,18 @@ type Delta = NonNullable<Choice['delta']>;
  */
 export function readChatChunk(v: unknown): ChatCompletionChunk {
   const choice = (c: unknown): Choice => {
+    const out: Choice = {};
+    const finish = field(c, 'finish_reason');
     const delta = field(c, 'delta');
-    if (typeof delta !== 'object' || delta === null) return {};
-    const out: Delta = {};
-    const [content, reasoning] = [field(delta, 'content'), field(delta, 'reasoning_content')];
-    if (typeof content === 'string' || content === null) out.content = content;
-    if (typeof reasoning === 'string' || reasoning === null) out.reasoning_content = reasoning;
-    return { delta: out };
+    if (typeof delta === 'object' && delta !== null) {
+      const d: Delta = {};
+      const [content, reasoning] = [field(delta, 'content'), field(delta, 'reasoning_content')];
+      if (typeof content === 'string' || content === null) d.content = content;
+      if (typeof reasoning === 'string' || reasoning === null) d.reasoning_content = reasoning;
+      out.delta = d;
+    }
+    if (typeof finish === 'string' || finish === null) out.finish_reason = finish;
+    return out;
   };
   const out: ChatCompletionChunk = {};
   const choices = field(v, 'choices');
