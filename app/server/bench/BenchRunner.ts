@@ -7,6 +7,7 @@ import {
   BenchRunning,
   type BenchSpec,
   type ExternalServerRunning,
+  type QualityRunning,
   NothingToResume,
   NothingToValidate,
   RunNotFound,
@@ -47,6 +48,7 @@ import type { LogRing } from '../logs/LogRing.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { BenchMetrics } from '../runtime/Metrics.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { type BuiltCommand, buildCommand } from '../supervisor/command.ts';
@@ -92,8 +94,14 @@ export const sweepRunSpec = (options: {
   };
 };
 
-/** What refuses a start: the runner busy, a file missing, or the gate. */
-export type StartError = BenchRunning | BenchFileMissing | ServerStopTooSlow | ExternalServerRunning | ServerRunning;
+/** What refuses a start: the runner busy, a quality run, a file missing, or the gate. */
+export type StartError =
+  | BenchRunning
+  | QualityRunning
+  | BenchFileMissing
+  | ServerStopTooSlow
+  | ExternalServerRunning
+  | ServerRunning;
 
 /** The run being executed. */
 interface Current {
@@ -229,6 +237,7 @@ export class BenchRunner extends Context.Service<
     | WsHub
     | LlamaHttp
     | Shutdown
+    | ServerLock
     | FileSystem.FileSystem
     | Path.Path
     | ChildProcessSpawner.ChildProcessSpawner
@@ -244,6 +253,7 @@ export class BenchRunner extends Context.Service<
         const shutdown = yield* Shutdown;
         const profiles = yield* ProfilesRepo;
         const settingsRepo = yield* SettingsRepo;
+        const lock = yield* ServerLock;
         const fs = yield* FileSystem.FileSystem;
         const scope = yield* Scope.Scope;
         const context = yield* Effect.context<
@@ -298,17 +308,24 @@ export class BenchRunner extends Context.Service<
           if (s.claimed || Option.isSome(s.current) || Option.isSome(s.sweep)) return true;
           return yield* gate.held;
         });
+        // A quality run checks it under the lock's permit, where the claim below is taken.
+        yield* lock.registerBench(busy);
 
-        /** Claims the runner, or 409; the claim is released by the caller's `ensuring`. */
-        const claim = SynchronizedRef.modifyEffect(state, (s) =>
-          Effect.map(gate.held, (held): [boolean, State] =>
-            s.closing || s.claimed || held || Option.isSome(s.current) || Option.isSome(s.sweep)
-              ? [false, s]
-              : [true, { ...s, claimed: true }],
-          ),
-        ).pipe(
-          Effect.flatMap((claimed) =>
-            claimed ? Effect.void : Effect.fail(BenchRunning.make({ message: 'A benchmark is running' })),
+        /**
+         * Claims the runner, or 409 (a benchmark, or a quality run: the lock's check and the claim are one step); the
+         * claim is released by the caller's `ensuring`.
+         */
+        const claim = lock.forBench(
+          SynchronizedRef.modifyEffect(state, (s) =>
+            Effect.map(gate.held, (held): [boolean, State] =>
+              s.closing || s.claimed || held || Option.isSome(s.current) || Option.isSome(s.sweep)
+                ? [false, s]
+                : [true, { ...s, claimed: true }],
+            ),
+          ).pipe(
+            Effect.flatMap((claimed) =>
+              claimed ? Effect.void : Effect.fail(BenchRunning.make({ message: 'A benchmark is running' })),
+            ),
           ),
         );
         const unclaim = SynchronizedRef.update(state, (s) => ({ ...s, claimed: false }));

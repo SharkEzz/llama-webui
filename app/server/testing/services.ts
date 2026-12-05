@@ -24,6 +24,8 @@ import { ModelCacheRepo } from '../models/ModelCacheRepo.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { Placement } from '../monitor/Placement.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
+import { QualityRunsRepo } from '../quality/QualityRunsRepo.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
@@ -43,7 +45,9 @@ import { WsHub } from '../ws/WsHub.ts';
  * downloads that write a model are the queued and running rows of the `downloads` table (`ActiveWrites.layer`, on
  * `DownloadsRepo.layer`). No download queue: a test of the queue builds its own on these services (a second queue on
  * the same table would take its rows). The Hub's client reads `HF_ENDPOINT` and the token from the configuration it is
- * built with: a test sets them (a fake Hub, no token of the user's).
+ * built with: a test sets them (a fake Hub, no token of the user's). The quality runs' repository and the lock that
+ * keeps a quality run and a benchmark apart (`ServerLock`, which the bench runner built on these services registers
+ * with) sit with the repositories.
  */
 export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningMemo.layer).pipe(
   // No GPU of the machine read from sysfs: a placement from `/models/sse` is the same on every machine.
@@ -72,6 +76,8 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       ActiveWrites.layer.pipe(Layer.provideMerge(DownloadsRepo.layer)),
       BenchRunsRepo.layer,
       SweepsRepo.layer,
+      QualityRunsRepo.layer,
+      ServerLock.layer,
       RequestErrorsLive,
     ),
   ),

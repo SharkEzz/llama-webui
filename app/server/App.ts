@@ -25,8 +25,10 @@ import { ModelCacheRepo } from './models/ModelCacheRepo.ts';
 import { Monitor } from './monitor/Monitor.ts';
 import { Placement } from './monitor/Placement.ts';
 import { ProfilesRepo } from './profiles/ProfilesRepo.ts';
+import { QualityRunsRepo } from './quality/QualityRunsRepo.ts';
 import * as DevToolsWire from './runtime/DevToolsWire.ts';
 import * as Otlp from './runtime/Otlp.ts';
+import { ServerLock } from './runtime/ServerLock.ts';
 import { Shutdown } from './runtime/Shutdown.ts';
 import { SettingsRepo } from './settings/SettingsRepo.ts';
 import { ExternalWatch } from './supervisor/ExternalWatch.ts';
@@ -49,7 +51,9 @@ import { WsHub } from './ws/WsHub.ts';
  * `HfHttp`, beside `LlamaHttp`), the queue's transfers through `HfHttp`; the downloads a model must not be deleted
  * under are the queued and running rows of the `downloads` table (`ActiveWrites.layer`). The tuning's hardware sits
  * beside the bench runner, over the monitor and the bench's hardware it reads; its memos (the last estimate and disk
- * measure of each model) live with the runtime.
+ * measure of each model) live with the runtime. The quality runs are stored beside the bench's runs, and the lock that
+ * keeps a quality run and a benchmark apart (`ServerLock`, which the bench runner registers with) sits with the
+ * repositories, under both.
  */
 const Services = ExternalWatch.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(BenchRunner.layer, TuningHardware.layer, TuningMemo.layer)),
@@ -76,6 +80,8 @@ const Services = ExternalWatch.layer.pipe(
       ActiveWrites.layer.pipe(Layer.provideMerge(DownloadsRepo.layer)),
       BenchRunsRepo.layer,
       SweepsRepo.layer,
+      QualityRunsRepo.layer,
+      ServerLock.layer,
     ),
   ),
   Layer.provideMerge(AppInfo.layer),

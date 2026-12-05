@@ -3,6 +3,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/ht
 import { ServerProps, ServerView } from '../server.ts';
 import { BenchRunning } from './BenchApi.ts';
 import { ProfileNotFound } from './ProfilesApi.ts';
+import { QualityRunning } from './QualityApi.ts';
 
 /** Another lifecycle operation holds the server: `operation in progress, try again`. */
 export class OperationInProgress extends Schema.TaggedError<
@@ -96,7 +97,7 @@ export class ServerApi extends HttpApiGroup.make('server')
     HttpApiEndpoint.post('start', '/api/server/start', {
       payload: Launch,
       success: Accepted,
-      error: [ProfileNotFound, BenchRunning, OperationInProgress, ServerAlreadyRunning, PortInUse],
+      error: [ProfileNotFound, BenchRunning, QualityRunning, OperationInProgress, ServerAlreadyRunning, PortInUse],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Start llama-server',
@@ -107,7 +108,7 @@ export class ServerApi extends HttpApiGroup.make('server')
     HttpApiEndpoint.post('switch', '/api/server/switch', {
       payload: Launch,
       success: Accepted,
-      error: [ProfileNotFound, BenchRunning, OperationInProgress, PortInUse],
+      error: [ProfileNotFound, BenchRunning, QualityRunning, OperationInProgress, PortInUse],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Switch profile',
@@ -116,7 +117,7 @@ export class ServerApi extends HttpApiGroup.make('server')
     ),
     HttpApiEndpoint.post('restart', '/api/server/restart', {
       success: Accepted,
-      error: [BenchRunning, NoProfileToRestart, ProfileNotFound, OperationInProgress, PortInUse],
+      error: [BenchRunning, QualityRunning, NoProfileToRestart, ProfileNotFound, OperationInProgress, PortInUse],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Restart llama-server',
@@ -124,7 +125,10 @@ export class ServerApi extends HttpApiGroup.make('server')
           'Re-reads the last launched profile from SQLite, stops the current server if running, and relaunches it (`202 Accepted`).',
       }),
     ),
-    HttpApiEndpoint.post('stop', '/api/server/stop', { success: ServerView, error: BenchRunning }).annotateMerge(
+    HttpApiEndpoint.post('stop', '/api/server/stop', {
+      success: ServerView,
+      error: [BenchRunning, QualityRunning],
+    }).annotateMerge(
       OpenApi.annotations({
         summary: 'Stop llama-server',
         description:

@@ -277,4 +277,39 @@ export const MIGRATIONS: Record<string, Migration> = {
   }),
   // the draft model and the speculative types of a profile, out of its arguments (#174)
   '0018_profiles_draft': profilesDraft,
+  // quality benchmark runs (sampling_json = QualitySamplingStored, server_json = QualityServer, error_json = { tag,
+  // message }, total_items = the items planned) and their items, one per sample of a question, written as each ends
+  '0019_quality': statements(
+    `CREATE TABLE quality_runs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    benchmark TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    samples INTEGER NOT NULL,
+    concurrency INTEGER NOT NULL,
+    sampling_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_json TEXT,
+    server_json TEXT NOT NULL,
+    model_path TEXT,
+    profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+    dataset_version TEXT NOT NULL,
+    prompt_version INTEGER NOT NULL,
+    total_items INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER
+  );`,
+    `CREATE TABLE quality_items(
+    run_id INTEGER NOT NULL REFERENCES quality_runs(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL,
+    sample INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    extracted TEXT,
+    expected TEXT NOT NULL,
+    tokens INTEGER,
+    duration_ms INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY(run_id, question_id, sample)
+  );`,
+  ),
 };

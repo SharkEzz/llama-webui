@@ -85,6 +85,16 @@ export {
   ServerApi,
   ServerNotReady,
 } from './api/ServerApi.ts';
+export {
+  QualityConfigChanged,
+  QualityNotComparable,
+  QualityNothingToResume,
+  QualityRunNotFound,
+  QualityRunNotRunning,
+  QualityRunning,
+  QualityRunStillRunning,
+  QualityServerUnsupported,
+} from './api/QualityApi.ts';
 export { SettingsApi, SettingsInvalid, SettingsPatched } from './api/SettingsApi.ts';
 export { SetupApi } from './api/SetupApi.ts';
 export {
