@@ -117,8 +117,11 @@ const measure = Effect.fnUntraced(function* <E, R>(app: Effect.Effect<HttpServer
     : Cause.hasInterruptsOnly(exit.cause)
       ? 'aborted'
       : statusClass(HttpServerError.causeResponseStripped(exit.cause)[0].status);
-  yield* Metric.update(Metric.withAttributes(HttpMetrics.requests, { method: request.method, class: kind }), 1);
-  yield* Metric.update(Metric.withAttributes(HttpMetrics.duration, { class: kind }), Duration.millis(ended - started));
+  yield* HttpMetrics.requests.pipe(Metric.withAttributes({ method: request.method, class: kind }), Metric.update(1));
+  yield* HttpMetrics.duration.pipe(
+    Metric.withAttributes({ class: kind }),
+    Metric.update(Duration.millis(ended - started)),
+  );
   return yield* exit;
 });
 

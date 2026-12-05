@@ -114,7 +114,7 @@ interface ModelDisk {
 const fallbackOnDefect =
   <B>(reader: string, fallback: B) =>
   <A>(self: Effect.Effect<A>): Effect.Effect<A | B> =>
-    Effect.catchDefect(self, () => Effect.as(Metric.update(MonitorMetrics.readerDefects, reader), fallback));
+    Effect.catchDefect(self, () => MonitorMetrics.readerDefects.pipe(Metric.update(reader), Effect.as(fallback)));
 
 /**
  * The monitoring: one tick every `pollIntervalMs`, whether clients are connected or not. A tick reads llama-server,
@@ -389,14 +389,15 @@ export class Monitor extends Context.Service<
 
         // In a fiber of the layer's scope: a caller that goes away stops waiting, the change runs to its end.
         const configure = Effect.uninterruptibleMask((restore) =>
-          Effect.flatMap(Effect.forkIn(apply, scope, { startImmediately: true }), (fiber) =>
-            restore(Fiber.join(fiber)),
+          apply.pipe(
+            Effect.forkIn(scope, { startImmediately: true }),
+            Effect.flatMap((fiber) => restore(Fiber.join(fiber))),
           ),
         ).pipe(Effect.withSpan('Monitor.configure'));
 
         return Monitor.of({
           latest: Ref.get(latest),
-          history: Effect.flatMap(Ref.get(held), (h) => h.history.dump()),
+          history: Ref.get(held).pipe(Effect.flatMap((h) => h.history.dump())),
           nvidiaSource: collectorsUp.pipe(
             Effect.flatMap((collectors) => collectors.nvidiaSource),
             Effect.orElseSucceed((): NvidiaSource => 'nvidia-smi'),

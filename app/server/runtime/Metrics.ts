@@ -157,5 +157,6 @@ export const ShutdownMetrics = {
 };
 
 /** A cache named `cache` looked up, or loaded. */
-export const cacheLookup = (cache: string) => Metric.update(Metric.withAttributes(CacheMetrics.lookups, { cache }), 1);
-export const cacheLoad = (cache: string) => Metric.update(Metric.withAttributes(CacheMetrics.loads, { cache }), 1);
+export const cacheLookup = (cache: string) =>
+  CacheMetrics.lookups.pipe(Metric.withAttributes({ cache }), Metric.update(1));
+export const cacheLoad = (cache: string) => CacheMetrics.loads.pipe(Metric.withAttributes({ cache }), Metric.update(1));

@@ -14,14 +14,15 @@ export const fileRange = (options: {
   readonly start: number;
   readonly end: number;
 }): Stream.Stream<Uint8Array, PlatformError, FileSystem.FileSystem> =>
-  Stream.unwrap(
-    Effect.map(FileSystem.FileSystem, (fs) =>
+  FileSystem.FileSystem.pipe(
+    Effect.map((fs) =>
       fs.stream(options.path, {
         offset: options.start,
         bytesToRead: Math.max(0, options.end - options.start),
         chunkSize: CHUNK,
       }),
     ),
+    Stream.unwrap,
   );
 
 /**

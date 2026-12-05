@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Record as Rec, Schema } from 'effect';
+import { Array as Arr, Effect, Number as Num, Option, Record as Rec, Schema } from 'effect';
 
 /** The fields of a server llama-webui launched: its profile, its process, and the `--host` and port it listens on. */
 const launched = {
@@ -141,7 +141,7 @@ export const LOAD_STAGE_LABEL: Readonly<Record<string, string>> = {
 export const loadStageLabel = (stage: string): string =>
   Option.getOrElse(Rec.get(LOAD_STAGE_LABEL, stage), () => stage);
 
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+const clamp01 = Num.clamp({ minimum: 0, maximum: 1 });
 
 /** Overall loading percentage in `[0, 100]` across the reported stages, or null when no scalar progress is known. */
 export const loadProgressPct = (progress: LoadProgress): number | null => {

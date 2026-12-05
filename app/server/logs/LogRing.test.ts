@@ -73,9 +73,8 @@ layer(ringOf(10_000), { excludeTestServices: true, buildPerTest: true })('LogRin
     Effect.gen(function* () {
       const ring = yield* LogRing;
       const published = yield* Published;
-      const logs = Effect.map(
-        Ref.get(published),
-        Arr.flatMap((message) => (message.type === 'log' ? [message.payload] : [])),
+      const logs = Ref.get(published).pipe(
+        Effect.map(Arr.flatMap((message) => (message.type === 'log' ? [message.payload] : []))),
       );
       yield* ring.push('before');
       // Published already: the subscription comes after it.

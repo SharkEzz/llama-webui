@@ -12,6 +12,7 @@ import {
   Layer,
   Logger,
   Metric,
+  Number as Num,
   Ref,
   Schedule,
   Schema,
@@ -32,7 +33,7 @@ import { WsHub } from './WsHub.ts';
 /** `/ws` served as the app serves it (behind the guard, `Shutdown` outermost), on a hub that pings every `ping`. */
 const appWith = <E, R>(ping: Duration.Input, extra: Layer.Layer<never, E, R>) =>
   Shutdown.layerRunner.pipe(
-    Layer.provideMerge(serve(Layer.merge(WsHub.route, extra)).pipe(Layer.provideMerge(ServerTest))),
+    Layer.provideMerge(Layer.merge(WsHub.route, extra).pipe(serve, Layer.provideMerge(ServerTest))),
     Layer.provideMerge(WsHub.layerWith({ pingInterval: ping })),
     Layer.provideMerge(AppInfo.layer),
     Layer.provideMerge(Shutdown.layer),
@@ -456,7 +457,7 @@ it.live('a client that connects while snapshots are published gets each one once
     const { open, hub } = yield* start();
     // A tick every millisecond while the clients connect: some land around a subscription and its greeting.
     const last = yield* Ref.make(0);
-    const ticking = yield* Ref.updateAndGet(last, (n) => n + 1).pipe(
+    const ticking = yield* Ref.updateAndGet(last, Num.increment).pipe(
       Effect.flatMap((tick) => hub.publish(snapshot(tick))),
       Effect.andThen(Effect.sleep('1 millis')),
       Effect.forever,

@@ -169,7 +169,11 @@ export class Downloads extends Context.Service<
         const sizeAt = (file: string) => sizeOf(file).pipe(Effect.provideService(FileSystem.FileSystem, fs));
 
         const published = (item: DownloadItem) => hub.publish({ type: 'download', payload: item });
-        const liveOf = (s: State) => Option.getOrNull(Option.map(s.running, (run) => run.live));
+        const liveOf = (s: State) =>
+          s.running.pipe(
+            Option.map((run) => run.live),
+            Option.getOrNull,
+          );
 
         /** Under the lock: the loop is due to look again, and starts unless it runs (or the app stops). */
         const kicked = (s: State): Effect.Effect<State> =>
@@ -275,12 +279,9 @@ export class Downloads extends Context.Service<
             const live: DownloadLive = {
               id: item.id,
               phase: 'downloading',
-              file: Option.getOrElse(
-                Option.map(
-                  Arr.findFirst(item.files, (file) => !file.done),
-                  (file) => file.path,
-                ),
-                () => '',
+              file: Arr.findFirst(item.files, (file) => !file.done).pipe(
+                Option.map((file) => file.path),
+                Option.getOrElse(() => ''),
               ),
               bytesDone: done,
               totalBytes: item.totalBytes,
@@ -338,10 +339,11 @@ export class Downloads extends Context.Service<
         /** Runs the transfer until it ends or the item is canceled; a cancel waits for the transfer to stop. */
         const process = Effect.fnUntraced(function* (item: DownloadItem, canceled: Deferred.Deferred<void>) {
           const fiber = yield* Effect.forkChild(transfer(item, report(item.id)).pipe(Effect.provideContext(context)));
-          const outcome = yield* Effect.raceFirst(
-            Effect.map(Fiber.await(fiber), outcomeOf),
-            Effect.as(Deferred.await(canceled), { _tag: 'canceled' } as const),
-          ).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber)));
+          const outcome = yield* Fiber.await(fiber).pipe(
+            Effect.map(outcomeOf),
+            Effect.raceFirst(Deferred.await(canceled).pipe(Effect.as({ _tag: 'canceled' } as const))),
+            Effect.onInterrupt(() => Fiber.interrupt(fiber)),
+          );
           if (outcome._tag === 'canceled') yield* Fiber.interrupt(fiber);
           return outcome;
         });
@@ -371,7 +373,7 @@ export class Downloads extends Context.Service<
               // Canceled, even when the transfer ended first: the cancel came before this look.
               const wasCanceled = yield* Deferred.isDone(canceled);
               const status = wasCanceled ? 'canceled' : outcome._tag;
-              yield* Metric.update(Metric.withAttributes(DownloadMetrics.items, { status }), 1);
+              yield* DownloadMetrics.items.pipe(Metric.withAttributes({ status }), Metric.update(1));
               if (!wasCanceled && outcome._tag === 'error') yield* Metric.update(DownloadMetrics.errors, outcome.code);
               const saved = yield* wasCanceled
                 ? discard(item).pipe(
@@ -523,7 +525,7 @@ export class Downloads extends Context.Service<
         yield* shutdown.before(
           Effect.gen(function* () {
             const running = yield* SynchronizedRef.modifyEffect(state, (s) =>
-              Effect.as(Ref.set(closing, true), [s.loop, s] as const),
+              Ref.set(closing, true).pipe(Effect.as([s.loop, s] as const)),
             );
             if (Option.isSome(running)) yield* Fiber.interrupt(running.value);
           }).pipe(Effect.withSpan('Downloads.shutdown')),

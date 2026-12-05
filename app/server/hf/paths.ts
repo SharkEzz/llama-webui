@@ -42,10 +42,13 @@ export const fileDest: {
   (dir: string, path: string): Effect.Effect<string, HfInvalidPath>;
 } = dual(2, (dir: string, path: string): Effect.Effect<string, HfInvalidPath> => {
   const parts = Str.startsWith('/')(path) ? Option.none() : normalized(path);
-  return Option.match(Option.filter(parts, Arr.isReadonlyArrayNonEmpty), {
-    onNone: () => Effect.fail(HfInvalidPath.make({ message: `Invalid file path in the repository: ${path}` })),
-    onSome: (segments) => Effect.succeed(`${withoutTrailingSlash(dir)}/${Arr.join(segments, '/')}`),
-  });
+  return parts.pipe(
+    Option.filter(Arr.isReadonlyArrayNonEmpty),
+    Option.match({
+      onNone: () => Effect.fail(HfInvalidPath.make({ message: `Invalid file path in the repository: ${path}` })),
+      onSome: (segments) => Effect.succeed(`${withoutTrailingSlash(dir)}/${Arr.join(segments, '/')}`),
+    }),
+  );
 });
 
 /** The temporary file of a download in progress (the models scan keeps only `*.gguf`: it never lists one). */
@@ -55,8 +58,8 @@ export const partPath = (dest: string): string => `${dest}.part`;
 export const sizeOf = Effect.fn('paths.sizeOf')(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   const info = yield* Effect.option(fs.stat(path));
-  return Option.map(
-    Option.filter(info, (stat) => stat.type === 'File'),
-    (stat) => Number(stat.size),
+  return info.pipe(
+    Option.filter((stat) => stat.type === 'File'),
+    Option.map((stat) => Number(stat.size)),
   );
 });

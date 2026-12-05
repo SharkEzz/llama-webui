@@ -121,20 +121,20 @@ const isDone = (event: ChatEvent) => event.type === 'done';
 
 /** The events of `run` from the subscription on: the replay and the subscription are taken in one step. */
 const replyOf = (run: Run): ChatReply => ({
-  events: Stream.unwrap(
-    SynchronizedRef.modifyEffect(run.written, (written) =>
-      Option.match(written.final, {
-        onSome: () => Effect.succeed(Stream.fromIterable(replayOf(run, written))),
-        onNone: () =>
-          Effect.map(PubSub.subscribe(run.events), (subscription) =>
+  events: SynchronizedRef.modifyEffect(run.written, (written) =>
+    Option.match(written.final, {
+      onSome: () => Effect.succeed(Stream.fromIterable(replayOf(run, written))),
+      onNone: () =>
+        PubSub.subscribe(run.events).pipe(
+          Effect.map((subscription) =>
             Stream.concat(
               Stream.fromIterable(replayOf(run, written)),
               Stream.fromSubscription(subscription).pipe(Stream.takeUntil(isDone)),
             ),
           ),
-      }).pipe(Effect.map((events) => [events, written] as const)),
-    ),
-  ),
+        ),
+    }).pipe(Effect.map((events) => [events, written] as const)),
+  ).pipe(Stream.unwrap),
 });
 
 /** The first choice's delta of a chunk: a null text is no text. */
@@ -208,12 +208,12 @@ export class ChatRuns extends Context.Service<
             if (now.get(run.conversationId) !== run) return Effect.succeed(now);
             const next = new Map(now);
             next.delete(run.conversationId);
-            return Effect.as(Metric.update(ChatMetrics.active, next.size), next);
+            return ChatMetrics.active.pipe(Metric.update(next.size), Effect.as(next));
           });
 
         /** The metrics of a reply as it is saved: its status, and what its timings say when it has them. */
         const recorded = Effect.fnUntraced(function* (outcome: Outcome, stats: MessageStats | null | undefined) {
-          yield* Metric.update(Metric.withAttributes(ChatMetrics.replies, { status: outcome.status }), 1);
+          yield* ChatMetrics.replies.pipe(Metric.withAttributes({ status: outcome.status }), Metric.update(1));
           if (stats === null || stats === undefined) return;
           yield* Metric.update(ChatMetrics.tgTps, stats.tgTps);
           yield* Metric.update(ChatMetrics.ppTps, stats.ppTps);
@@ -458,7 +458,8 @@ export class ChatRuns extends Context.Service<
           );
         }, countRefusal);
 
-        const runOf = (id: number) => Effect.map(SynchronizedRef.get(runs), (now) => Option.fromNullishOr(now.get(id)));
+        const runOf = (id: number) =>
+          SynchronizedRef.get(runs).pipe(Effect.map((now) => Option.fromNullishOr(now.get(id))));
 
         /** The runs, read under their lock: after a start in flight, which a plain read would miss. */
         const lockedRuns = SynchronizedRef.modify(runs, (now) => [now, now] as const);
@@ -494,7 +495,7 @@ export class ChatRuns extends Context.Service<
         yield* shutdown.before(
           Effect.gen(function* () {
             const now = yield* SynchronizedRef.modifyEffect(runs, (held) =>
-              Effect.as(Ref.set(closing, true), [held, held]),
+              Ref.set(closing, true).pipe(Effect.as([held, held])),
             );
             yield* Effect.forEach(
               now.values(),

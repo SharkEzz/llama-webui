@@ -8,6 +8,7 @@ import {
   Fiber,
   Layer,
   Metric,
+  Number as Num,
   Option,
   Path,
   Ref,
@@ -85,7 +86,7 @@ const follow = Effect.fnUntraced(function* (reply: ChatReply) {
 const toEnd = (reply: ChatReply) => reply.events.pipe(Stream.runCollect, Effect.forkScoped);
 
 /** The `done` message of the events `end` collected, once the reply ended. */
-const doneAt = <E>(end: Fiber.Fiber<ReadonlyArray<ChatEvent>, E>) => Effect.map(Fiber.join(end), doneOf);
+const doneAt = <E>(end: Fiber.Fiber<ReadonlyArray<ChatEvent>, E>) => Fiber.join(end).pipe(Effect.map(doneOf));
 
 const assistantOf = (repo: ConversationsRepo['Service'], id: number) =>
   repo.messages(id).pipe(
@@ -282,7 +283,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('ChatRuns', (it) 
       const dying = ConversationsRepo.of({
         ...repo,
         updateMessage: (messageId, update) =>
-          Ref.updateAndGet(writes, (n) => n + 1).pipe(
+          Ref.updateAndGet(writes, Num.increment).pipe(
             Effect.flatMap((n) => (n === 2 ? Effect.die('the disk is gone') : repo.updateMessage(messageId, update))),
           ),
       });

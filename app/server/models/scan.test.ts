@@ -1,6 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, describe, it } from '@effect/vitest';
-import { Array as Arr, Context, Effect, FileSystem, Layer, Metric, Option, Path, Ref, type Scope } from 'effect';
+import {
+  Array as Arr,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Metric,
+  Number as Num,
+  Option,
+  Path,
+  Ref,
+  type Scope,
+} from 'effect';
 import { SqlClient } from 'effect/sql';
 import * as Db from '../db/Db.ts';
 import { CacheMetrics, ModelMetrics } from '../runtime/Metrics.ts';
@@ -25,7 +37,7 @@ const Counted = Layer.effect(
     const reads = yield* Reads;
     return GgufReader.of({
       stamp: real.stamp,
-      read: Effect.fn((path) => Ref.update(reads, (n) => n + 1).pipe(Effect.andThen(real.read(path)))),
+      read: Effect.fn((path) => Ref.update(reads, Num.increment).pipe(Effect.andThen(real.read(path)))),
     });
   }),
 ).pipe(Layer.provide(GgufReader.layer));
@@ -119,8 +131,8 @@ describe('scan', () => {
         assert.strictEqual(secondReads, 1);
         assert.deepStrictEqual(second, first);
         // Three lookups a scan; the first loads them all, the second only the one that failed.
-        const lookups = yield* Metric.value(Metric.withAttributes(CacheMetrics.lookups, { cache: 'model_cache' }));
-        const loads = yield* Metric.value(Metric.withAttributes(CacheMetrics.loads, { cache: 'model_cache' }));
+        const lookups = yield* CacheMetrics.lookups.pipe(Metric.withAttributes({ cache: 'model_cache' }), Metric.value);
+        const loads = yield* CacheMetrics.loads.pipe(Metric.withAttributes({ cache: 'model_cache' }), Metric.value);
         assert.deepStrictEqual([lookups.count, loads.count], [6, 4]);
         const models = yield* Metric.value(ModelMetrics.models);
         const failed = yield* Metric.value(ModelMetrics.failed);

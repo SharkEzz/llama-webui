@@ -1,5 +1,16 @@
 import type { CpuInfo, TopologyGraph, TopologyLink, TopologyNode } from '@llama-webui/shared';
-import { Array as Arr, Clock, Effect, FileSystem, HashSet, Option, Order, Path, String as Str } from 'effect';
+import {
+  Array as Arr,
+  Clock,
+  Effect,
+  FileSystem,
+  HashSet,
+  Number as Num,
+  Option,
+  Order,
+  Path,
+  String as Str,
+} from 'effect';
 import { physicalDisks } from '../collectors/disk.ts';
 import { readTrimmed } from '../collectors/read.ts';
 import { readCpuInfo } from './cpu.ts';
@@ -165,7 +176,7 @@ const ramNode = Effect.fnUntraced(function* (sysRoot: string, procRoot: string) 
     detail: {
       totalBytes: Number.isFinite(kb) ? kb * 1024 : null,
       dimms: temps.length > 0 ? temps.length : null,
-      tempC: temps.length > 0 ? Math.max(...temps) : null,
+      tempC: Arr.isReadonlyArrayNonEmpty(temps) ? Arr.max(temps, Num.Order) : null,
     },
   } satisfies TopologyNode;
 });
@@ -250,7 +261,7 @@ export const readPciTopology = Effect.fn('pci.readPciTopology')(function* (
         from = `chipset:${upId}`;
         if (!HashSet.has(chipsets, from)) {
           chipsets = HashSet.add(chipsets, from);
-          const label = chipsetLabel(Option.match(entry, { onNone: () => null, onSome: displayName }));
+          const label = entry.pipe(Option.match({ onNone: () => null, onSome: displayName }), chipsetLabel);
           nodes.push({ id: from, kind: 'chipset', label, busId: upId, detail: {} });
           const uplink = yield* pcieLink(`cpu-${from}`, 'cpu', from, up, root);
           links.push(uplink);
@@ -271,7 +282,10 @@ export const readPciTopology = Effect.fn('pci.readPciTopology')(function* (
       });
     } else {
       const blk = Arr.findFirst(blocks, (b) => Str.startsWith(`${devicePath}/`)(b.ctrlPath));
-      const model = Option.getOrNull(Option.flatMapNullishOr(blk, (b) => b.model));
+      const model = blk.pipe(
+        Option.flatMapNullishOr((b) => b.model),
+        Option.getOrNull,
+      );
       nodes.push({
         id,
         kind,

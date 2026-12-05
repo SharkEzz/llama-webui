@@ -120,7 +120,14 @@ export class Placement extends Context.Service<
             }
             if (parsed !== null) return remembered(parsed);
             // Sizes of `/models/sse` without its memory are of a model that is no longer loaded.
-            return { ...next, current: Option.getOrNull(Option.filter(known, (p) => p.source !== 'sse')), last: kept };
+            return {
+              ...next,
+              current: known.pipe(
+                Option.filter((p) => p.source !== 'sse'),
+                Option.getOrNull,
+              ),
+              last: kept,
+            };
           });
         };
 
@@ -162,7 +169,9 @@ export class Placement extends Context.Service<
           { concurrency: 'unbounded' },
         ).pipe(Stream.runForEach(follow), Effect.forkScoped);
 
-        return Placement.of({ current: Effect.map(Ref.get(held), (h) => h.current) });
+        return Placement.of({
+          current: Ref.get(held).pipe(Effect.map((h) => h.current)),
+        });
       }),
     );
 

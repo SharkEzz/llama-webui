@@ -1,5 +1,5 @@
 import type { MemInfo, SystemSample } from '@llama-webui/shared';
-import { Array as Arr, Effect, FileSystem, Option, Order, Path, Ref, String as Str } from 'effect';
+import { Array as Arr, Effect, FileSystem, Number as Num, Option, Order, Path, Ref, String as Str } from 'effect';
 import { dual, pipe } from 'effect/Function';
 import { readText } from './read.ts';
 
@@ -25,7 +25,7 @@ export const parseProcStat = (text: string): Times | null => {
     if (m === null) continue;
     const f = Arr.take(numbers(m[2] ?? ''), 8);
     if (f.length < 4 || Arr.some(f, (n) => !Number.isFinite(n))) continue;
-    const sum = Arr.reduce(f, 0, (a, b) => a + b);
+    const sum = Num.sumAll(f);
     const idle = (f[3] ?? 0) + (f[4] ?? 0);
     const t = { busy: sum - idle, total: sum };
     if (m[1] === '') total = t;
@@ -39,7 +39,7 @@ export const cpuPct: {
   (prev: CpuTimes, cur: CpuTimes): number;
 } = dual(2, (prev: CpuTimes, cur: CpuTimes): number => {
   const dt = cur.total - prev.total;
-  return dt <= 0 ? 0 : Math.min(100, Math.max(0, (100 * (cur.busy - prev.busy)) / dt));
+  return dt <= 0 ? 0 : Num.clamp((100 * (cur.busy - prev.busy)) / dt, { minimum: 0, maximum: 100 });
 });
 
 export const parseMeminfo = (text: string): MemInfo | null => {
@@ -105,7 +105,7 @@ export const makeSystemSampler = Effect.fn('SystemSampler.make')(function* (
           Arr.map((v) => Number(Str.trim(v ?? ''))),
           Arr.filter((n) => Number.isFinite(n) && n > 0),
         );
-        return khz.length === 0 ? null : Math.round(Arr.reduce(khz, 0, (a, b) => a + b) / khz.length / 1000);
+        return khz.length === 0 ? null : Math.round(Num.sumAll(khz) / khz.length / 1000);
       }),
     );
 
@@ -126,12 +126,12 @@ export const makeSystemSampler = Effect.fn('SystemSampler.make')(function* (
     return {
       cpuPct: cur === null ? 0 : Option.match(before, { onNone: () => 0, onSome: (p) => cpuPct(p.total, cur.total) }),
       corePct: Arr.map(cur?.cores ?? [], (c, i) =>
-        Option.match(
-          Option.flatMapNullishOr(before, (p) => p.cores[i]),
-          {
+        before.pipe(
+          Option.flatMapNullishOr((p) => p.cores[i]),
+          Option.match({
             onNone: () => 0,
             onSome: (p) => cpuPct(p, c),
-          },
+          }),
         ),
       ),
       freqMhz: yield* freqMhz(cur?.cores.length ?? 0),

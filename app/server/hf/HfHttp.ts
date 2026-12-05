@@ -16,9 +16,11 @@ export class HfHttp extends Context.Service<
 >()('@llama-webui/app/server/hf/HfHttp') {
   static readonly layer: Layer.Layer<HfHttp> = Layer.unwrap(
     Effect.gen(function* () {
-      if (yield* isTestOffline) return Layer.succeed(HfHttp, HttpClient.withScope(offlineClient));
+      if (yield* isTestOffline) return HttpClient.withScope(offlineClient).pipe(Layer.succeed(HfHttp));
       const agents = { keepAlive: true, proxyEnv: yield* proxyEnv };
-      return Layer.effect(HfHttp, Effect.map(HttpClient.HttpClient, HttpClient.withScope)).pipe(
+      return HttpClient.HttpClient.pipe(
+        Effect.map(HttpClient.withScope),
+        Layer.effect(HfHttp),
         Layer.provide(NodeHttpClient.layerNodeHttpOptions(agents)),
       );
     }).pipe(Effect.orDie),

@@ -13,7 +13,7 @@ export const RequestErrorsLive: Layer.Layer<RequestErrors> = HttpApiMiddleware.l
   (error) => {
     // Counted by the part that did not decode (`Body` and `ResponseHeaders`: a reply that does not encode).
     const counted = <E>(answer: Effect.Effect<never, E>) =>
-      Effect.andThen(Metric.update(HttpMetrics.invalid, error.kind), answer);
+      HttpMetrics.invalid.pipe(Metric.update(error.kind), Effect.andThen(answer));
     switch (error.kind) {
       case 'Params':
         return RouteNotFound.make({ message: 'Unknown route' }).pipe(Effect.fail, counted);

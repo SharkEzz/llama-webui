@@ -13,9 +13,9 @@ import { ServicesTest } from '../testing/services.ts';
 /** The home of the test (`HOME`, and `~/bin` the whole `PATH`): nothing of the user's is found or run. */
 class Home extends Context.Service<Home, string>()('@llama-webui/app/server/tuning/setup.test/Home') {}
 
-const HomeLive = Layer.effect(
-  Home,
-  Effect.flatMap(FileSystem.FileSystem, (fs) => fs.makeTempDirectoryScoped({ prefix: 'lw-setup-' })),
+const HomeLive = FileSystem.FileSystem.pipe(
+  Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: 'lw-setup-' })),
+  Layer.effect(Home),
 );
 
 const homeConfig = ConfigProvider.layerAdd(

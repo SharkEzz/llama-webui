@@ -76,7 +76,8 @@ const hubConfig = (extra: Readonly<Record<string, string>>) =>
  * home of its own and the fake Hub.
  */
 const served = (extra: Readonly<Record<string, string>> = {}) =>
-  serve(Layer.merge(ApiRoutes, WsHub.route)).pipe(
+  Layer.merge(ApiRoutes, WsHub.route).pipe(
+    serve,
     Layer.provideMerge(ServicesTest),
     Layer.provideMerge(ServerTest),
     Layer.provideMerge(hubConfig(extra)),

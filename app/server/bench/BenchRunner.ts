@@ -264,7 +264,7 @@ export class BenchRunner extends Context.Service<
         const state = yield* SynchronizedRef.make<State>(IDLE);
         const throttle = yield* makeThrottle(options.liveThrottle);
 
-        const closing = Effect.map(SynchronizedRef.get(state), (s) => s.closing);
+        const closing = SynchronizedRef.get(state).pipe(Effect.map((s) => s.closing));
         /** Publishes unless llama-webui is stopping. */
         const publish = (message: Parameters<typeof hub.publish>[0]) =>
           Effect.flatMap(closing, (stopping) => (stopping ? Effect.void : hub.publish(message)));
@@ -358,7 +358,10 @@ export class BenchRunner extends Context.Service<
 
         /** The metrics of a run that ended: its status, and its duration when it has one. */
         const measuredRun = Effect.fnUntraced(function* (saved: BenchRun) {
-          yield* Metric.update(Metric.withAttributes(BenchMetrics.runs, { kind: saved.kind, status: saved.status }), 1);
+          yield* BenchMetrics.runs.pipe(
+            Metric.withAttributes({ kind: saved.kind, status: saved.status }),
+            Metric.update(1),
+          );
           if (saved.durationMs !== null) {
             const duration = Metric.withAttributes(BenchMetrics.runDuration, { kind: saved.kind });
             yield* Metric.update(duration, Duration.millis(saved.durationMs));
@@ -367,7 +370,7 @@ export class BenchRunner extends Context.Service<
 
         /** The metric of a sweep that ended. */
         const measuredSweep = (sweep: Sweep) =>
-          Metric.update(Metric.withAttributes(BenchMetrics.sweeps, { status: sweep.status }), 1);
+          BenchMetrics.sweeps.pipe(Metric.withAttributes({ status: sweep.status }), Metric.update(1));
 
         /** Executes the current run after the gate's stop, saves its result and publishes it. */
         const executed = Effect.fnUntraced(function* (current: Current, spec: BenchSpec, run: BenchRun) {
@@ -531,8 +534,9 @@ export class BenchRunner extends Context.Service<
             Arr.filter(all, (r) => r.kind === (validated ? 'server' : 'bench')),
             { preset: sweep.spec.preset, ctx: sweepCtx(sweep.spec) },
           );
-          return Option.getOrNull(
-            Option.flatMap(Arr.head(ranked), (top) => (top.rank === null ? Option.none() : Option.some(top.run.id))),
+          return Arr.head(ranked).pipe(
+            Option.flatMap((top) => (top.rank === null ? Option.none() : Option.some(top.run.id))),
+            Option.getOrNull,
           );
         });
 
@@ -546,8 +550,8 @@ export class BenchRunner extends Context.Service<
           return yield* executed(current, queued.spec, run);
         });
 
-        const sweepCancelled = Effect.map(SynchronizedRef.get(state), (s) =>
-          Option.exists(s.sweep, (sweep) => sweep.cancelled),
+        const sweepCancelled = SynchronizedRef.get(state).pipe(
+          Effect.map((s) => Option.exists(s.sweep, (sweep) => sweep.cancelled)),
         );
 
         const loop = Effect.fnUntraced(function* (id: number) {
@@ -744,7 +748,11 @@ export class BenchRunner extends Context.Service<
               const run = yield* runs.get(current.value.runId);
               const saved = yield* runs.finish(current.value.runId, {
                 status: 'interrupted',
-                error: Option.getOrNull(Option.flatMap(run, (r) => Option.fromNullishOr(r.error))) ?? INTERRUPTED,
+                error:
+                  run.pipe(
+                    Option.flatMap((r) => Option.fromNullishOr(r.error)),
+                    Option.getOrNull,
+                  ) ?? INTERRUPTED,
                 durationMs: now - current.value.live.startedAt,
               });
               yield* measuredRun(saved);
@@ -762,13 +770,22 @@ export class BenchRunner extends Context.Service<
 
         return BenchRunner.of({
           busy,
-          live: Effect.map(SynchronizedRef.get(state), (s) => Option.getOrNull(Option.map(s.current, (c) => c.live))),
-          sweepLive: Effect.map(SynchronizedRef.get(state), (s) => Option.getOrNull(s.sweepLive)),
-          files: Effect.map(SynchronizedRef.get(state), (s) =>
-            Arr.dedupe([
-              ...Option.match(s.current, { onNone: () => [], onSome: (c) => filesOf(c.files) }),
-              ...Option.match(s.sweep, { onNone: () => [], onSome: (sw) => filesOf(sw.files) }),
-            ]),
+          live: SynchronizedRef.get(state).pipe(
+            Effect.map((s) =>
+              s.current.pipe(
+                Option.map((c) => c.live),
+                Option.getOrNull,
+              ),
+            ),
+          ),
+          sweepLive: SynchronizedRef.get(state).pipe(Effect.map((s) => Option.getOrNull(s.sweepLive))),
+          files: SynchronizedRef.get(state).pipe(
+            Effect.map((s) =>
+              Arr.dedupe([
+                ...Option.match(s.current, { onNone: () => [], onSome: (c) => filesOf(c.files) }),
+                ...Option.match(s.sweep, { onNone: () => [], onSome: (sw) => filesOf(sw.files) }),
+              ]),
+            ),
           ),
           start,
           startSweep,

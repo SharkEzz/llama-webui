@@ -7,8 +7,8 @@ import {
   Order,
   Path,
   Record as Rec,
-  String as Str,
   Stream,
+  String as Str,
 } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { which } from '../bench/which.ts';
@@ -192,9 +192,9 @@ const hipTargetsOf = Effect.fn('tuning.hipTargetsOf')(function* (file: string, m
   const fs = yield* FileSystem.FileSystem;
   const info = yield* Effect.option(fs.stat(file));
   if (Option.isNone(info)) return [];
-  const mtime = Option.getOrElse(
-    Option.map(info.value.mtime, (d) => d.getTime()),
-    () => 0,
+  const mtime = info.value.mtime.pipe(
+    Option.map((d) => d.getTime()),
+    Option.getOrElse(() => 0),
   );
   const key = `${file}\0${mtime}\0${info.value.size}`;
   if (memo === undefined) return yield* readHipTargets(file);
@@ -247,7 +247,7 @@ export const readSys = Effect.fn('tuning.readSys')(function* (options: SysOption
   const memlockLimitBytes =
     memlockRaw === undefined ? null : memlockRaw === 'unlimited' ? Number.POSITIVE_INFINITY : Number(memlockRaw);
   const swapRaw = yield* text(path.join(proc, 'sys/vm/swappiness'));
-  const swappiness = swapRaw === null || Number.isNaN(Number(swapRaw)) ? null : Number(swapRaw);
+  const swappiness = swapRaw === null ? null : Option.getOrNull(Num.parse(swapRaw));
   const cmdline = yield* textOr(path.join(proc, 'cmdline'), '');
   const iommuEntries = yield* listDir(path.join(sys, 'class/iommu'));
   const iommuActive = Option.match(iommuEntries, { onNone: () => null, onSome: Arr.isReadonlyArrayNonEmpty });
@@ -299,11 +299,9 @@ export const readSys = Effect.fn('tuning.readSys')(function* (options: SysOption
   );
   const amdDpm = Rec.fromEntries(Arr.getSomes(dpm));
 
-  const systemInfo = Option.getOrNull(
-    Option.map(
-      Arr.findLast(options.logLines, (l) => Str.includes('system_info:')(l.text)),
-      (l) => l.text,
-    ),
+  const systemInfo = Arr.findLast(options.logLines, (l) => Str.includes('system_info:')(l.text)).pipe(
+    Option.map((l) => l.text),
+    Option.getOrNull,
   );
   const cudaDriverError = Arr.some(options.logLines, (l) => /driver version is insufficient/i.test(l.text));
 

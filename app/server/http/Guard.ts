@@ -71,9 +71,9 @@ const guard = <E, R>(
     const verdict = refusal(request);
     if (verdict === undefined) return yield* route;
     const upgrade = request.headers.upgrade !== undefined;
-    yield* Metric.update(
-      Metric.withAttributes(HttpMetrics.refused, { status: `${verdict.status}`, upgrade: `${upgrade}` }),
-      1,
+    yield* HttpMetrics.refused.pipe(
+      Metric.withAttributes({ status: `${verdict.status}`, upgrade: `${upgrade}` }),
+      Metric.update(1),
     );
     const response = yield* encodeRefusal(RequestRefused.make({ message: verdict.message }), {
       status: verdict.status,

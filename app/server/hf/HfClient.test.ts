@@ -36,7 +36,7 @@ const clientOn = (hub: FakeHub, env: Record<string, string> = {}) => clientAt(hu
 const clientWith = (hub: FakeHub, change: (http: HfHttp['Service']) => HfHttp['Service']) =>
   Layer.build(
     HfClient.layer.pipe(
-      Layer.provide(Layer.effect(HfHttp, Effect.map(Effect.service(HfHttp), change)).pipe(Layer.provide(HfHttp.layer))),
+      Layer.provide(Effect.service(HfHttp).pipe(Effect.map(change), Layer.effect(HfHttp), Layer.provide(HfHttp.layer))),
     ),
   ).pipe(
     Effect.map(Context.get(HfClient)),
@@ -144,7 +144,7 @@ layer(NodeFileSystem.layer, { excludeTestServices: true })('HfClient', (it) => {
       const anonymous = yield* clientOn(hub, { HF_TOKEN: '' });
       const failing = (status: number, headers: Record<string, string> = {}, as = client) => {
         hub.fail('repo', { status, headers });
-        return Effect.map(Effect.flip(as.repoFiles('o/r', 'main')), told);
+        return as.repoFiles('o/r', 'main').pipe(Effect.flip, Effect.map(told));
       };
       // `x-error-code` first (a private or missing repository answers 401 RepoNotFound without a token).
       yield* equals(failing(401, { 'x-error-code': 'GatedRepo' }), [
@@ -177,14 +177,14 @@ layer(NodeFileSystem.layer, { excludeTestServices: true })('HfClient', (it) => {
       yield* equals(failing(404, {}, anonymous), ['HfNotFound', `o/r not found on Hugging Face (or private${login})`]);
       // A search names no repository.
       hub.fail('search', { status: 404 });
-      yield* equals(Effect.map(Effect.flip(client.search('o')), told), [
+      yield* equals(client.search('o').pipe(Effect.flip, Effect.map(told)), [
         'HfNotFound',
         'Hugging Face resource not found on Hugging Face (or private)',
       ]);
       // Nothing listens: unreachable, with the reason.
       const port = yield* freePort;
       const nobody = yield* clientAt(`http://127.0.0.1:${port}`);
-      const [tag, message] = yield* Effect.map(Effect.flip(nobody.repoFiles('o/r', 'main')), told);
+      const [tag, message] = yield* nobody.repoFiles('o/r', 'main').pipe(Effect.flip, Effect.map(told));
       assert.strictEqual(tag, 'HfUnreachable');
       assert.match(message, /^Hugging Face unreachable: .*ECONNREFUSED/);
       // The errors of the API, as their classes build them.

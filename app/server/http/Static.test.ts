@@ -7,7 +7,8 @@ import { ServicesTest } from '../testing/services.ts';
 import { ApiRoutes, serve } from './HttpLive.ts';
 import { acceptedEncodings, layerFrom } from './Static.ts';
 
-const TestApp = serve(Layer.merge(ApiRoutes, PublicTest)).pipe(
+const TestApp = Layer.merge(ApiRoutes, PublicTest).pipe(
+  serve,
   Layer.provide(ServicesTest),
   Layer.provideMerge(ServerTest),
 );

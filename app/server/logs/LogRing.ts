@@ -76,8 +76,8 @@ export class LogRing extends Context.Service<
         return {
           push,
           since,
-          seq: Effect.map(SynchronizedRef.get(held), (h) => h.next),
-          batches: Effect.map(PubSub.subscribe(published), Stream.fromSubscription),
+          seq: SynchronizedRef.get(held).pipe(Effect.map((h) => h.next)),
+          batches: PubSub.subscribe(published).pipe(Effect.map(Stream.fromSubscription)),
         };
       }),
     );

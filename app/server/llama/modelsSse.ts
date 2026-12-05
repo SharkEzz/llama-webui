@@ -1,5 +1,5 @@
 import type { LoadProgress } from '@llama-webui/shared';
-import { Effect, Filter, Option, Predicate, Schema, Stream } from 'effect';
+import { Effect, Filter, Number as Num, Option, Predicate, Schema, Stream } from 'effect';
 import { Sse } from 'effect/encoding';
 import { identity } from 'effect/Function';
 import { type HttpClientError, HttpClientRequest } from 'effect/http';
@@ -53,7 +53,10 @@ export const sanitizeLoadProgress = ({
 }): LoadProgress => ({
   stages: progress.stages.length === 0 ? (previous?.stages ?? []) : [...progress.stages],
   current: progress.current,
-  value: progress.value !== null && Number.isFinite(progress.value) ? Math.min(1, Math.max(0, progress.value)) : null,
+  value:
+    progress.value !== null && Number.isFinite(progress.value)
+      ? Num.clamp(progress.value, { minimum: 0, maximum: 1 })
+      : null,
 });
 
 const parseData = (data: string): Option.Option<ModelsSseEvent> =>

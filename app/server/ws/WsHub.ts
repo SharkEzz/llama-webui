@@ -7,6 +7,7 @@ import {
   Effect,
   Layer,
   Metric,
+  Number as Num,
   Option,
   PubSub,
   Ref,
@@ -152,7 +153,7 @@ export class WsHub extends Context.Service<
 
             const missed = yield* Ref.make(0);
             const tick = Effect.gen(function* () {
-              const unanswered = yield* Ref.getAndUpdate(missed, (n) => n + 1);
+              const unanswered = yield* Ref.getAndUpdate(missed, Num.increment);
               if (unanswered < MAX_MISSED) return yield* send({ type: 'ping' });
               yield* Metric.update(WsMetrics.heartbeatClosed, 1);
               yield* write(new Socket.CloseEvent(4000, 'heartbeat')).pipe(Effect.ignore);

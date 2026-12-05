@@ -30,7 +30,11 @@ const workspace = Effect.gen(function* () {
 /** The tag and message of the error `effect` fails with. */
 const failureOf = <A, E extends { readonly _tag: string; readonly message: string }, R>(
   effect: Effect.Effect<A, E, R>,
-) => Effect.map(Effect.flip(effect), (error): ReadonlyArray<string> => [error._tag, error.message]);
+) =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map((error): ReadonlyArray<string> => [error._tag, error.message]),
+  );
 
 const MiB = 1024 ** 2;
 
