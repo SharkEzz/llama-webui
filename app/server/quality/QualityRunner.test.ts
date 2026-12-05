@@ -6,6 +6,7 @@ import {
   type Duration,
   Effect,
   Layer,
+  Number as Num,
   Option,
   Order,
   Ref,
@@ -72,14 +73,41 @@ const runnerWith = (options: {
   readonly target: Effect.Effect<Option.Option<ChatTarget>>;
   readonly datasets?: Layer.Layer<QualityDatasets>;
   readonly itemTimeout?: Duration.Input;
+  /** How many items the runner's `putItem` writes before it dies on the next one. */
+  readonly putItemDiesAfter?: number;
 }) =>
   Layer.build(
     QualityRunner.layerWith({
       itemTimeout: options.itemTimeout ?? '10 seconds',
       liveThrottle: '0 millis',
       target: options.target,
-    }).pipe(Layer.provide(Layer.mergeAll(RecordingHub, options.datasets ?? QualityDatasets.layerFixed([DATASET])))),
+    }).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          RecordingHub,
+          options.datasets ?? QualityDatasets.layerFixed([DATASET]),
+          dyingPutItem(options.putItemDiesAfter ?? Number.POSITIVE_INFINITY),
+        ),
+      ),
+    ),
   ).pipe(Effect.map((context) => Context.get(context, QualityRunner)));
+
+/** The runs' repository for the runner only, whose `putItem` dies once `writes` items are written: a defect of the work. */
+const dyingPutItem = (writes: number) =>
+  Layer.effect(
+    QualityRunsRepo,
+    Effect.gen(function* () {
+      const repo = yield* QualityRunsRepo;
+      const written = yield* Ref.make(0);
+      return QualityRunsRepo.of({
+        ...repo,
+        putItem: (runId, item) =>
+          Ref.getAndUpdate(written, Num.increment).pipe(
+            Effect.flatMap((n) => (n >= writes ? Effect.die(new Error('disk I/O error')) : repo.putItem(runId, item))),
+          ),
+      });
+    }),
+  );
 
 const targetOf = (stub: QualityStub, profileId: number | null = null): ChatTarget => ({
   host: '127.0.0.1',
@@ -431,6 +459,12 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const run = yield* runner.start({ benchmark: 'mmlu-pro', size: 6 });
       yield* waitFor(itemsOf(run.id), (items) => items.length >= 1);
       yield* runner.cancel(run.id);
+      // The cancel waits for the run's end: nothing holds the runner any more, and nothing more is asked.
+      const after = yield* runner.current;
+      assert.isNull(after);
+      // A request sent just before the cancel may still reach the stub: counted once it had the time to.
+      yield* Effect.sleep('100 millis');
+      const asked = llama.bodies().length;
       const cancelled = yield* runOf(run.id);
       assert.deepStrictEqual([cancelled.status, cancelled.error], ['cancelled', null]);
       assert.isNotNull(cancelled.finishedAt);
@@ -440,6 +474,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       yield* Effect.sleep('400 millis');
       const later = yield* itemsOf(run.id);
       assert.strictEqual(later.length, written);
+      assert.strictEqual(llama.bodies().length, asked);
       const still = yield* runOf(run.id);
       assert.strictEqual(still.status, 'cancelled');
       const live = yield* lastLive;
@@ -469,6 +504,24 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
         ['failed', { tag: 'HfGated', message: 'Accept the terms of Idavidrein/gpqa first' }],
       );
       assert.strictEqual(llama.bodies().length, 0);
+      yield* free(runner);
+    }),
+  );
+
+  it.effect('a work that dies on a defect saves the run failed and gives the lock back', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: { ...PROPS, total_slots: 1 }, reply: () => answerA(0) });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), putItemDiesAfter: 1 });
+      const run = yield* runner.start(REQUEST);
+      const failed = yield* ended(run.id);
+      assert.deepStrictEqual(
+        [failed.status, failed.error],
+        ['failed', { tag: 'InternalError', message: 'internal error: disk I/O error' }],
+      );
+      const items = yield* itemsOf(run.id);
+      assert.strictEqual(items.length, 1);
+      const live = yield* lastLive;
+      assert.deepStrictEqual(live, Option.some(null));
       yield* free(runner);
     }),
   );

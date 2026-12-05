@@ -511,7 +511,8 @@ export class QualityRunner extends Context.Service<
           ),
         );
 
-        const resume = Effect.fn('QualityRunner.resume')(function* (id: number) {
+        /** The run of `id` when it can be resumed: stopped (`interrupted` or `cancelled`) with an item left to run. */
+        const resumable = Effect.fnUntraced(function* (id: number) {
           const found = yield* repo.get(id);
           if (Option.isNone(found)) return yield* notFound();
           const run = found.value;
@@ -524,8 +525,16 @@ export class QualityRunner extends Context.Service<
           if ((run.status !== 'interrupted' && run.status !== 'cancelled') || left <= 0) {
             return yield* QualityNothingToResume.make({ message: 'Nothing to resume in this quality run' });
           }
+          return run;
+        });
+
+        const resume = Effect.fn('QualityRunner.resume')(function* (id: number) {
+          // Checked before the lock (a refusal takes nothing), and again under it: the run may have been deleted or
+          // resumed meanwhile.
+          yield* resumable(id);
           return yield* withLock(
             Effect.fnUntraced(function* ({ origin, server }) {
+              const run = yield* resumable(id);
               if (!sameConfig(run.server, server)) {
                 return yield* QualityConfigChanged.make({
                   message: 'llama-server no longer runs the configuration of this quality run',
@@ -545,10 +554,18 @@ export class QualityRunner extends Context.Service<
             if (Option.isNone(found)) return yield* notFound();
             return yield* QualityRunNotRunning.make({ message: 'This quality run is not running' });
           }
-          // Saved first: the work, once stopped, finds its result saved and writes nothing after it.
-          const saved = yield* finish(current.value.active, 'cancelled', null);
+          // Saved first: the work, once stopped, finds its result saved and writes nothing after it. The save and the
+          // interruption are sent in one uninterruptible step (a client that leaves in between would leave a run saved
+          // `cancelled` still asking, and holding the lock); only the wait for its end is interruptible.
+          const { saved, stopping } = yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const ours = yield* finish(current.value.active, 'cancelled', null);
+              const interrupting = yield* current.value.fiber.pipe(Fiber.interrupt, Effect.forkIn(scope));
+              return { saved: ours, stopping: interrupting };
+            }),
+          );
+          yield* Fiber.join(stopping);
           if (!saved) return yield* QualityRunNotRunning.make({ message: 'This quality run is not running' });
-          yield* Fiber.interrupt(current.value.fiber);
         });
 
         // While the clients are still connected and llama-server still answers: the run in progress is saved
