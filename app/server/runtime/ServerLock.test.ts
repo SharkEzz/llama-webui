@@ -82,6 +82,8 @@ describe('ServerLock', () => {
     fresh(
       Effect.gen(function* () {
         const lock = yield* ServerLock;
+        // The bench's check yields: without the one permit, both takes would read the flag unset, then both set it.
+        yield* lock.registerBench(Effect.yieldNow.pipe(Effect.as(false)));
         const a = yield* Effect.forkChild(lock.takeForQuality.pipe(Effect.exit));
         const b = yield* Effect.forkChild(lock.takeForQuality.pipe(Effect.exit));
         const exits = [yield* Fiber.join(a), yield* Fiber.join(b)];

@@ -163,8 +163,11 @@ The model is `app/server/supervisor/Supervisor.ts`.
   `withPermits(1)` for one that waits.
 - **A claim that covers a request's work, then a fork that outlives it** (`app/server/bench/BenchRunner.ts`): the
   claim is one `SynchronizedRef.modifyEffect` of the state (refused when closing, claimed, a run or a sweep current,
-  or the gate held), released by `Effect.ensuring` around the rest of the request: the checks, the gate, the reads and
-  the row writes run under the claim, interruptible, so a client that leaves mid-way leaves no claim; an
+  or the gate held), taken under `ServerLock.forBench` (`app/server/runtime/ServerLock.ts`: refused while a quality
+  run holds llama-server, the lock's check and the claim one step under its permit), and released by
+  `Effect.acquireUseRelease(claim, () => rest, () => unclaim)` (`claimed`): the release is attached with the claim,
+  uninterruptibly, so an interruption right after it still frees it. The checks, the gate, the reads and the row
+  writes run under the claim, interruptible, so a client that leaves mid-way leaves no claim; an
   `Effect.onError` gives back what it took (the gate). The last step (the rows, the message, the fork) is
   `Effect.uninterruptible`, and the work is forked in the layer's scope (`Effect.forkIn(work, scope)`), which holds the
   runner after the claim. Nobody awaits that fiber, so the fork itself answers for a defect of the work

@@ -1,7 +1,8 @@
 import { Schema } from 'effect';
 
-// The errors of the quality benchmarks. `QualityRunning` is also an error of the routes that take llama-server from
-// a quality run (a benchmark, a sweep, the supervisor's start, switch, restart and stop).
+// The errors of the quality benchmarks, in a module of their own: `QualityRunning` is also an error of the routes that
+// take llama-server from a quality run (a benchmark, a sweep, the supervisor's start, switch, restart and stop), so the
+// bench and server groups import it from here, and the quality group imports `BenchRunning` without a cycle.
 
 /** A quality run holds llama-server: `A quality benchmark is running`. */
 export class QualityRunning extends Schema.TaggedError<QualityRunning, { readonly QualityRunning: unique symbol }>()(

@@ -12,12 +12,15 @@ const tQuantile = (df: number): number => T_975[df - 1] ?? Z_975;
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
+/** What the statistics read of an item: its question and its outcome. */
+export type ScoredItem = Pick<QualityItem, 'questionId' | 'status'>;
+
 /** What an item counts for: 1 when correct, 0 when wrong, unparsed or truncated, nothing when the request failed. */
 export const itemScore = (status: QualityItemStatus): 0 | 1 | null =>
   status === 'error' ? null : status === 'correct' ? 1 : 0;
 
 /** The score of each question: the mean of its scored samples. A question with none is absent. */
-export const questionScores = (items: ReadonlyArray<QualityItem>): ReadonlyMap<string, number> => {
+export const questionScores = (items: ReadonlyArray<ScoredItem>): ReadonlyMap<string, number> => {
   const sums = new Map<string, { sum: number; n: number }>();
   for (const item of items) {
     const score = itemScore(item.status);
@@ -58,7 +61,7 @@ const meanInterval = (values: ReadonlyArray<number>): { mean: number; low: numbe
  * say (no scored question, or a single one with several samples).
  */
 export const runInterval = (
-  items: ReadonlyArray<QualityItem>,
+  items: ReadonlyArray<ScoredItem>,
   samples: number,
 ): { score: number; low: number; high: number } | null => {
   const scores = Array.from(questionScores(items).values());
@@ -76,8 +79,8 @@ export const runInterval = (
  * interval excludes 0. Fewer than two common questions give nulls.
  */
 export const compareRuns = (
-  a: ReadonlyArray<QualityItem>,
-  b: ReadonlyArray<QualityItem>,
+  a: ReadonlyArray<ScoredItem>,
+  b: ReadonlyArray<ScoredItem>,
 ): { common: number; diff: number | null; low: number | null; high: number | null; significant: boolean } => {
   const scoresA = questionScores(a);
   const differences: Array<number> = [];

@@ -208,7 +208,7 @@ describe('QualityRunsRepo', () => {
     ),
   );
 
-  it.effect('stopOrphans turns the running and preparing runs interrupted', () =>
+  it.effect('stopOrphans turns the running and preparing runs interrupted, keeping an error they already had', () =>
     fresh(
       Effect.gen(function* () {
         const repo = yield* QualityRunsRepo;
@@ -217,8 +217,14 @@ describe('QualityRunsRepo', () => {
         yield* repo.setStatus(running.id, 'running', { startedAt: 1 });
         const done = yield* repo.create(newRun());
         yield* repo.setStatus(done.id, 'done', { finishedAt: 2 });
+        const explained = yield* repo.create(newRun());
+        const reason = { tag: 'Interrupted', message: 'llama-server stopped during the run' };
+        yield* repo.setStatus(explained.id, 'running', { startedAt: 3, error: reason });
         const stopped = yield* repo.stopOrphans;
-        assert.strictEqual(stopped, 2);
+        assert.strictEqual(stopped, 3);
+        const kept = yield* repo.get(explained.id);
+        assert(Option.isSome(kept));
+        assert.deepStrictEqual([kept.value.status, kept.value.error], ['interrupted', reason]);
         for (const id of [preparing.id, running.id]) {
           const got = yield* repo.get(id);
           assert(Option.isSome(got));
@@ -228,9 +234,9 @@ describe('QualityRunsRepo', () => {
             message: 'interrupted (llama-webui stopped)',
           });
         }
-        const kept = yield* repo.get(done.id);
-        assert(Option.isSome(kept));
-        assert.deepStrictEqual([kept.value.status, kept.value.error], ['done', null]);
+        const finished = yield* repo.get(done.id);
+        assert(Option.isSome(finished));
+        assert.deepStrictEqual([finished.value.status, finished.value.error], ['done', null]);
       }),
     ),
   );

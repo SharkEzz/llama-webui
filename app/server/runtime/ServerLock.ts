@@ -49,7 +49,7 @@ export class ServerLock extends Context.Service<
           const s = yield* Ref.get(state);
           if (s.quality) return yield* qualityRunning();
           if (yield* s.bench) return yield* BenchRunning.make({ message: 'A benchmark is running' });
-          yield* Ref.set(state, { ...s, quality: true });
+          yield* Ref.update(state, (now) => ({ ...now, quality: true }));
         }),
       ).pipe(Effect.withSpan('ServerLock.takeForQuality'));
 

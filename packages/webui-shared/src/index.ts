@@ -94,7 +94,7 @@ export {
   QualityRunning,
   QualityRunStillRunning,
   QualityServerUnsupported,
-} from './api/QualityApi.ts';
+} from './api/QualityErrors.ts';
 export { SettingsApi, SettingsInvalid, SettingsPatched } from './api/SettingsApi.ts';
 export { SetupApi } from './api/SetupApi.ts';
 export {

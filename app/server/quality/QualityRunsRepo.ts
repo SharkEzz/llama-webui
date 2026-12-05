@@ -61,7 +61,6 @@ const ItemRow = Schema.Struct({
 /** What the score of a run reads of an item: its question and outcome, and its tokens (not the reply). */
 const ScoredRow = Schema.Struct({
   question_id: Schema.String,
-  sample: Schema.Int,
   status: QualityItemStatus,
   tokens: Schema.NullOr(Schema.Int),
 });
@@ -120,7 +119,10 @@ export class QualityRunsRepo extends Context.Service<
     ) => Effect.Effect<QualityRun>;
     /** Deletes the run and its items (cascade): whether it was there. */
     readonly delete: (id: number) => Effect.Effect<boolean>;
-    /** At startup: a run left `preparing` or `running` becomes `interrupted` (Resume button); how many. */
+    /**
+     * At startup: a run left `preparing` or `running` becomes `interrupted` (Resume button), its error kept when it has
+     * one, else `interrupted (llama-webui stopped)`; how many.
+     */
     readonly stopOrphans: Effect.Effect<number>;
   }
 >()('@llama-webui/app/server/quality/QualityRunsRepo') {
@@ -148,7 +150,7 @@ export class QualityRunsRepo extends Context.Service<
       const findScored = SqlSchema.findAll({
         Request: Schema.Int,
         Result: ScoredRow,
-        execute: (id) => sql`SELECT question_id, sample, status, tokens FROM quality_items WHERE run_id = ${id}`,
+        execute: (id) => sql`SELECT question_id, status, tokens FROM quality_items WHERE run_id = ${id}`,
       });
 
       /** The run of a row, its counts, score and tokens read from its items now. */
@@ -170,18 +172,8 @@ export class QualityRunsRepo extends Context.Service<
           if (item.status === 'unparsed' || item.status === 'truncated') counts.wrong += 1;
           tokens += item.tokens ?? 0;
         }
-        // The interval reads the question and the outcome of each item only.
         const interval = runInterval(
-          Arr.map(scored, (item) => ({
-            questionId: item.question_id,
-            sample: item.sample,
-            status: item.status,
-            extracted: null,
-            expected: '',
-            tokens: item.tokens,
-            durationMs: 0,
-            content: '',
-          })),
+          Arr.map(scored, (item) => ({ questionId: item.question_id, status: item.status })),
           row.samples,
         );
         const run: QualityRun = {
@@ -305,7 +297,8 @@ export class QualityRunsRepo extends Context.Service<
 
       const stopOrphans = Effect.gen(function* () {
         const error = yield* encodeError(INTERRUPTED);
-        const rows = yield* sql`UPDATE quality_runs SET status = 'interrupted', error_json = ${error}
+        const rows =
+          yield* sql`UPDATE quality_runs SET status = 'interrupted', error_json = COALESCE(error_json, ${error})
           WHERE status IN ('preparing', 'running') RETURNING id`;
         return rows.length;
       }).pipe(Effect.orDie, Effect.withSpan('QualityRunsRepo.stopOrphans'));

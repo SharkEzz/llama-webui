@@ -312,8 +312,8 @@ export class BenchRunner extends Context.Service<
         yield* lock.registerBench(busy);
 
         /**
-         * Claims the runner, or 409 (a benchmark, or a quality run: the lock's check and the claim are one step); the
-         * claim is released by the caller's `ensuring`.
+         * Claims the runner, or 409 (a benchmark, or a quality run: the lock's check and the claim are one step);
+         * taken through `claimed`, which releases it.
          */
         const claim = lock.forBench(
           SynchronizedRef.modifyEffect(state, (s) =>
@@ -329,6 +329,16 @@ export class BenchRunner extends Context.Service<
           ),
         );
         const unclaim = SynchronizedRef.update(state, (s) => ({ ...s, claimed: false }));
+        /**
+         * `work` under the claim: the release is attached with the claim, uninterruptibly, so an interruption right
+         * after the claim still frees it; `work` itself stays interruptible.
+         */
+        const claimed = <A, E>(work: Effect.Effect<A, E>) =>
+          Effect.acquireUseRelease(
+            claim,
+            () => work,
+            () => unclaim,
+          );
 
         const checkFiles = Effect.fnUntraced(function* (files: RunFiles) {
           const exists = (path: string) => fs.exists(path).pipe(Effect.orElseSucceed(() => false));
@@ -513,25 +523,26 @@ export class BenchRunner extends Context.Service<
           spec: BenchSpec,
           request: { readonly stopServer: boolean },
         ) {
-          yield* claim;
-          return yield* Effect.gen(function* () {
-            yield* checkFiles(spec);
-            // `abandon` covers the acquire itself: an interruption right after the gate is taken still frees it.
-            return yield* Effect.gen(function* () {
-              yield* gate.acquire({ stopServer: request.stopServer });
-              const command = yield* commandOf(spec).pipe(Effect.provideContext(context));
-              const hardware = yield* hardwareNow;
-              return yield* Effect.uninterruptible(
-                Effect.gen(function* () {
-                  const run = yield* runs.create({ spec, command: command.display, hardware, status: 'running' });
-                  yield* publish({ type: 'bench-run', payload: run });
-                  const current = yield* begin(run, null, spec);
-                  yield* fork(oneOff(current, spec, run));
-                  return run;
-                }),
-              );
-            }).pipe(Effect.onError(() => abandon));
-          }).pipe(Effect.ensuring(unclaim));
+          return yield* claimed(
+            Effect.gen(function* () {
+              yield* checkFiles(spec);
+              // `abandon` covers the acquire itself: an interruption right after the gate is taken still frees it.
+              return yield* Effect.gen(function* () {
+                yield* gate.acquire({ stopServer: request.stopServer });
+                const command = yield* commandOf(spec).pipe(Effect.provideContext(context));
+                const hardware = yield* hardwareNow;
+                return yield* Effect.uninterruptible(
+                  Effect.gen(function* () {
+                    const run = yield* runs.create({ spec, command: command.display, hardware, status: 'running' });
+                    yield* publish({ type: 'bench-run', payload: run });
+                    const current = yield* begin(run, null, spec);
+                    yield* fork(oneOff(current, spec, run));
+                    return run;
+                  }),
+                );
+              }).pipe(Effect.onError(() => abandon));
+            }),
+          );
         });
 
         const itemsOf = (id: number) =>
@@ -620,31 +631,28 @@ export class BenchRunner extends Context.Service<
           readonly check?: Effect.Effect<void, E1>;
           readonly prepare: Effect.Effect<number, E2>;
         }): Effect.Effect<Sweep, StartError | E1 | E2> =>
-          claim.pipe(
-            Effect.andThen(
-              Effect.gen(function* () {
-                yield* checkFiles(request.files);
-                if (request.check !== undefined) yield* request.check;
-                return yield* Effect.gen(function* () {
-                  yield* gate.acquire({ stopServer: request.stopServer });
-                  const id = yield* request.prepare;
-                  return yield* Effect.uninterruptible(
-                    Effect.gen(function* () {
-                      const sweep = yield* sweeps.setStatus(id, 'running', { finishedAt: null });
-                      yield* SynchronizedRef.update(state, (s) => ({
-                        ...s,
-                        sweep: Option.some({ id, files: request.files, cancelled: false }),
-                      }));
-                      yield* publish({ type: 'sweep', payload: sweep });
-                      yield* fork(loop(id));
-                      return sweep;
-                    }),
-                  );
-                }).pipe(Effect.onError(() => abandon));
-              }).pipe(Effect.ensuring(unclaim)),
-            ),
-            Effect.withSpan('BenchRunner.startSweep'),
-          );
+          claimed(
+            Effect.gen(function* () {
+              yield* checkFiles(request.files);
+              if (request.check !== undefined) yield* request.check;
+              return yield* Effect.gen(function* () {
+                yield* gate.acquire({ stopServer: request.stopServer });
+                const id = yield* request.prepare;
+                return yield* Effect.uninterruptible(
+                  Effect.gen(function* () {
+                    const sweep = yield* sweeps.setStatus(id, 'running', { finishedAt: null });
+                    yield* SynchronizedRef.update(state, (s) => ({
+                      ...s,
+                      sweep: Option.some({ id, files: request.files, cancelled: false }),
+                    }));
+                    yield* publish({ type: 'sweep', payload: sweep });
+                    yield* fork(loop(id));
+                    return sweep;
+                  }),
+                );
+              }).pipe(Effect.onError(() => abandon));
+            }),
+          ).pipe(Effect.withSpan('BenchRunner.startSweep'));
 
         /** A sweep that is not running, or 404 / 409. */
         const idle = Effect.fnUntraced(function* (id: number) {

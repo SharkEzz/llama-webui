@@ -3,7 +3,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/ht
 import { ServerProps, ServerView } from '../server.ts';
 import { BenchRunning } from './BenchApi.ts';
 import { ProfileNotFound } from './ProfilesApi.ts';
-import { QualityRunning } from './QualityApi.ts';
+import { QualityRunning } from './QualityErrors.ts';
 
 /** Another lifecycle operation holds the server: `operation in progress, try again`. */
 export class OperationInProgress extends Schema.TaggedError<
