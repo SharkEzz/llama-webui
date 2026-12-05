@@ -211,10 +211,10 @@ export const makeMemBandwidth = Effect.fn('makeMemBandwidth')(function* (options
     });
 
   // A change of the state that may launch a stream is uninterruptible: no stream runs that the state does not name.
-  yield* Effect.uninterruptible(SynchronizedRef.updateEffect(held, startSystem));
+  yield* held.pipe(SynchronizedRef.updateEffect(startSystem), Effect.uninterruptible);
 
-  const sample = Effect.uninterruptible(
-    SynchronizedRef.modifyEffect(held, (h) =>
+  const sample = held.pipe(
+    SynchronizedRef.modifyEffect((h) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         if (isDead(h.system)) {
@@ -231,7 +231,9 @@ export const makeMemBandwidth = Effect.fn('makeMemBandwidth')(function* (options
         return [bw, h] as const;
       }),
     ),
-  ).pipe(Effect.withSpan('MemBandwidth.sample'));
+    Effect.uninterruptible,
+    Effect.withSpan('MemBandwidth.sample'),
+  );
 
   const procSample = Effect.gen(function* () {
     const h = yield* SynchronizedRef.get(held);
@@ -247,12 +249,15 @@ export const makeMemBandwidth = Effect.fn('makeMemBandwidth')(function* (options
   }).pipe(Effect.withSpan('MemBandwidth.procSample'));
 
   const setPid = Effect.fn('MemBandwidth.setPid')(function* (pid: number | null) {
-    yield* Effect.uninterruptible(SynchronizedRef.updateEffect(held, (h) => follow(h, pid)));
+    yield* held.pipe(
+      SynchronizedRef.updateEffect((h) => follow(h, pid)),
+      Effect.uninterruptible,
+    );
   });
 
   const configure = Effect.fn('MemBandwidth.configure')(function* (intervalMs: number) {
-    yield* Effect.uninterruptible(
-      SynchronizedRef.updateEffect(held, (h) =>
+    yield* held.pipe(
+      SynchronizedRef.updateEffect((h) =>
         h.intervalMs === intervalMs
           ? Effect.succeed(h)
           : Effect.gen(function* () {
@@ -262,6 +267,7 @@ export const makeMemBandwidth = Effect.fn('makeMemBandwidth')(function* (options
               return yield* follow(none, h.pid);
             }),
       ),
+      Effect.uninterruptible,
     );
   });
 

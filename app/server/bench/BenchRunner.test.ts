@@ -229,12 +229,14 @@ const until = <R>(check: Effect.Effect<boolean, never, R>) =>
     Effect.orDie,
   );
 /** A one-off run ended: the live back to null. */
-const runEnded = until(
-  Effect.map(progress, (lives) => lives.length > 1 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+const runEnded = progress.pipe(
+  Effect.map((lives) => lives.length > 1 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+  until,
 );
 /** A sweep ended: its progress back to null. */
-const sweepEnded = until(
-  Effect.map(sweepProgress, (lives) => lives.length > 0 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+const sweepEnded = sweepProgress.pipe(
+  Effect.map((lives) => lives.length > 0 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+  until,
 );
 const lastRun = Effect.flatMap(benchRuns, (runs) => Effect.fromOption(Arr.last(runs)).pipe(Effect.orDie));
 
@@ -334,11 +336,9 @@ describe('BenchRunner', () => {
       // The runner works again: the next run goes to its end.
       const before = (yield* progress).length;
       const next = yield* startBench;
-      yield* until(
-        Effect.map(
-          progress,
-          (lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null)),
-        ),
+      yield* progress.pipe(
+        Effect.map((lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+        until,
       );
       const ended = yield* lastRun;
       assert.deepStrictEqual([ended.id, ended.status], [next.id, 'ok']);
@@ -391,8 +391,8 @@ describe('BenchRunner', () => {
       assert.isTrue(Arr.some(lives, (l) => l.phase === 'prompt' && l.step !== null));
       assert.isTrue(Arr.every(lives, (l) => l.lines.length <= 20));
       yield* gateWas(STOP_AND_RESTART);
-      const ok = yield* Metric.value(Metric.withAttributes(BenchMetrics.runs, { kind: 'bench', status: 'ok' }));
-      const timed = yield* Metric.value(Metric.withAttributes(BenchMetrics.runDuration, { kind: 'bench' }));
+      const ok = yield* BenchMetrics.runs.pipe(Metric.withAttributes({ kind: 'bench', status: 'ok' }), Metric.value);
+      const timed = yield* BenchMetrics.runDuration.pipe(Metric.withAttributes({ kind: 'bench' }), Metric.value);
       const gate = yield* Metric.value(BenchMetrics.gateRefused);
       assert.deepStrictEqual([ok.count, timed.count, gate.occurrences.get('ServerRunning')], [1, 1, 1]);
     }).pipe(withRunner(), fresh, Effect.provideService(Metric.MetricRegistry, new Map())),
@@ -447,7 +447,10 @@ describe('BenchRunner', () => {
       const shutdown = yield* Shutdown;
       yield* useFake({ FAKE_BENCH_STEP_MS: '200' });
       const sweep = yield* startSweepOf([1, 2]);
-      yield* until(Effect.map(benchRuns, (runs) => Arr.some(runs, (r) => r.status === 'running')));
+      yield* benchRuns.pipe(
+        Effect.map((runs) => Arr.some(runs, (r) => r.status === 'running')),
+        until,
+      );
       const before = (yield* published).length;
       yield* shutdown.run;
       // The end is published before the hub closes: the run, the sweep, then no live.
@@ -508,7 +511,10 @@ describe('BenchRunner', () => {
       yield* useFake({ FAKE_BENCH_STEP_MS: '200' });
       yield* startA;
       const sweep = yield* startSweepOf([1, 2, 3]);
-      yield* until(Effect.map(benchRuns, (runs) => Arr.some(runs, (r) => r.status === 'running')));
+      yield* benchRuns.pipe(
+        Effect.map((runs) => Arr.some(runs, (r) => r.status === 'running')),
+        until,
+      );
       yield* runner.cancelSweep(sweep.id);
       yield* sweepEnded;
       const items = yield* itemsOf(sweep.id);
@@ -541,11 +547,9 @@ describe('BenchRunner', () => {
       const ended = Effect.map(sweepProgress, (lives) => lives.length);
       const before = yield* ended;
       yield* runner.validate(sweep.id, { n: 1, stopServer: true });
-      yield* until(
-        Effect.map(
-          sweepProgress,
-          (lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null)),
-        ),
+      yield* sweepProgress.pipe(
+        Effect.map((lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+        until,
       );
       const items = yield* itemsOf(sweep.id);
       assert.deepStrictEqual(
@@ -565,11 +569,9 @@ describe('BenchRunner', () => {
       yield* sweepEnded;
       const before = (yield* sweepProgress).length;
       yield* runner.validate(sweep.id, { n: 1, stopServer: true });
-      yield* until(
-        Effect.map(
-          sweepProgress,
-          (lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null)),
-        ),
+      yield* sweepProgress.pipe(
+        Effect.map((lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+        until,
       );
       const validated = yield* itemsOf(sweep.id);
       const validation = Arr.findFirst(validated, (r) => r.kind === 'server');
@@ -609,11 +611,9 @@ describe('BenchRunner', () => {
       yield* sweepEnded;
       const before = (yield* sweepProgress).length;
       yield* runner.validate(sweep.id, { n: 1, stopServer: true });
-      yield* until(
-        Effect.map(
-          sweepProgress,
-          (lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null)),
-        ),
+      yield* sweepProgress.pipe(
+        Effect.map((lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+        until,
       );
       const items = yield* itemsOf(sweep.id);
       const validations = Arr.filter(items, (r) => r.kind === 'server');
@@ -661,7 +661,10 @@ describe('BenchRunner', () => {
       yield* startA;
       const request = yield* Effect.forkChild(startBench);
       // The gate is taken and the server stopping; the hardware read never ends.
-      yield* until(Effect.map(gateLines, (lines) => lines.length === 1));
+      yield* gateLines.pipe(
+        Effect.map((lines) => lines.length === 1),
+        until,
+      );
       const taken = yield* runner.busy;
       assert.isTrue(taken);
       yield* Fiber.interrupt(request);
@@ -687,7 +690,10 @@ describe('BenchRunner', () => {
       yield* startA;
       const request = yield* Effect.forkChild(startBench);
       // The gate is taken and the server stopping; the hardware read never ends.
-      yield* until(Effect.map(gateLines, (lines) => lines.length === 1));
+      yield* gateLines.pipe(
+        Effect.map((lines) => lines.length === 1),
+        until,
+      );
       yield* stateWhen((s) => s.kind === 'idle');
       yield* shutdown.run;
       yield* Fiber.interrupt(request);
@@ -1024,11 +1030,9 @@ describe('BenchRunner', () => {
       const before = (yield* sweepProgress).length;
       const resumed = yield* runner.resume(sweep.id, { stopServer: true });
       assert.strictEqual(resumed.status, 'running');
-      yield* until(
-        Effect.map(
-          sweepProgress,
-          (lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null)),
-        ),
+      yield* sweepProgress.pipe(
+        Effect.map((lives) => lives.length > before + 1 && Arr.last(lives).pipe(Option.exists((l) => l === null))),
+        until,
       );
       const items = yield* itemsOf(sweep.id);
       assert.deepStrictEqual(
@@ -1085,11 +1089,11 @@ describe('BenchRunner', () => {
         stopping: Effect.succeed(false),
         stoppedCommand: Effect.succeedNone,
         acquire: () =>
-          Effect.uninterruptible(
-            Ref.set(held, true).pipe(
-              Effect.andThen(Deferred.succeed(taken, undefined)),
-              Effect.andThen(Deferred.await(latch)),
-            ),
+          held.pipe(
+            Ref.set(true),
+            Effect.andThen(Deferred.succeed(taken, undefined)),
+            Effect.andThen(Deferred.await(latch)),
+            Effect.uninterruptible,
           ),
         ready: Effect.void,
         release: () => Ref.update(releases, (n) => n + 1).pipe(Effect.andThen(Ref.set(held, false))),
@@ -1131,7 +1135,10 @@ describe('BenchRunner', () => {
       yield* useFake({ FAKE_BENCH_STEP_MS: '200' });
       yield* startA;
       const sweep = yield* startSweepOf([1, 2]);
-      yield* until(Effect.map(benchRuns, (runs) => Arr.some(runs, (r) => r.status === 'running')));
+      yield* benchRuns.pipe(
+        Effect.map((runs) => Arr.some(runs, (r) => r.status === 'running')),
+        until,
+      );
       const started = yield* benchRuns;
       const running = Arr.findFirst(started, (r) => r.status === 'running');
       if (Option.isNone(running)) return assert.fail('a running item expected');

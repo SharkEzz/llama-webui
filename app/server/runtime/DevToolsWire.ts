@@ -129,7 +129,7 @@ const legacySocket = (socket: Socket.Socket): Socket.Socket =>
 /** `DevTools.layer(url)`, its messages rewritten for the VS Code extension. */
 export const layer = (url: string): Layer.Layer<never> =>
   DevTools.layerSocket.pipe(
-    Layer.provide(Layer.effect(Socket.Socket, Effect.map(Socket.Socket, legacySocket))),
+    Layer.provide(Socket.Socket.pipe(Effect.map(legacySocket), Layer.effect(Socket.Socket))),
     Layer.provide(Socket.layerWebSocket(url)),
     Layer.provide(Socket.layerWebSocketConstructorGlobal),
   );

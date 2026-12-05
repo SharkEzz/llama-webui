@@ -261,9 +261,9 @@ const spreadMeta = (
   const weights = Arr.map(members, (_, i) =>
     Arr.isReadonlyArrayEmpty(split)
       ? 1
-      : Option.getOrElse(
-          Option.filter(Arr.get(split, i), (w) => Number.isFinite(w) && w >= 0),
-          () => 0,
+      : Arr.get(split, i).pipe(
+          Option.filter((w) => Number.isFinite(w) && w >= 0),
+          Option.getOrElse(() => 0),
         ),
   );
   const max = Math.max(...weights);

@@ -34,9 +34,9 @@ const homeConfig = ConfigProvider.layerAdd(
   { asPrimary: true },
 ).pipe(
   Layer.provideMerge(
-    Layer.effect(
-      Home,
-      Effect.flatMap(FileSystem.FileSystem, (fs) => fs.makeTempDirectoryScoped({ prefix: 'lw-tuning-http-' })),
+    FileSystem.FileSystem.pipe(
+      Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: 'lw-tuning-http-' })),
+      Layer.effect(Home),
     ),
   ),
 );

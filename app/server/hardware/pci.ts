@@ -250,7 +250,7 @@ export const readPciTopology = Effect.fn('pci.readPciTopology')(function* (
         from = `chipset:${upId}`;
         if (!HashSet.has(chipsets, from)) {
           chipsets = HashSet.add(chipsets, from);
-          const label = chipsetLabel(Option.match(entry, { onNone: () => null, onSome: displayName }));
+          const label = entry.pipe(Option.match({ onNone: () => null, onSome: displayName }), chipsetLabel);
           nodes.push({ id: from, kind: 'chipset', label, busId: upId, detail: {} });
           const uplink = yield* pcieLink(`cpu-${from}`, 'cpu', from, up, root);
           links.push(uplink);
@@ -271,7 +271,10 @@ export const readPciTopology = Effect.fn('pci.readPciTopology')(function* (
       });
     } else {
       const blk = Arr.findFirst(blocks, (b) => Str.startsWith(`${devicePath}/`)(b.ctrlPath));
-      const model = Option.getOrNull(Option.flatMapNullishOr(blk, (b) => b.model));
+      const model = blk.pipe(
+        Option.flatMapNullishOr((b) => b.model),
+        Option.getOrNull,
+      );
       nodes.push({
         id,
         kind,

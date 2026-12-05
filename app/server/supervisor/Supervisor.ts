@@ -646,8 +646,9 @@ export class Supervisor extends Context.Service<
         /** Runs `operation` in a fiber of `ops` and waits for it: the caller may go away, the operation runs to its end. */
         const detached = <A, E>(operation: Effect.Effect<A, E>) =>
           Effect.uninterruptibleMask((restore) =>
-            Effect.flatMap(Effect.forkIn(operation, ops, { startImmediately: true }), (fiber) =>
-              restore(Fiber.join(fiber)),
+            operation.pipe(
+              Effect.forkIn(ops, { startImmediately: true }),
+              Effect.flatMap((fiber) => restore(Fiber.join(fiber))),
             ),
           );
 
@@ -723,12 +724,21 @@ export class Supervisor extends Context.Service<
         );
 
         return Supervisor.of({
-          state: Effect.map(SynchronizedRef.get(held), (h) => h.state),
-          lastCommand: Effect.map(SynchronizedRef.get(held), (h) => h.last),
-          view: Effect.map(SynchronizedRef.get(held), viewOf),
-          changes: Effect.map(PubSub.subscribe(states), Stream.fromSubscription),
-          memory: Effect.map(SynchronizedRef.get(held), (h) => h.memory),
-          memoryChanges: Effect.map(PubSub.subscribe(memories), Stream.fromSubscription),
+          state: held.pipe(
+            SynchronizedRef.get,
+            Effect.map((h) => h.state),
+          ),
+          lastCommand: held.pipe(
+            SynchronizedRef.get,
+            Effect.map((h) => h.last),
+          ),
+          view: held.pipe(SynchronizedRef.get, Effect.map(viewOf)),
+          changes: states.pipe(PubSub.subscribe, Effect.map(Stream.fromSubscription)),
+          memory: held.pipe(
+            SynchronizedRef.get,
+            Effect.map((h) => h.memory),
+          ),
+          memoryChanges: memories.pipe(PubSub.subscribe, Effect.map(Stream.fromSubscription)),
           start,
           switchTo,
           stop,

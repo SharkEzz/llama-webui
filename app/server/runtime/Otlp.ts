@@ -211,15 +211,15 @@ export const readOtlpConfig: Effect.Effect<OtlpPlan> = Effect.gen(function* () {
     headers('OTEL_EXPORTER_OTLP_METRICS_HEADERS'),
     lenient(
       'OTEL_EXPORTER_OTLP_COMPRESSION',
-      Config.option(Config.nested(CompressionConfig, 'OTEL_EXPORTER_OTLP_COMPRESSION')),
+      CompressionConfig.pipe(Config.nested('OTEL_EXPORTER_OTLP_COMPRESSION'), Config.option),
     ),
     lenient(
       'OTEL_EXPORTER_OTLP_TRACES_COMPRESSION',
-      Config.option(Config.nested(CompressionConfig, 'OTEL_EXPORTER_OTLP_TRACES_COMPRESSION')),
+      CompressionConfig.pipe(Config.nested('OTEL_EXPORTER_OTLP_TRACES_COMPRESSION'), Config.option),
     ),
     lenient(
       'OTEL_EXPORTER_OTLP_METRICS_COMPRESSION',
-      Config.option(Config.nested(CompressionConfig, 'OTEL_EXPORTER_OTLP_METRICS_COMPRESSION')),
+      CompressionConfig.pipe(Config.nested('OTEL_EXPORTER_OTLP_METRICS_COMPRESSION'), Config.option),
     ),
     millis('OTEL_EXPORTER_OTLP_TIMEOUT'),
     millis('OTEL_EXPORTER_OTLP_TRACES_TIMEOUT'),
@@ -232,7 +232,7 @@ export const readOtlpConfig: Effect.Effect<OtlpPlan> = Effect.gen(function* () {
     millis('OTEL_METRIC_EXPORT_INTERVAL'),
     lenient(
       'OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE',
-      Config.option(Config.nested(TemporalityConfig, 'OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE')),
+      TemporalityConfig.pipe(Config.nested('OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE'), Config.option),
     ),
     raw('OTEL_SERVICE_NAME'),
     raw('OTEL_SERVICE_VERSION'),
@@ -299,10 +299,8 @@ const serializationLayer = (protocol: OtlpProtocol) =>
  * (a transport error, retried then disabled for a while by the exporter) instead of holding one of its slots forever.
  */
 const boundedClient = (timeout: Duration.Duration): Layer.Layer<HttpClient.HttpClient, never, HttpClient.HttpClient> =>
-  Layer.effect(
-    HttpClient.HttpClient,
+  HttpClient.HttpClient.pipe(
     Effect.map(
-      HttpClient.HttpClient,
       HttpClient.transform((response, request) =>
         Effect.timeoutOrElse(response, {
           duration: timeout,
@@ -318,6 +316,7 @@ const boundedClient = (timeout: Duration.Duration): Layer.Layer<HttpClient.HttpC
         }),
       ),
     ),
+    Layer.effect(HttpClient.HttpClient),
   );
 
 const buildLayers = (plan: OtlpPlan): Layer.Layer<OtlpExporter.Flusher, never, HttpClient.HttpClient> => {

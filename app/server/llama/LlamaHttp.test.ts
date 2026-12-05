@@ -53,10 +53,10 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('LlamaHttp', (it) => {
       );
       assert.deepStrictEqual(reply, [503, 'GET loading']);
       // Counted by the class of its status, with nothing to answer as a failure.
-      const failed = yield* Metric.value(Metric.withAttributes(LlamaHttpMetrics.requests, { class: '5xx' }));
+      const failed = yield* LlamaHttpMetrics.requests.pipe(Metric.withAttributes({ class: '5xx' }), Metric.value);
       const closed = yield* freePort;
       const unanswered = yield* client.get(`http://127.0.0.1:${closed}/`).pipe(Effect.scoped, Effect.exit);
-      const lost = yield* Metric.value(Metric.withAttributes(LlamaHttpMetrics.requests, { class: 'failed' }));
+      const lost = yield* LlamaHttpMetrics.requests.pipe(Metric.withAttributes({ class: 'failed' }), Metric.value);
       assert.isTrue(Exit.isFailure(unanswered));
       assert.deepStrictEqual([failed.count, lost.count], [1, 1]);
     }).pipe(Effect.provideService(Metric.MetricRegistry, new Map())),

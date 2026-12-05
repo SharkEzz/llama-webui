@@ -15,10 +15,10 @@ const measured = Effect.fnUntraced(function* <E, R>(
     : Cause.hasInterruptsOnly(exit.cause)
       ? 'aborted'
       : 'failed';
-  yield* Metric.update(Metric.withAttributes(LlamaHttpMetrics.requests, { class: kind }), 1);
-  yield* Metric.update(
-    Metric.withAttributes(LlamaHttpMetrics.duration, { class: kind }),
-    Duration.millis(ended - started),
+  yield* LlamaHttpMetrics.requests.pipe(Metric.withAttributes({ class: kind }), Metric.update(1));
+  yield* LlamaHttpMetrics.duration.pipe(
+    Metric.withAttributes({ class: kind }),
+    Metric.update(Duration.millis(ended - started)),
   );
   return yield* exit;
 });
@@ -34,8 +34,9 @@ export class LlamaHttp extends Context.Service<
   LlamaHttp,
   HttpClient.HttpClient.With<HttpClientError.HttpClientError, Scope.Scope>
 >()('@llama-webui/app/server/llama/LlamaHttp') {
-  static readonly layer: Layer.Layer<LlamaHttp> = Layer.effect(
-    LlamaHttp,
-    Effect.map(HttpClient.HttpClient, (client) => HttpClient.withScope(client).pipe(HttpClient.transform(measured))),
-  ).pipe(Layer.provide(NodeHttpClient.layerNodeHttpOptions({ keepAlive: false })));
+  static readonly layer: Layer.Layer<LlamaHttp> = HttpClient.HttpClient.pipe(
+    Effect.map((client) => HttpClient.withScope(client).pipe(HttpClient.transform(measured))),
+    Layer.effect(LlamaHttp),
+    Layer.provide(NodeHttpClient.layerNodeHttpOptions({ keepAlive: false })),
+  );
 }

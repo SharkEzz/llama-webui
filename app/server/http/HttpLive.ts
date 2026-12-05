@@ -107,18 +107,27 @@ const logDefects = <E, R>(app: Effect.Effect<HttpServerResponse.HttpServerRespon
  * Every response counted and timed by its method and the class of its status: the status of a failure is the one the
  * server answers it with, a request whose client went away (interrupted) is `aborted`.
  */
-const measure = Effect.fnUntraced(function* <E, R>(app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
+const measure = Effect.fnUntraced(function* <E, R = unknown>(
+  app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const started = yield* Clock.currentTimeMillis;
   const exit = yield* Effect.exit(app);
   const ended = yield* Clock.currentTimeMillis;
-  const kind = Exit.isSuccess(exit)
-    ? statusClass(exit.value.status)
-    : Cause.hasInterruptsOnly(exit.cause)
-      ? 'aborted'
-      : statusClass(HttpServerError.causeResponseStripped(exit.cause)[0].status);
-  yield* Metric.update(Metric.withAttributes(HttpMetrics.requests, { method: request.method, class: kind }), 1);
-  yield* Metric.update(Metric.withAttributes(HttpMetrics.duration, { class: kind }), Duration.millis(ended - started));
+  const kind = exit.pipe(
+    Exit.match({
+      onSuccess: (success) => statusClass(success.status),
+      onFailure: (failure) =>
+        failure.pipe(Cause.hasInterruptsOnly, (interruptsOnly) =>
+          interruptsOnly ? 'aborted' : statusClass(HttpServerError.causeResponseStripped(failure)[0].status),
+        ),
+    }),
+  );
+  yield* HttpMetrics.requests.pipe(Metric.withAttributes({ method: request.method, class: kind }), Metric.update(1));
+  yield* HttpMetrics.duration.pipe(
+    Metric.withAttributes({ class: kind }),
+    Metric.update(Duration.millis(ended - started)),
+  );
   return yield* exit;
 });
 

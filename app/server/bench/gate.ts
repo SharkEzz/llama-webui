@@ -85,10 +85,17 @@ export const makeGate = Effect.fn('makeGate')(function* (options: {
   const scope = yield* Scope.Scope;
   const state = yield* Ref.make<State>(FREE);
 
-  const held = Effect.map(Ref.get(state), (s) => s.held);
-  const stoppedCommand = Effect.map(Ref.get(state), (s) => s.stopped);
-  const stopping = Effect.map(Ref.get(state), (s) =>
-    Option.exists(s.stopping, (fiber) => fiber.pollUnsafe() === undefined),
+  const held = state.pipe(
+    Ref.get,
+    Effect.map((s) => s.held),
+  );
+  const stoppedCommand = state.pipe(
+    Ref.get,
+    Effect.map((s) => s.stopped),
+  );
+  const stopping = state.pipe(
+    Ref.get,
+    Effect.map((s) => Option.exists(s.stopping, (fiber) => fiber.pollUnsafe() === undefined)),
   );
 
   const acquire = Effect.fn('Gate.acquire')(

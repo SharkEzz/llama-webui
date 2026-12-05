@@ -135,16 +135,16 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
       Arr.findFirstIndex(cum, (c) => frac < c),
       () => used.length - 1,
     );
-    return Option.getOrElse(
-      Option.map(Arr.get(used, j), (d) => d.id),
-      () => CPU,
+    return Arr.get(used, j).pipe(
+      Option.map((d) => d.id),
+      Option.getOrElse(() => CPU),
     );
   };
   const layerDevice: Array<string> = [];
   for (let i = 0; i < L; i++) layerDevice.push(deviceAt(i));
-  const lastDevice = Option.getOrElse(
-    Option.map(Arr.last(used), (d) => d.id),
-    () => CPU,
+  const lastDevice = Arr.last(used).pipe(
+    Option.map((d) => d.id),
+    Option.getOrElse(() => CPU),
   );
   const rules = overrides(params, new Set(byId.keys()), issues);
   const ncmoe = params.ncmoe ?? 0;

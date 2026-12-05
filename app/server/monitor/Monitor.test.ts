@@ -142,7 +142,7 @@ const monitorLayer = Effect.fnUntraced(function* (options: Options) {
           Collectors.use((original) => Effect.succeed(change(original))),
         ).pipe(Layer.provide(found));
   const delay = options.buildDelay;
-  const collectors = delay === undefined ? changed : Layer.unwrap(Effect.as(Effect.sleep(delay), changed));
+  const collectors = delay === undefined ? changed : Effect.sleep(delay).pipe(Effect.as(changed), Layer.unwrap);
   const monitorLive = Monitor.layerWith({
     modelDiskRetry: options.modelDiskRetry ?? '30 seconds',
     appsEvery: 5,
@@ -398,9 +398,9 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
           Option.map(
             Struct.assign({
               resolveModelDisk: () =>
-                Effect.andThen(
-                  Ref.update(lookups, (n) => n + 1),
-                  Effect.never,
+                lookups.pipe(
+                  Ref.update((n) => n + 1),
+                  Effect.andThen(Effect.never),
                 ),
             }),
           ),
@@ -540,9 +540,9 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
       const calls = yield* Ref.make(0);
       const dyingOnce = (collectors: Collectors['Service']): Collectors['Service'] => ({
         ...collectors,
-        system: Effect.flatMap(
-          Ref.getAndUpdate(calls, (n) => n + 1),
-          (n) => (n === 0 ? Effect.die(new Error('boom')) : collectors.system),
+        system: calls.pipe(
+          Ref.getAndUpdate((n) => n + 1),
+          Effect.flatMap((n) => (n === 0 ? Effect.die(new Error('boom')) : collectors.system)),
         ),
       });
       const errors: Array<{ readonly message: unknown; readonly cause: string }> = [];

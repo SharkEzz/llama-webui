@@ -54,9 +54,9 @@ const isRedirect = (status: number): boolean =>
 /** Where `location` (resolved against `from`) leads, when it stays on `origin`: the token never leaves it. */
 const sameOrigin = (location: string | undefined, from: string, origin: string): Option.Option<string> =>
   Option.flatMap(Option.fromNullishOr(location), (to) =>
-    Option.map(
-      Option.filter(Option.fromNullishOr(URL.parse(to, from)), (url) => url.origin === origin),
-      (url) => url.href,
+    Option.fromNullishOr(URL.parse(to, from)).pipe(
+      Option.filter((url) => url.origin === origin),
+      Option.map((url) => url.href),
     ),
   );
 
@@ -93,12 +93,12 @@ export const hubError: {
     if (response.status === 429) {
       return HfRateLimited.make({ message: 'Hugging Face rate limit reached, try again later' });
     }
-    const detail = Option.match(
-      Option.filter(Option.fromNullishOr(response.headers['x-error-message']), Str.isNonEmpty),
-      {
+    const detail = Option.fromNullishOr(response.headers['x-error-message']).pipe(
+      Option.filter(Str.isNonEmpty),
+      Option.match({
         onNone: () => '',
         onSome: (message) => `: ${message}`,
-      },
+      }),
     );
     return HfUnreachable.make({ message: `Hugging Face error ${response.status}${detail}` });
   },
@@ -263,8 +263,8 @@ export class HfClient extends Context.Service<
        * the next status asks again.
        */
       const accountOf = (token: string) =>
-        Effect.flatMap(
-          SynchronizedRef.modifyEffect(accounts, (known) => {
+        accounts.pipe(
+          SynchronizedRef.modifyEffect((known) => {
             const pending = known.get(token);
             if (pending !== undefined) return Effect.as(cacheLookup('whoami'), [pending, known] as const);
             return Effect.gen(function* () {
@@ -281,9 +281,9 @@ export class HfClient extends Context.Service<
                 // Interrupted with the client, or a defect: forgotten, and those waiting get no account rather than
                 // wait forever; the next status asks again.
                 Effect.onError(() =>
-                  Effect.andThen(
-                    SynchronizedRef.update(accounts, (now) => forget(now, token, asked)),
-                    Deferred.succeed(asked, { user: null, invalid: false }),
+                  accounts.pipe(
+                    SynchronizedRef.update((now) => forget(now, token, asked)),
+                    Effect.andThen(Deferred.succeed(asked, { user: null, invalid: false })),
                   ),
                 ),
                 Effect.forkIn(scope),
@@ -291,7 +291,7 @@ export class HfClient extends Context.Service<
               return [asked, new Map([...known, [token, asked]])] as const;
             });
           }),
-          Deferred.await,
+          Effect.flatMap(Deferred.await),
         );
 
       const status = Effect.gen(function* () {

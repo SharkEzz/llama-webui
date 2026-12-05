@@ -188,12 +188,29 @@ export class Collectors extends Context.Service<
         yield* Metric.update(MonitorMetrics.gpuSource, source.kind);
         /** The reader of the moment: a switch of source is seen by the next call. */
         const nvidia: NvidiaReader = {
-          gpus: Effect.flatMap(Ref.get(current), (s) => s.reader.gpus),
-          procVram: (pid) => Effect.flatMap(Ref.get(current), (s) => s.reader.procVram(pid)),
-          refreshApps: Effect.flatMap(Ref.get(current), (s) => s.reader.refreshApps),
+          gpus: current.pipe(
+            Ref.get,
+            Effect.flatMap((s) => s.reader.gpus),
+          ),
+          procVram: (pid) =>
+            current.pipe(
+              Ref.get,
+              Effect.flatMap((s) => s.reader.procVram(pid)),
+            ),
+          refreshApps: current.pipe(
+            Ref.get,
+            Effect.flatMap((s) => s.reader.refreshApps),
+          ),
           // Kept for the next source; a switch applies the last one after it (a change made meanwhile is not lost).
           configure: (o) =>
-            Ref.set(lastConfig, o).pipe(Effect.andThen(Effect.flatMap(Ref.get(current), (s) => s.reader.configure(o)))),
+            Ref.set(lastConfig, o).pipe(
+              Effect.andThen(
+                current.pipe(
+                  Ref.get,
+                  Effect.flatMap((s) => s.reader.configure(o)),
+                ),
+              ),
+            ),
         };
         /** `next` the source, the last settings applied to it. */
         const switchTo = Effect.fnUntraced(function* (next: Source) {
@@ -300,13 +317,14 @@ export class Collectors extends Context.Service<
         if (Option.isSome(smi)) yield* smi.value.start;
         const started = yield* Ref.get(current);
         // In the layer's scope, after the programs': interrupted first at the end, so no stop reads as a death.
-        if (started.kind === 'nvml') yield* Effect.forkIn(Effect.provideContext(follow(started), context), scope);
+        if (started.kind === 'nvml') yield* follow(started).pipe(Effect.provideContext(context), Effect.forkIn(scope));
 
         const configure = Effect.fn('Collectors.configure')(function* (settings: CollectorSettings) {
           // In a fiber of the layer's scope: a caller that goes away stops waiting, the change runs to its end.
           return yield* Effect.uninterruptibleMask((restore) =>
-            Effect.flatMap(Effect.forkIn(apply(settings), scope, { startImmediately: true }), (fiber) =>
-              restore(Fiber.join(fiber)),
+            apply(settings).pipe(
+              Effect.forkIn(scope, { startImmediately: true }),
+              Effect.flatMap((fiber) => restore(Fiber.join(fiber))),
             ),
           ).pipe(
             Effect.catchDefect((defect) => Effect.fail(CollectorsNotApplied.make({ message: messageOf(defect) }))),
@@ -315,9 +333,13 @@ export class Collectors extends Context.Service<
 
         return Collectors.of({
           nvidia,
-          nvidiaSource: Effect.map(Ref.get(current), (s) => s.kind),
-          nvmlSystem: Effect.flatMap(Ref.get(current), (s) =>
-            s.kind === 'nvml' ? s.reader.system : Effect.succeed(null),
+          nvidiaSource: current.pipe(
+            Ref.get,
+            Effect.map((s) => s.kind),
+          ),
+          nvmlSystem: current.pipe(
+            Ref.get,
+            Effect.flatMap((s) => (s.kind === 'nvml' ? s.reader.system : Effect.succeed(null))),
           ),
           amd: {
             cards,

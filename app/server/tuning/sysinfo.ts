@@ -192,9 +192,9 @@ const hipTargetsOf = Effect.fn('tuning.hipTargetsOf')(function* (file: string, m
   const fs = yield* FileSystem.FileSystem;
   const info = yield* Effect.option(fs.stat(file));
   if (Option.isNone(info)) return [];
-  const mtime = Option.getOrElse(
-    Option.map(info.value.mtime, (d) => d.getTime()),
-    () => 0,
+  const mtime = info.value.mtime.pipe(
+    Option.map((d) => d.getTime()),
+    Option.getOrElse(() => 0),
   );
   const key = `${file}\0${mtime}\0${info.value.size}`;
   if (memo === undefined) return yield* readHipTargets(file);
@@ -299,11 +299,9 @@ export const readSys = Effect.fn('tuning.readSys')(function* (options: SysOption
   );
   const amdDpm = Rec.fromEntries(Arr.getSomes(dpm));
 
-  const systemInfo = Option.getOrNull(
-    Option.map(
-      Arr.findLast(options.logLines, (l) => Str.includes('system_info:')(l.text)),
-      (l) => l.text,
-    ),
+  const systemInfo = Arr.findLast(options.logLines, (l) => Str.includes('system_info:')(l.text)).pipe(
+    Option.map((l) => l.text),
+    Option.getOrNull,
   );
   const cudaDriverError = Arr.some(options.logLines, (l) => /driver version is insufficient/i.test(l.text));
 

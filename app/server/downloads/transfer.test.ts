@@ -252,7 +252,10 @@ const download = Effect.fnUntraced(function* (of: NewDownload) {
 });
 
 const reaches = (id: number, status: DownloadItem['status']) =>
-  eventually(Effect.map(itemOf(id), (item) => item.status === status));
+  itemOf(id).pipe(
+    Effect.map((item) => item.status === status),
+    eventually,
+  );
 
 /** The statuses published for item `id`, in order. */
 const statuses = Effect.fnUntraced(function* (id: number) {
@@ -554,7 +557,10 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
         yield* failOn('cdn', { pass: true });
         yield* failOn('cdn', { stall: 500 });
         const item = yield* Effect.flatMap(input('m', files), enqueue);
-        yield* eventually(Effect.map(partSize('m-00002-of-00002.gguf'), (size) => size === 500));
+        yield* partSize('m-00002-of-00002.gguf').pipe(
+          Effect.map((size) => size === 500),
+          eventually,
+        );
         const running = yield* itemOf(item.id);
         assert.deepStrictEqual(
           Arr.map(running.files, (file) => file.done),
@@ -586,7 +592,10 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
             Effect.gen(function* () {
               const shutdown = yield* Shutdown;
               const queued = yield* enqueue(m);
-              yield* eventually(Effect.map(partSize('m.gguf'), (size) => size === 2500));
+              yield* partSize('m.gguf').pipe(
+                Effect.map((size) => size === 2500),
+                eventually,
+              );
               yield* shutdown.run;
               return queued;
             }),
@@ -802,7 +811,10 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
 layer(Base, { buildPerTest: true })('transfer on the TestClock', (it) => {
   /** Waits until `n` `retrying` were published, checks the last one's `retryAt` is `ms` away, then lets it pass. */
   const pause = Effect.fnUntraced(function* (n: number, ms: number) {
-    yield* eventuallyLive(Effect.map(retrying, (all) => all.length >= n));
+    yield* retrying.pipe(
+      Effect.map((all) => all.length >= n),
+      eventuallyLive,
+    );
     const all = yield* retrying;
     const now = yield* Clock.currentTimeMillis;
     const last = Option.getOrThrow(Arr.last(all));
@@ -862,7 +874,10 @@ layer(Base, { buildPerTest: true })('transfer on the TestClock', (it) => {
         yield* failOn('cdn', { stall: 1000 });
         const item = yield* enqueue(m);
         // The headers and the first bytes are in: the body is silent from there.
-        yield* eventuallyLive(Effect.map(partSize('m.gguf'), (size) => size === 1000));
+        yield* partSize('m.gguf').pipe(
+          Effect.map((size) => size === 1000),
+          eventuallyLive,
+        );
         for (let tries = 0; (yield* retrying).length === 0; tries++) {
           if (tries === 10) return assert.fail('no retry after 10 minutes');
           yield* settle;

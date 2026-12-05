@@ -44,7 +44,7 @@ const BusyRunner = Layer.effect(
       cancelSweep: () => unused,
     });
   }),
-).pipe(Layer.provideMerge(Layer.effect(Busy, Ref.make(Effect.succeed(false)))));
+).pipe(Layer.provideMerge(Effect.succeed(false).pipe(Ref.make, Layer.effect(Busy))));
 
 /** The supervisor (pids read from `procRoot`), the settings on a new database and a bench runner of `Busy`. */
 const servicesWith = (procRoot: string) =>

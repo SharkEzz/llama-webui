@@ -126,12 +126,12 @@ export const makeSystemSampler = Effect.fn('SystemSampler.make')(function* (
     return {
       cpuPct: cur === null ? 0 : Option.match(before, { onNone: () => 0, onSome: (p) => cpuPct(p.total, cur.total) }),
       corePct: Arr.map(cur?.cores ?? [], (c, i) =>
-        Option.match(
-          Option.flatMapNullishOr(before, (p) => p.cores[i]),
-          {
+        before.pipe(
+          Option.flatMapNullishOr((p) => p.cores[i]),
+          Option.match({
             onNone: () => 0,
             onSome: (p) => cpuPct(p, c),
-          },
+          }),
         ),
       ),
       freqMhz: yield* freqMhz(cur?.cores.length ?? 0),

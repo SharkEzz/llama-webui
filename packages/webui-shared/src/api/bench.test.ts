@@ -16,7 +16,10 @@ const decoderOf = (schema: Schema.Top | undefined) => {
 
 /** The issues of an input refused by `decode`, none when it decodes. */
 const refused = (exit: Exit.Exit<unknown, Schema.SchemaError>) =>
-  Option.map(Exit.findErrorOption(exit), (error) => issuesOf(error.issue));
+  exit.pipe(
+    Exit.findErrorOption,
+    Option.map((error) => issuesOf(error.issue)),
+  );
 
 test('the runs query accepts any string and the deleteFailed query refuses anything but 1', () => {
   const runs = decoderOf(BenchApi.endpoints.runs.query);

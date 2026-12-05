@@ -8,10 +8,13 @@ export interface Memo<A> {
 }
 
 const makeMemo = <A>() =>
-  Effect.map(Ref.make(HashMap.empty<string, A>()), (ref): Memo<A> => ({
-    get: (path) => Effect.map(Ref.get(ref), HashMap.get(path)),
-    set: (path, value) => Ref.update(ref, HashMap.set(path, value)),
-  }));
+  HashMap.empty<string, A>().pipe(
+    Ref.make,
+    Effect.map((ref): Memo<A> => ({
+      get: (path) => ref.pipe(Ref.get, Effect.map(HashMap.get(path))),
+      set: (path, value) => Ref.update(ref, HashMap.set(path, value)),
+    })),
+  );
 
 /**
  * The last estimate and the last disk measure of each model, for the checks (`/api/tuning/estimate` and

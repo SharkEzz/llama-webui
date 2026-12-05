@@ -32,7 +32,7 @@ import { WsHub } from './WsHub.ts';
 /** `/ws` served as the app serves it (behind the guard, `Shutdown` outermost), on a hub that pings every `ping`. */
 const appWith = <E, R>(ping: Duration.Input, extra: Layer.Layer<never, E, R>) =>
   Shutdown.layerRunner.pipe(
-    Layer.provideMerge(serve(Layer.merge(WsHub.route, extra)).pipe(Layer.provideMerge(ServerTest))),
+    Layer.provideMerge(WsHub.route.pipe(Layer.merge(extra), serve, Layer.provideMerge(ServerTest))),
     Layer.provideMerge(WsHub.layerWith({ pingInterval: ping })),
     Layer.provideMerge(AppInfo.layer),
     Layer.provideMerge(Shutdown.layer),

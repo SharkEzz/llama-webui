@@ -281,12 +281,15 @@ const statusOf = Effect.fnUntraced(function* (id: number) {
 
 /** Waits until item `id` has `status`. */
 const reaches = (id: number, status: DownloadItem['status']) =>
-  eventually(Effect.map(statusOf(id), Option.contains(status)));
+  statusOf(id).pipe(Effect.map(Option.contains(status)), eventually);
 
 /** Waits until the transfer of item `id` started `n` times in all. */
 const startedTimes = Effect.fnUntraced(function* (id: number, n = 1) {
   const transfers = yield* Transfers;
-  yield* eventually(Effect.map(transfers.started, (ids) => Arr.filter(ids, (started) => started === id).length >= n));
+  yield* transfers.started.pipe(
+    Effect.map((ids) => Arr.filter(ids, (started) => started === id).length >= n),
+    eventually,
+  );
 });
 
 /** The messages published so far, as `[type, id, status]` (`id` and `status` null where they do not apply). */
@@ -342,7 +345,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Downloads', (it)
             Option.exists(
               refused,
               (exit) =>
-                Exit.isFailure(exit) && Option.exists(Cause.findErrorOption(exit.cause), Schema.is(AlreadyQueued)),
+                Exit.isFailure(exit) && exit.cause.pipe(Cause.findErrorOption, Option.exists(Schema.is(AlreadyQueued))),
             ),
           );
           const active = yield* repo.active;

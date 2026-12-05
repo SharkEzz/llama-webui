@@ -15,12 +15,17 @@ const USER_AGENT = 'llama-webui';
 /** A variable, trimmed: unset, empty or blank is none. */
 const trimmed = (name: string): Config.Config<Option.Option<string>> =>
   Config.option(Config.String(name)).pipe(
-    Config.map((value) => Option.filter(Option.map(value, Str.trim), Str.isNonEmpty)),
+    Config.map((value) => value.pipe(Option.map(Str.trim), Option.filter(Str.isNonEmpty))),
   );
 
 /** The Hugging Face endpoint: `HF_ENDPOINT` (a mirror), else huggingface.co; without a trailing slash. */
 export const hfEndpoint: Effect.Effect<string> = trimmed('HF_ENDPOINT').pipe(
-  Config.map((endpoint) => withoutTrailingSlash(Option.getOrElse(endpoint, () => DEFAULT_ENDPOINT))),
+  Config.map((endpoint) =>
+    endpoint.pipe(
+      Option.getOrElse(() => DEFAULT_ENDPOINT),
+      withoutTrailingSlash,
+    ),
+  ),
   Effect.orDie,
   Effect.withSpan('token.hfEndpoint'),
 );

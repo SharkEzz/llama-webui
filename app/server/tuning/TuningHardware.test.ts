@@ -55,10 +55,11 @@ const SNAPSHOT: Snapshot = {
 
 /** The stub monitor, with `snapshot` as its last tick. */
 const monitorAt = (snapshot: Snapshot | null) =>
-  Layer.effect(
-    Monitor,
-    Effect.map(Monitor, (stub) => Monitor.of({ ...stub, latest: Effect.succeed(snapshot) })),
-  ).pipe(Layer.provide(Monitor.layerStub));
+  Monitor.pipe(
+    Effect.map((stub) => Monitor.of({ ...stub, latest: Effect.succeed(snapshot) })),
+    Layer.effect(Monitor),
+    Layer.provide(Monitor.layerStub),
+  );
 
 /** The tuning hardware on `/proc` at `procRoot`, a new database and new caches, the monitor at `snapshot`. */
 const layerAt = (options: { readonly procRoot: string; readonly snapshot: Snapshot | null }) =>

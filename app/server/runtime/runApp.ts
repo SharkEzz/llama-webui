@@ -18,10 +18,13 @@ const report = <E>(cause: Cause.Cause<E>): Effect.Effect<void> => {
   if (Cause.hasInterruptsOnly(cause)) return Effect.void;
   const error = Cause.findErrorOption(cause);
   if (Option.isSome(error) && !Runtime.getErrorReported(error.value)) return Effect.void;
-  return Option.match(Option.flatMap(error, userMessage), {
-    onSome: (message) => Console.error(`llama-webui: ${message}`),
-    onNone: () => cause.pipe(Cause.pretty, Console.error),
-  });
+  return error.pipe(
+    Option.flatMap(userMessage),
+    Option.match({
+      onSome: (message) => Console.error(`llama-webui: ${message}`),
+      onNone: () => cause.pipe(Cause.pretty, Console.error),
+    }),
+  );
 };
 
 /**

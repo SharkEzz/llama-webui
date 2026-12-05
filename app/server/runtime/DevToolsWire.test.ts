@@ -9,7 +9,7 @@ const parse = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 it.effect('a metrics snapshot is sent in the shape of the VS Code extension', () =>
   Effect.gen(function* () {
     const counter = Metric.counter('c', { description: 'counted', incremental: true });
-    yield* Metric.update(Metric.withAttributes(counter, { status: 'ok' }), 2);
+    yield* counter.pipe(Metric.withAttributes({ status: 'ok' }), Metric.update(2));
     yield* Metric.update(Metric.frequency('f'), 'Defect');
     yield* Metric.update(Metric.gauge('g'), 3);
     yield* Metric.update(Metric.histogram('h', { boundaries: [1, 10, Number.POSITIVE_INFINITY] }), 5);

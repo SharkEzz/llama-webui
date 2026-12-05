@@ -119,8 +119,8 @@ describe('scan', () => {
         assert.strictEqual(secondReads, 1);
         assert.deepStrictEqual(second, first);
         // Three lookups a scan; the first loads them all, the second only the one that failed.
-        const lookups = yield* Metric.value(Metric.withAttributes(CacheMetrics.lookups, { cache: 'model_cache' }));
-        const loads = yield* Metric.value(Metric.withAttributes(CacheMetrics.loads, { cache: 'model_cache' }));
+        const lookups = yield* CacheMetrics.lookups.pipe(Metric.withAttributes({ cache: 'model_cache' }), Metric.value);
+        const loads = yield* CacheMetrics.loads.pipe(Metric.withAttributes({ cache: 'model_cache' }), Metric.value);
         assert.deepStrictEqual([lookups.count, loads.count], [6, 4]);
         const models = yield* Metric.value(ModelMetrics.models);
         const failed = yield* Metric.value(ModelMetrics.failed);
