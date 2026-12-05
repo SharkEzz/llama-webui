@@ -238,6 +238,7 @@
               "packages/webui-shared/src/models.ts",
               "packages/webui-shared/src/monitor.ts",
               "packages/webui-shared/src/profile.ts",
+              "packages/webui-shared/src/quality.ts",
               "packages/webui-shared/src/server.ts",
               "packages/webui-shared/src/settings.ts",
               "packages/webui-shared/src/setup.ts",

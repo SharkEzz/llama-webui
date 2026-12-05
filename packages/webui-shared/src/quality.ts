@@ -1,0 +1,226 @@
+import { Schema } from 'effect';
+
+/** L3 and L4 add `aime-2025` and `ifeval`. */
+export const QualityBenchmark = Schema.Literals(['gpqa-diamond', 'mmlu-pro']).annotate({
+  identifier: 'QualityBenchmark',
+  description: 'A quality benchmark.',
+  message: 'unknown benchmark',
+});
+export type QualityBenchmark = typeof QualityBenchmark.Type;
+
+export const QualityRunStatus = Schema.Literals([
+  'preparing',
+  'running',
+  'done',
+  'cancelled',
+  'interrupted',
+  'failed',
+]).annotate({ identifier: 'QualityRunStatus', description: 'Execution status of a quality benchmark run.' });
+export type QualityRunStatus = typeof QualityRunStatus.Type;
+
+/** `unparsed` and `truncated` count wrong and are counted apart; `error` (the request failed) is out of the score. */
+export const QualityItemStatus = Schema.Literals(['correct', 'wrong', 'unparsed', 'truncated', 'error']).annotate({
+  identifier: 'QualityItemStatus',
+  description: 'The outcome of one sample of one question.',
+});
+export type QualityItemStatus = typeof QualityItemStatus.Type;
+
+export const QualitySamples = Schema.Literals([1, 2, 4, 8]).annotate({
+  identifier: 'QualitySamples',
+  description: 'Samples drawn per question.',
+  message: 'samples: 1, 2, 4 or 8',
+});
+export type QualitySamples = typeof QualitySamples.Type;
+
+const Whole = (label: string) =>
+  Schema.Number.annotate({ message: 'expected a number' }).check(
+    Schema.isFinite({ message: 'expected a number' }),
+    Schema.isInt({ message: `${label}: expected an integer` }),
+  );
+const IntAtLeast = (label: string, minimum: number) =>
+  Whole(label).check(Schema.isGreaterThanOrEqualTo(minimum, { message: `${label}: at least ${minimum}` }));
+const IntBetween = (label: string, minimum: number, maximum: number) =>
+  Whole(label).check(
+    Schema.isBetween({ minimum, maximum }, { message: `${label}: between ${minimum} and ${maximum}` }),
+  );
+
+/** The sampling settings of a run as a person sets them; a missing key = the server's value (the profile's). */
+export const QualitySampling = Schema.Struct({
+  maxTokens: Schema.optionalKey(IntAtLeast('Max tokens', 1)),
+  temperature: Schema.optionalKey(
+    Schema.Number.annotate({ message: 'expected a number' }).check(
+      Schema.isFinite({ message: 'expected a number' }),
+      Schema.isBetween({ minimum: 0, maximum: 2 }, { message: 'Temperature: between 0 and 2' }),
+    ),
+  ),
+  seed: Schema.optionalKey(Whole('Seed')),
+}).annotate({
+  identifier: 'QualitySampling',
+  description: 'Sampling settings sent with every request of a run; a missing key leaves the server’s value.',
+  message: 'Expected object',
+  messageUnexpectedKey: 'unknown key',
+});
+export type QualitySampling = typeof QualitySampling.Type;
+
+/** The sampling settings as they are stored: the keys of `QualitySampling` without its rules (a reply carries what is stored). */
+export const QualitySamplingStored = Schema.Struct({
+  maxTokens: Schema.optionalKey(Schema.Int),
+  temperature: Schema.optionalKey(Schema.Finite),
+  seed: Schema.optionalKey(Schema.Int),
+}).annotate({
+  identifier: 'QualitySamplingStored',
+  description: 'The sampling settings sent with the requests of a run.',
+}) satisfies Schema.Codec<QualitySampling>;
+export type QualitySamplingStored = typeof QualitySamplingStored.Type;
+
+/** The body that starts a run (strict: an unknown key is refused). Whether `size` is one the benchmark offers is the handler's to check. */
+export const QualityRunRequest = Schema.Struct({
+  benchmark: QualityBenchmark.annotateKey({ messageMissingKey: 'required' }),
+  size: IntAtLeast('Size', 1).annotateKey({ messageMissingKey: 'required' }),
+  samples: Schema.optionalKey(QualitySamples),
+  concurrency: Schema.optionalKey(IntBetween('Concurrency', 1, 64)),
+  sampling: Schema.optionalKey(QualitySampling),
+}).annotate({
+  identifier: 'QualityRunRequest',
+  description:
+    'Starts a quality benchmark run: the benchmark, how many questions, and optional samples, concurrency and sampling.',
+  message: 'Expected object',
+  messageUnexpectedKey: 'unknown key',
+});
+export type QualityRunRequest = typeof QualityRunRequest.Type;
+
+/** The server a run measured, as it was when the run started. */
+export const QualityServer = Schema.Struct({
+  profileId: Schema.NullOr(Schema.Int),
+  profileName: Schema.NullOr(Schema.String),
+  command: Schema.NullOr(Schema.String),
+  modelPath: Schema.NullOr(Schema.String),
+  /** A snapshot of `/props` (`default_generation_settings`, `total_slots`, `n_ctx`, `build_info`). */
+  props: Schema.Record(Schema.String, Schema.Unknown),
+}).annotate({
+  identifier: 'QualityServer',
+  description: 'The llama-server a quality run measured: profile, command line, model and a snapshot of its props.',
+});
+export type QualityServer = typeof QualityServer.Type;
+
+export const QualityCounts = Schema.Struct({
+  total: Schema.Int,
+  done: Schema.Int,
+  correct: Schema.Int,
+  wrong: Schema.Int,
+  unparsed: Schema.Int,
+  truncated: Schema.Int,
+  error: Schema.Int,
+}).annotate({
+  identifier: 'QualityCounts',
+  description: 'Items of a run by outcome; `unparsed` and `truncated` are also counted in `wrong`.',
+});
+export type QualityCounts = typeof QualityCounts.Type;
+
+/** A quality benchmark run. */
+export const QualityRun = Schema.Struct({
+  id: Schema.Int,
+  benchmark: QualityBenchmark,
+  size: Schema.Int,
+  samples: Schema.Int,
+  concurrency: Schema.Int,
+  sampling: QualitySamplingStored,
+  status: QualityRunStatus,
+  error: Schema.NullOr(Schema.Struct({ tag: Schema.String, message: Schema.String })),
+  server: QualityServer,
+  /** The dataset revision, or the hash of its normalised content. */
+  datasetVersion: Schema.String,
+  promptVersion: Schema.Int,
+  counts: QualityCounts,
+  /** The mean of the question scores, in [0, 1]; null until an item is scored. */
+  score: Schema.NullOr(Schema.Finite),
+  low: Schema.NullOr(Schema.Finite),
+  high: Schema.NullOr(Schema.Finite),
+  tokens: Schema.Int,
+  createdAt: Schema.Int,
+  startedAt: Schema.NullOr(Schema.Int),
+  finishedAt: Schema.NullOr(Schema.Int),
+}).annotate({
+  identifier: 'QualityRun',
+  description: 'A persisted quality benchmark run with its settings, server, counts and score.',
+});
+export type QualityRun = typeof QualityRun.Type;
+
+/** One sample of one question. */
+export const QualityItem = Schema.Struct({
+  questionId: Schema.String,
+  sample: Schema.Int,
+  status: QualityItemStatus,
+  extracted: Schema.NullOr(Schema.String),
+  expected: Schema.String,
+  tokens: Schema.NullOr(Schema.Int),
+  durationMs: Schema.Int,
+  content: Schema.String,
+}).annotate({
+  identifier: 'QualityItem',
+  description: 'The outcome of one sample of one question: the answer extracted, the one expected and the reply.',
+});
+export type QualityItem = typeof QualityItem.Type;
+
+/** The live state of the current run. */
+export const QualityLive = Schema.Struct({
+  runId: Schema.Int,
+  done: Schema.Int,
+  total: Schema.Int,
+  correct: Schema.Int,
+  etaMs: Schema.NullOr(Schema.Int),
+}).annotate({
+  identifier: 'QualityLive',
+  description: 'Progress of the quality run in progress and the time it should still take.',
+});
+export type QualityLive = typeof QualityLive.Type;
+
+/** Two runs of one benchmark compared on their common questions. */
+export const QualityComparison = Schema.Struct({
+  a: Schema.Int,
+  b: Schema.Int,
+  common: Schema.Int,
+  diff: Schema.NullOr(Schema.Finite),
+  low: Schema.NullOr(Schema.Finite),
+  high: Schema.NullOr(Schema.Finite),
+  /** The interval of the difference excludes 0. */
+  significant: Schema.Boolean,
+  /** The two runs did not sample with the same settings. */
+  samplingDiffers: Schema.Boolean,
+}).annotate({
+  identifier: 'QualityComparison',
+  description: 'The paired difference between two runs (b − a) over their common questions, with its 95 % interval.',
+});
+export type QualityComparison = typeof QualityComparison.Type;
+
+export interface QualityBenchmarkInfo {
+  readonly label: string;
+  /** The sizes the form offers, the last being the whole dataset. */
+  readonly sizes: ReadonlyArray<number>;
+  readonly defaultSize: number;
+  /** The default `max_tokens`, before the slot's `n_ctx` caps it. */
+  readonly maxTokens: number;
+  /** The dataset needs a Hugging Face token whose owner accepted its terms. */
+  readonly gated: boolean;
+  /** The Hugging Face dataset repository. */
+  readonly source: string;
+}
+
+export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> = {
+  'gpqa-diamond': {
+    label: 'GPQA Diamond',
+    sizes: [50, 100, 198],
+    defaultSize: 100,
+    maxTokens: 16_384,
+    gated: true,
+    source: 'Idavidrein/gpqa',
+  },
+  'mmlu-pro': {
+    label: 'MMLU-Pro',
+    sizes: [200, 500, 1000, 12_032],
+    defaultSize: 200,
+    maxTokens: 16_384,
+    gated: false,
+    source: 'TIGER-Lab/MMLU-Pro',
+  },
+};
