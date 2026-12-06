@@ -13,7 +13,11 @@ const signed = (diff: number) => {
 
 /** The verdict of a comparison in words: which way B goes and whether the interval of the difference excludes 0. */
 export function verdictText(c: QualityComparison): string {
-  if (c.diff === null || c.low === null || c.high === null) return 'The two runs have no scored question in common.';
+  if (c.diff === null || c.low === null || c.high === null) {
+    return c.common === 1
+      ? 'The two runs have only one scored question in common: too few to compare.'
+      : 'The two runs have no scored question in common.';
+  }
   const interval = `The 95% interval (${signed(c.low)} to ${signed(c.high)} pts)`;
   if (!c.significant) return `No significant difference. ${interval} includes 0.`;
   const points = num(1).format(Math.abs(c.diff) * 100);
@@ -35,14 +39,24 @@ export function verdictAxis(c: Pick<QualityComparison, 'low' | 'high'>): { min: 
 /** What a side of the comparison page reads of a run: its status and its outcomes once they are read. */
 export interface ComparedSide {
   readonly status: string | undefined;
-  readonly outcomes: ReadonlyArray<unknown> | null;
+  readonly outcomes: ReadonlyArray<{ readonly status: string }> | null;
+}
+
+/** How many outcomes of each status, as a key (`correct=3,error=1`): a resume can change them without adding any. */
+function tally(outcomes: ReadonlyArray<{ readonly status: string }>): string {
+  const counts = new Map<string, number>();
+  for (const { status } of outcomes) counts.set(status, (counts.get(status) ?? 0) + 1);
+  return [...counts]
+    .map(([status, n]) => `${status}=${n}`)
+    .toSorted()
+    .join(',');
 }
 
 /**
- * When the comparison is asked again: once both runs' outcomes are read, then as they are read again (a running run's
- * every 10 s at most) or a status changes; never on each live progress. Null until both are read.
+ * When the comparison is asked again: once both runs' outcomes are read, then as their statuses change when they are read
+ * again (a running run's every 10 s at most) or a run's status changes; never on each live progress. Null until both are read.
  */
 export function comparisonVersion(a: ComparedSide, b: ComparedSide): string | null {
   if (a.status === undefined || b.status === undefined || a.outcomes === null || b.outcomes === null) return null;
-  return `${a.status}:${a.outcomes.length}/${b.status}:${b.outcomes.length}`;
+  return `${a.status}:${tally(a.outcomes)}/${b.status}:${tally(b.outcomes)}`;
 }

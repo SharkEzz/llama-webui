@@ -41,6 +41,9 @@ describe('verdictText', () => {
     expect(verdictText(cmp({ common: 0, diff: null, low: null, high: null }))).toBe(
       'The two runs have no scored question in common.',
     );
+    expect(verdictText(cmp({ common: 1, diff: null, low: null, high: null }))).toBe(
+      'The two runs have only one scored question in common: too few to compare.',
+    );
   });
 });
 
@@ -71,7 +74,7 @@ describe('verdictAxis', () => {
 });
 
 describe('comparisonVersion', () => {
-  const outcomes = (n: number) => Array.from({ length: n }, () => ({}));
+  const outcomes = (n: number, status = 'correct') => Array.from({ length: n }, () => ({ status }));
   it("none until both runs' outcomes are read: the comparison is asked once, with them", () => {
     expect(comparisonVersion({ status: 'done', outcomes: null }, { status: 'done', outcomes: outcomes(3) })).toBeNull();
     expect(
@@ -86,5 +89,11 @@ describe('comparisonVersion', () => {
     expect(comparisonVersion({ ...a }, { ...b })).toBe(v);
     expect(comparisonVersion({ ...a, outcomes: outcomes(14) }, b)).not.toBe(v);
     expect(comparisonVersion({ ...a, status: 'done' }, b)).not.toBe(v);
+  });
+
+  it('moves when a resume answers again the errors: as many outcomes, other statuses', () => {
+    const b = { status: 'done', outcomes: outcomes(3) };
+    const before = comparisonVersion({ status: 'running', outcomes: outcomes(3, 'error') }, b);
+    expect(comparisonVersion({ status: 'running', outcomes: outcomes(3, 'wrong') }, b)).not.toBe(before);
   });
 });

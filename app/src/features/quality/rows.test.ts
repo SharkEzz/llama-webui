@@ -115,7 +115,7 @@ describe('canCompare', () => {
   const run = (id: number, benchmark: QualityRun['benchmark'], promptVersion = 1) =>
     ({ id, benchmark, promptVersion }) as Pick<QualityRun, 'id' | 'benchmark' | 'promptVersion'>;
 
-  it('canCompare refuses one run, three runs, two benchmarks', () => {
+  it('canCompare refuses one run, three runs, two benchmarks, two prompt versions', () => {
     expect(canCompare([run(1, 'mmlu-pro')])).toEqual({ ok: false, reason: 'Pick two runs' });
     expect(canCompare([run(1, 'mmlu-pro'), run(2, 'mmlu-pro'), run(3, 'mmlu-pro')])).toEqual({
       ok: false,
@@ -127,7 +127,7 @@ describe('canCompare', () => {
     });
     expect(canCompare([run(1, 'mmlu-pro'), run(2, 'mmlu-pro', 2)])).toEqual({
       ok: false,
-      reason: 'Pick two runs of the same benchmark',
+      reason: 'These runs were asked with different prompt versions',
     });
     expect(canCompare([run(1, 'mmlu-pro'), run(2, 'mmlu-pro')])).toEqual({ ok: true });
   });

@@ -138,8 +138,9 @@ export function canCompare(
 ): { ok: true } | { ok: false; reason: string } {
   const [a, b] = runs;
   if (runs.length !== 2 || a === undefined || b === undefined) return { ok: false, reason: 'Pick two runs' };
-  if (a.benchmark !== b.benchmark || a.promptVersion !== b.promptVersion) {
-    return { ok: false, reason: 'Pick two runs of the same benchmark' };
+  if (a.benchmark !== b.benchmark) return { ok: false, reason: 'Pick two runs of the same benchmark' };
+  if (a.promptVersion !== b.promptVersion) {
+    return { ok: false, reason: 'These runs were asked with different prompt versions' };
   }
   return { ok: true };
 }
