@@ -116,6 +116,32 @@ describe('a reply of the API after the push channel', () => {
   });
 });
 
+describe('a load after the push channel', () => {
+  it('keeps what the push channel brought during the load: a run that ended stays ended, its live gone', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const s = makeQualityStore({
+      call: makeCall(Api, async (input) => {
+        await gate;
+        return new URL(input instanceof Request ? input.url : String(input)).pathname === '/api/quality/benchmarks'
+          ? Response.json([])
+          : Response.json({ runs: [run(3, { status: 'running' }), run(2)], live: LIVE });
+      }),
+    });
+    const loading = s.getState().load();
+    s.getState().receive({ type: 'quality-run', payload: run(3, { status: 'done' }) });
+    s.getState().receive({ type: 'quality-progress', payload: null });
+    s.getState().receive({ type: 'quality-deleted', payload: { id: 2 } });
+    release();
+    await loading;
+    expect(s.getState().runs.map((r) => [r.id, r.status])).toEqual([[3, 'done']]);
+    expect(s.getState().live).toBeNull();
+    expect(s.getState().loaded).toBe(true);
+  });
+});
+
 describe('resumable', () => {
   it('interrupted and cancelled runs, and done ones with errors', () => {
     expect(resumable(run(1, { status: 'interrupted' }))).toBe(true);

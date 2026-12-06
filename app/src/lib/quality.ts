@@ -53,6 +53,8 @@ export const makeQualityStore = ({ call }: QualityCalls) =>
     const replied = (run: QualityRun, before: number) => {
       if (pushes(run.id) === before) set({ runs: upsert(get().runs, run) });
     };
+    /** What the push channel changed during each load in flight: the runs it named, and whether it moved the live. */
+    const loads = new Set<{ ids: Set<number>; live: boolean }>();
     return {
       loaded: false,
       benchmarks: [],
@@ -61,11 +63,21 @@ export const makeQualityStore = ({ call }: QualityCalls) =>
 
       async load() {
         try {
-          const [benchmarks, { runs, live }] = await Promise.all([
-            call((api) => api.quality.benchmarks()),
-            call((api) => api.quality.runs()),
-          ]);
-          set({ benchmarks, runs, live, loaded: true });
+          const seen = { ids: new Set<number>(), live: false };
+          loads.add(seen);
+          try {
+            const [benchmarks, reply] = await Promise.all([
+              call((api) => api.quality.benchmarks()),
+              call((api) => api.quality.runs()),
+            ]);
+            // What the push channel brought during the call is newer than the reply: it is kept.
+            const now = get();
+            let runs: ReadonlyArray<QualityRun> = reply.runs.filter((r) => !seen.ids.has(r.id));
+            for (const r of now.runs) if (seen.ids.has(r.id)) runs = upsert(runs, r);
+            set({ benchmarks, runs, live: seen.live ? now.live : reply.live, loaded: true });
+          } finally {
+            loads.delete(seen);
+          }
         } catch (e) {
           fail(e);
         }
@@ -74,10 +86,12 @@ export const makeQualityStore = ({ call }: QualityCalls) =>
       receive(m) {
         switch (m.type) {
           case 'quality-progress':
+            for (const seen of loads) seen.live = true;
             set({ live: m.payload });
             return;
           case 'quality-run': {
             pushed.set(m.payload.id, pushes(m.payload.id) + 1);
+            for (const seen of loads) seen.ids.add(m.payload.id);
             const before = get().runs.find((r) => r.id === m.payload.id);
             set({ runs: upsert(get().runs, m.payload) });
             // A run past `preparing` has its dataset on the disk: the catalogue's state of it changed.
@@ -90,6 +104,7 @@ export const makeQualityStore = ({ call }: QualityCalls) =>
             return;
           }
           case 'quality-deleted':
+            for (const seen of loads) seen.ids.add(m.payload.id);
             set({ runs: get().runs.filter((r) => r.id !== m.payload.id) });
         }
       },
