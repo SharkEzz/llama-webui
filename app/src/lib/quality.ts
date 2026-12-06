@@ -68,9 +68,18 @@ export const makeQualityStore = ({ call }: QualityCalls) =>
         case 'quality-progress':
           set({ live: m.payload });
           return;
-        case 'quality-run':
+        case 'quality-run': {
+          const before = get().runs.find((r) => r.id === m.payload.id);
           set({ runs: upsert(get().runs, m.payload) });
+          // A run past `preparing` has its dataset on the disk: the catalogue's state of it changed.
+          if (before?.status === 'preparing' && m.payload.status !== 'preparing') {
+            call((api) => api.quality.benchmarks()).then(
+              (benchmarks) => set({ benchmarks }),
+              () => undefined,
+            );
+          }
           return;
+        }
         case 'quality-deleted':
           set({ runs: get().runs.filter((r) => r.id !== m.payload.id) });
       }

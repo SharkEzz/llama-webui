@@ -1,6 +1,7 @@
 import {
   Activity,
   Boxes,
+  ClipboardCheck,
   Cpu,
   Gauge,
   MessageSquare,
@@ -26,6 +27,7 @@ export const ROUTES = [
   { path: '/topology', label: 'Topology', icon: Network, group: 'monitor' },
   { path: '/logs', label: 'Logs', icon: ScrollText, group: 'monitor' },
   { path: '/bench', label: 'Benchmark', icon: Gauge, group: 'tune' },
+  { path: '/quality', label: 'Quality', icon: ClipboardCheck, group: 'tune' },
   { path: '/tuning', label: 'Tuning', icon: Wand2, group: 'tune' },
   { path: '/settings', label: 'Settings', icon: Settings, group: 'settings' },
 ] as const;

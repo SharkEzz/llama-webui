@@ -44,14 +44,14 @@ describe('questionRows', () => {
     expect(failed?.score).toBeNull();
   });
 
-  it('unparsed counts as wrong in the chips', () => {
+  it('each chip counts its own outcome: wrong is a wrong letter only', () => {
     const rows = questionRows([
       outcome('q1', 'unparsed'),
       outcome('q2', 'truncated'),
       outcome('q3', 'correct'),
       outcome('q4', 'wrong'),
     ]);
-    expect(chipCounts(rows)).toEqual({ all: 4, correct: 1, wrong: 3, unparsed: 1, truncated: 1, error: 0 });
+    expect(chipCounts(rows)).toEqual({ all: 4, correct: 1, wrong: 1, unparsed: 1, truncated: 1, error: 0 });
   });
 
   it('filters by outcome and subject', () => {

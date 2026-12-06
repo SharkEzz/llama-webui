@@ -1,7 +1,15 @@
 import { Api, type QualityLive, type QualityRun } from '@llama-webui/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeCall } from './api';
 import { makeQualityStore, resumable } from './quality';
+
+// The browser resolves the client's relative URLs against the page; Vitest's node environment has no page.
+beforeEach(() => {
+  vi.stubGlobal('location', new URL('http://llama-webui.test/'));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const run = (id: number, patch: Partial<QualityRun> = {}): QualityRun => ({
   id,
@@ -71,6 +79,19 @@ describe('the quality store', () => {
     expect(s.getState().live).toEqual(LIVE);
     s.getState().receive({ type: 'quality-progress', payload: null });
     expect(s.getState().live).toBeNull();
+  });
+
+  it('a run that starts running reads the catalogue again: its dataset is now on the disk', async () => {
+    const asked: string[] = [];
+    const s = makeQualityStore({
+      call: makeCall(Api, (input) => {
+        asked.push(new URL(input instanceof Request ? input.url : String(input)).pathname);
+        return Promise.resolve(Response.json([]));
+      }),
+    });
+    s.getState().receive({ type: 'quality-run', payload: run(1, { status: 'preparing' }) });
+    s.getState().receive({ type: 'quality-run', payload: run(1, { status: 'running' }) });
+    await vi.waitFor(() => expect(asked).toEqual(['/api/quality/benchmarks']));
   });
 });
 

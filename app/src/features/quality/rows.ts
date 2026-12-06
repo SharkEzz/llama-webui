@@ -1,6 +1,6 @@
 import { itemScore, type QualityItemStatus, type QualityOutcome, type QualityRun } from '@llama-webui/shared';
 
-/** An outcome a question can show; `wrong` also covers `unparsed` and `truncated`, as a run's counts do. */
+/** An outcome a question can show, each counted apart: `wrong` is a wrong letter, not an unparsed or truncated answer. */
 export type Outcome = QualityItemStatus;
 
 /** One question of a run: its samples, its score (the mean of its scored samples) and the outcomes it shows. */
@@ -25,11 +25,7 @@ export function questionRows(outcomes: ReadonlyArray<QualityOutcome>): ReadonlyA
   }
   return Array.from(byQuestion, ([questionId, samples]): QuestionRow => {
     const scores = samples.map((s) => itemScore(s.status)).filter((s) => s !== null);
-    const outcomeSet = new Set<Outcome>();
-    for (const s of samples) {
-      outcomeSet.add(s.status);
-      if (s.status === 'unparsed' || s.status === 'truncated') outcomeSet.add('wrong');
-    }
+    const outcomeSet = new Set<Outcome>(samples.map((s) => s.status));
     const first = samples[0];
     return {
       questionId,
