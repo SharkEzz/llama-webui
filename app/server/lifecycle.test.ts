@@ -339,7 +339,9 @@ test('SIGTERM during a quality run saves it interrupted, tells the open page and
   };
   interface Detail {
     run: { status: string; error: { tag: string } | null; counts: { total: number; done: number } };
-    items: ReadonlyArray<{ status: string }>;
+  }
+  interface Outcomes {
+    outcomes: ReadonlyArray<{ status: string }>;
   }
   let id = 0;
   let finished = 0;
@@ -356,7 +358,7 @@ test('SIGTERM during a quality run saves it interrupted, tells the open page and
     // Relies on `total_slots: 1` in the fake's `props.json`: one item at a time, the first ends after about 2 s (20 s of wait).
     for (let i = 0; i < 400 && finished === 0; i++) {
       await sleep(50);
-      finished = ((await call(app.base, 'GET', `/api/quality/runs/${id}`)).json as Detail).items.length;
+      finished = ((await call(app.base, 'GET', `/api/quality/runs/${id}/outcomes`)).json as Outcomes).outcomes.length;
     }
     expect(finished).toBeGreaterThan(0);
     const t0 = performance.now();
@@ -381,7 +383,8 @@ test('SIGTERM during a quality run saves it interrupted, tells the open page and
   }
   // The next start finds the run interrupted, with the items that were finished.
   await using again = await launch({ dataDir: data, env: { LLAMA_WEBUI_TEST_MONITOR: 'stub' } });
-  const { run: saved, items } = (await call(again.base, 'GET', `/api/quality/runs/${id}`)).json as Detail;
+  const { run: saved } = (await call(again.base, 'GET', `/api/quality/runs/${id}`)).json as Detail;
+  const { outcomes: items } = (await call(again.base, 'GET', `/api/quality/runs/${id}/outcomes`)).json as Outcomes;
   expect(saved.status).toBe('interrupted');
   expect(saved.error?.tag).toBe('Interrupted');
   expect(saved.counts.total).toBe(20);
