@@ -61,7 +61,7 @@ jobs:
   # its line) and two comments edited on each push, the test counts and the coverage (a report, no threshold) against
   # the last green run of the base branch, with the files the pull request changes. Not for a pull request from a fork:
   # its token cannot write. Also in the job summary, and the `coverage` artifact (lcov.info, HTML, JSON) that the next
-  # pull requests compare against (`repowise coverage add coverage/lcov.info` reads it too).
+  # pull requests compare against.
   coverage:
     name: Coverage
     needs: test
