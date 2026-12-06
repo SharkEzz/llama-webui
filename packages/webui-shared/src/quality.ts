@@ -1,4 +1,5 @@
 import { Array as Arr, Schema } from 'effect';
+import { dual } from 'effect/Function';
 
 /** L3 and L4 add `aime-2025` and `ifeval`. */
 export const QualityBenchmark = Schema.Literals(['gpqa-diamond', 'mmlu-pro']).annotate({
@@ -197,6 +198,8 @@ export const QualityRun = Schema.Struct({
   createdAt: Schema.Int,
   startedAt: Schema.NullOr(Schema.Int),
   finishedAt: Schema.NullOr(Schema.Int),
+  /** The time the run spent stopped before its resumes, in ms: out of its duration. */
+  pausedMs: Schema.Int,
 }).annotate({
   identifier: 'QualityRun',
   description: 'A persisted quality benchmark run with its settings, server, counts and score.',
@@ -329,6 +332,25 @@ export const maxTokensOf = (options: {
   const benchmarkDefault = QUALITY_CATALOGUE[options.benchmark].maxTokens;
   return options.slotContext === null ? benchmarkDefault : Math.min(benchmarkDefault, options.slotContext);
 };
+
+/**
+ * The time a run has spent stopped once it is resumed at `now`: the gap since its end added. A run left running by a
+ * process that was killed has no end, so its stop is not known: nothing is added.
+ */
+export const pausedAfter: {
+  (now: number): (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>) => number;
+  (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>, now: number): number;
+} = dual(2, (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>, now: number): number =>
+  run.finishedAt === null ? run.pausedMs : run.pausedMs + Math.max(0, now - run.finishedAt),
+);
+
+/** How long a run has run: from its start to its end (`now` while it goes on), the time it spent stopped left out. */
+export const runDuration: {
+  (now: number): (run: Pick<QualityRun, 'startedAt' | 'finishedAt' | 'pausedMs'>) => number | null;
+  (run: Pick<QualityRun, 'startedAt' | 'finishedAt' | 'pausedMs'>, now: number): number | null;
+} = dual(2, (run: Pick<QualityRun, 'startedAt' | 'finishedAt' | 'pausedMs'>, now: number): number | null =>
+  run.startedAt === null ? null : Math.max(0, (run.finishedAt ?? now) - run.startedAt - run.pausedMs),
+);
 
 /** A benchmark of the catalogue as the form offers it, with the state of its dataset. */
 export const QualityBenchmarkEntry = Schema.Struct({

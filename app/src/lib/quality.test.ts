@@ -31,6 +31,7 @@ const run = (id: number, patch: Partial<QualityRun> = {}): QualityRun => ({
   createdAt: id,
   startedAt: id,
   finishedAt: id + 1,
+  pausedMs: 0,
   ...patch,
 });
 

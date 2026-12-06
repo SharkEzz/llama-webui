@@ -44,6 +44,7 @@ const Row = Schema.Struct({
   created_at: Schema.Int,
   started_at: Schema.NullOr(Schema.Int),
   finished_at: Schema.NullOr(Schema.Int),
+  paused_ms: Schema.Int,
 });
 
 /** A row of `quality_items`. */
@@ -133,6 +134,7 @@ export class QualityRunsRepo extends Context.Service<
         readonly totalItems?: number;
         readonly startedAt?: number;
         readonly finishedAt?: number | null;
+        readonly pausedMs?: number;
       },
     ) => Effect.Effect<QualityRun>;
     /**
@@ -248,6 +250,7 @@ export class QualityRunsRepo extends Context.Service<
           createdAt: row.created_at,
           startedAt: row.started_at,
           finishedAt: row.finished_at,
+          pausedMs: row.paused_ms,
         };
         return run;
       });
@@ -365,6 +368,7 @@ export class QualityRunsRepo extends Context.Service<
             readonly totalItems?: number;
             readonly startedAt?: number;
             readonly finishedAt?: number | null;
+            readonly pausedMs?: number;
           } = {},
         ) {
           const errorJson =
@@ -376,6 +380,7 @@ export class QualityRunsRepo extends Context.Service<
             ...(options.totalItems === undefined ? {} : { total_items: options.totalItems }),
             ...(options.startedAt === undefined ? {} : { started_at: options.startedAt }),
             ...(options.finishedAt === undefined ? {} : { finished_at: options.finishedAt }),
+            ...(options.pausedMs === undefined ? {} : { paused_ms: options.pausedMs }),
           })} WHERE id = ${id}`;
           return yield* byId(id);
         },

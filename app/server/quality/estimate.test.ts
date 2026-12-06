@@ -23,6 +23,7 @@ const run = (more: Partial<QualityRun>): QualityRun => ({
   createdAt: 1_000,
   startedAt: 1_000,
   finishedAt: 11_000,
+  pausedMs: 0,
   ...more,
 });
 

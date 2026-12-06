@@ -17,6 +17,7 @@ import {
   runInterval,
   type ScoredItem,
   maxTokensOf,
+  pausedAfter,
   QUALITY_CATALOGUE,
   scoredOf,
   ServerNotReady,
@@ -730,7 +731,16 @@ export class QualityRunner extends Context.Service<
                 Effect.flatMap(
                   Option.match({
                     onNone: () => Effect.fail(notFound()),
-                    onSome: () => repo.setStatus(id, 'preparing', { error: null, finishedAt: null }),
+                    onSome: (stopped) =>
+                      Clock.currentTimeMillis.pipe(
+                        Effect.flatMap((now) =>
+                          repo.setStatus(id, 'preparing', {
+                            error: null,
+                            finishedAt: null,
+                            pausedMs: pausedAfter(stopped, now),
+                          }),
+                        ),
+                      ),
                   }),
                 ),
               );

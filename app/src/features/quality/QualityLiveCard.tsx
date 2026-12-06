@@ -1,4 +1,4 @@
-import { QUALITY_CATALOGUE, type QualityRun } from '@llama-webui/shared';
+import { QUALITY_CATALOGUE, type QualityRun, runDuration } from '@llama-webui/shared';
 import { Activity, ArrowUpRight, Square } from 'lucide-react';
 import { Link } from 'react-router';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -121,7 +121,8 @@ function Score({ tally }: { tally: Tally }) {
 
 function RunProgress({ run, tally, etaMs }: { run: QualityRun | undefined; tally: Tally; etaMs: number | null }) {
   const now = useNow(1000);
-  const since = run?.startedAt ?? run?.createdAt;
+  // Preparing: since its creation; then its duration, the time it spent stopped before a resume left out.
+  const elapsed = run === undefined ? undefined : (runDuration(run, now) ?? now - run.createdAt);
   const pct = tally.total === 0 ? null : Math.round((tally.done / tally.total) * 100);
   return (
     <div className="flex flex-col gap-2">
@@ -130,7 +131,7 @@ function RunProgress({ run, tally, etaMs }: { run: QualityRun | undefined; tally
           {formatInt(tally.done)} / {formatInt(tally.total)}
         </span>
         <span className="num text-xs text-muted-foreground">
-          {since !== undefined && `${formatDuration(now - since)} elapsed`}
+          {elapsed !== undefined && `${formatDuration(elapsed)} elapsed`}
           {etaMs !== null && ` · about ${formatDuration(etaMs)} left`}
         </span>
       </div>

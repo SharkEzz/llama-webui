@@ -437,8 +437,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       yield* free(runner);
 
       yield* llama.up;
+      yield* Effect.sleep('50 millis');
       const resumed = yield* runner.resume(run.id);
       assert.deepStrictEqual([resumed.status, resumed.error, resumed.finishedAt], ['preparing', null, null]);
+      // The time it spent stopped is kept apart, out of its duration.
+      assert.isAtLeast(resumed.pausedMs, 50);
       const done = yield* ended(run.id);
       assert.deepStrictEqual([done.status, done.counts.done, done.counts.correct], ['done', 4, 2]);
       assert.strictEqual(done.startedAt, stopped.startedAt);

@@ -6994,7 +6994,8 @@
       "tokens": 0,
       "createdAt": "<time>",
       "startedAt": null,
-      "finishedAt": null
+      "finishedAt": null,
+      "pausedMs": 0
     }
   },
   "GET /api/quality/runs/:id (failed: the dataset is offline)": {
@@ -7100,7 +7101,8 @@
         "tokens": 0,
         "createdAt": "<time>",
         "startedAt": null,
-        "finishedAt": "<time>"
+        "finishedAt": "<time>",
+        "pausedMs": 0
       }
     }
   },

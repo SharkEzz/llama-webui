@@ -1,4 +1,4 @@
-import { QUALITY_CATALOGUE, type QualityRun } from '@llama-webui/shared';
+import { QUALITY_CATALOGUE, type QualityRun, runDuration } from '@llama-webui/shared';
 import { ClipboardCheck, GitCompare, MoreHorizontal, RotateCcw, Square, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -35,8 +35,8 @@ export function RunHeader({ run }: { run: QualityRun }) {
     (r) => r.id !== run.id && r.benchmark === run.benchmark && r.promptVersion === run.promptVersion,
   );
   const tally = outcomeTally(run.counts);
-  const duration =
-    run.startedAt === null ? null : (run.finishedAt ?? (active(run) ? now : run.startedAt)) - run.startedAt;
+  // A run that stopped without an end (its process killed) has no known duration past its start.
+  const duration = runDuration(run, active(run) ? now : (run.startedAt ?? now));
 
   return (
     <GlassCard

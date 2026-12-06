@@ -230,7 +230,9 @@ with it. An external server has no profile and no command: only its disappearanc
 
 `POST /api/quality/runs/:id/resume` runs again the missing items and the `error` ones of an `interrupted` or `cancelled`
 run, and the `error` items of a `done` run. It answers `202` with the run, saved `preparing` again with its error
-cleared and its first `startedAt` kept. Its refusals, in order:
+cleared, its first `startedAt` kept and the time since its `finishedAt` added to `pausedMs` (`pausedAfter()`; nothing
+for a run whose process was killed, which has no end): the pages show its duration without it (`runDuration()`). Its
+refusals, in order:
 
 - `404 QualityRunNotFound`, then `409 QualityRunStillRunning` (a run `preparing` or `running`);
 - `409 QualityNothingToResume`: not one of the statuses above, or no item left to run;
