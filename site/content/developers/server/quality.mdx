@@ -350,7 +350,10 @@ The runner publishes these on the hub (payloads in `packages/webui-shared/src/ws
 | `quality-progress` | `QualityLive \| null` | When a run starts, as items end (at most every 500 ms, the last one flushed within it); `null` when the run is over |
 | `quality-deleted`  | `{ id }`              | A run is deleted                                                                                                    |
 
-A client that connects late reads `GET /api/quality/runs`, which returns the current `live` with the list.
+A `quality-progress` carries the run's outcomes so far (`correct`, `unparsed`, `truncated`, `error`, counted as the
+run's `counts`) and its running `score` with `low` and `high`, computed as the run's when the message is sent (the
+counts move with each item, the score is computed only for the messages the throttle lets through). A client that
+connects late reads `GET /api/quality/runs`, which returns the current `live` with the list.
 
 ## Tests
 

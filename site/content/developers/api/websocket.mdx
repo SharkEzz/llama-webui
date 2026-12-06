@@ -220,13 +220,18 @@ The `QualityLive` of the running quality run (`packages/webui-shared/src/quality
 sent when a run starts or resumes, then as its items end, at most every 500 ms (an update the throttle dropped is sent
 within that time), and `null` once the run is over, whatever its status.
 
-| Field     | Type           | Description                                                                                                      |
-| --------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `runId`   | number         | The run in progress.                                                                                             |
-| `done`    | number         | Items with a stored result, `error` ones included: the run's `counts.done` (a retried `error` item counts once). |
-| `total`   | number         | Items the run asks: questions times samples.                                                                     |
-| `correct` | number         | Items graded `correct` so far.                                                                                   |
-| `etaMs`   | number \| null | The time the items left should take, from the pace since the run started; `null` before the first.               |
+| Field         | Type           | Description                                                                                                      |
+| ------------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `runId`       | number         | The run in progress.                                                                                             |
+| `done`        | number         | Items with a stored result, `error` ones included: the run's `counts.done` (a retried `error` item counts once). |
+| `total`       | number         | Items the run asks: questions times samples.                                                                     |
+| `correct`     | number         | Items graded `correct` so far.                                                                                   |
+| `unparsed`    | number         | Items whose reply had no answer to read (counted wrong too, as the run's `counts`).                              |
+| `truncated`   | number         | Items cut by the token limit (counted wrong too).                                                                |
+| `error`       | number         | Items whose request failed or timed out: out of the score, asked again by a resume.                              |
+| `score`       | number \| null | The running score in [0, 1], as the run's `score`; `null` until an item is scored.                               |
+| `low`, `high` | number \| null | Its 95 % interval, as the run's.                                                                                 |
+| `etaMs`       | number \| null | The time the items left should take, from the pace since the run started; `null` before the first.               |
 
 ### `quality-run`
 

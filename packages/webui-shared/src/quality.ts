@@ -222,11 +222,19 @@ export const QualityLive = Schema.Struct({
   done: Schema.Int,
   total: Schema.Int,
   correct: Schema.Int,
+  /** Counted as the run's `counts`: `unparsed` and `truncated` are wrong answers counted apart, `error` out of the score. */
+  unparsed: Schema.Int,
+  truncated: Schema.Int,
+  error: Schema.Int,
+  /** The running score and its 95 % interval, as the run's; null until an item is scored. */
+  score: Schema.NullOr(Schema.Finite),
+  low: Schema.NullOr(Schema.Finite),
+  high: Schema.NullOr(Schema.Finite),
   etaMs: Schema.NullOr(Schema.Int),
 }).annotate({
   identifier: 'QualityLive',
   description:
-    'Progress of the quality run in progress (`done`: the items with a stored result, errors included, as the run’s `counts.done`) and the time it should still take.',
+    'Progress of the quality run in progress (`done`: the items with a stored result, errors included, as the run’s `counts.done`), its outcomes so far, its running score with its 95 % interval, and the time it should still take.',
 });
 export type QualityLive = typeof QualityLive.Type;
 
