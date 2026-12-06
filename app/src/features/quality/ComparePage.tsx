@@ -10,6 +10,7 @@ import { formatShortDate } from '@/lib/format';
 import { startQualitySync, STATUS_LABEL, useQuality } from '@/lib/quality';
 import { stem } from '@/lib/stem';
 import { cn } from '@/lib/utils';
+import { comparisonVersion } from './compare';
 import { CompareVerdict } from './CompareVerdict';
 import { formatHalfWidth, formatScore } from './format';
 import { type Pick, QuestionText, SampleLine, SampleTabs } from './QuestionView';
@@ -49,7 +50,10 @@ export function ComparePage() {
   const comparison = useComparison(
     a,
     b,
-    `${runA.run?.status}/${runB.run?.status}/${runA.run?.counts.done}/${runB.run?.counts.done}`,
+    comparisonVersion(
+      { status: runA.run?.status, outcomes: runA.outcomes },
+      { status: runB.run?.status, outcomes: runB.outcomes },
+    ),
   );
   const [filter, setFilter] = useState<CompareFilter>('differ');
 
@@ -159,13 +163,14 @@ export function ComparePage() {
 function useComparison(
   a: number,
   b: number,
-  version: string,
+  version: string | null,
 ): { value: QualityComparison | null; error: string | null } {
   const [state, setState] = useState<{ key: string; value: QualityComparison | null; error: string | null } | null>(
     null,
   );
   const key = `${a}/${b}`;
   useEffect(() => {
+    if (version === null) return;
     let current = true;
     call((api) => api.quality.compare({ query: { a, b } })).then(
       (value) => current && setState({ key: `${a}/${b}`, value, error: null }),
@@ -174,7 +179,6 @@ function useComparison(
     return () => {
       current = false;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- version is a trigger: a run still going on changes the comparison
   }, [a, b, version]);
   return state?.key === key ? { value: state.value, error: state.error } : { value: null, error: null };
 }

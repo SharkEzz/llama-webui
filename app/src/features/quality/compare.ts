@@ -31,3 +31,18 @@ export function verdictAxis(c: Pick<QualityComparison, 'low' | 'high'>): { min: 
   const reach = Math.max(Math.abs(bounded(c.low ?? 0)), Math.abs(bounded(c.high ?? 0)), 0.05);
   return { min: -reach, max: reach };
 }
+
+/** What a side of the comparison page reads of a run: its status and its outcomes once they are read. */
+export interface ComparedSide {
+  readonly status: string | undefined;
+  readonly outcomes: ReadonlyArray<unknown> | null;
+}
+
+/**
+ * When the comparison is asked again: once both runs' outcomes are read, then as they are read again (a running run's
+ * every 10 s at most) or a status changes; never on each live progress. Null until both are read.
+ */
+export function comparisonVersion(a: ComparedSide, b: ComparedSide): string | null {
+  if (a.status === undefined || b.status === undefined || a.outcomes === null || b.outcomes === null) return null;
+  return `${a.status}:${a.outcomes.length}/${b.status}:${b.outcomes.length}`;
+}

@@ -1,6 +1,6 @@
 import type { QualityComparison } from '@llama-webui/shared';
 import { describe, expect, it } from 'vitest';
-import { differLine, verdictAxis, verdictText } from './compare';
+import { comparisonVersion, differLine, verdictAxis, verdictText } from './compare';
 
 const cmp = (patch: Partial<QualityComparison>): QualityComparison => ({
   a: 1,
@@ -64,5 +64,24 @@ describe('verdictAxis', () => {
     expect(verdictAxis(cmp({ low: -0.12, high: 0.03 }))).toEqual({ min: -0.12, max: 0.12 });
     expect(verdictAxis(cmp({ low: null, high: null }))).toEqual({ min: -0.05, max: 0.05 });
     expect(verdictAxis(cmp({ low: -1.0455, high: 0.5455 }))).toEqual({ min: -1, max: 1 });
+  });
+});
+
+describe('comparisonVersion', () => {
+  const outcomes = (n: number) => Array.from({ length: n }, () => ({}));
+  it("none until both runs' outcomes are read: the comparison is asked once, with them", () => {
+    expect(comparisonVersion({ status: 'done', outcomes: null }, { status: 'done', outcomes: outcomes(3) })).toBeNull();
+    expect(
+      comparisonVersion({ status: undefined, outcomes: outcomes(3) }, { status: 'done', outcomes: outcomes(3) }),
+    ).toBeNull();
+  });
+
+  it('moves with the outcomes as they are read again, not with each live progress', () => {
+    const a = { status: 'running', outcomes: outcomes(10) };
+    const b = { status: 'done', outcomes: outcomes(200) };
+    const v = comparisonVersion(a, b);
+    expect(comparisonVersion({ ...a }, { ...b })).toBe(v);
+    expect(comparisonVersion({ ...a, outcomes: outcomes(14) }, b)).not.toBe(v);
+    expect(comparisonVersion({ ...a, status: 'done' }, b)).not.toBe(v);
   });
 });
