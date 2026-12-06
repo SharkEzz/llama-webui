@@ -45,6 +45,7 @@ export const router = createBrowserRouter([
       { path: 'bench', ...page(() => import('@/features/bench/BenchPage'), 'BenchPage') },
       { path: 'quality', ...page(() => import('@/features/quality/QualityPage'), 'QualityPage') },
       { path: 'quality/runs/:id', ...page(() => import('@/features/quality/RunPage'), 'RunPage') },
+      { path: 'quality/compare', ...page(() => import('@/features/quality/ComparePage'), 'ComparePage') },
       { path: 'tuning', ...page(() => import('@/features/tuning/TuningPage'), 'TuningPage') },
       ...ROUTES.filter((r) => r.path in MILESTONE_BY_PATH).map((r) => ({
         path: r.path.slice(1),

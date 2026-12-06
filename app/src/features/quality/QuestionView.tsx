@@ -31,44 +31,33 @@ export function QuestionView({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <SampleLine id={questionId} category={view.question?.category ?? null} sample={sample} />
+      <SampleLine title={`#${questionId}`} category={view.question?.category ?? null} sample={sample} />
       {view.question === null ? (
         <p className="rounded-lg border border-border bg-well px-3 py-2 text-sm text-muted-foreground">
           {QUESTION_MISSING}
         </p>
       ) : (
-        <Question question={view.question} extracted={sample?.extracted ?? null} />
+        <QuestionText question={view.question} picks={[{ letter: sample?.extracted ?? null, label: 'Model' }]} />
       )}
-      {view.samples.length > 1 && (
-        <Tabs value={tab} onValueChange={(v: number) => setTab(v)}>
-          <TabsList>
-            {view.samples.map((s, i) => (
-              <TabsTrigger key={s.sample} value={i}>
-                Sample {s.sample + 1}
-                <span className={cn('size-1.5 rounded-full', OUTCOME_LOOK[s.status].dot)} aria-hidden="true" />
-                <span className="sr-only">{OUTCOME_LOOK[s.status].label}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      )}
+      <SampleTabs samples={view.samples} tab={tab} onTab={setTab} />
       {sample && <ReplyView key={`${questionId}/${sample.sample}`} content={sample.content} />}
     </div>
   );
 }
 
-function SampleLine({
-  id,
+/** A sample's line: whose it is, the subject, its tokens and time, and its outcome in a badge. */
+export function SampleLine({
+  title,
   category,
   sample,
 }: {
-  id: string;
+  title: string;
   category: string | null;
   sample: QualityItem | undefined;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <span className="font-mono text-foreground">#{id}</span>
+      <span className="font-mono text-foreground">{title}</span>
       {category && <span>{category}</span>}
       {sample && (
         <>
@@ -83,8 +72,43 @@ function SampleLine({
   );
 }
 
-/** The question as asked: its text, then its choices with their letters, the expected one and the model's labelled. */
-function Question({ question, extracted }: { question: QualityQuestion; extracted: string | null }) {
+/** The tabs of a question's samples, with each one's outcome; nothing for a single sample. */
+export function SampleTabs({
+  samples,
+  tab,
+  onTab,
+}: {
+  samples: ReadonlyArray<QualityItem>;
+  tab: number;
+  onTab: (tab: number) => void;
+}) {
+  if (samples.length < 2) return null;
+  return (
+    <Tabs value={tab} onValueChange={(v: number) => onTab(v)}>
+      <TabsList>
+        {samples.map((s, i) => (
+          <TabsTrigger key={s.sample} value={i}>
+            Sample {s.sample + 1}
+            <span className={cn('size-1.5 rounded-full', OUTCOME_LOOK[s.status].dot)} aria-hidden="true" />
+            <span className="sr-only">{OUTCOME_LOOK[s.status].label}</span>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  );
+}
+
+/** A letter a reply chose, and whose reply it is (“Model”, “A”, “B”). */
+export interface Pick {
+  readonly letter: string | null;
+  readonly label: string;
+}
+
+/**
+ * The question as asked: its text, then its choices with their letters, the expected one and each reply's labelled
+ * in words as well as in colour.
+ */
+export function QuestionText({ question, picks }: { question: QualityQuestion; picks: ReadonlyArray<Pick> }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm leading-6 whitespace-pre-wrap">{question.text}</p>
@@ -92,7 +116,8 @@ function Question({ question, extracted }: { question: QualityQuestion; extracte
         {question.choices.map((choice, i) => {
           const letter = question.letters[i] ?? '';
           const expected = letter === question.expected;
-          const chosen = letter === extracted;
+          const by = picks.filter((p) => p.letter === letter).map((p) => p.label);
+          const labels = [...(expected ? ['Expected'] : []), ...by];
           return (
             <li
               key={letter}
@@ -100,16 +125,16 @@ function Question({ question, extracted }: { question: QualityQuestion; extracte
                 'flex items-start gap-2.5 rounded-md border px-2.5 py-1.5 text-sm',
                 expected
                   ? 'border-tone-teal/50 bg-tone-teal/10'
-                  : chosen
+                  : by.length > 0
                     ? 'border-tone-rose/50 bg-tone-rose/10'
                     : 'border-transparent',
               )}
             >
               <span className="w-4 shrink-0 font-mono font-semibold">{letter}</span>
               <span className="min-w-0 flex-1 whitespace-pre-wrap">{choice}</span>
-              {(expected || chosen) && (
+              {labels.length > 0 && (
                 <span className={cn('shrink-0 text-xs font-medium', expected ? 'text-tone-teal' : 'text-tone-rose')}>
-                  {expected && chosen ? 'Expected · model' : expected ? 'Expected' : 'Model'}
+                  {labels.join(' · ')}
                 </span>
               )}
             </li>
