@@ -11,23 +11,23 @@ figure: a run only holds the user's own score. It lives in `app/server/quality/`
 `packages/webui-shared/src/api/QualityApi.ts`. This first engine does two multiple-choice benchmarks; the Quality page of
 the web app comes after it.
 
-| File                                             | Role                                                                                                                         |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `app/server/quality/QualityRunner.ts`            | `QualityRunner`: start, resume, cancel and delete a run, the run's fiber, the live state, the shutdown step                  |
-| `app/server/quality/QualityDatasets.ts`          | `QualityDatasets`: download, normalise, order and cache the questions of a benchmark                                         |
-| `app/server/quality/QualityRunsRepo.ts`          | `QualityRunsRepo`: the `quality_runs` and `quality_items` tables, a run's counts, score and tokens read from its items       |
-| `app/server/quality/order.ts`                    | `fixedOrder()` and `shuffledChoices()`: the fixed order of the questions and of a question's choices                         |
-| `app/server/quality/csv.ts`                      | `parseCsv()`: a small RFC 4180 parser for GPQA's file (the server imports nothing but `node:*`)                              |
-| `app/server/quality/graders/mcq.ts`              | `mcqPrompt()`, `extractChoice()`, `gradeMcq()`, `PROMPT_VERSION`: the prompt, the extraction and the verdict                 |
-| `app/server/quality/plan.ts`                     | `itemPlan()`, `maxTokensOf()`, `requestBody()`, `cutContent()`, `etaOf()`: what a run asks and how                           |
-| `app/server/quality/serverSnapshot.ts`           | `snapshotOf()` and `sameConfig()`: the server a run records, and whether two records are the same configuration              |
-| `app/server/quality/estimate.ts`                 | `estimateOf()`: the duration of a run before it starts                                                                       |
-| `app/server/quality/http.ts`                     | `QualityHandlers`, `compare` and `estimate`                                                                                  |
-| `app/server/runtime/ServerLock.ts`               | `ServerLock`: keeps a quality run and a speed benchmark apart                                                                |
-| `packages/webui-shared/src/quality.ts`           | `QUALITY_CATALOGUE`, `QualityRunRequest`, `QualityRun`, `QualityItem`, `QualityLive`, `QualityComparison`, `QualityEstimate` |
-| `packages/webui-shared/src/qualityStats.ts`      | `runInterval()`, `wilson()`, `questionScores()`, `compareRuns()`: the statistics, pure                                       |
-| `packages/webui-shared/src/api/QualityApi.ts`    | `QualityApi`, its endpoints                                                                                                  |
-| `packages/webui-shared/src/api/QualityErrors.ts` | The tagged errors, in a module of their own (`QualityRunning` is also an error of the bench and server groups)               |
+| File                                             | Role                                                                                                                                                                                                |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/server/quality/QualityRunner.ts`            | `QualityRunner`: start, resume, cancel and delete a run, the run's fiber, the live state, the shutdown step                                                                                         |
+| `app/server/quality/QualityDatasets.ts`          | `QualityDatasets`: download, normalise, order and cache the questions of a benchmark                                                                                                                |
+| `app/server/quality/QualityRunsRepo.ts`          | `QualityRunsRepo`: the `quality_runs` and `quality_items` tables, a run's counts, score and tokens read from its items                                                                              |
+| `app/server/quality/order.ts`                    | `fixedOrder()` and `shuffledChoices()`: the fixed order of the questions and of a question's choices                                                                                                |
+| `app/server/quality/csv.ts`                      | `parseCsv()`: a small RFC 4180 parser for GPQA's file (the server imports nothing but `node:*`)                                                                                                     |
+| `app/server/quality/graders/mcq.ts`              | `mcqPrompt()`, `extractChoice()`, `gradeMcq()`, `PROMPT_VERSION`: the prompt, the extraction and the verdict                                                                                        |
+| `app/server/quality/plan.ts`                     | `itemPlan()`, `requestBody()`, `cutContent()`, `etaOf()`: what a run asks and how                                                                                                                   |
+| `app/server/quality/serverSnapshot.ts`           | `snapshotOf()` and `sameConfig()`: the server a run records, and whether two records are the same configuration                                                                                     |
+| `app/server/quality/estimate.ts`                 | `estimateOf()`: the duration of a run before it starts                                                                                                                                              |
+| `app/server/quality/http.ts`                     | `QualityHandlers`, `compare` and `estimate`                                                                                                                                                         |
+| `app/server/runtime/ServerLock.ts`               | `ServerLock`: keeps a quality run and a speed benchmark apart                                                                                                                                       |
+| `packages/webui-shared/src/quality.ts`           | `QUALITY_CATALOGUE`, `QualityRunRequest`, `QualityRun`, `QualityItem`, `QualityLive`, `QualityComparison`, `QualityEstimate`, `maxTokensOf()` (the `max_tokens` a run asks, also shown by its page) |
+| `packages/webui-shared/src/qualityStats.ts`      | `runInterval()`, `wilson()`, `questionScores()`, `compareRuns()`, `scoredOf()`: the statistics, pure                                                                                                |
+| `packages/webui-shared/src/api/QualityApi.ts`    | `QualityApi`, its endpoints                                                                                                                                                                         |
+| `packages/webui-shared/src/api/QualityErrors.ts` | The tagged errors, in a module of their own (`QualityRunning` is also an error of the bench and server groups)                                                                                      |
 
 The endpoints are documented in the [HTTP reference](/developers/api/reference/) (`Quality benchmarks` group).
 
@@ -135,7 +135,9 @@ a person sees how many answers were lost rather than wrong. The pages count each
 `app/src/features/quality/format.ts`): their **Wrong** is a wrong letter only, so the five outcomes add up to the
 items answered. The reply is graded whole; the item stores it within 8 KiB
 (`CONTENT_LIMIT`): a longer reply keeps its first 2 KiB (`HEAD`), a line `[… <n> bytes cut …]` and its last 6 KiB
-(`TAIL`), so its final `Answer: X` line is always kept (runs stored before this kept only their first 8 KiB). It also
+(`TAIL`), so its final `Answer: X` line is kept when it is within its last 6 KiB, where a reply ends with it (runs
+stored before this kept only their first 8 KiB). The pages label a reply by its item's status, not by what is left of
+its text. It also
 stores its generated tokens (`timings.predicted_n` of the last chunk: the stream does not split content from
 reasoning), its duration, the letter extracted and the one expected.
 
