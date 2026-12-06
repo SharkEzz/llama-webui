@@ -113,8 +113,9 @@ Prompts are fixed and versioned (`promptVersion` recorded on the run); only `con
 - By default a request sends no sampling setting: the server's defaults apply, so the profile's. Form options:
   `max_tokens`, `temperature`, `seed`. Thinking follows the server (the profile's flags and template).
 - **Every request is bounded** (`LlamaHttp` has no timeout of its own, each caller bounds its wait): `max_tokens`
-  defaults to min(the benchmark's default (multiple choice 16,384, AIME 32,768, IFEval 4,096), the slot's `n_ctx`
-  minus the prompt), so a loop ends `truncated`. A deadline per item (30 min by default, set by `layerWith` in
+  defaults to min(the benchmark's default (multiple choice 16,384, AIME 32,768, IFEval 4,096), the slot's `n_ctx`),
+  so a loop ends `truncated`. As implemented (R24): the prompt is not taken off `n_ctx`; llama-server stops a reply
+  at the context's limit with `finish_reason: length`, which is `truncated` all the same. A deadline per item (30 min by default, set by `layerWith` in
   tests): past it the item is `error` ("timed out"), out of the score, retried by Resume.
 - Recorded on the run: the settings sent, `profileId`, the profile's args, `modelPath`, a snapshot of `/props`
   (`default_generation_settings`, `total_slots`, `n_ctx`, `build_info`), the dataset revision or hash,
@@ -186,7 +187,9 @@ Prompts are fixed and versioned (`promptVersion` recorded on the run); only `con
   (benchmark, size, k, concurrency, `max_tokens`, `temperature`, `seed`, estimate, dataset state), the live run's
   card (progress, ETA, running score, truncated and unparsed counts), history (benchmark, model, profile, size,
   score ± CI, date), a run's detail (filterable items, answer), the comparison of two runs. Calls through
-  `call` / the store, as in `app/src/features/bench/`.
+  `call` / the store, as in `app/src/features/bench/`. L2 (R22): `GET /api/quality/runs/:id` returns every item with
+  its reply (up to 8 KiB each, some 100 MiB for a whole MMLU-Pro run with samples); the page needs a lighter items
+  endpoint, paginated and without `content`, the text of one item loaded when it is opened.
 
 ## Repo obligations
 
@@ -194,7 +197,10 @@ Prompts are fixed and versioned (`promptVersion` recorded on the run); only `con
 - Contract: the suite has no llama-server, so `POST /api/quality/runs` gives the 409 "no server" there;
   hand-written cases for `GET /benchmarks`, `GET /runs`, `GET /compare` (query), the 409 `QualityRunning` refusals
   (bench, sweep, supervisor) and the 502 `HfUnreachable` of a dataset download (under `LLAMA_WEBUI_TEST_OFFLINE=1`,
-  with a fake llama-server launched); `UPDATE_GOLDEN=1` then read the diff.
+  with a fake llama-server launched); `UPDATE_GOLDEN=1` then read the diff. As implemented (R25): the `QualityRunning`
+  409 refusals of the bench, the sweep and the supervisor are covered by unit and HTTP tests (`ServerLock.test.ts`,
+  `BenchRunner.test.ts` for the bench and the sweep, `supervisor/http.test.ts` for the server routes), not by the contract, which would need a quality run held for the length of
+  those cases.
 - Black-box `app/server/lifecycle.test.ts`: a quality run under SIGTERM (`interrupted`, finished items kept), with
   a pre-seeded dataset cache and the fake llama-server.
 - `CLAUDE.md` (the server map: shutdown steps, dev reload, service order) updated.

@@ -220,13 +220,13 @@ The `QualityLive` of the running quality run (`packages/webui-shared/src/quality
 sent when a run starts or resumes, then as its items end, at most every 500 ms (an update the throttle dropped is sent
 within that time), and `null` once the run is over, whatever its status.
 
-| Field     | Type           | Description                                                                                        |
-| --------- | -------------- | -------------------------------------------------------------------------------------------------- |
-| `runId`   | number         | The run in progress.                                                                               |
-| `done`    | number         | Items that ended, an `error` one included, and the ones a resume keeps.                            |
-| `total`   | number         | Items the run asks: questions times samples.                                                       |
-| `correct` | number         | Items graded `correct` so far.                                                                     |
-| `etaMs`   | number \| null | The time the items left should take, from the pace since the run started; `null` before the first. |
+| Field     | Type           | Description                                                                                                      |
+| --------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `runId`   | number         | The run in progress.                                                                                             |
+| `done`    | number         | Items with a stored result, `error` ones included: the run's `counts.done` (a retried `error` item counts once). |
+| `total`   | number         | Items the run asks: questions times samples.                                                                     |
+| `correct` | number         | Items graded `correct` so far.                                                                                   |
+| `etaMs`   | number \| null | The time the items left should take, from the pace since the run started; `null` before the first.               |
 
 ### `quality-run`
 

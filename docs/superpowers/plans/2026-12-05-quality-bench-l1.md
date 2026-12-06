@@ -114,7 +114,7 @@ export const QualityItem: { questionId: String; sample: Int; status: QualityItem
   expected: String; tokens: NullOr(Int); durationMs: Int; content: String }
 export const QualityLive: { runId: Int; done: Int; total: Int; correct: Int; etaMs: NullOr(Int) }
 export const QualityComparison: { a: Int; b: Int; common: Int; diff: NullOr(Finite); low: NullOr(Finite);
-  high: NullOr(Finite); significant: Boolean; samplingDiffers: Boolean }
+  high: NullOr(Finite); significant: Boolean; samplingDiffers: Boolean; datasetDiffers: Boolean }
 export const QUALITY_CATALOGUE: Record<QualityBenchmark, { label: string; sizes: readonly number[];
   defaultSize: number; maxTokens: number; gated: boolean; source: string }>
 // gpqa-diamond: sizes [50, 100, 198], default 100, gated true; mmlu-pro: sizes [200, 500, 1000, 12032], default 200.

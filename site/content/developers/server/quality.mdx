@@ -134,11 +134,15 @@ A run sends no sampling setting by default, so the server's own apply (the profi
 only when they are set.
 
 **Every request is bounded.** `LlamaHttp` has no time limit of its own, so `max_tokens` is the run's `maxTokens`, else
-the smaller of 16,384 and the slot's context (`default_generation_settings.n_ctx` of `/props`): a reply that loops ends
-`truncated`. An item that takes more than 30 minutes is an `error` item (`timed out`).
+the smaller of the benchmark's default (16,384) and the slot's context (`default_generation_settings.n_ctx` of `/props`),
+the prompt not taken off: llama-server stops a reply at the context's limit with `finish_reason: length`, so a reply that
+loops ends `truncated` either way. An item that takes more than 30 minutes is an `error` item (`timed out`).
 
 The server asked is the one `chatTarget` gives (the chat's: the managed server or an external one). The questions are
-asked in parallel, `concurrency` at a time: the request's, else the server's `total_slots`, else 1 (1 to 64). Requests go
+asked in parallel, `concurrency` at a time: the request's (1 to 64, the bounds of the body), else the server's
+`total_slots`, else 1, and never more than `total_slots` when `/props` gives it (a request past the slots would wait in
+the server's queue, its wait counted against the item's deadline). The run stores the concurrency it uses, and a resume
+keeps it. Requests go
 through `streamChat()` (`app/server/llama/chatStream.ts`), the answer gathered; the choice-level `finish_reason` is read
 by `readChatChunk()` of [llamacpp-js](/developers/llamacpp-js/).
 
@@ -162,11 +166,13 @@ server in router mode (`/props` says `role: router`) cannot be measured and is r
 
 ```text
 preparing ──> running ──> done
-                │  │
+                │  │  │
+                │  │  └─> failed        (a defect in the run's fiber)
                 │  └────> cancelled     (Cancel)
                 └───────> interrupted   (llama-webui stopped, server gone or changed)
 
-preparing ──> failed      (the dataset could not be read, or a defect)
+preparing ──> failed      (a new run's dataset could not be read, or a defect)
+preparing ──> interrupted (a resumed run's dataset could not be read: it stays resumable)
 ```
 
 - **Start** (`POST /api/quality/runs`) takes the lock, locates the server, records it, saves the run `preparing` and
@@ -174,7 +180,8 @@ preparing ──> failed      (the dataset could not be read, or a defect)
   (`409 BenchRunning`), no server to ask (`409 ServerNotReady`), an external server in router mode
   (`409 QualityServerUnsupported`). The dataset is loaded **after** the answer, in the run's fiber: a dataset that
   cannot be read does not refuse the start, it makes the run `failed` with the error's tag (`HfUnreachable`,
-  `HfRateLimited`, `HfGated`, `HfUnauthorized`, `HfNotFound`, `DatasetInvalid`) and its message.
+  `HfRateLimited`, `HfGated`, `HfUnauthorized`, `HfNotFound`, `DatasetInvalid`) and its message. (A resume treats it
+  otherwise: see [Resume](#resume).)
 - Once the questions are read, the run goes `running`, the dataset version is recorded, and the items are asked.
   Each item is **one row, written when it ends**: a run that stops keeps what it did. A run that ends well is `done`.
 - **Cancel** (`POST /api/quality/runs/:id/cancel`) saves the run `cancelled` first, then interrupts its fiber and waits
@@ -198,6 +205,7 @@ stored, and the run is saved `interrupted` with a tag the page can read.
 | `QualityConfigChanged` | `interrupted` | The server now runs another profile or another command line than the one the run started on           |
 | `InternalError`        | `failed`      | A defect in the run                                                                                   |
 | a dataset error        | `failed`      | `HfUnreachable`, `HfRateLimited`, `HfGated`, `HfUnauthorized`, `HfNotFound` or `DatasetInvalid`       |
+| a dataset error        | `interrupted` | The same errors, on a resume whose dataset is read by the work (see [Resume](#resume))                |
 
 Before every item, the runner reads the target again and compares **what runs**, not the stored profile. A managed
 server is the same when its profile id and `Supervisor.lastCommand` (the command line it was launched with) are the
@@ -214,13 +222,20 @@ cleared and its first `startedAt` kept. Its refusals, in order:
 - `409 QualityNothingToResume`: not one of the statuses above, or no item left to run;
 - `409 QualityConfigChanged` when the run's `promptVersion` is not the code's;
 - then those of a start, in its order (`QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`);
-- last, `409 QualityConfigChanged` again when the server now runs another configuration than the run's, or when the
-  dataset version differs from the run's.
+- `409 QualityConfigChanged` again when the server now runs another configuration than the run's;
+- the error of its dataset when it cannot be read (`502 HfUnreachable`, `403 HfGated`, `502 DatasetInvalid`, or another
+  of the Hub's: `401 HfUnauthorized`, `404 HfNotFound`, `429 HfRateLimited`), the run left as it was and the lock given
+  back;
+- last, `409 QualityConfigChanged` when the dataset version differs from the run's.
 
 `sameConfig()` is the server rule: a managed run needs the same profile and the same command line; an external one the
-same model, `build_info`, slot context (`n_ctx`) and default generation parameters of `/props`. The dataset is read at
-the request (from its cache as a rule) to compare versions; when it cannot be read there, the work reads it again and
-the run goes `failed` with its error, or `interrupted` with `QualityConfigChanged` if its version differs.
+same model, `build_info`, slot context (`n_ctx`) and default generation parameters of `/props`, and no command line on
+either side (a managed run whose profile was deleted since, its `profileId` gone to `NULL` but its command kept, does
+not match an external server). The dataset is read at the request (from its cache as a rule) to compare versions, and
+handed to the work. A run stopped before its dataset was read (cancelled or interrupted while `preparing`) has no
+version recorded (`datasetVersion` empty): its resume reads the dataset in the work, after the `202`, and records its
+version then. A failure there saves the run `interrupted` with the error's tag and message, never `failed`: a resume
+never leaves a run that cannot be resumed again.
 
 ### Shutdown and restarts
 
@@ -267,8 +282,12 @@ The statistics are pure functions of `packages/webui-shared/src/qualityStats.ts`
 - **Comparing two runs** (`compareRuns()`, `GET /api/quality/compare?a=&b=`) is paired: on the questions both scored, the
   mean of `b − a` with its t interval, and `significant` when the interval excludes 0. With fewer than two common
   questions `diff`, `low` and `high` are `null`. `common` is the number of questions it used. The runs must be of the
-  same benchmark and `promptVersion` (`409 QualityNotComparable`); `samplingDiffers` says that their `max_tokens`,
-  `temperature` or `seed` differ, a missing one read from the run's recorded server defaults.
+  same benchmark and `promptVersion` (`409 QualityNotComparable`). `samplingDiffers` says that their `max_tokens`,
+  `temperature` or `seed` differ: a `temperature` or a `seed` the run did not ask is read from its recorded server
+  defaults (`default_generation_settings.params`), and `max_tokens` is compared as asked (two runs that asked none are the
+  same). `datasetDiffers` says that they were asked from different versions of the dataset (`datasetVersion`), so a
+  question id may not hold the same question; the comparison is still made, the page warns. Both read the items without
+  their replies (`QualityRunsRepo.scoredItems`).
 
 A difference within the interval is noise, not a degradation: this is the verdict a page shows, and the reason a
 comparison goes by the same questions rather than by two scores.
@@ -289,21 +308,23 @@ server that serves (its model and `total_slots`; without one, no model and one s
   throughput is known.
 
 During a run, `quality-progress` carries an `etaMs`: the pace of the items finished since the run (re)started, applied to
-the items left (`etaOf()`), `null` before the first one.
+the items this start has left to ask (`etaOf()`), `null` before the first one. Its `done` is the run's `counts.done`: the
+items with a stored result, errors included; an `error` item asked again by a resume replaces its row and is not
+counted twice, so `done` never exceeds `total`.
 
 ## API
 
-| Method and path                     | Success                                  | Errors                                                                                                                       |
-| ----------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/quality/benchmarks`       | The catalogue with each dataset's state  |                                                                                                                              |
-| `GET /api/quality/runs`             | `{ runs, live }`, newest first           |                                                                                                                              |
-| `POST /api/quality/runs`            | `202` and the run, `preparing`           | `409` `QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`; `400` `RequestInvalid`                 |
-| `GET /api/quality/runs/:id`         | `{ run, items }`, items in write order   | `404` `QualityRunNotFound`                                                                                                   |
-| `POST /api/quality/runs/:id/cancel` | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunNotRunning`                                                                     |
-| `POST /api/quality/runs/:id/resume` | `202` and the run                        | `404` `QualityRunNotFound`; `409` `QualityRunStillRunning`, `QualityNothingToResume`, `QualityConfigChanged` and the start's |
-| `DELETE /api/quality/runs/:id`      | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunStillRunning`                                                                   |
-| `GET /api/quality/compare?a=&b=`    | The paired difference of `b` against `a` | `404` `QualityRunNotFound`, `409` `QualityNotComparable`                                                                     |
-| `GET /api/quality/estimate`         | The estimate                             | `400` `RequestInvalid`                                                                                                       |
+| Method and path                     | Success                                  | Errors                                                                                                                                                                                  |
+| ----------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/quality/benchmarks`       | The catalogue with each dataset's state  |                                                                                                                                                                                         |
+| `GET /api/quality/runs`             | `{ runs, live }`, newest first           |                                                                                                                                                                                         |
+| `POST /api/quality/runs`            | `202` and the run, `preparing`           | `409` `QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`; `400` `RequestInvalid`                                                                            |
+| `GET /api/quality/runs/:id`         | `{ run, items }`, items in write order   | `404` `QualityRunNotFound`                                                                                                                                                              |
+| `POST /api/quality/runs/:id/cancel` | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunNotRunning`                                                                                                                                |
+| `POST /api/quality/runs/:id/resume` | `202` and the run                        | `404` `QualityRunNotFound`; `409` `QualityRunStillRunning`, `QualityNothingToResume`, `QualityConfigChanged` and the start's; the Hub's errors and `502` `DatasetInvalid` (its dataset) |
+| `DELETE /api/quality/runs/:id`      | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunStillRunning`                                                                                                                              |
+| `GET /api/quality/compare?a=&b=`    | The paired difference of `b` against `a` | `404` `QualityRunNotFound`, `409` `QualityNotComparable`                                                                                                                                |
+| `GET /api/quality/estimate`         | The estimate                             | `400` `RequestInvalid`                                                                                                                                                                  |
 
 The body of a start is strict (an unknown key is a `400`): `benchmark`, `size`, and optional `samples`, `concurrency`
 and `sampling` (`maxTokens`, `temperature`, `seed`).
@@ -323,11 +344,13 @@ A client that connects late reads `GET /api/quality/runs`, which returns the cur
 
 ## Tests
 
-- `QualityRunner.test.ts`, `QualityDatasets.test.ts`, `QualityRunsRepo.test.ts` and `http.test.ts` run on
-  `ServicesTest` (`app/server/testing/services.ts`: the runner with a 5 second item deadline and no throttle,
-  `QualityDatasets.layerFixed([])`). `qualityStub` (`app/server/testing/llama.ts`) is a fake llama-server with `/props` and
-  concurrent replies computed from each request. The datasets' tests use a fake Hub and a fake datasets server; every
-  question in them is invented.
+- `http.test.ts` runs on `ServicesTest` (`app/server/testing/services.ts`: the runner with a 5 second item deadline and
+  no throttle, `QualityDatasets.layerFixed([])`). `QualityRunner.test.ts` builds its own runner with
+  `QualityRunner.layerWith` on the other services (`ServicesWithoutBench`), each test giving it its datasets
+  (`layerFixed`, or a loader that fails or waits), its target and its delays. `QualityRunsRepo.test.ts` runs on a fresh
+  in-memory `Db`, `QualityDatasets.test.ts` on `NodeServices` with a fake Hub and a fake datasets server. `qualityStub`
+  (`app/server/testing/llama.ts`) is a fake llama-server with `/props` and concurrent replies computed from each request.
+  Every question in the tests is invented.
 - Graders, the order, the plan, the estimate and the statistics are tested as pure functions (`graders/mcq.test.ts`,
   `order.test.ts`, `plan.test.ts`, `estimate.test.ts`, `qualityStats.test.ts`); `ServerLock.test.ts` covers the lock.
 - The contract suite (`app/server/contract/`) replays the endpoints against the build, and one case runs a quality run on

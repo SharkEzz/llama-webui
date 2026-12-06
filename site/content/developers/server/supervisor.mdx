@@ -376,8 +376,8 @@ port). The gate (`app/server/bench/gate.ts`), made by the `BenchRunner`, coordin
   the benchmark apply; the recorded command is used when it gives none. A failed restart is logged as
   `could not restart llama-server: …`.
 - While the runner is busy, the server endpoints refuse every lifecycle call with `409 A benchmark is running`, and
-  the external watch is paused. While a quality run holds the server, they refuse with `409 A quality benchmark is
-running` (the run asks the server as it is, and the watch goes on).
+  the external watch is paused. While a quality run holds the server, they refuse with
+  `409 A quality benchmark is running` (the run asks the server as it is, and the watch goes on).
 
 [Benchmarks and sweeps](/developers/server/bench/) covers the runner.
 
