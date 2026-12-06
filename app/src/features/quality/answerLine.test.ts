@@ -22,6 +22,19 @@ describe('splitAtAnswer', () => {
     expect(splitAtAnswer('No letter here.')).toBeNull();
   });
 
+  it('skips an answer line without a letter, as the grader does', () => {
+    expect(splitAtAnswer('Answer: B\nThen: Answer: maybe')).toEqual({
+      before: '',
+      line: 'Answer: B',
+      after: '\nThen: Answer: maybe',
+    });
+    expect(splitAtAnswer('Answer: perhaps C')).toBeNull();
+  });
+
+  it('reads a letter in LaTeX as the grader does', () => {
+    expect(splitAtAnswer('so\nAnswer: $\\boxed{D}$')?.line).toBe('Answer: $\\boxed{D}$');
+  });
+
   it('matches any case', () => {
     expect(splitAtAnswer('so ANSWER: b')?.line).toBe('so ANSWER: b');
   });

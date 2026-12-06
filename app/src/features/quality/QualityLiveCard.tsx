@@ -9,7 +9,9 @@ import { modelName } from '@/features/bench/format';
 import { formatDuration, formatInt, plural } from '@/lib/format';
 import { STATUS_LABEL, useQuality } from '@/lib/quality';
 import { useNow } from '@/lib/useNow';
+import { cn } from '@/lib/utils';
 import { formatHalfWidth, formatScore, type OutcomeTally, outcomeTally } from './format';
+import { OUTCOME_LOOK, OUTCOMES } from './outcomes';
 import { ScoreInterval } from './ScoreInterval';
 
 /** What a card shows: the progress, the outcomes each counted once, the score. */
@@ -137,27 +139,15 @@ function RunProgress({ run, tally, etaMs }: { run: QualityRun | undefined; tally
   );
 }
 
-const COUNTS: ReadonlyArray<{
-  key: 'correct' | 'wrong' | 'unparsed' | 'truncated' | 'error';
-  label: string;
-  dot: string;
-}> = [
-  { key: 'correct', label: 'Correct', dot: 'bg-tone-teal' },
-  { key: 'wrong', label: 'Wrong', dot: 'bg-tone-rose' },
-  { key: 'unparsed', label: 'Unparsed', dot: 'bg-tone-amber' },
-  { key: 'truncated', label: 'Truncated', dot: 'bg-tone-amber/60' },
-  { key: 'error', label: 'Errors', dot: 'bg-muted-foreground' },
-];
-
 /** The outcomes so far, each counted once: they add up to the items done. */
 function Counts({ tally }: { tally: Tally }) {
   return (
     <dl className="grid grid-cols-3 gap-x-4 gap-y-2 sm:grid-cols-5">
-      {COUNTS.map(({ key, label, dot }) => (
+      {OUTCOMES.map((key) => (
         <div key={key} className="flex flex-col gap-0.5">
           <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className={`size-1.5 rounded-full ${dot}`} aria-hidden="true" />
-            {label}
+            <span className={cn('size-1.5 rounded-full', OUTCOME_LOOK[key].dot)} aria-hidden="true" />
+            {OUTCOME_LOOK[key].label}
           </dt>
           <dd className="num text-base font-semibold">{formatInt(tally[key])}</dd>
         </div>

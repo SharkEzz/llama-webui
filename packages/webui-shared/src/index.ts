@@ -131,6 +131,7 @@ export * from './models.ts';
 export * from './monitor.ts';
 export * from './profile.ts';
 export * from './quality.ts';
+export * from './qualityAnswer.ts';
 export * from './qualityStats.ts';
 export * from './server.ts';
 export * from './settings.ts';

@@ -1,7 +1,7 @@
 import { Api, type QualityLive, type QualityRun } from '@llama-webui/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeCall } from './api';
-import { makeQualityStore, resumable } from './quality';
+import { makeQualityStore, resumable, withLive } from './quality';
 
 // The browser resolves the client's relative URLs against the page; Vitest's node environment has no page.
 beforeEach(() => {
@@ -95,6 +95,27 @@ describe('the quality store', () => {
   });
 });
 
+describe('a reply of the API after the push channel', () => {
+  it('a resume reply does not undo the newer status the push channel brought', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const s = makeQualityStore({
+      call: makeCall(Api, async () => {
+        await gate;
+        return Response.json(run(3, { status: 'preparing' }), { status: 202 });
+      }),
+    });
+    s.getState().receive({ type: 'quality-run', payload: run(3, { status: 'cancelled' }) });
+    const resumed = s.getState().resume(3);
+    s.getState().receive({ type: 'quality-run', payload: run(3, { status: 'running' }) });
+    release();
+    await resumed;
+    expect(s.getState().runs.map((r) => r.status)).toEqual(['running']);
+  });
+});
+
 describe('resumable', () => {
   it('interrupted and cancelled runs, and done ones with errors', () => {
     expect(resumable(run(1, { status: 'interrupted' }))).toBe(true);
@@ -103,5 +124,19 @@ describe('resumable', () => {
     expect(resumable(run(1, { counts: { ...run(1).counts, error: 2 } }))).toBe(true);
     expect(resumable(run(1, { status: 'failed' }))).toBe(false);
     expect(resumable(run(1, { status: 'running' }))).toBe(false);
+  });
+});
+
+describe('withLive', () => {
+  it('the run in progress reads its score and counts from the live state', () => {
+    const running = withLive(run(3, { status: 'running', score: null }), LIVE);
+    expect([running.score, running.counts.done, running.counts.wrong, running.counts.unparsed]).toEqual([
+      0.7, 10, 3, 1,
+    ]);
+  });
+
+  it('another run, or no live state, is left as it is', () => {
+    expect(withLive(run(1), LIVE)).toEqual(run(1));
+    expect(withLive(run(3), null)).toEqual(run(3));
   });
 });

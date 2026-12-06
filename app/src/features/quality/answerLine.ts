@@ -1,14 +1,18 @@
-const ANSWER = /Answer[ \t]*:/gi;
+import { answerLinePattern, normalizeReply } from '@llama-webui/shared';
 
 /**
- * A reply cut around the line of its last `Answer:` (the one the grader reads), so the page can highlight it; null
- * when it has none.
+ * A reply cut around the line of its last answer the grader reads (`Answer: X`, once normalised as the grader does), so
+ * the page can highlight it; null when it has none.
  */
 export function splitAtAnswer(content: string): { before: string; line: string; after: string } | null {
-  const last = Array.from(content.matchAll(ANSWER)).at(-1);
-  if (last === undefined) return null;
-  const start = content.lastIndexOf('\n', last.index) + 1;
-  const newline = content.indexOf('\n', last.index);
-  const end = newline === -1 ? content.length : newline;
-  return { before: content.slice(0, start), line: content.slice(start, end), after: content.slice(end) };
+  const lines = content.split('\n');
+  const at = lines.findLastIndex((line) => answerLinePattern().test(normalizeReply(line)));
+  if (at === -1) return null;
+  const before = lines.slice(0, at).join('\n');
+  const after = lines.slice(at + 1).join('\n');
+  return {
+    before: at === 0 ? '' : `${before}\n`,
+    line: lines[at] ?? '',
+    after: at === lines.length - 1 ? '' : `\n${after}`,
+  };
 }

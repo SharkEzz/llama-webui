@@ -1,3 +1,4 @@
+import { answerLinePattern, normalizeReply } from '@llama-webui/shared';
 import { Array as Arr, Option, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { shuffledChoices } from '../order.ts';
@@ -45,34 +46,12 @@ export const mcqPrompt: {
   return { prompt: `${template(letters)}\n\n${q.question}\n\n${Arr.join(lines, '\n')}`, letters, expected };
 });
 
-/** simple-evals' `normalize_response`: these removals, in this order, each of every occurrence. */
-const REMOVALS = [
-  '**',
-  '$\\boxed{',
-  '}$',
-  '\\$',
-  '$\\text{',
-  '$',
-  '\\mathrm{',
-  '\\{',
-  '\\text',
-  '\\(',
-  '\\mathbf{',
-  '{',
-  '\\boxed',
-] as const;
-
-const normalized = (content: string): string =>
-  Arr.reduce(REMOVALS, content, (text, removal) => Str.replaceAll(removal, '')(text));
-
-const ANSWER_LINE = /Answer[ \t]*:[ \t]*\$?([A-J])\$?/gi;
-
 /** The letter of the last `Answer: X` of a reply, upper-cased, when it is one of `letters`. */
 export const extractChoice: {
   (letters: string): (content: string) => string | null;
   (content: string, letters: string): string | null;
 } = dual(2, (content: string, letters: string): string | null => {
-  const last = Arr.last(Arr.fromIterable(Str.matchAll(ANSWER_LINE)(normalized(content))));
+  const last = Arr.last(Arr.fromIterable(Str.matchAll(answerLinePattern())(normalizeReply(content))));
   const letter = last._tag === 'Some' ? Str.toUpperCase(last.value[1] ?? '') : '';
   return letter !== '' && Str.includes(letter)(letters) ? letter : null;
 });

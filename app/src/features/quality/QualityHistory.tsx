@@ -1,10 +1,4 @@
-import {
-  QUALITY_CATALOGUE,
-  type QualityBenchmark,
-  type QualityLive,
-  type QualityRun,
-  type QualityRunStatus,
-} from '@llama-webui/shared';
+import { QUALITY_CATALOGUE, type QualityBenchmark, type QualityRun, type QualityRunStatus } from '@llama-webui/shared';
 import { ArrowUpRight, GitCompare, History, MoreHorizontal, Play, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -26,7 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { modelName } from '@/features/bench/format';
 import { formatInt, formatShortDate } from '@/lib/format';
-import { resumable, STATUS_LABEL, useQuality } from '@/lib/quality';
+import { resumable, STATUS_LABEL, useQuality, withLive } from '@/lib/quality';
 import { compareHref } from './form';
 import { formatHalfWidth, formatScore } from './format';
 import { canCompare } from './rows';
@@ -51,7 +45,7 @@ export function QualityHistory() {
   const stored = useQuality((s) => s.runs);
   const live = useQuality((s) => s.live);
   // The run in progress is republished only when its status changes: its row reads the live score meanwhile.
-  const runs = live === null ? stored : stored.map((r) => (r.id === live.runId ? withLive(r, live) : r));
+  const runs = live === null ? stored : stored.map((r) => withLive(r, live));
   const loaded = useQuality((s) => s.loaded);
   // Null: the benchmark of the newest run.
   const [picked, setPicked] = useState<QualityBenchmark | null>(null);
@@ -224,15 +218,6 @@ export function QualityHistory() {
     </GlassCard>
   );
 }
-
-/** A run with the score and the outcomes its live progress counts so far. */
-const withLive = (run: QualityRun, live: QualityLive): QualityRun => ({
-  ...run,
-  score: live.score,
-  low: live.low,
-  high: live.high,
-  counts: { ...run.counts, unparsed: live.unparsed, truncated: live.truncated },
-});
 
 const QualityBenchmarkOrder: ReadonlyArray<QualityBenchmark> = ['mmlu-pro', 'gpqa-diamond'];
 
