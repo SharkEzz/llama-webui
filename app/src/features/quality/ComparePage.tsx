@@ -76,7 +76,10 @@ export function ComparePage() {
       { replace: true },
     );
 
-  const error = comparison.error ?? runA.error ?? runB.error;
+  // The comparison is asked once both outcome lists are read: one that cannot be read stops the page.
+  const outcomesError = runA.outcomes && runB.outcomes ? null : (runA.outcomesError ?? runB.outcomesError);
+  const error =
+    comparison.error ?? runA.error ?? runB.error ?? (outcomesError && `Could not read the questions: ${outcomesError}`);
   if (error) {
     return (
       <div className="flex flex-col gap-4">

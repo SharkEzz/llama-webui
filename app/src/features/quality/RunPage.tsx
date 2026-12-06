@@ -20,7 +20,7 @@ export function RunPage() {
     startQualitySync();
     void useQuality.getState().load();
   }, []);
-  const { run, outcomes, error } = useRunData(id);
+  const { run, outcomes, outcomesError, error } = useRunData(id);
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<{ outcome: OutcomeFilter; category: string | null }>({
     outcome: 'all',
@@ -65,7 +65,11 @@ export function RunPage() {
       </div>
       <GlassCard title="Questions" icon={ListChecks}>
         {outcomes === null ? (
-          <Skeleton className="h-64" />
+          outcomesError ? (
+            <p className="text-sm text-destructive">Could not read the questions: {outcomesError}</p>
+          ) : (
+            <Skeleton className="h-64" />
+          )
         ) : rows.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">No question answered yet.</p>
         ) : (

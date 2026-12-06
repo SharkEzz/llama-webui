@@ -10,6 +10,8 @@ export interface RunData {
   /** The store's copy when it has one (kept up to date by `/ws`), with the live counts of a run in progress. */
   readonly run: QualityRun | null;
   readonly outcomes: ReadonlyArray<QualityOutcome> | null;
+  /** Why the outcomes could not be read (the run itself may still show). */
+  readonly outcomesError: string | null;
   /** Why the run cannot be shown (`Quality run not found`). */
   readonly error: string | null;
 }
@@ -19,7 +21,11 @@ export function useRunData(id: number): RunData {
   const stored = useQuality((s) => s.runs.find((r) => r.id === id) ?? null);
   const live = useQuality((s) => (s.live?.runId === id ? s.live : null));
   const [fetched, setFetched] = useState<{ id: number; run: QualityRun | null; error: string | null } | null>(null);
-  const [outcomes, setOutcomes] = useState<{ id: number; list: ReadonlyArray<QualityOutcome> } | null>(null);
+  const [outcomes, setOutcomes] = useState<{
+    id: number;
+    list: ReadonlyArray<QualityOutcome> | null;
+    error: string | null;
+  } | null>(null);
   const [tick, setTick] = useState(0);
   const lastRead = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -40,8 +46,10 @@ export function useRunData(id: number): RunData {
     let current = true;
     lastRead.current = Date.now();
     call((api) => api.quality.outcomes({ params: { id } })).then(
-      (reply) => current && setOutcomes({ id, list: reply.outcomes }),
-      () => undefined,
+      (reply) => current && setOutcomes({ id, list: reply.outcomes, error: null }),
+      // A list read before stays shown: a later read that fails only says so.
+      (e: unknown) =>
+        current && setOutcomes((o) => ({ id, list: o?.id === id ? o.list : null, error: errorMessage(e) })),
     );
     return () => {
       current = false;
@@ -70,6 +78,7 @@ export function useRunData(id: number): RunData {
   return {
     run: base === null ? null : withLive(base, live),
     outcomes: outcomes?.id === id ? outcomes.list : null,
+    outcomesError: outcomes?.id === id ? outcomes.error : null,
     error: stored === null && fetched?.id === id ? fetched.error : null,
   };
 }
