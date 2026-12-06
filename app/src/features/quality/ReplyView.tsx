@@ -39,6 +39,15 @@ export function ReplyView({
           <Suspense fallback={<pre className="font-mono text-xs whitespace-pre-wrap">{content}</pre>}>
             {split === null ? (
               <Markdown text={content} />
+            ) : !split.standalone ? (
+              // Inside a block (a list, a code block): the reply whole, the line the grader read recalled under it.
+              <>
+                <Markdown text={content} />
+                <div className="-mx-1.5 mt-2 rounded-md border-l-2 border-tone-blue bg-tone-blue/10 px-1.5 font-mono text-xs leading-6">
+                  <span className="text-muted-foreground">Graded line: </span>
+                  {split.line.trim()}
+                </div>
+              </>
             ) : (
               <>
                 {split.before.trim() !== '' && <Markdown text={split.before} />}

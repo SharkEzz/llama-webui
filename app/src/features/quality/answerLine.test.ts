@@ -7,6 +7,7 @@ describe('splitAtAnswer', () => {
       before: 'Reasoning…\n\n',
       line: 'Answer: **C**',
       after: '',
+      standalone: true,
     });
   });
 
@@ -15,6 +16,7 @@ describe('splitAtAnswer', () => {
       before: 'Answer: A\nWait.\n',
       line: 'Answer: B',
       after: '\nDone.',
+      standalone: true,
     });
   });
 
@@ -27,12 +29,23 @@ describe('splitAtAnswer', () => {
       before: '',
       line: 'Answer: B',
       after: '\nThen: Answer: maybe',
+      standalone: true,
     });
     expect(splitAtAnswer('Answer: perhaps C')).toBeNull();
   });
 
   it('reads a letter in LaTeX as the grader does', () => {
     expect(splitAtAnswer('so\nAnswer: $\\boxed{D}$')?.line).toBe('Answer: $\\boxed{D}$');
+  });
+
+  it('a line inside a code block, a list or a quote is not standalone: split, the Markdown around it would break', () => {
+    const inFence = splitAtAnswer('```\nAnswer: B\n```');
+    expect(inFence?.line).toBe('Answer: B');
+    expect(inFence?.standalone).toBe(false);
+    expect(splitAtAnswer('- first\n- Answer: C')?.standalone).toBe(false);
+    expect(splitAtAnswer('1. first\n   Answer: C')?.standalone).toBe(false);
+    expect(splitAtAnswer('> Answer: D')?.standalone).toBe(false);
+    expect(splitAtAnswer('```\ncode\n```\nAnswer: D')?.standalone).toBe(true);
   });
 
   it('matches any case', () => {
