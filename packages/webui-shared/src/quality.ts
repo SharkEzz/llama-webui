@@ -1,4 +1,4 @@
-import { Schema } from 'effect';
+import { Array as Arr, Schema } from 'effect';
 
 /** L3 and L4 add `aime-2025` and `ifeval`. */
 export const QualityBenchmark = Schema.Literals(['gpqa-diamond', 'mmlu-pro']).annotate({
@@ -73,20 +73,72 @@ export const QualitySamplingStored = Schema.Struct({
 }) satisfies Schema.Codec<QualitySampling>;
 export type QualitySamplingStored = typeof QualitySamplingStored.Type;
 
-/** The body that starts a run (strict: an unknown key is refused). Whether `size` is one the benchmark offers is the handler's to check. */
+export interface QualityBenchmarkInfo {
+  readonly label: string;
+  /** The sizes the form offers, the last being the whole dataset. */
+  readonly sizes: ReadonlyArray<number>;
+  readonly defaultSize: number;
+  /** The default `max_tokens`, before the slot's `n_ctx` caps it. */
+  readonly maxTokens: number;
+  /** The dataset needs a Hugging Face token whose owner accepted its terms. */
+  readonly gated: boolean;
+  /** The Hugging Face dataset repository. */
+  readonly source: string;
+}
+
+export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> = {
+  'gpqa-diamond': {
+    label: 'GPQA Diamond',
+    sizes: [50, 100, 198],
+    defaultSize: 100,
+    maxTokens: 16_384,
+    gated: true,
+    source: 'Idavidrein/gpqa',
+  },
+  'mmlu-pro': {
+    label: 'MMLU-Pro',
+    sizes: [200, 500, 1000, 12_032],
+    defaultSize: 200,
+    maxTokens: 16_384,
+    gated: false,
+    source: 'TIGER-Lab/MMLU-Pro',
+  },
+};
+
+/** Why `size` is not one `benchmark` offers, if it is not: `size must be one of 50, 100, 198`. */
+const sizeIssue = (request: { readonly benchmark: QualityBenchmark; readonly size: number }): string | null => {
+  const { sizes } = QUALITY_CATALOGUE[request.benchmark];
+  return Arr.contains(sizes, request.size) ? null : `size must be one of ${Arr.join(Arr.map(sizes, String), ', ')}`;
+};
+
+/**
+ * The body that starts a run (strict: an unknown key is refused), `size` one of the sizes its benchmark offers (the
+ * issue is on `size`; a check of the struct, so the typed client refuses it before sending, as the server does).
+ */
 export const QualityRunRequest = Schema.Struct({
   benchmark: QualityBenchmark.annotateKey({ messageMissingKey: 'required' }),
   size: IntAtLeast('Size', 1).annotateKey({ messageMissingKey: 'required' }),
   samples: Schema.optionalKey(QualitySamples),
   concurrency: Schema.optionalKey(IntBetween('Concurrency', 1, 64)),
   sampling: Schema.optionalKey(QualitySampling),
-}).annotate({
-  identifier: 'QualityRunRequest',
-  description:
-    'Starts a quality benchmark run: the benchmark, how many questions, and optional samples, concurrency and sampling.',
-  message: 'Expected object',
-  messageUnexpectedKey: 'unknown key',
-});
+})
+  .annotate({
+    // On the struct: annotations given once a check is there would go to the check.
+    description:
+      'Starts a quality benchmark run: the benchmark, how many questions (one of the sizes it offers), and optional samples, concurrency and sampling.',
+    message: 'Expected object',
+    messageUnexpectedKey: 'unknown key',
+  })
+  .check(
+    Schema.makeFilter(
+      (request) => {
+        const issue = sizeIssue(request);
+        return issue === null ? undefined : { path: ['size'], issue };
+      },
+      // The OpenAPI document names the schema by the identifier of its last check.
+      { identifier: 'QualityRunRequest' },
+    ),
+  );
 export type QualityRunRequest = typeof QualityRunRequest.Type;
 
 /** The server a run measured, as it was when the run started. */
@@ -193,34 +245,42 @@ export const QualityComparison = Schema.Struct({
 });
 export type QualityComparison = typeof QualityComparison.Type;
 
-export interface QualityBenchmarkInfo {
-  readonly label: string;
-  /** The sizes the form offers, the last being the whole dataset. */
-  readonly sizes: ReadonlyArray<number>;
-  readonly defaultSize: number;
-  /** The default `max_tokens`, before the slot's `n_ctx` caps it. */
-  readonly maxTokens: number;
-  /** The dataset needs a Hugging Face token whose owner accepted its terms. */
-  readonly gated: boolean;
-  /** The Hugging Face dataset repository. */
-  readonly source: string;
-}
+/** Where the dataset of a benchmark is: on the disk, to download, or to download with a token there is not. */
+export const QualityDatasetState = Schema.Literals(['cached', 'download', 'token-required']).annotate({
+  identifier: 'QualityDatasetState',
+  description:
+    'Where the dataset of a benchmark is: `cached` on the disk, `download` on the first run, `token-required` (gated, and no Hugging Face token found).',
+});
+export type QualityDatasetState = typeof QualityDatasetState.Type;
 
-export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> = {
-  'gpqa-diamond': {
-    label: 'GPQA Diamond',
-    sizes: [50, 100, 198],
-    defaultSize: 100,
-    maxTokens: 16_384,
-    gated: true,
-    source: 'Idavidrein/gpqa',
-  },
-  'mmlu-pro': {
-    label: 'MMLU-Pro',
-    sizes: [200, 500, 1000, 12_032],
-    defaultSize: 200,
-    maxTokens: 16_384,
-    gated: false,
-    source: 'TIGER-Lab/MMLU-Pro',
-  },
-};
+/** A benchmark of the catalogue as the form offers it, with the state of its dataset. */
+export const QualityBenchmarkEntry = Schema.Struct({
+  id: QualityBenchmark,
+  label: Schema.String,
+  sizes: Schema.Array(Schema.Int),
+  defaultSize: Schema.Int,
+  gated: Schema.Boolean,
+  dataset: QualityDatasetState,
+}).annotate({
+  identifier: 'QualityBenchmarkEntry',
+  description:
+    'A quality benchmark: its label, the sizes a run may take, whether its dataset is gated and where it is.',
+});
+export type QualityBenchmarkEntry = typeof QualityBenchmarkEntry.Type;
+
+/** How long a run should take before it starts. */
+export const QualityEstimate = Schema.Struct({
+  /** Questions × samples. */
+  requests: Schema.Int,
+  /** The mean tokens of an answer: an earlier run's on this model, else the benchmark's default. */
+  tokensPerAnswer: Schema.Finite,
+  /** An earlier run's throughput, else the model's last speed benchmark `tg` × the server's slots; null when unknown. */
+  tokensPerSecond: Schema.NullOr(Schema.Finite),
+  /** The duration it gives, null without a throughput. */
+  seconds: Schema.NullOr(Schema.Int),
+}).annotate({
+  identifier: 'QualityEstimate',
+  description:
+    'The estimated duration of a quality run: the requests, the tokens per answer and the throughput it assumes.',
+});
+export type QualityEstimate = typeof QualityEstimate.Type;

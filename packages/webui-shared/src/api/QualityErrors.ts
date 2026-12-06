@@ -43,7 +43,8 @@ export class QualityNothingToResume extends Schema.TaggedError<
   { message: Schema.String },
   {
     httpApiStatus: 409,
-    description: 'QualityNothingToResume: The quality run is complete or not in a state that can be resumed.',
+    description:
+      'QualityNothingToResume: Nothing to run again: only an `interrupted` or `cancelled` run, or a `done` run with `error` items, can be resumed.',
   },
 ) {}
 

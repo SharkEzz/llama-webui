@@ -85,6 +85,7 @@ export {
   ServerApi,
   ServerNotReady,
 } from './api/ServerApi.ts';
+export { QualityApi, QualityCompareQuery, QualityEstimateQuery } from './api/QualityApi.ts';
 export {
   QualityConfigChanged,
   QualityNotComparable,

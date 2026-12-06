@@ -1,0 +1,495 @@
+import { assert, describe, layer } from '@effect/vitest';
+import {
+  Api,
+  compareRuns,
+  type QualityItem,
+  QualityRun,
+  type QualityRunStatus,
+  type QualitySamplingStored,
+} from '@llama-webui/shared';
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, Option, Schedule, Schema, String as Str } from 'effect';
+import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http';
+import { HttpApiTest } from 'effect/http-api';
+import { ApiRoutes, serve } from '../http/HttpLive.ts';
+import { Supervisor } from '../supervisor/Supervisor.ts';
+import { ServerTest } from '../testing/http.ts';
+import { type QualityReply, type QualityStub, qualityStub } from '../testing/llama.ts';
+import { ServicesTest } from '../testing/services.ts';
+import { ofType, openWs, type WsClient } from '../testing/ws.ts';
+import { WsHub } from '../ws/WsHub.ts';
+import { PROMPT_VERSION } from './graders/mcq.ts';
+import { QualityHandlers } from './http.ts';
+import { type Dataset, type McqQuestion, QualityDatasets } from './QualityDatasets.ts';
+import { QualityRunner } from './QualityRunner.ts';
+import { QualityRunsRepo } from './QualityRunsRepo.ts';
+
+/** No Hugging Face token: neither variable nor file, whatever the shell running the tests has. */
+const noToken = ConfigProvider.layerAdd(
+  ConfigProvider.fromUnknown({
+    // Blank, not empty: an empty value counts as unset, and the environment's token would be read.
+    HF_TOKEN: ' ',
+    HUGGING_FACE_HUB_TOKEN: ' ',
+    HF_TOKEN_PATH: '/nonexistent/lw-quality-http/token',
+  }),
+  { asPrimary: true },
+);
+
+/** The API and `/ws` as the app serves them, on a real server and the services of the app, no llama-server. */
+const Served = Layer.merge(ApiRoutes, WsHub.route).pipe(
+  serve,
+  Layer.provideMerge(ServicesTest),
+  Layer.provideMerge(ServerTest),
+  Layer.provideMerge(noToken),
+);
+
+const parseJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+/** The status and (when it is JSON) the value of a raw request; `body` is sent as it is. */
+const send = Effect.fnUntraced(function* (method: 'GET' | 'POST' | 'DELETE', path: string, body?: string) {
+  const client = yield* HttpClient.HttpClient;
+  const base = HttpClientRequest.make(method)(path);
+  const request = body === undefined ? base : HttpClientRequest.bodyText(base, body, 'application/json');
+  const res = yield* client.execute(request);
+  const text = yield* res.text;
+  const isJson = Option.exists(Option.fromNullishOr(res.headers['content-type']), Str.startsWith('application/json'));
+  const json: unknown = isJson && Str.isNonEmpty(text) ? yield* parseJson(text) : undefined;
+  return { status: res.status, json };
+});
+
+/** A JSON reply as the schema reads it: a reply of another shape fails the test. */
+const as = <A, I>(schema: Schema.Codec<A, I>, json: unknown) => Schema.decodeUnknownEffect(schema)(json);
+
+/** The status and the reply of a request, compared with what is expected. */
+const expectReply = Effect.fnUntraced(function* (
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  expected: { readonly status: number; readonly json?: unknown },
+  body?: string,
+) {
+  const res = yield* send(method, path, body);
+  assert.deepStrictEqual({ status: res.status, json: res.json }, { status: expected.status, json: expected.json });
+});
+
+/** A `/ws` client of the test's server, closed with the test's scope. */
+const wsClient = Effect.gen(function* () {
+  const server = yield* HttpServer.HttpServer;
+  const url = `${Str.replace('http', 'ws')(HttpServer.formatAddress(server.address))}/ws`;
+  return yield* Effect.acquireRelease(
+    Effect.promise(() => openWs(url)),
+    (client) => Effect.sync(() => client.socket.close()),
+  );
+});
+
+/** The next message of `type`, its payload. */
+const next = (client: WsClient, type: string) =>
+  Effect.promise(() => client.next(ofType(type), 5000)).pipe(
+    Effect.map((message) => (message as { readonly payload: unknown }).payload),
+  );
+
+/** An item of `question`, its first sample. */
+const item = (questionId: string, status: QualityItem['status']): QualityItem => ({
+  questionId,
+  sample: 0,
+  status,
+  extracted: status === 'correct' ? 'A' : 'B',
+  expected: 'A',
+  tokens: 10,
+  durationMs: 100,
+  content: 'Answer: A',
+});
+
+/** A run stored by SQL, as a runner would leave it: `status`, its items written. */
+const stored = Effect.fnUntraced(function* (options: {
+  readonly benchmark?: 'mmlu-pro' | 'gpqa-diamond';
+  readonly status: QualityRunStatus;
+  readonly items?: ReadonlyArray<QualityItem>;
+  readonly sampling?: QualitySamplingStored;
+  readonly promptVersion?: number;
+}) {
+  const repo = yield* QualityRunsRepo;
+  const run = yield* repo.create({
+    benchmark: options.benchmark ?? 'mmlu-pro',
+    size: 200,
+    samples: 1,
+    concurrency: 2,
+    sampling: options.sampling ?? {},
+    server: { profileId: null, profileName: null, command: null, modelPath: '/m.gguf', props: {} },
+    modelPath: '/m.gguf',
+    profileId: null,
+    datasetVersion: 'test-v1',
+    promptVersion: options.promptVersion ?? PROMPT_VERSION,
+    totalItems: options.items?.length ?? 4,
+  });
+  for (const one of options.items ?? []) yield* repo.putItem(run.id, one);
+  if (options.status !== 'preparing') {
+    yield* repo.setStatus(run.id, options.status, { startedAt: 1_000, finishedAt: 2_000 });
+  }
+  return run.id;
+});
+
+const ITEMS_A = [item('q1', 'correct'), item('q2', 'wrong'), item('q3', 'correct'), item('q4', 'wrong')];
+const ITEMS_B = [item('q1', 'correct'), item('q2', 'correct'), item('q3', 'correct'), item('q5', 'wrong')];
+
+describe('QualityApi', () => {
+  layer(Served, { excludeTestServices: true })('over HTTP, no llama-server', (it) => {
+    it.effect('the benchmarks: GPQA needs a token that is not there, MMLU-Pro downloads', () =>
+      expectReply('GET', '/api/quality/benchmarks', {
+        status: 200,
+        json: [
+          {
+            id: 'gpqa-diamond',
+            label: 'GPQA Diamond',
+            sizes: [50, 100, 198],
+            defaultSize: 100,
+            gated: true,
+            dataset: 'token-required',
+          },
+          {
+            id: 'mmlu-pro',
+            label: 'MMLU-Pro',
+            sizes: [200, 500, 1000, 12_032],
+            defaultSize: 200,
+            gated: false,
+            dataset: 'download',
+          },
+        ],
+      }),
+    );
+
+    it.effect('a size the benchmark does not offer is a 400 RequestInvalid on size', () =>
+      Effect.gen(function* () {
+        yield* expectReply(
+          'POST',
+          '/api/quality/runs',
+          {
+            status: 400,
+            json: {
+              _tag: 'RequestInvalid',
+              message: 'Invalid data: size must be one of 50, 100, 198 (size)',
+              issues: [{ path: ['size'], message: 'size must be one of 50, 100, 198' }],
+            },
+          },
+          '{"benchmark":"gpqa-diamond","size":7}',
+        );
+        // The struct's own messages are kept: a body that is not an object, an unknown key.
+        yield* expectReply(
+          'POST',
+          '/api/quality/runs',
+          {
+            status: 400,
+            json: {
+              _tag: 'RequestInvalid',
+              message: 'Invalid data: Expected object',
+              issues: [{ path: [], message: 'Expected object' }],
+            },
+          },
+          '[]',
+        );
+        const unknown = yield* send('POST', '/api/quality/runs', '{"benchmark":"mmlu-pro","size":200,"k":1}');
+        assert.strictEqual(unknown.status, 400);
+        assert.strictEqual((unknown.json as { message: string }).message, 'Invalid data: unknown key (k)');
+      }),
+    );
+
+    it.effect('a run without a llama-server that serves is a 409 ServerNotReady', () =>
+      expectReply(
+        'POST',
+        '/api/quality/runs',
+        { status: 409, json: { _tag: 'ServerNotReady', message: 'llama-server is not ready' } },
+        '{"benchmark":"mmlu-pro","size":200}',
+      ),
+    );
+
+    it.effect('a run with its items; an unknown one is a 404', () =>
+      Effect.gen(function* () {
+        const id = yield* stored({ status: 'done', items: ITEMS_A });
+        const res = yield* send('GET', `/api/quality/runs/${id}`);
+        assert.strictEqual(res.status, 200);
+        const reply = yield* as(
+          Schema.Struct({ run: QualityRun, items: Schema.Array(Schema.Struct({ questionId: Schema.String })) }),
+          res.json,
+        );
+        assert.deepStrictEqual([reply.run.id, reply.run.status, reply.run.counts.correct], [id, 'done', 2]);
+        assert.deepStrictEqual(
+          Arr.map(reply.items, (i) => i.questionId),
+          ['q1', 'q2', 'q3', 'q4'],
+        );
+        const list = yield* send('GET', '/api/quality/runs');
+        const runs = yield* as(Schema.Struct({ runs: Schema.Array(QualityRun), live: Schema.Null }), list.json);
+        assert.isTrue(Arr.some(runs.runs, (run) => run.id === id));
+        yield* expectReply('GET', '/api/quality/runs/99999', {
+          status: 404,
+          json: { _tag: 'QualityRunNotFound', message: 'Quality run not found' },
+        });
+      }),
+    );
+
+    it.effect('a delete: 409 while the run is running, else 204 and quality-deleted', () =>
+      Effect.gen(function* () {
+        const client = yield* wsClient;
+        const running = yield* stored({ status: 'running' });
+        const preparing = yield* stored({ status: 'preparing' });
+        for (const id of [running, preparing]) {
+          yield* expectReply('DELETE', `/api/quality/runs/${id}`, {
+            status: 409,
+            json: { _tag: 'QualityRunStillRunning', message: 'This quality run is still running: cancel it first' },
+          });
+        }
+        const done = yield* stored({ status: 'done', items: ITEMS_A });
+        yield* expectReply('DELETE', `/api/quality/runs/${done}`, { status: 204 });
+        const payload = yield* next(client, 'quality-deleted');
+        assert.deepStrictEqual(payload, { id: done });
+        yield* expectReply('DELETE', `/api/quality/runs/${done}`, {
+          status: 404,
+          json: { _tag: 'QualityRunNotFound', message: 'Quality run not found' },
+        });
+      }),
+    );
+
+    it.effect('a cancel of a run that is not the current one is a 409, a resume of a complete run too', () =>
+      Effect.gen(function* () {
+        const done = yield* stored({ status: 'done', items: ITEMS_A });
+        yield* expectReply('POST', `/api/quality/runs/${done}/cancel`, {
+          status: 409,
+          json: { _tag: 'QualityRunNotRunning', message: 'This quality run is not running' },
+        });
+        yield* expectReply('POST', '/api/quality/runs/99999/cancel', {
+          status: 404,
+          json: { _tag: 'QualityRunNotFound', message: 'Quality run not found' },
+        });
+        const resumed = yield* send('POST', `/api/quality/runs/${done}/resume`);
+        assert.strictEqual(resumed.status, 409);
+        assert.strictEqual((resumed.json as { _tag: string })._tag, 'QualityNothingToResume');
+      }),
+    );
+
+    it.effect('compare: the paired difference of compareRuns, and whether the sampling differs', () =>
+      Effect.gen(function* () {
+        const a = yield* stored({ status: 'done', items: ITEMS_A });
+        const b = yield* stored({ status: 'done', items: ITEMS_B });
+        yield* expectReply('GET', `/api/quality/compare?a=${a}&b=${b}`, {
+          status: 200,
+          json: { a, b, ...compareRuns(ITEMS_A, ITEMS_B), samplingDiffers: false },
+        });
+        const c = yield* stored({ status: 'done', items: ITEMS_B, sampling: { temperature: 0 } });
+        const res = yield* send('GET', `/api/quality/compare?a=${a}&b=${c}`);
+        assert.strictEqual(res.status, 200);
+        assert.isTrue((res.json as { samplingDiffers: boolean }).samplingDiffers);
+      }),
+    );
+
+    it.effect('compare: other benchmarks or prompts are a 409, a missing run a 404, a bad id a 400', () =>
+      Effect.gen(function* () {
+        const a = yield* stored({ status: 'done', items: ITEMS_A });
+        const gpqa = yield* stored({ benchmark: 'gpqa-diamond', status: 'done', items: ITEMS_B });
+        const older = yield* stored({ status: 'done', items: ITEMS_B, promptVersion: PROMPT_VERSION + 1 });
+        for (const b of [gpqa, older]) {
+          yield* expectReply('GET', `/api/quality/compare?a=${a}&b=${b}`, {
+            status: 409,
+            json: {
+              _tag: 'QualityNotComparable',
+              message: 'Runs of different benchmarks or prompts cannot be compared',
+            },
+          });
+        }
+        yield* expectReply('GET', `/api/quality/compare?a=${a}&b=99999`, {
+          status: 404,
+          json: { _tag: 'QualityRunNotFound', message: 'Quality run not found' },
+        });
+        for (const query of [`a=${a}&b=x`, `a=0&b=${a}`, `a=${a}`]) {
+          const res = yield* send('GET', `/api/quality/compare?${query}`);
+          assert.strictEqual(res.status, 400, query);
+          assert.strictEqual((res.json as { _tag: string })._tag, 'RequestInvalid', query);
+        }
+      }),
+    );
+
+    it.effect('the estimate without a llama-server: the requests and the default tokens, no duration', () =>
+      Effect.gen(function* () {
+        yield* expectReply('GET', '/api/quality/estimate?benchmark=mmlu-pro&size=200&samples=2', {
+          status: 200,
+          json: { requests: 400, tokensPerAnswer: 1500, tokensPerSecond: null, seconds: null },
+        });
+        yield* expectReply('GET', '/api/quality/estimate?benchmark=mmlu-pro&size=200', {
+          status: 200,
+          json: { requests: 200, tokensPerAnswer: 1500, tokensPerSecond: null, seconds: null },
+        });
+        for (const query of [
+          'benchmark=nope&size=200',
+          'benchmark=mmlu-pro&size=0',
+          'benchmark=mmlu-pro&size=200&samples=3',
+        ]) {
+          const res = yield* send('GET', `/api/quality/estimate?${query}`);
+          assert.strictEqual(res.status, 400, query);
+        }
+      }),
+    );
+  });
+
+  layer(Layer.mergeAll(QualityHandlers.pipe(Layer.provideMerge(ServicesTest)), HttpServer.layerServices))(
+    'typed client',
+    (it) => {
+      const makeClient = HttpApiTest.groups(Api, ['quality']);
+
+      it.effect('the runs, a comparison and an estimate decode', () =>
+        Effect.gen(function* () {
+          const client = yield* makeClient;
+          const a = yield* stored({ status: 'done', items: ITEMS_A });
+          const b = yield* stored({ status: 'done', items: ITEMS_B });
+          const { runs, live } = yield* client.quality.runs();
+          assert.deepStrictEqual(
+            Arr.map(runs, (run) => run.id),
+            [b, a],
+          );
+          assert.isNull(live);
+          const comparison = yield* client.quality.compare({ query: { a, b } });
+          assert.deepStrictEqual(comparison, { a, b, ...compareRuns(ITEMS_A, ITEMS_B), samplingDiffers: false });
+          const estimate = yield* client.quality.estimate({ query: { benchmark: 'gpqa-diamond', size: 50 } });
+          assert.deepStrictEqual(estimate, {
+            requests: 50,
+            tokensPerAnswer: 1500,
+            tokensPerSecond: null,
+            seconds: null,
+          });
+        }),
+      );
+
+      it.effect('a size the benchmark does not offer never leaves the client', () =>
+        Effect.gen(function* () {
+          const client = yield* makeClient;
+          const refused = yield* Effect.flip(client.quality.start({ payload: { benchmark: 'gpqa-diamond', size: 7 } }));
+          assert.include(String(refused), 'size must be one of 50, 100, 198');
+        }),
+      );
+    },
+  );
+});
+
+/** The llama-server of the runs over HTTP. */
+class Llama extends Context.Service<Llama, QualityStub>()('@llama-webui/app/server/quality/http.test/Llama') {}
+
+/** Invented questions, the right answer A for each. */
+const questions = (prefix: string, count: number): ReadonlyArray<McqQuestion> =>
+  Arr.makeBy(count, (i) => ({
+    id: `${prefix}${i + 1}`,
+    question: `Invented question ${prefix}${i + 1}: which colour is the moon of planet Quux${i + 1}?`,
+    choices: ['ochre', 'lilac', 'cyan', 'umber'],
+    answer: 0,
+    category: 'invented',
+  }));
+
+const MMLU: Dataset = { benchmark: 'mmlu-pro', version: 'test-v1', questions: questions('m', 6) };
+/** GPQA's questions get slow replies: a run of them stays running until it is cancelled. */
+const GPQA: Dataset = { benchmark: 'gpqa-diamond', version: 'test-v1', questions: questions('slow', 3) };
+
+const PROPS = {
+  model_path: '/m.gguf',
+  build_info: 'b1-test',
+  total_slots: 2,
+  default_generation_settings: { n_ctx: 4096, params: { temperature: 0.8 } },
+};
+
+/** The prompt of a chat request's body. */
+const promptOf = (body: unknown): string =>
+  (body as { messages: ReadonlyArray<{ content: string }> }).messages[0]?.content ?? '';
+
+const reply = (body: unknown): QualityReply => ({
+  content: 'The moon is ochre.\nAnswer: A',
+  finishReason: 'stop',
+  tokens: 7,
+  delayMs: Str.includes('Invented question slow')(promptOf(body)) ? 60_000 : 10,
+});
+
+/**
+ * The stub taken for a llama-server started by hand (the server the chat, the runs and the estimate ask), and a runner
+ * with the invented datasets in place of the one of the services.
+ */
+const OnStub = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const llama = yield* Llama;
+    const supervisor = yield* Supervisor;
+    const detected = yield* supervisor.detectExternal(llama.port);
+    if (!detected) return yield* Effect.die('the stub was not taken for an external llama-server');
+  }),
+).pipe(
+  Layer.provideMerge(
+    QualityRunner.layerWith({ itemTimeout: '30 seconds', liveThrottle: '0 millis' }).pipe(
+      Layer.provide(QualityDatasets.layerFixed([MMLU, GPQA])),
+    ),
+  ),
+  Layer.provideMerge(Layer.effect(Llama, qualityStub({ props: PROPS, reply }))),
+);
+
+const ServedOnStub = Layer.merge(ApiRoutes, WsHub.route).pipe(
+  serve,
+  Layer.provideMerge(OnStub),
+  Layer.provideMerge(ServicesTest),
+  Layer.provideMerge(ServerTest),
+  Layer.provideMerge(noToken),
+);
+
+/** The run of `id` over HTTP, once `ok` holds (every 20 ms, 10 s at most). */
+const runWhen = (id: number, ok: (run: QualityRun) => boolean) =>
+  send('GET', `/api/quality/runs/${id}`).pipe(
+    Effect.flatMap((res) => as(Schema.Struct({ run: QualityRun }), res.json)),
+    Effect.map(({ run }) => run),
+    Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: ok }),
+    Effect.timeout('10 seconds'),
+    Effect.orDie,
+  );
+
+layer(ServedOnStub, { excludeTestServices: true })('QualityApi on a llama-server', (it) => {
+  it.effect('a run is accepted 202 preparing, then ends done with its items', () =>
+    Effect.gen(function* () {
+      const started = yield* send('POST', '/api/quality/runs', '{"benchmark":"mmlu-pro","size":200}');
+      assert.strictEqual(started.status, 202);
+      const run = yield* as(QualityRun, started.json);
+      assert.deepStrictEqual([run.status, run.benchmark, run.size, run.concurrency], ['preparing', 'mmlu-pro', 200, 2]);
+      const done = yield* runWhen(run.id, (r) => r.status === 'done');
+      assert.deepStrictEqual([done.counts.total, done.counts.done, done.counts.correct], [6, 6, 6]);
+      const res = yield* send('GET', `/api/quality/runs/${run.id}`);
+      const { items } = yield* as(Schema.Struct({ items: Schema.Array(Schema.Unknown) }), res.json);
+      assert.strictEqual(items.length, 6);
+      // The estimate on this server reads the run: 7 tokens per answer.
+      const estimate = yield* send('GET', '/api/quality/estimate?benchmark=mmlu-pro&size=200');
+      assert.strictEqual(estimate.status, 200);
+      const { tokensPerAnswer, tokensPerSecond, seconds } = estimate.json as {
+        tokensPerAnswer: number;
+        tokensPerSecond: number | null;
+        seconds: number | null;
+      };
+      assert.strictEqual(tokensPerAnswer, 7);
+      // Its throughput: 42 tokens over its duration.
+      assert.isNotNull(tokensPerSecond);
+      assert.isNotNull(seconds);
+    }),
+  );
+
+  it.effect('a running run: a second start, its delete are 409; once cancelled, it is deleted', () =>
+    Effect.gen(function* () {
+      const client = yield* wsClient;
+      const started = yield* send('POST', '/api/quality/runs', '{"benchmark":"gpqa-diamond","size":50}');
+      assert.strictEqual(started.status, 202);
+      const run = yield* as(QualityRun, started.json);
+      yield* runWhen(run.id, (r) => r.status === 'running');
+      const listed = yield* send('GET', '/api/quality/runs');
+      assert.strictEqual((listed.json as { live: { runId: number } | null }).live?.runId, run.id);
+      yield* expectReply(
+        'POST',
+        '/api/quality/runs',
+        { status: 409, json: { _tag: 'QualityRunning', message: 'A quality benchmark is running' } },
+        '{"benchmark":"mmlu-pro","size":200}',
+      );
+      yield* expectReply('DELETE', `/api/quality/runs/${run.id}`, {
+        status: 409,
+        json: { _tag: 'QualityRunStillRunning', message: 'This quality run is still running: cancel it first' },
+      });
+      yield* expectReply('POST', `/api/quality/runs/${run.id}/cancel`, { status: 204 });
+      const cancelled = yield* runWhen(run.id, (r) => r.status === 'cancelled');
+      assert.strictEqual(cancelled.status, 'cancelled');
+      yield* expectReply('DELETE', `/api/quality/runs/${run.id}`, { status: 204 });
+      const payload = yield* next(client, 'quality-deleted');
+      assert.deepStrictEqual(payload, { id: run.id });
+    }),
+  );
+});
