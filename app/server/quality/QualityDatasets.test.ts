@@ -33,7 +33,7 @@ import {
 } from '../testing/quality.ts';
 import { fixedOrder } from './order.ts';
 import {
-  type Dataset,
+  Dataset,
   GPQA_REVISION,
   type McqQuestion,
   nextDelay,
@@ -206,7 +206,96 @@ describe('Retry-After', () => {
   });
 });
 
+/** An invented MMLU-Pro dataset at `version`, written in the cache folder of `dataDir` as `load` writes one. */
+const writeDataset = Effect.fnUntraced(function* (dataDir: string, version: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = yield* cacheDir(dataDir, 'mmlu-pro');
+  const dataset: Dataset = {
+    benchmark: 'mmlu-pro',
+    version,
+    questions: [
+      { id: '7', question: 'Invented: how many legs has a Zorb?', choices: ['2', '4'], answer: 1, category: 'zoology' },
+    ],
+  };
+  yield* fs.makeDirectory(dir, { recursive: true });
+  const file = path.join(dir, `${version}.json`);
+  const text = yield* Schema.encodeEffect(Schema.fromJsonString(Dataset))(dataset);
+  yield* fs.writeFileString(file, text);
+  return { dataset, file };
+});
+
 layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it) => {
+  it.effect('atVersion reads the file of that version', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const { hub, rows } = yield* stubs((_, res) => res.writeHead(500).end());
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        const { dataset } = yield* writeDataset(dataDir, 'v-test');
+        const read = yield* datasets.atVersion('mmlu-pro', 'v-test');
+        assert.deepStrictEqual(read, Option.some(dataset));
+      }),
+    ),
+  );
+
+  it.effect('atVersion of a version not on the disk is None, without a request', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const { hub, rows } = yield* stubs(
+          (req, res) => {
+            seen.push(seenOf(req));
+            res.writeHead(500).end();
+          },
+          (req, res) => {
+            seen.push(seenOf(req));
+            res.writeHead(500).end();
+          },
+        );
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        yield* writeDataset(dataDir, 'v-other');
+        const gone = yield* datasets.atVersion('mmlu-pro', 'v-gone');
+        const gpqa = yield* datasets.atVersion('gpqa-diamond', GPQA_REVISION);
+        assert.isTrue(Option.isNone(gone));
+        assert.isTrue(Option.isNone(gpqa));
+        assert.deepStrictEqual(seen, []);
+      }),
+    ),
+  );
+
+  it.effect('atVersion of an invalid file is None', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const fs = yield* FileSystem.FileSystem;
+        const { hub, rows } = yield* stubs((_, res) => res.writeHead(500).end());
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        const { file } = yield* writeDataset(dataDir, 'v-bad');
+        yield* fs.writeFileString(file, '{"not":"a dataset"}');
+        const bad = yield* datasets.atVersion('mmlu-pro', 'v-bad');
+        assert.isTrue(Option.isNone(bad));
+      }),
+    ),
+  );
+
+  it.effect('a second atVersion does not read the file again', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const fs = yield* FileSystem.FileSystem;
+        const { hub, rows } = yield* stubs((_, res) => res.writeHead(500).end());
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        const { dataset, file } = yield* writeDataset(dataDir, 'v-kept');
+        yield* datasets.atVersion('mmlu-pro', 'v-kept');
+        yield* fs.remove(file);
+        const again = yield* datasets.atVersion('mmlu-pro', 'v-kept');
+        assert.deepStrictEqual(again, Option.some(dataset));
+      }),
+    ),
+  );
+
   it.effect('GPQA: one GET at the pinned revision with the token, normalised, in fixed order, cached', () =>
     Effect.scoped(
       Effect.gen(function* () {

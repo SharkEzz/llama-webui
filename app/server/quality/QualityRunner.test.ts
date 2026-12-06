@@ -625,6 +625,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
         QualityDatasets.of({
           load: () => Effect.fail(HfGated.make({ message: 'Accept the terms of Idavidrein/gpqa first' })),
           cached: () => Effect.succeed(false),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: gated });
@@ -666,6 +667,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
         QualityDatasets.of({
           load: () => Deferred.await(gate).pipe(Effect.as(DATASET)),
           cached: () => Effect.succeed(true),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: slow });
@@ -696,6 +698,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
           QualityDatasets.of({
             load: () => Deferred.await(gate).pipe(Effect.as(DATASET)),
             cached: () => Effect.succeed(true),
+            atVersion: () => Effect.succeedNone,
           }),
         );
         const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: slow });
@@ -757,6 +760,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
               ),
             ),
           cached: () => Effect.succeed(true),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
@@ -794,6 +798,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
               ),
             ),
           cached: () => Effect.succeed(true),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
