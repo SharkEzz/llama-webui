@@ -75,30 +75,33 @@ The heartbeat is made of application messages, not WebSocket protocol pings:
   WebSocket options, `SERVER_OPTIONS` in `app/server/http/HttpLive.ts`): `ping` and `pong` are all a client sends.
 
 At shutdown, the hub's own step first sends every client what the other shutdown steps published (a reply saved
-`stopped`; a run and its sweep `interrupted`, then `bench-progress` and `sweep-progress` `null`), 500 ms at most; then the HTTP server closes every WebSocket with code `1001`, and cuts
+`stopped`; a run and its sweep `interrupted`, then `bench-progress` and `sweep-progress` `null`; a quality run `interrupted`, then `quality-progress` `null`), 500 ms at most; then the HTTP server closes every WebSocket with code `1001`, and cuts
 500 ms later a connection that has not answered that close (see [Shutdown](/developers/architecture/#shutdown)). The
 clients reconnect once llama-webui is back, to a new `bootId`. A development restart does the same.
 
 ## Messages
 
-| `type`                                    | Direction        | Payload (`packages/webui-shared/src/`)   | Sent                                                                              |
-| ----------------------------------------- | ---------------- | ---------------------------------------- | --------------------------------------------------------------------------------- |
-| [`hello`](#hello)                         | server to client | `{ serverTime, bootId }`                 | Once, when the client connects.                                                   |
-| [`ping`](#ping-and-pong)                  | both             | none                                     | Every 15 seconds by the server; by a client when it wants.                        |
-| [`pong`](#ping-and-pong)                  | both             | none                                     | In answer to a `ping`.                                                            |
-| [`snapshot`](#snapshot)                   | server to all    | `Snapshot` (`monitor.ts`)                | At every tick (`pollIntervalMs`, 1000 ms by default); the last one after `hello`. |
-| [`log`](#log)                             | server to all    | `LogLine[]` (`logs.ts`)                  | When lines reach the log ring, batched.                                           |
-| [`server-state`](#server-state)           | server to all    | `ServerView` (`server.ts`)               | On every change of the supervisor's state.                                        |
-| [`bench-progress`](#bench-progress)       | server to all    | `BenchLive \| null` (`bench.ts`)         | On every change of the running benchmark's progress; `null` when the run is over. |
-| [`bench-run`](#bench-run)                 | server to all    | `BenchRun` (`bench.ts`)                  | When a run starts and when it ends.                                               |
-| [`bench-deleted`](#bench-deleted)         | server to all    | `{ ids: number[] }`                      | When runs are deleted.                                                            |
-| [`sweep-progress`](#sweep-progress)       | server to all    | `SweepLive \| null` (`sweep.ts`)         | When a sweep starts its next item; `null` when the sweep is over.                 |
-| [`sweep`](#sweep)                         | server to all    | `Sweep` (`sweep.ts`)                     | On every change of a sweep (status, counters, best run).                          |
-| [`sweep-deleted`](#sweep-deleted)         | server to all    | `{ id: number }`                         | When a sweep is deleted.                                                          |
-| [`placement`](#placement)                 | server to all    | `ModelPlacement \| null` (`topology.ts`) | When the loaded model's placement changes.                                        |
-| [`download-progress`](#download-progress) | server to all    | `DownloadLive \| null` (`hf.ts`)         | While a download runs, at most every 250 ms; `null` when it ends.                 |
-| [`download`](#download)                   | server to all    | `DownloadItem` (`hf.ts`)                 | On every status change of a download.                                             |
-| [`download-deleted`](#download-deleted)   | server to all    | `{ ids: number[] }`                      | When downloads are removed from the list.                                         |
+| `type`                                    | Direction        | Payload (`packages/webui-shared/src/`)   | Sent                                                                                  |
+| ----------------------------------------- | ---------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| [`hello`](#hello)                         | server to client | `{ serverTime, bootId }`                 | Once, when the client connects.                                                       |
+| [`ping`](#ping-and-pong)                  | both             | none                                     | Every 15 seconds by the server; by a client when it wants.                            |
+| [`pong`](#ping-and-pong)                  | both             | none                                     | In answer to a `ping`.                                                                |
+| [`snapshot`](#snapshot)                   | server to all    | `Snapshot` (`monitor.ts`)                | At every tick (`pollIntervalMs`, 1000 ms by default); the last one after `hello`.     |
+| [`log`](#log)                             | server to all    | `LogLine[]` (`logs.ts`)                  | When lines reach the log ring, batched.                                               |
+| [`server-state`](#server-state)           | server to all    | `ServerView` (`server.ts`)               | On every change of the supervisor's state.                                            |
+| [`bench-progress`](#bench-progress)       | server to all    | `BenchLive \| null` (`bench.ts`)         | On every change of the running benchmark's progress; `null` when the run is over.     |
+| [`bench-run`](#bench-run)                 | server to all    | `BenchRun` (`bench.ts`)                  | When a run starts and when it ends.                                                   |
+| [`bench-deleted`](#bench-deleted)         | server to all    | `{ ids: number[] }`                      | When runs are deleted.                                                                |
+| [`sweep-progress`](#sweep-progress)       | server to all    | `SweepLive \| null` (`sweep.ts`)         | When a sweep starts its next item; `null` when the sweep is over.                     |
+| [`sweep`](#sweep)                         | server to all    | `Sweep` (`sweep.ts`)                     | On every change of a sweep (status, counters, best run).                              |
+| [`sweep-deleted`](#sweep-deleted)         | server to all    | `{ id: number }`                         | When a sweep is deleted.                                                              |
+| [`quality-progress`](#quality-progress)   | server to all    | `QualityLive \| null` (`quality.ts`)     | While a quality run asks its questions, at most every 500 ms; `null` when it is over. |
+| [`quality-run`](#quality-run)             | server to all    | `QualityRun` (`quality.ts`)              | When a quality run is created or resumed, starts running, and ends.                   |
+| [`quality-deleted`](#quality-deleted)     | server to all    | `{ id: number }`                         | When a quality run is deleted.                                                        |
+| [`placement`](#placement)                 | server to all    | `ModelPlacement \| null` (`topology.ts`) | When the loaded model's placement changes.                                            |
+| [`download-progress`](#download-progress) | server to all    | `DownloadLive \| null` (`hf.ts`)         | While a download runs, at most every 250 ms; `null` when it ends.                     |
+| [`download`](#download)                   | server to all    | `DownloadItem` (`hf.ts`)                 | On every status change of a download.                                                 |
+| [`download-deleted`](#download-deleted)   | server to all    | `{ ids: number[] }`                      | When downloads are removed from the list.                                             |
 
 ### `hello`
 
@@ -211,6 +214,34 @@ A whole `Sweep` (`packages/webui-shared/src/sweep.ts`), on every change: `id`, `
 
 `{ id: number }`: the sweep deleted by `DELETE /api/sweeps/:id`.
 
+### `quality-progress`
+
+The `QualityLive` of the running quality run (`packages/webui-shared/src/quality.ts`), `null` when no run is going. It is
+sent when a run starts or resumes, then as its items end, at most every 500 ms (an update the throttle dropped is sent
+within that time), and `null` once the run is over, whatever its status.
+
+| Field     | Type           | Description                                                                                        |
+| --------- | -------------- | -------------------------------------------------------------------------------------------------- |
+| `runId`   | number         | The run in progress.                                                                               |
+| `done`    | number         | Items that ended, an `error` one included, and the ones a resume keeps.                            |
+| `total`   | number         | Items the run asks: questions times samples.                                                       |
+| `correct` | number         | Items graded `correct` so far.                                                                     |
+| `etaMs`   | number \| null | The time the items left should take, from the pace since the run started; `null` before the first. |
+
+### `quality-run`
+
+A whole `QualityRun` (`packages/webui-shared/src/quality.ts`): sent when the run is created (`preparing`), when it goes
+`running` once its dataset is read, and when it ends (`done`, `cancelled`, `interrupted`, `failed`); a resume sends it
+`preparing` again. Its fields: `id`, `benchmark`, `size`, `samples`, `concurrency`, `sampling`, `status`, `error`
+(`{ tag, message }`), `server`, `datasetVersion`, `promptVersion`, `counts`, `score`, `low`, `high`, `tokens`,
+`createdAt`, `startedAt` and `finishedAt`. The score and the counts are read from the items at each message. See the
+`QualityRun` schema in the [HTTP reference](/developers/api/reference/), and
+[Quality benchmarks](/developers/server/quality/) for the statuses.
+
+### `quality-deleted`
+
+`{ id: number }`: the run deleted by `DELETE /api/quality/runs/:id`.
+
 ### `placement`
 
 Where the loaded model sits, read from the `llama-server` startup logs (`Placement`,
@@ -269,8 +300,9 @@ over REST. The web app does it in each store: when `useWs` goes to `open`, it re
 | `tuning.ts`            | `GET /api/sweeps`                                                         | `sweep-progress`, `sweep`, `bench-progress`, `bench-run`, `bench-deleted`, `sweep-deleted` |
 | `downloads.ts`         | `GET /api/downloads`                                                      | `download-progress`, `download`, `download-deleted`                                        |
 
-The list routes return the current progress with the list (`{ runs, live }`, `{ sweeps, live }`, `{ items, live }`), so
-a progress bar comes back without waiting for the next `*-progress` message.
+The list routes return the current progress with the list (`{ runs, live }`, `{ sweeps, live }`, `{ items, live }`, and
+`GET /api/quality/runs` for the quality runs), so a progress bar comes back without waiting for the next `*-progress`
+message.
 
 Then the `bootId` decides what the client keeps:
 

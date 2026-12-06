@@ -148,7 +148,8 @@ Prompts are fixed and versioned (`promptVersion` recorded on the run); only `con
   slots).
 - Order of refusals on `POST /api/quality/runs`: a quality run already going (409) → a bench going (409) → no
   server that serves (409, through `chatTarget`) → an external server in router mode (`/props` `role: router`,
-  refused) → the dataset (502 `HfUnreachable`, gated access refused…).
+  refused) → the dataset (502 `HfUnreachable`, gated access refused…). As implemented: the dataset loads after the
+  202 answer, so a dataset failure makes the run `failed` with its `error.tag`, not a 502 on `POST /runs`.
 - Shutdown: a `Shutdown.before` step saves the run `interrupted` (save first, then stop, `conventions.md`); at
   start, a run left `running` or `preparing` goes `interrupted` (as `SweepsRepo.stopOrphans`).
 

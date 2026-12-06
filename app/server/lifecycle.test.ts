@@ -353,7 +353,8 @@ test('SIGTERM during a quality run saves it interrupted, tells the open page and
     const started = await call(app.base, 'POST', '/api/quality/runs', { benchmark: 'mmlu-pro', size: 200 });
     expect(started.status).toBe(202);
     id = (started.json as { id: number }).id;
-    for (let i = 0; i < 200 && finished === 0; i++) {
+    // Relies on `total_slots: 1` in the fake's `props.json`: one item at a time, the first ends after about 2 s (20 s of wait).
+    for (let i = 0; i < 400 && finished === 0; i++) {
       await sleep(50);
       finished = ((await call(app.base, 'GET', `/api/quality/runs/${id}`)).json as Detail).items.length;
     }

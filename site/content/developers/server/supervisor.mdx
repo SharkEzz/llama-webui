@@ -288,7 +288,9 @@ permit:
 
 The errors are the tagged errors of `ServerApi` (`packages/webui-shared/src/api/ServerApi.ts`), which the handlers
 answer as they are. Before any of them, the handlers refuse with `BenchRunning` `A benchmark is running` (`409`) while
-the [bench runner](#benchmarks-and-the-gate) is busy.
+the [bench runner](#benchmarks-and-the-gate) is busy, and with `QualityRunning` `A quality benchmark is running` (`409`)
+while a [quality run](/developers/server/quality/) asks the server: start, switch, restart and stop all refuse, so the
+server a run measures is not changed under it.
 
 ## External servers
 
@@ -374,7 +376,8 @@ port). The gate (`app/server/bench/gate.ts`), made by the `BenchRunner`, coordin
   the benchmark apply; the recorded command is used when it gives none. A failed restart is logged as
   `could not restart llama-server: …`.
 - While the runner is busy, the server endpoints refuse every lifecycle call with `409 A benchmark is running`, and
-  the external watch is paused.
+  the external watch is paused. While a quality run holds the server, they refuse with `409 A quality benchmark is
+running` (the run asks the server as it is, and the watch goes on).
 
 [Benchmarks and sweeps](/developers/server/bench/) covers the runner.
 

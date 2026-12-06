@@ -57,7 +57,11 @@ if (raw.health === 'ok') console.log(kvUsage(raw.slots));
 
 `streamChatCompletion(baseUrl, body, { fetch, signal })` posts `body` to `/v1/chat/completions` with `stream: true` and
 yields each chunk until `data: [DONE]`. Aborting `signal` stops the request; leaving the loop before `[DONE]` cancels
-the stream.
+the stream. A chunk (`ChatCompletionChunk`) carries each choice's `delta` (`content`, `reasoning_content`) and its
+`finish_reason`, which is `null` until the last chunk of the choice (`stop`, `length`, …; that chunk may have no
+`delta`): a reply cut by `max_tokens` ends with `length`. `readChatChunk()` reads it at the choice level, as
+llama-server writes it, and drops a value that is not a string or `null`. The quality benchmarks read it to tell a
+`truncated` answer from a `wrong` one.
 
 `streamModelsSse(baseUrl, { fetch, signal })` (`llamacpp-js/models`) follows `GET /models/sse` and yields each event it
 recognizes until the server closes the stream. That stream has no end of its own, so `signal` is how a caller stops

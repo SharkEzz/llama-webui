@@ -138,7 +138,9 @@ sweep and the fiber of the work.
 
 ### One-off runs
 
-`start(spec, { stopServer })` claims the runner (`409` `BenchRunning` `A benchmark is running` when it is busy),
+`start(spec, { stopServer })` claims the runner (`409` `BenchRunning` `A benchmark is running` when it is busy, and `409`
+`QualityRunning` `A quality benchmark is running` when a [quality run](/developers/server/quality/) holds `llama-server`:
+the claim goes through `ServerLock.forBench`, which checks the quality run and takes the claim in one step),
 checks that the model, the projector and the draft model exist (`404` `BenchFileMissing` `Model not found: …`,
 `Projector not found: …`, `Draft model not found: …`), then takes the gate: a missing file is refused before anything is stopped. It reads the hardware, creates the row
 with status `running`, the command and the hardware frozen (`BenchRunsRepo.create`), publishes it, and returns it while
@@ -417,7 +419,9 @@ empty plan with `409` `NothingToRun` `No configuration to run: N excluded by the
 `POST /api/sweeps` calls `startSweep({ files, stopServer, check, prepare })`. `prepare` writes the `sweeps` row and
 enqueues one `bench_runs` row per item (`kind: "bench"`, status `queued`, its label and verdict; `sweepRunSpec()`
 gives each item the sweep's model, profile, `serverArgs`, `benchArgs`, `env`, `p`, `n` and `r`). The runner runs it
-only once the gate is taken, so a `409` refusal writes nothing; a failure of `prepare` releases the gate.
+only once the gate is taken, so a `409` refusal writes nothing; a failure of `prepare` releases the gate. A sweep's start,
+resume and validate claim the runner like a one-off run, so they refuse with `409` `QualityRunning` while a quality run
+holds `llama-server`.
 
 The sweep loop then repeats until the queue is empty or the sweep is cancelled:
 
