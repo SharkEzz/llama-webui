@@ -82,6 +82,8 @@ export interface QualityBenchmarkInfo {
   readonly maxTokens: number;
   /** The dataset needs a Hugging Face token whose owner accepted its terms. */
   readonly gated: boolean;
+  /** The choices are shuffled per question, the same way on every run (GPQA lists the right one first). */
+  readonly shuffleChoices: boolean;
   /** The Hugging Face dataset repository. */
   readonly source: string;
 }
@@ -93,6 +95,7 @@ export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> =
     defaultSize: 100,
     maxTokens: 16_384,
     gated: true,
+    shuffleChoices: true,
     source: 'Idavidrein/gpqa',
   },
   'mmlu-pro': {
@@ -101,6 +104,7 @@ export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> =
     defaultSize: 200,
     maxTokens: 16_384,
     gated: false,
+    shuffleChoices: false,
     source: 'TIGER-Lab/MMLU-Pro',
   },
 };

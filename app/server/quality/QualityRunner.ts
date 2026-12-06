@@ -17,6 +17,7 @@ import {
   runInterval,
   type ScoredItem,
   maxTokensOf,
+  QUALITY_CATALOGUE,
   scoredOf,
   ServerNotReady,
 } from '@llama-webui/shared';
@@ -436,7 +437,10 @@ export class QualityRunner extends Context.Service<
             Option.getOrNull,
           );
           if (to.value.profileId !== origin.profileId || command !== job.command) return yield* halt(CONFIG_CHANGED);
-          const { prompt, letters, expected } = mcqPrompt(item.question, run.benchmark === 'gpqa-diamond');
+          const { prompt, letters, expected } = mcqPrompt(
+            item.question,
+            QUALITY_CATALOGUE[run.benchmark].shuffleChoices,
+          );
           const body = requestBody({
             prompt,
             maxTokens: maxTokensOf({ benchmark: run.benchmark, sampling: run.sampling, slotContext: job.slotContext }),

@@ -81,3 +81,8 @@ test('the catalogue offers the sizes of each benchmark, its default among them',
   expect(QUALITY_CATALOGUE['mmlu-pro'].sizes).toEqual([200, 500, 1000, 12032]);
   for (const entry of Object.values(QUALITY_CATALOGUE)) expect(entry.sizes).toContain(entry.defaultSize);
 });
+
+test("GPQA's choices are shuffled per question (its dataset lists the right one first), MMLU-Pro's are not", () => {
+  expect(QUALITY_CATALOGUE['gpqa-diamond'].shuffleChoices).toBe(true);
+  expect(QUALITY_CATALOGUE['mmlu-pro'].shuffleChoices).toBe(false);
+});

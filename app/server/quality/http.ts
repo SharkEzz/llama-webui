@@ -146,7 +146,7 @@ export const QualityHandlers = HttpApiBuilder.group(
         question: Option.match(asked, {
           onNone: () => null,
           onSome: (q) => {
-            const { choices, letters, expected } = shownChoices(q, run.benchmark === 'gpqa-diamond');
+            const { choices, letters, expected } = shownChoices(q, QUALITY_CATALOGUE[run.benchmark].shuffleChoices);
             return { text: q.question, choices, letters, expected, category: q.category };
           },
         }),
