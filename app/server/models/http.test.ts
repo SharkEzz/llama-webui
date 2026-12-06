@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, describe, layer } from '@effect/vitest';
 import {
   BenchSpec,

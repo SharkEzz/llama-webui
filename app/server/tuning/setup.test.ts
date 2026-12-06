@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import { SetupReport } from '@llama-webui/shared';
 import { Array as Arr, ConfigProvider, Context, Effect, FileSystem, Layer, Path, Schema } from 'effect';
