@@ -1,0 +1,147 @@
+---
+title: Quality
+description: Ask a model the questions of MMLU-Pro or GPQA Diamond, read its score with its margin of error, look at every answer and compare two runs to see whether a quantization or a setting changed anything.
+---
+
+The Quality page asks the model you are serving the multiple-choice questions of a public benchmark, grades each
+answer and gives a score with its 95% interval. Use it to check what a smaller quantization, a different context or
+new sampling settings cost in answers, not only in speed: the [Benchmark](/docs/benchmark/) page measures how fast a
+model runs, this one how well it answers.
+
+The page has three parts: the **New run** form, a card that follows the current run (or sums up the last one), and the
+**History** of past runs, drawn as a chart of scores on a shared 0–100% axis.
+
+<Screenshot name="quality" alt="Quality page: the New run form with MMLU-Pro picked, 200 questions and an estimate, the Last run card with its score and outcomes, and the History table with several runs, each score drawn as a band on a 0 to 100% axis" />
+
+## What it measures
+
+Two benchmarks are offered, both made of multiple-choice questions:
+
+| Benchmark        | Questions                                          | Sizes                   | Access                                    |
+| ---------------- | -------------------------------------------------- | ----------------------- | ----------------------------------------- |
+| **MMLU-Pro**     | 12,032, up to ten choices, in 14 subjects          | 200, 500, 1,000, 12,032 | Public                                    |
+| **GPQA Diamond** | 198 graduate-level science questions, four choices | 50, 100, 198            | Gated (see [GPQA Diamond](#gpqa-diamond)) |
+
+The model is asked each question with a fixed prompt that ends with "Answer: $LETTER", and the last line of that form
+in its reply is its answer. The score is the share of questions it got right.
+
+This is a quick check on your own machine, not the makers' evaluation protocol: the prompt, the number of questions
+and the server's sampling settings differ from theirs, so the score is not comparable with a model card. Compare your
+runs with each other.
+
+<Callout type="note">
+
+Every run of a benchmark asks its questions in the same fixed order, so a run of 200 questions asks the first 200 of a
+run of 500, and two runs always share questions to compare.
+
+</Callout>
+
+## Run a benchmark
+
+A run asks the `llama-server` that is serving, managed by llama-webui or [external](/docs/server/#an-external-server), without restarting
+it. Start a [profile](/docs/profiles/) first; the form shows which model and profile will be asked, and how many slots
+answer at once.
+
+1. Pick a benchmark. Its tile says whether its questions are already on your disk or will be downloaded on the first
+   run.
+2. Pick the number of **Questions**: the last size is the whole benchmark.
+3. Pick the **Samples per question**: 1, or 2, 4 or 8 to ask each question several times. More samples give a
+   steadier score for the same questions, at the cost of time.
+4. Read the estimate under the form ("200 requests · about 14 min"). It comes from your last finished run of that
+   benchmark on that model, else from the model's last [speed benchmark](/docs/benchmark/), and is a lower bound then.
+5. Click **Start run**.
+
+**Advanced** holds four optional settings: **Concurrency** (how many questions are asked at once, the server's slots by
+default), **Max tokens** (16,384 by default, or the slot's context when it is smaller), **Temperature** and **Seed**.
+An empty field leaves the server's own value, shown as the field's placeholder: by default, a run uses your profile's
+sampling settings.
+
+The form tells you why **Start run** is unavailable: no server running, a quality run already going, a speed benchmark
+running, or GPQA Diamond without a Hugging Face token. A quality run and a speed benchmark never run at the same time,
+and the server cannot be stopped or switched during a run. [Chat](/docs/chat/) stays available: it shares the slots.
+
+## Read a score
+
+The **Running** card follows a run as it goes: the score so far with its interval, the progress and the time left.
+**Cancel** stops it and keeps the answers already given.
+
+A score comes with its **95% interval**, drawn as a band on the axis. On 200 questions, a model that gets 74% right has
+an interval of about ±6 points: the true score on the whole benchmark is very likely within it. More questions narrow
+it.
+
+Each answer has one outcome, and the counts add up to the answers given:
+
+| Outcome       | What it means                                                     | In the score |
+| ------------- | ----------------------------------------------------------------- | ------------ |
+| **Correct**   | The expected letter                                               | Right        |
+| **Wrong**     | Another letter                                                    | Wrong        |
+| **Unparsed**  | No "Answer: X" line the grader could read                         | Wrong        |
+| **Truncated** | The reply reached **Max tokens** (or the context) before it ended | Wrong        |
+| **Errors**    | The request failed or took more than 30 minutes                   | Left out     |
+
+Many **Unparsed** answers point at the prompt format, many **Truncated** ones at a model that thinks for longer than
+**Max tokens** allows: both lower the score without the model being wrong.
+
+### A run's page
+
+Click a run in the **History** to open its page. The top shows the score, the outcomes as a bar, and **What produced
+it**: the model, the profile and its command line, the sampling settings (those sent, else the server's defaults at
+the time), the server's slots, context and build, and the dataset's version.
+
+<Screenshot name="quality-run" alt="A run's page: the score of an MMLU-Pro run with its interval and outcome bar, the What produced it card, then the list of questions filtered on Wrong beside the open question, its choices with the expected one and the model's labelled, and the model's reply with its answer line highlighted" />
+
+Below, the **Questions** list has one row per question, with its outcome, its subject and the letter given against the
+expected one. Filter it by outcome or subject, and move through it with <Kbd>↑</Kbd> and <Kbd>↓</Kbd>. The open question
+shows its text and choices, the expected choice and the model's labelled in words, then the model's reply rendered as
+in Chat with the answer line the grader read highlighted; **Raw** shows the reply as it came. A reply longer than 8 KiB
+is stored as its start and its end, around a line that says how much was cut. With several samples, a row says how
+many were right ("3/4 correct") and each sample has its tab.
+
+## Compare two runs
+
+Tick two runs of the same benchmark in the **History** and click **Compare**, or use **Compare…** on a run's page. A
+comparison goes question by question, on the questions both runs scored: it gives B − A in points, with its 95%
+interval on an axis centred on 0.
+
+<Screenshot name="quality-compare" alt="Comparison of two MMLU-Pro runs: the two runs side by side, the verdict card with the difference in points and its interval around 0, then the questions that differ and the open one with both replies side by side" />
+
+<Callout type="important">
+
+Two runs of the same model rarely get the same score: some answers change from one run to the next. A difference
+whose interval includes 0 is that noise, not a sign that one setting is worse. The verdict says it in words: "No
+significant difference" or "B scores 5.2 pts lower", with the interval.
+
+</Callout>
+
+A warning appears when the two runs did not use the same sampling settings, or were asked from different versions of
+the dataset. Below the verdict, the questions are filtered by **Differ**, **A better**, **B better** and **Both
+wrong**; the open question shows both replies side by side. **Swap A and B** reverses the comparison.
+
+## Resume
+
+A run that was cancelled or interrupted (llama-webui stopped, or `llama-server` stopped or changed during the run) can
+be resumed from its row menu or its page: **Resume** asks the questions it has not answered and those that ended in an
+error, and keeps the rest. It is refused when the server now runs another profile or another command line than the run
+did, since its answers would then mix two configurations. A finished run with errors can be resumed too, to ask them
+again.
+
+## GPQA Diamond
+
+GPQA Diamond's questions are gated on Hugging Face: accept the dataset's terms on its page with your account, then make
+a token available to llama-webui, with `HF_TOKEN` or `hf auth login` (see
+[Hugging Face downloads](/docs/hugging-face/)). Without a token, its tile says so and links to the dataset's page.
+
+<Callout type="warning">
+
+The makers of GPQA ask that its questions stay out of public text, so they do not end up in training data. llama-webui
+keeps them on your machine: do not share screenshots of a GPQA run's questions or post its replies.
+
+</Callout>
+
+## Limits
+
+- A run asks one server at a time, the one that serves; an external server in router mode is not supported.
+- The score depends on the prompt and the grading of this page: compare runs of the same benchmark with each other,
+  not with published figures.
+- Runs whose prompt version differs (after an update of llama-webui that changes the prompt or the grading) cannot be
+  compared or resumed.
