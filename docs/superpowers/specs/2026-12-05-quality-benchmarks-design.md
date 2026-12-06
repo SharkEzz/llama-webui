@@ -188,7 +188,7 @@ Prompts are fixed and versioned (`promptVersion` recorded on the run); only `con
   card (progress, ETA, running score, truncated and unparsed counts), history (benchmark, model, profile, size,
   score ± CI, date), a run's detail (filterable items, answer), the comparison of two runs. Calls through
   `call` / the store, as in `app/src/features/bench/`. L2 (R22): `GET /api/quality/runs/:id` returns every item with
-  its reply (up to 8 KiB each, some 100 MiB for a whole MMLU-Pro run with samples); the page needs a lighter items
+  its reply (up to 8 KiB each: up to some 94 MiB for a whole MMLU-Pro run of one sample); the page needs a lighter items
   endpoint, paginated and without `content`, the text of one item loaded when it is opened.
 
 ## Repo obligations

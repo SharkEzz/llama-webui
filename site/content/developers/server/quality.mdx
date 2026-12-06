@@ -286,8 +286,8 @@ The statistics are pure functions of `packages/webui-shared/src/qualityStats.ts`
   `temperature` or `seed` differ: a `temperature` or a `seed` the run did not ask is read from its recorded server
   defaults (`default_generation_settings.params`), and `max_tokens` is compared as asked (two runs that asked none are the
   same). `datasetDiffers` says that they were asked from different versions of the dataset (`datasetVersion`), so a
-  question id may not hold the same question; the comparison is still made, the page warns. Both read the items without
-  their replies (`QualityRunsRepo.scoredItems`).
+  question id may not hold the same question; the comparison is still made, the page warns. The comparison reads the
+  items without their replies (`QualityRunsRepo.scoredItems`).
 
 A difference within the interval is noise, not a degradation: this is the verdict a page shows, and the reason a
 comparison goes by the same questions rather than by two scores.
