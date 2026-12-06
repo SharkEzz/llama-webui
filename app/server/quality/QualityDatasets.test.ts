@@ -296,6 +296,29 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
     ),
   );
 
+  it.effect(
+    'two versions of a benchmark read in turn are both kept: a comparison across them reads neither again',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dataDir = yield* temp;
+          const fs = yield* FileSystem.FileSystem;
+          const { hub, rows } = yield* stubs((_, res) => res.writeHead(500).end());
+          const datasets = yield* datasetsOn({ hub, rows, dataDir });
+          const older = yield* writeDataset(dataDir, 'v-old');
+          const newer = yield* writeDataset(dataDir, 'v-new');
+          yield* datasets.atVersion('mmlu-pro', 'v-old');
+          yield* datasets.atVersion('mmlu-pro', 'v-new');
+          yield* fs.remove(older.file);
+          yield* fs.remove(newer.file);
+          const old = yield* datasets.atVersion('mmlu-pro', 'v-old');
+          const current = yield* datasets.atVersion('mmlu-pro', 'v-new');
+          assert.deepStrictEqual(old, Option.some(older.dataset));
+          assert.deepStrictEqual(current, Option.some(newer.dataset));
+        }),
+      ),
+  );
+
   it.effect('GPQA: one GET at the pinned revision with the token, normalised, in fixed order, cached', () =>
     Effect.scoped(
       Effect.gen(function* () {

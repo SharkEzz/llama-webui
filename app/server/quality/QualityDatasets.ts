@@ -28,6 +28,9 @@ import { fixedOrder, fnv1a } from './order.ts';
 
 /** The revision of `Idavidrein/gpqa` the questions are read at: it is the version of the dataset. */
 export const GPQA_REVISION = '83022cefff930aea54f654c0b282e74b9eeda5c6';
+/** How many versions of a benchmark's dataset are kept in memory. */
+const KEPT_VERSIONS = 2;
+
 const GPQA_REPO = 'Idavidrein/gpqa';
 const GPQA_FILE = 'gpqa_diamond.csv';
 const MMLU_PRO_REPO = 'TIGER-Lab/MMLU-Pro';
@@ -285,10 +288,22 @@ export class QualityDatasets extends Context.Service<
         };
 
         const dirOf = (benchmark: QualityBenchmark) => path.join(dataDir, 'quality', benchmark);
-        /** The last dataset read or loaded of each benchmark. */
-        const lastRead = yield* Ref.make<Partial<Record<QualityBenchmark, Dataset>>>({});
+        /**
+         * The last datasets read or loaded of each benchmark, the newest first, `KEPT_VERSIONS` at most: a comparison
+         * of two runs on two versions reads each once.
+         */
+        const lastRead = yield* Ref.make<Partial<Record<QualityBenchmark, ReadonlyArray<Dataset>>>>({});
         const remember = (dataset: Dataset) =>
-          Ref.update(lastRead, (all) => ({ ...all, [dataset.benchmark]: dataset }));
+          Ref.update(lastRead, (all) => ({
+            ...all,
+            [dataset.benchmark]: Arr.take(
+              Arr.prepend(
+                Arr.filter(all[dataset.benchmark] ?? [], (d) => d.version !== dataset.version),
+                dataset,
+              ),
+              KEPT_VERSIONS,
+            ),
+          }));
         const partialFile = path.join(dirOf('mmlu-pro'), PARTIAL);
         const dropPartial = fs.remove(partialFile, { force: true }).pipe(Effect.ignore);
 
@@ -601,8 +616,8 @@ export class QualityDatasets extends Context.Service<
           benchmark: QualityBenchmark,
           version: string,
         ) {
-          const known = (yield* Ref.get(lastRead))[benchmark];
-          if (known?.version === version) return Option.some(known);
+          const known = Arr.findFirst((yield* Ref.get(lastRead))[benchmark] ?? [], (d) => d.version === version);
+          if (Option.isSome(known)) return known;
           const file = path.join(dirOf(benchmark), fileName(version));
           const found = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false));
           if (!found) return Option.none<Dataset>();

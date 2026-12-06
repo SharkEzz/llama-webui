@@ -350,7 +350,7 @@ MMLU-Pro run): `outcomes` lists them without their reply, in the dataset's fixed
 subject; `questions/:questionId` gives one question as the model was asked it (`text`, `choices` in the order of the
 prompt, GPQA's shuffled by `shownChoices` as `mcqPrompt` shows them, `letters`, `expected`) and each of its samples
 with its reply. Both read the dataset at the run's `datasetVersion` through `QualityDatasets.atVersion`, from the
-disk only (never a download; the last one read of each benchmark is kept in memory): without it, `outcomes` come in
+disk only (never a download; the last two versions read of each benchmark are kept in memory): without it, `outcomes` come in
 write order with `category: null` and `question` is `null`, the samples still there.
 
 ## WebSocket messages
