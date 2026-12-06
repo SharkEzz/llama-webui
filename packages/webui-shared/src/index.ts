@@ -85,6 +85,18 @@ export {
   ServerApi,
   ServerNotReady,
 } from './api/ServerApi.ts';
+export { QualityApi, QualityCompareQuery, QualityEstimateQuery } from './api/QualityApi.ts';
+export {
+  DatasetInvalid,
+  QualityConfigChanged,
+  QualityNotComparable,
+  QualityNothingToResume,
+  QualityRunNotFound,
+  QualityRunNotRunning,
+  QualityRunning,
+  QualityRunStillRunning,
+  QualityServerUnsupported,
+} from './api/QualityErrors.ts';
 export { SettingsApi, SettingsInvalid, SettingsPatched } from './api/SettingsApi.ts';
 export { SetupApi } from './api/SetupApi.ts';
 export {
@@ -117,6 +129,8 @@ export * from './logs.ts';
 export * from './models.ts';
 export * from './monitor.ts';
 export * from './profile.ts';
+export * from './quality.ts';
+export * from './qualityStats.ts';
 export * from './server.ts';
 export * from './settings.ts';
 export * from './setup.ts';

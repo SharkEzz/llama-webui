@@ -334,6 +334,8 @@ async function chat(req: Request): Promise<Response> {
     ...(thinking ? words("Let me think about the question before answering. ").map((w) => ({ reasoning_content: w })) : []),
     ...ANSWER.flatMap(words).map((w) => ({ content: w })),
     ...Array.from({ length: lines }, (_, i) => ({ content: `\nLine ${i + 1} of a very long reply.` })),
+    // FAKE_CHAT_TAIL: a last chunk of content, such as "\n\nAnswer: A" for a graded multiple-choice question.
+    ...(process.env.FAKE_CHAT_TAIL === undefined ? [] : [{ content: process.env.FAKE_CHAT_TAIL }]),
   ];
   const enc = new TextEncoder();
   const send = (c: ReadableStreamDefaultController, o: unknown) => c.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));

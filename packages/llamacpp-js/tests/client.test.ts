@@ -240,3 +240,14 @@ test('readChatChunk keeps the fields of the right type, a delta survives timings
   assert.deepEqual(readChatChunk({ timings }), { timings });
   assert.deepEqual(readChatChunk(42), {});
 });
+
+test('readChatChunk keeps finish_reason at the choice level', () => {
+  assert.deepEqual(readChatChunk({ choices: [{ index: 0, delta: {}, finish_reason: 'length' }] }), {
+    choices: [{ delta: {}, finish_reason: 'length' }],
+  });
+  assert.deepEqual(readChatChunk({ choices: [{ delta: { content: 'a' }, finish_reason: null }] }), {
+    choices: [{ delta: { content: 'a' }, finish_reason: null }],
+  });
+  assert.deepEqual(readChatChunk({ choices: [{ delta: {}, finish_reason: 3 }] }), { choices: [{ delta: {} }] });
+  assert.deepEqual(readChatChunk({ choices: [{ finish_reason: 'stop' }] }), { choices: [{ finish_reason: 'stop' }] });
+});

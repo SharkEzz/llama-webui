@@ -163,8 +163,11 @@ The model is `app/server/supervisor/Supervisor.ts`.
   `withPermits(1)` for one that waits.
 - **A claim that covers a request's work, then a fork that outlives it** (`app/server/bench/BenchRunner.ts`): the
   claim is one `SynchronizedRef.modifyEffect` of the state (refused when closing, claimed, a run or a sweep current,
-  or the gate held), released by `Effect.ensuring` around the rest of the request: the checks, the gate, the reads and
-  the row writes run under the claim, interruptible, so a client that leaves mid-way leaves no claim; an
+  or the gate held), taken under `ServerLock.forBench` (`app/server/runtime/ServerLock.ts`: refused while a quality
+  run holds llama-server, the lock's check and the claim one step under its permit), and released by
+  `Effect.acquireUseRelease(claim, () => rest, () => unclaim)` (`claimed`): the release is attached with the claim,
+  uninterruptibly, so an interruption right after it still frees it. The checks, the gate, the reads and the row
+  writes run under the claim, interruptible, so a client that leaves mid-way leaves no claim; an
   `Effect.onError` gives back what it took (the gate). The last step (the rows, the message, the fork) is
   `Effect.uninterruptible`, and the work is forked in the layer's scope (`Effect.forkIn(work, scope)`), which holds the
   runner after the claim. Nobody awaits that fiber, so the fork itself answers for a defect of the work
@@ -233,7 +236,7 @@ The model is `app/server/supervisor/Supervisor.ts`.
   it and undone before them.
   - From the bottom: the database, `AppInfo`, the hub and the repositories (`ConversationsRepo` with them), the ring,
     `LlamaHttp`, `CpuInfo` and `PciIds`, `Flags` (with `BenchHardware`), the supervisor, the monitor, the placement, the chat's
-    `ChatRuns` and the downloads, the bench's `BenchRunner`, the watch (the bench's repositories with the others).
+    `ChatRuns`, the `QualityRunner` and the downloads, the bench's `BenchRunner`, the watch (the bench's repositories with the others).
   - The watch ends first (no look while the rest stops), then the runner (its run and loop interrupted, their
     programs killed). The monitor and `ChatRuns` end before the supervisor, the
     collectors' programs with the monitor, the replies left by the shutdown step interrupted with `ChatRuns`. The
@@ -334,7 +337,7 @@ The model is the NVML sampler, `app/server/collectors/nvml/`.
 
 - **Declared in the catalog**: every `Metric` of the server is a constant of `app/server/runtime/Metrics.ts`, in the
   group of its domain (`HttpMetrics`, `WsMetrics`, `ChatMetrics`, `LlamaMetrics`, `DownloadMetrics`,
-  `MonitorMetrics`, `BenchMetrics`, `HfMetrics`, `LlamaHttpMetrics`, `CacheMetrics`, `ModelMetrics`,
+  `MonitorMetrics`, `BenchMetrics`, `QualityMetrics`, `HfMetrics`, `LlamaHttpMetrics`, `CacheMetrics`, `ModelMetrics`,
   `ShutdownMetrics`), named `llama_webui_<domain>_<what>` with a `description`; a call site only updates it
   (`Metric.update`, `Effect.trackDuration`), never builds one. A counter is `incremental`.
 - **Closed attributes**: `Metric.withAttributes(metric, { status })` takes a value from a closed set (a status, a kind,

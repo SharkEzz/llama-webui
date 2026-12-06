@@ -148,6 +148,126 @@ export const chatStub: Effect.Effect<ChatStub, never, Scope.Scope> = Effect.gen(
   };
 });
 
+/** What a quality stub answers to one chat request: its text, how it ended, its tokens, after `delayMs`. */
+export interface QualityReply {
+  readonly content: string;
+  readonly reasoning?: string;
+  readonly finishReason: 'stop' | 'length';
+  readonly tokens: number;
+  readonly delayMs?: number;
+  /** An error status and body answered in place of the stream. */
+  readonly error?: { readonly status: number; readonly body: string };
+}
+
+/** A llama-server for the quality runs: `/props` and concurrent streamed replies computed from each request. */
+export interface QualityStub {
+  readonly url: string;
+  readonly port: number;
+  /** The bodies of the chat requests received so far, parsed, in their order of arrival. */
+  readonly bodies: () => ReadonlyArray<unknown>;
+  /** Replaces what `/props` answers. */
+  readonly props: (props: unknown) => void;
+  /** The most chat replies it was writing at once. */
+  readonly peak: () => number;
+  /** Stops listening and breaks every connection (the replies being written are cut). */
+  readonly down: Effect.Effect<void>;
+  /** Listens again, on the same port. */
+  readonly up: Effect.Effect<void>;
+}
+
+/**
+ * A llama-server on loopback for the quality runs, for the life of the scope: `/health` answers `{"status":"ok"}`,
+ * `/props` the JSON it is given, and each `POST /v1/chat/completions` gets the headers of an event stream at once,
+ * then, after the reply's `delayMs`, its reasoning, its content, a last chunk with its `finish_reason` and timings
+ * (`predicted_n` = `tokens`), and `[DONE]`. Replies run concurrently; a reply's wait ends with its connection.
+ */
+export const qualityStub = (options: {
+  readonly props: unknown;
+  readonly reply: (body: unknown) => QualityReply;
+}): Effect.Effect<QualityStub, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const bodies: Array<unknown> = [];
+      const timers = new Set<ReturnType<typeof setTimeout>>();
+      let props = options.props;
+      let active = 0;
+      let peak = 0;
+      const event = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
+      const server: Server = createServer((req, res) => {
+        if (req.url === '/health') {
+          res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
+          return;
+        }
+        if (req.url === '/props') {
+          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(props));
+          return;
+        }
+        if (req.url !== '/v1/chat/completions' || req.method !== 'POST') {
+          res.writeHead(404).end();
+          return;
+        }
+        const chunks: Array<Buffer> = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const body: unknown = JSON.parse(Buffer.concat(chunks).toString());
+          bodies.push(body);
+          const reply = options.reply(body);
+          if (reply.error !== undefined) {
+            res.writeHead(reply.error.status, { 'content-type': 'text/plain' }).end(reply.error.body);
+            return;
+          }
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.flushHeaders();
+          active++;
+          peak = Math.max(peak, active);
+          const send = () => {
+            timers.delete(timer);
+            if (reply.reasoning !== undefined) {
+              res.write(event({ choices: [{ index: 0, delta: { reasoning_content: reply.reasoning } }] }));
+            }
+            if (reply.content !== '') res.write(event({ choices: [{ index: 0, delta: { content: reply.content } }] }));
+            res.write(
+              event({
+                choices: [{ index: 0, delta: {}, finish_reason: reply.finishReason }],
+                timings: { prompt_n: 10, prompt_per_second: 200, predicted_n: reply.tokens, predicted_per_second: 50 },
+              }),
+            );
+            res.end('data: [DONE]\n\n');
+          };
+          const timer = setTimeout(send, reply.delayMs ?? 0);
+          timers.add(timer);
+          res.on('close', () => {
+            active--;
+            clearTimeout(timer);
+            timers.delete(timer);
+          });
+        });
+      });
+      const listen = (port: number) => new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
+      const close = () => {
+        for (const timer of timers) clearTimeout(timer);
+        timers.clear();
+        server.closeAllConnections();
+        return new Promise<void>((done) => server.close(() => done()));
+      };
+      await listen(0);
+      const { port } = server.address() as AddressInfo;
+      const stub: QualityStub = {
+        url: `http://127.0.0.1:${port}`,
+        port,
+        bodies: () => bodies,
+        props: (next) => {
+          props = next;
+        },
+        peak: () => peak,
+        down: Effect.promise(close),
+        up: Effect.promise(() => listen(port)),
+      };
+      return { stub, close: () => (server.listening ? close() : Promise.resolve()) };
+    }),
+    ({ close }) => Effect.promise(close),
+  ).pipe(Effect.map(({ stub }) => stub));
+
 /** Waits, every 10 ms, until `ok` holds: a test waits on a condition, never on a fixed sleep. */
 export const until = (ok: () => boolean): Effect.Effect<void> =>
   Effect.promise(async () => {

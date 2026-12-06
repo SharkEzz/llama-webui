@@ -24,6 +24,10 @@ import { ModelCacheRepo } from '../models/ModelCacheRepo.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { Placement } from '../monitor/Placement.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
+import { QualityDatasets } from '../quality/QualityDatasets.ts';
+import { QualityRunner } from '../quality/QualityRunner.ts';
+import { QualityRunsRepo } from '../quality/QualityRunsRepo.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
@@ -43,12 +47,22 @@ import { WsHub } from '../ws/WsHub.ts';
  * downloads that write a model are the queued and running rows of the `downloads` table (`ActiveWrites.layer`, on
  * `DownloadsRepo.layer`). No download queue: a test of the queue builds its own on these services (a second queue on
  * the same table would take its rows). The Hub's client reads `HF_ENDPOINT` and the token from the configuration it is
- * built with: a test sets them (a fake Hub, no token of the user's).
+ * built with: a test sets them (a fake Hub, no token of the user's). The quality runs' repository and the lock that
+ * keeps a quality run and a benchmark apart (`ServerLock`, which the bench runner built on these services registers
+ * with) sit with the repositories. The quality runner sits beside the chat's replies, its replies bounded at 5 s and every
+ * `quality-progress` published; it marks the runs left `preparing` or `running` `interrupted` and registers its shutdown
+ * step (the run saved `interrupted`). Its datasets are `QualityDatasets.layerFixed([])`: no download and no data folder
+ * (the services have no `AppConfig`), every benchmark `DatasetInvalid`; a test gives its runner the datasets it needs.
  */
 export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningMemo.layer).pipe(
   // No GPU of the machine read from sysfs: a placement from `/models/sse` is the same on every machine.
   Layer.provideMerge(
-    Layer.mergeAll(Monitor.layerStub, Placement.layerWith({ gpus: Effect.succeed([]) }), ChatRuns.layer),
+    Layer.mergeAll(
+      Monitor.layerStub,
+      Placement.layerWith({ gpus: Effect.succeed([]) }),
+      ChatRuns.layer,
+      QualityRunner.layerWith({ itemTimeout: '5 seconds', liveThrottle: '0 millis' }),
+    ),
   ),
   Layer.provideMerge(Supervisor.layerWith({ killTimeout: '1 second', healthPoll: '50 millis' })),
   Layer.provideMerge(Layer.mergeAll(Flags.layer, BenchHardware.layer)),
@@ -59,6 +73,7 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       CpuInfo.layer,
       PciIds.layer,
       HfClient.layer.pipe(Layer.provideMerge(HfHttp.layer)),
+      QualityDatasets.layerFixed([]),
     ),
   ),
   Layer.provideMerge(
@@ -72,6 +87,8 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       ActiveWrites.layer.pipe(Layer.provideMerge(DownloadsRepo.layer)),
       BenchRunsRepo.layer,
       SweepsRepo.layer,
+      QualityRunsRepo.layer,
+      ServerLock.layer,
       RequestErrorsLive,
     ),
   ),

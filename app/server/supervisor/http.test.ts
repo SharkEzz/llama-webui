@@ -20,6 +20,7 @@ import { ApiRoutes, serve } from '../http/HttpLive.ts';
 import { isAlive } from '../llama/procScan.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { ServerTest } from '../testing/http.ts';
 import { FAKE, fakeOutside, freePort, httpStub } from '../testing/llama.ts';
@@ -360,6 +361,33 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       const started = yield* launch('start', a.id);
       assert.strictEqual(started.status, 202);
       yield* stateWhen(kindIs('ready'));
+    }),
+  );
+
+  it.effect('the server routes answer 409 A quality benchmark is running while a quality run holds the lock', () =>
+    Effect.gen(function* () {
+      const lock = yield* ServerLock;
+      const a = yield* profileOf('A');
+      const b = yield* profileOf('B');
+      const started = yield* launch('start', a.id);
+      assert.strictEqual(started.status, 202);
+      const ready = yield* stateWhen(kindIs('ready'));
+      yield* lock.takeForQuality;
+      const held = { _tag: 'QualityRunning', message: 'A quality benchmark is running' };
+      const stop = yield* send('POST', '/api/server/stop');
+      assert.deepStrictEqual([stop.status, stop.json], [409, held]);
+      const restart = yield* send('POST', '/api/server/restart');
+      assert.deepStrictEqual([restart.status, restart.json], [409, held]);
+      for (const what of ['start', 'switch'] as const) {
+        const refused = yield* launch(what, b.id);
+        assert.deepStrictEqual(refused, { status: 409, json: held });
+      }
+      const state = yield* (yield* Supervisor).state;
+      assert.deepStrictEqual([state.kind, pidOf(state)], ['ready', pidOf(ready)]);
+      yield* lock.releaseQuality;
+      const stopped = yield* send('POST', '/api/server/stop');
+      assert.strictEqual(stopped.status, 200);
+      yield* assertGone(pidOf(ready));
     }),
   );
 });

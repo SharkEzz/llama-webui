@@ -10,6 +10,7 @@ import { LogsApi } from './LogsApi.ts';
 import { ModelsApi } from './ModelsApi.ts';
 import { MonitorApi } from './MonitorApi.ts';
 import { ProfilesApi } from './ProfilesApi.ts';
+import { QualityApi } from './QualityApi.ts';
 import { RequestErrors } from './RequestErrors.ts';
 import { ServerApi } from './ServerApi.ts';
 import { SettingsApi } from './SettingsApi.ts';
@@ -52,6 +53,7 @@ export class Api extends HttpApi.make('llama-webui')
   .add(BenchApi)
   .add(SweepsApi)
   .add(TuningApi)
+  .add(QualityApi)
   .add(SetupApi)
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: 'error', errors: 'all' })
   .annotateMerge(OpenApi.annotations({ title: 'llama-webui API', description: API_DESCRIPTION }))

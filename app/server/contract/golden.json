@@ -1835,6 +1835,99 @@
       "live": null
     }
   },
+  "GET /api/quality/benchmarks": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "gpqa-diamond",
+        "label": "GPQA Diamond",
+        "sizes": [
+          50,
+          100,
+          198
+        ],
+        "defaultSize": 100,
+        "gated": true,
+        "dataset": "token-required"
+      },
+      {
+        "id": "mmlu-pro",
+        "label": "MMLU-Pro",
+        "sizes": [
+          200,
+          500,
+          1000,
+          12032
+        ],
+        "defaultSize": 200,
+        "gated": false,
+        "dataset": "download"
+      }
+    ]
+  },
+  "GET /api/quality/runs": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "runs": [],
+      "live": null
+    }
+  },
+  "GET /api/quality/estimate": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "requests": 200,
+      "tokensPerAnswer": 1500,
+      "tokensPerSecond": null,
+      "seconds": null
+    }
+  },
+  "POST /api/quality/runs (no server)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "ServerNotReady",
+      "message": "llama-server is not ready"
+    }
+  },
+  "POST /api/quality/runs (size not offered)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: size must be one of 200, 500, 1000, 12032 (size)",
+      "issues": [
+        {
+          "path": [
+            "size"
+          ],
+          "message": "size must be one of 200, 500, 1000, 12032"
+        }
+      ]
+    }
+  },
+  "GET /api/quality/compare (no such run)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityRunNotFound",
+      "message": "Quality run not found"
+    }
+  },
   "HEAD /api/health (not an endpoint)": {
     "status": 404,
     "headers": {
@@ -4199,6 +4292,308 @@
       "message": "Unknown route"
     }
   },
+  "HEAD /api/quality/benchmarks (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/quality/benchmarks (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/quality/benchmarks (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/benchmarks (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/benchmarks (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/quality/runs (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/quality/runs (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/runs (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/runs (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/quality/runs/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/quality/runs/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/quality/runs/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/runs/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/quality/runs/:id/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/quality/runs/:id/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/quality/runs/:id/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/runs/:id/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/runs/:id/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/quality/runs/:id/resume (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/quality/runs/:id/resume (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/quality/runs/:id/resume (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/runs/:id/resume (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/runs/:id/resume (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/quality/compare (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/quality/compare (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/quality/compare (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/compare (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/compare (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/quality/estimate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/quality/estimate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/quality/estimate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/estimate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/estimate (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
   "HEAD /api/setup (not an endpoint)": {
     "status": 404,
     "headers": {
@@ -4725,6 +5120,86 @@
     "body": {
       "_tag": "SweepNotFound",
       "message": "Sweep not found"
+    }
+  },
+  "GET /api/quality/runs/:id (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/quality/runs/:id (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityRunNotFound",
+      "message": "Quality run not found"
+    }
+  },
+  "DELETE /api/quality/runs/:id (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/runs/:id (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityRunNotFound",
+      "message": "Quality run not found"
+    }
+  },
+  "POST /api/quality/runs/:id/cancel (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "POST /api/quality/runs/:id/cancel (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityRunNotFound",
+      "message": "Quality run not found"
+    }
+  },
+  "POST /api/quality/runs/:id/resume (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "POST /api/quality/runs/:id/resume (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityRunNotFound",
+      "message": "Quality run not found"
     }
   },
   "PATCH /api/settings (malformed JSON)": {
@@ -6058,6 +6533,80 @@
       "message": "JSON body expected (content-type: application/json)"
     }
   },
+  "POST /api/quality/runs (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/quality/runs (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/quality/runs (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/quality/runs (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/quality/runs (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
   "WS /ws (hello)": {
     "status": 101,
     "headers": {},
@@ -6212,6 +6761,216 @@
         }
       },
       "last": "done"
+    }
+  },
+  "POST /api/quality/runs (the live server, dataset offline)": {
+    "status": 202,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": 1,
+      "benchmark": "gpqa-diamond",
+      "size": 50,
+      "samples": 1,
+      "concurrency": 1,
+      "sampling": {},
+      "status": "preparing",
+      "error": null,
+      "server": {
+        "profileId": 5,
+        "profileName": "Live",
+        "command": "<repo>/testdata/fake/fake-llama-server -m <home>/models/m.gguf -lv 4 --host 127.0.0.1 --port <port> --metrics --slots --props",
+        "modelPath": "<home>/models/m.gguf",
+        "props": {
+          "model_path": "Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
+          "build_info": "b12062-29c720eaf",
+          "total_slots": 1,
+          "default_generation_settings": {
+            "n_ctx": 40192,
+            "params": {
+              "seed": 4294967295,
+              "temperature": 1,
+              "dynatemp_range": 0,
+              "dynatemp_exponent": 1,
+              "top_k": 20,
+              "top_p": 0.949999988079071,
+              "min_p": 0,
+              "top_n_sigma": -1,
+              "xtc_probability": 0,
+              "xtc_threshold": 0.10000000149011612,
+              "typical_p": 1,
+              "repeat_last_n": 64,
+              "repeat_penalty": 1,
+              "presence_penalty": 0,
+              "frequency_penalty": 0,
+              "dry_multiplier": 0,
+              "dry_base": 1.75,
+              "dry_allowed_length": 2,
+              "dry_penalty_last_n": 64,
+              "mirostat": 0,
+              "mirostat_tau": 5,
+              "mirostat_eta": 0.10000000149011612,
+              "adaptive_target": -1,
+              "adaptive_decay": 0.8999999761581421,
+              "max_tokens": -1,
+              "n_predict": -1,
+              "n_keep": 0,
+              "n_discard": 0,
+              "ignore_eos": false,
+              "stream": false,
+              "n_probs": 0,
+              "min_keep": 0,
+              "chat_format": "Content-only",
+              "reasoning_format": "none",
+              "reasoning_in_content": false,
+              "generation_prompt": "",
+              "samplers": [
+                "penalties",
+                "dry",
+                "top_n_sigma",
+                "top_k",
+                "typ_p",
+                "top_p",
+                "min_p",
+                "xtc",
+                "temperature"
+              ],
+              "speculative.types": "none",
+              "timings_per_token": false,
+              "post_sampling_probs": false,
+              "backend_sampling": false,
+              "lora": []
+            }
+          }
+        }
+      },
+      "datasetVersion": "",
+      "promptVersion": 1,
+      "counts": {
+        "total": 50,
+        "done": 0,
+        "correct": 0,
+        "wrong": 0,
+        "unparsed": 0,
+        "truncated": 0,
+        "error": 0
+      },
+      "score": null,
+      "low": null,
+      "high": null,
+      "tokens": 0,
+      "createdAt": "<time>",
+      "startedAt": null,
+      "finishedAt": null
+    }
+  },
+  "GET /api/quality/runs/:id (failed: the dataset is offline)": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "run": {
+        "id": 1,
+        "benchmark": "gpqa-diamond",
+        "size": 50,
+        "samples": 1,
+        "concurrency": 1,
+        "sampling": {},
+        "status": "failed",
+        "error": {
+          "tag": "HfUnreachable",
+          "message": "Hugging Face unreachable: fetch failed"
+        },
+        "server": {
+          "profileId": 5,
+          "profileName": "Live",
+          "command": "<repo>/testdata/fake/fake-llama-server -m <home>/models/m.gguf -lv 4 --host 127.0.0.1 --port <port> --metrics --slots --props",
+          "modelPath": "<home>/models/m.gguf",
+          "props": {
+            "model_path": "Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
+            "build_info": "b12062-29c720eaf",
+            "total_slots": 1,
+            "default_generation_settings": {
+              "n_ctx": 40192,
+              "params": {
+                "seed": 4294967295,
+                "temperature": 1,
+                "dynatemp_range": 0,
+                "dynatemp_exponent": 1,
+                "top_k": 20,
+                "top_p": 0.949999988079071,
+                "min_p": 0,
+                "top_n_sigma": -1,
+                "xtc_probability": 0,
+                "xtc_threshold": 0.10000000149011612,
+                "typical_p": 1,
+                "repeat_last_n": 64,
+                "repeat_penalty": 1,
+                "presence_penalty": 0,
+                "frequency_penalty": 0,
+                "dry_multiplier": 0,
+                "dry_base": 1.75,
+                "dry_allowed_length": 2,
+                "dry_penalty_last_n": 64,
+                "mirostat": 0,
+                "mirostat_tau": 5,
+                "mirostat_eta": 0.10000000149011612,
+                "adaptive_target": -1,
+                "adaptive_decay": 0.8999999761581421,
+                "max_tokens": -1,
+                "n_predict": -1,
+                "n_keep": 0,
+                "n_discard": 0,
+                "ignore_eos": false,
+                "stream": false,
+                "n_probs": 0,
+                "min_keep": 0,
+                "chat_format": "Content-only",
+                "reasoning_format": "none",
+                "reasoning_in_content": false,
+                "generation_prompt": "",
+                "samplers": [
+                  "penalties",
+                  "dry",
+                  "top_n_sigma",
+                  "top_k",
+                  "typ_p",
+                  "top_p",
+                  "min_p",
+                  "xtc",
+                  "temperature"
+                ],
+                "speculative.types": "none",
+                "timings_per_token": false,
+                "post_sampling_probs": false,
+                "backend_sampling": false,
+                "lora": []
+              }
+            }
+          }
+        },
+        "datasetVersion": "",
+        "promptVersion": 1,
+        "counts": {
+          "total": 50,
+          "done": 0,
+          "correct": 0,
+          "wrong": 0,
+          "unparsed": 0,
+          "truncated": 0,
+          "error": 0
+        },
+        "score": null,
+        "low": null,
+        "high": null,
+        "tokens": 0,
+        "createdAt": "<time>",
+        "startedAt": null,
+        "finishedAt": "<time>"
+      },
+      "items": []
     }
   },
   "POST /api/server/stop (running)": {

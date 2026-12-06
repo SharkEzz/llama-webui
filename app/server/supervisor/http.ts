@@ -1,4 +1,12 @@
-import { Api, BenchRunning, NoProfileToRestart, ServerNotReady, servesRequests, stateHost } from '@llama-webui/shared';
+import {
+  Api,
+  BenchRunning,
+  NoProfileToRestart,
+  QualityRunning,
+  ServerNotReady,
+  servesRequests,
+  stateHost,
+} from '@llama-webui/shared';
 import { Effect, type Path } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { probeUrl } from 'llamacpp-js/client';
@@ -8,6 +16,7 @@ import type { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { props } from '../llama/probes.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { type BuiltCommand, buildCommand } from './command.ts';
 import { Supervisor } from './Supervisor.ts';
@@ -19,6 +28,7 @@ export const ServerHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const supervisor = yield* Supervisor;
     const runner = yield* BenchRunner;
+    const lock = yield* ServerLock;
     const profiles = yield* ProfilesRepo;
     const settings = yield* SettingsRepo;
     const ring = yield* LogRing;
@@ -33,9 +43,10 @@ export const ServerHandlers = HttpApiBuilder.group(
       return yield* buildCommand({ profile, settings: current }).pipe(Effect.provideContext(services));
     });
 
-    /** Refused while a benchmark holds llama-server (a request, a run, a sweep or the gate). */
+    /** Refused while a benchmark (a request, a run, a sweep or the gate) or a quality run holds llama-server. */
     const notBenchmarking = Effect.gen(function* () {
       if (yield* runner.busy) return yield* BenchRunning.make({ message: 'A benchmark is running' });
+      if (yield* lock.qualityRunning) return yield* QualityRunning.make({ message: 'A quality benchmark is running' });
     });
 
     /** The profile just launched becomes the default one (after a launch that ended `crashed` too). */

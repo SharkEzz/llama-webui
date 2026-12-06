@@ -25,8 +25,12 @@ import { ModelCacheRepo } from './models/ModelCacheRepo.ts';
 import { Monitor } from './monitor/Monitor.ts';
 import { Placement } from './monitor/Placement.ts';
 import { ProfilesRepo } from './profiles/ProfilesRepo.ts';
+import { QualityDatasets } from './quality/QualityDatasets.ts';
+import { QualityRunner } from './quality/QualityRunner.ts';
+import { QualityRunsRepo } from './quality/QualityRunsRepo.ts';
 import * as DevToolsWire from './runtime/DevToolsWire.ts';
 import * as Otlp from './runtime/Otlp.ts';
+import { ServerLock } from './runtime/ServerLock.ts';
 import { Shutdown } from './runtime/Shutdown.ts';
 import { SettingsRepo } from './settings/SettingsRepo.ts';
 import { ExternalWatch } from './supervisor/ExternalWatch.ts';
@@ -49,11 +53,18 @@ import { WsHub } from './ws/WsHub.ts';
  * `HfHttp`, beside `LlamaHttp`), the queue's transfers through `HfHttp`; the downloads a model must not be deleted
  * under are the queued and running rows of the `downloads` table (`ActiveWrites.layer`). The tuning's hardware sits
  * beside the bench runner, over the monitor and the bench's hardware it reads; its memos (the last estimate and disk
- * measure of each model) live with the runtime.
+ * measure of each model) live with the runtime. The quality runs are stored beside the bench's runs, and the lock that
+ * keeps a quality run and a benchmark apart (`ServerLock`, which the bench runner registers with) sits with the
+ * repositories, under both. The quality runner sits beside the chat's replies, over the supervisor and the server it
+ * asks: its shutdown step saves the run in progress `interrupted` and stops it while llama-server still answers, before
+ * the supervisor stops it. Its datasets (`QualityDatasets`, downloaded from the Hub through `HfHttp` into the data folder)
+ * sit beside the Hub's client.
  */
 const Services = ExternalWatch.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(BenchRunner.layer, TuningHardware.layer, TuningMemo.layer)),
-  Layer.provideMerge(Layer.mergeAll(Monitor.layer, Placement.layer, ChatRuns.layer, Downloads.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(Monitor.layer, Placement.layer, ChatRuns.layer, QualityRunner.layer, Downloads.layer),
+  ),
   Layer.provideMerge(Supervisor.layer),
   Layer.provideMerge(Layer.mergeAll(Flags.layer, BenchHardware.layer)),
   Layer.provideMerge(
@@ -62,7 +73,7 @@ const Services = ExternalWatch.layer.pipe(
       LlamaHttp.layer,
       CpuInfo.layer,
       PciIds.layer,
-      HfClient.layer.pipe(Layer.provideMerge(HfHttp.layer)),
+      Layer.mergeAll(HfClient.layer, QualityDatasets.layer).pipe(Layer.provideMerge(HfHttp.layer)),
     ),
   ),
   Layer.provideMerge(
@@ -76,6 +87,8 @@ const Services = ExternalWatch.layer.pipe(
       ActiveWrites.layer.pipe(Layer.provideMerge(DownloadsRepo.layer)),
       BenchRunsRepo.layer,
       SweepsRepo.layer,
+      QualityRunsRepo.layer,
+      ServerLock.layer,
     ),
   ),
   Layer.provideMerge(AppInfo.layer),

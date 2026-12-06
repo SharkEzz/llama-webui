@@ -93,6 +93,7 @@ export const NAV: NavSection[] = [
           { path: 'developers/server/monitor', title: 'Monitor and collectors' },
           { path: 'developers/server/chat', title: 'Chat runs' },
           { path: 'developers/server/bench', title: 'Benchmarks and sweeps' },
+          { path: 'developers/server/quality', title: 'Quality benchmarks' },
           { path: 'developers/server/tuning', title: 'Tuning' },
           { path: 'developers/server/hugging-face', title: 'Hugging Face downloads' },
           { path: 'developers/server/database', title: 'Database' },

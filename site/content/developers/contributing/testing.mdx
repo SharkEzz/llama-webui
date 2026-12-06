@@ -203,7 +203,8 @@ tests:
   - `.env` sets a variable, the environment wins over it, and `--env-override` lets `.env` win;
   - a `SIGTERM` stops the app in under 2 seconds with the UI open (close code 1001), with `llama-server` running
     (stopped), with a chat reply streaming (ended with `done`, saved `stopped`), during a benchmark (saved
-    `interrupted`, `llama-bench` killed) and during a download (its `.part` kept, resumed by the next start);
+    `interrupted`, `llama-bench` killed), during a quality run on a pre-seeded dataset (saved `interrupted`, its finished
+    items kept) and during a download (its `.part` kept, resumed by the next start);
   - an exit without its finalizers leaves no `llama-server`;
   - a data directory of the Nitro server opens untouched, and the build never connects to the Effect DevTools;
   - with `OTEL_EXPORTER_OTLP_ENDPOINT` set, traces (`/v1/traces`) and metrics (`/v1/metrics`) reach a local HTTP
@@ -331,6 +332,7 @@ Environment variables shape its behavior:
 | `FAKE_PP`, `FAKE_TG`, `FAKE_DRAFT`      | Reported prompt and generation speeds, draft statistics when `1`                                |
 | `FAKE_N_CTX`                            | Simulated context size (default 40192 tokens)                                                   |
 | `FAKE_CHAT_DELAY_MS`, `FAKE_CHAT_LINES` | Delay between streamed chunks (default 60 ms), extra reply lines                                |
+| `FAKE_CHAT_TAIL`                        | A last chunk of content ending the reply, such as `\n\nAnswer: A` for a graded question         |
 | `FAKE_IGNORE_TERM`                      | Ignores `SIGTERM` when `1`                                                                      |
 | `FAKE_EXIT_AFTER_MS`, `FAKE_EXIT_CODE`  | Exits on its own after a delay, with that code (default 1)                                      |
 | `FAKE_SSE`                              | Serves `GET /models/sse` and `POST /test/sleep` when `1` (a `404` otherwise, as an older build) |

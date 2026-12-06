@@ -35,6 +35,7 @@ import { TestClock } from 'effect/testing';
 import { LogRing } from '../logs/LogRing.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { BenchMetrics } from '../runtime/Metrics.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { buildCommand } from '../supervisor/command.ts';
@@ -44,7 +45,7 @@ import { ServicesWithoutBench } from '../testing/services.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { BenchHardware } from './BenchHardware.ts';
 import { BenchRunner, makeThrottle, sweepRunSpec } from './BenchRunner.ts';
-import { BenchRunsRepo } from './BenchRunsRepo.ts';
+import { BenchRunsRepo, runFilters } from './BenchRunsRepo.ts';
 import type { Gate } from './gate.ts';
 import { SweepsRepo } from './SweepsRepo.ts';
 
@@ -397,6 +398,45 @@ describe('BenchRunner', () => {
       const gate = yield* Metric.value(BenchMetrics.gateRefused);
       assert.deepStrictEqual([ok.count, timed.count, gate.occurrences.get('ServerRunning')], [1, 1, 1]);
     }).pipe(withRunner(), fresh, Effect.provideService(Metric.MetricRegistry, new Map())),
+  );
+
+  it.live('a run or a sweep is refused while a quality run holds llama-server; a claim refuses a quality run', () =>
+    Effect.gen(function* () {
+      const runner = yield* BenchRunner;
+      const lock = yield* ServerLock;
+      const runs = yield* BenchRunsRepo;
+      const sweeps = yield* SweepsRepo;
+      const model = yield* Model;
+      yield* lock.takeForQuality;
+      const spec = yield* benchSpec;
+      const refused = yield* Effect.flip(runner.start(spec, { stopServer: true }));
+      assert.deepStrictEqual([refused._tag, refused.message], ['QualityRunning', 'A quality benchmark is running']);
+      const sweepRefused = yield* Effect.flip(startSweepOf([1]));
+      assert.strictEqual(sweepRefused._tag, 'QualityRunning');
+      const stored = yield* runs.list(runFilters({ sweep: 'all' }));
+      assert.deepStrictEqual(stored, []);
+      const storedSweeps = yield* sweeps.list;
+      assert.deepStrictEqual(storedSweeps, []);
+      yield* gateWas([]);
+      const busy = yield* runner.busy;
+      assert.isFalse(busy);
+      yield* lock.releaseQuality;
+      // The runner registered its `busy`: a request held under its claim refuses a quality run.
+      const checked = yield* Deferred.make<void>();
+      const request = yield* Effect.forkChild(
+        runner.startSweep({
+          files: { modelPath: model, mmprojPath: null, draftPath: null },
+          stopServer: true,
+          check: Deferred.succeed(checked, undefined).pipe(Effect.andThen(Effect.never)),
+          prepare: Effect.die('not reached'),
+        }),
+      );
+      yield* Deferred.await(checked);
+      const quality = yield* Effect.flip(lock.takeForQuality);
+      assert.strictEqual(quality._tag, 'BenchRunning');
+      yield* Fiber.interrupt(request);
+      yield* lock.takeForQuality;
+    }).pipe(withRunner(), fresh),
   );
 
   it.live('a missing model is refused before anything stops', () =>

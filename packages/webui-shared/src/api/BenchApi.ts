@@ -5,6 +5,7 @@ import { Profile } from '../profile.ts';
 import { ModelPathRefused } from './ModelsApi.ts';
 import { IdParam } from './params.ts';
 import { ProfileNameTaken, ProfileNotFound } from './ProfilesApi.ts';
+import { QualityRunning } from './QualityErrors.ts';
 
 /** A run, a sweep, or a request between its acceptance and its start already holds the bench: `A benchmark is running`. */
 export class BenchRunning extends Schema.TaggedError<BenchRunning, { readonly BenchRunning: unique symbol }>()(
@@ -87,9 +88,10 @@ export class RunNotRunning extends Schema.TaggedError<RunNotRunning, { readonly 
   { httpApiStatus: 409, description: 'RunNotRunning: The specified run is not currently active.' },
 ) {}
 
-/** The refusals of anything that takes the bench: busy, a missing file, the three of the gate. */
+/** The refusals of anything that takes the bench: busy, a quality run, a missing file, the three of the gate. */
 export const BenchStartErrors = [
   BenchRunning,
+  QualityRunning,
   BenchFileMissing,
   ServerStopTooSlow,
   ExternalServerRunning,

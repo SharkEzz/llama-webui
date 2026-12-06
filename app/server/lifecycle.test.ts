@@ -314,6 +314,83 @@ test('SIGTERM during a benchmark ends it interrupted, tells the open page and ki
   }
 }, 30_000);
 
+test('SIGTERM during a quality run saves it interrupted, tells the open page and keeps its finished items', async () => {
+  const data = dataDir();
+  // Twenty invented questions where the dataset cache reads them (the newest file of the benchmark's folder).
+  const questions = Array.from({ length: 20 }, (_, i) => ({
+    id: `q${i + 1}`,
+    question: `Which of these is the number ${i + 1}?`,
+    choices: ['One', 'Two', 'Three', 'Four'],
+    answer: i % 4,
+    category: 'invented',
+  }));
+  mkdirSync(join(data, 'quality', 'mmlu-pro'), { recursive: true });
+  writeFileSync(
+    join(data, 'quality', 'mmlu-pro', 'lifecycle.json'),
+    JSON.stringify({ benchmark: 'mmlu-pro', version: 'lifecycle', questions }),
+  );
+  const call = async (base: string, method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, json: await res.json() };
+  };
+  interface Detail {
+    run: { status: string; error: { tag: string } | null; counts: { total: number; done: number } };
+    items: ReadonlyArray<{ status: string }>;
+  }
+  let id = 0;
+  let finished = 0;
+  {
+    await using app = await launch({ dataDir: data, env: { LLAMA_WEBUI_TEST_MONITOR: 'stub' } });
+    // A reply takes about two seconds (one chunk every 25 ms), ends with a letter, and the server has one slot: the
+    // run asks one question at a time.
+    const pid = await startFakeThrough(app.base, { FAKE_CHAT_DELAY_MS: '25', FAKE_CHAT_TAIL: '\n\nAnswer: A' });
+    const client = await openWs(`${app.base.replace('http', 'ws')}/ws`);
+    await client.next();
+    const started = await call(app.base, 'POST', '/api/quality/runs', { benchmark: 'mmlu-pro', size: 200 });
+    expect(started.status).toBe(202);
+    id = (started.json as { id: number }).id;
+    // Relies on `total_slots: 1` in the fake's `props.json`: one item at a time, the first ends after about 2 s (20 s of wait).
+    for (let i = 0; i < 400 && finished === 0; i++) {
+      await sleep(50);
+      finished = ((await call(app.base, 'GET', `/api/quality/runs/${id}`)).json as Detail).items.length;
+    }
+    expect(finished).toBeGreaterThan(0);
+    const t0 = performance.now();
+    app.proc.kill('SIGTERM');
+    const code = await app.exited;
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(code).toBe(0);
+    expect((await client.closed).code).toBe(1001);
+    // The end of the run reached the page before its socket closed: the run interrupted, then no live.
+    const ends = client.messages.flatMap((m): Array<[string, string | null]> => {
+      const { type, payload } = m as { type: string; payload: { id?: number; status?: string } | null };
+      if (type === 'quality-run' && payload?.id === id && payload.status !== 'running') {
+        return [[type, payload.status ?? null]];
+      }
+      return type === 'quality-progress' && payload === null ? [[type, null]] : [];
+    });
+    expect(ends.slice(-2)).toEqual([
+      ['quality-run', 'interrupted'],
+      ['quality-progress', null],
+    ]);
+    expect(alive(pid)).toBe(false);
+  }
+  // The next start finds the run interrupted, with the items that were finished.
+  await using again = await launch({ dataDir: data, env: { LLAMA_WEBUI_TEST_MONITOR: 'stub' } });
+  const { run: saved, items } = (await call(again.base, 'GET', `/api/quality/runs/${id}`)).json as Detail;
+  expect(saved.status).toBe('interrupted');
+  expect(saved.error?.tag).toBe('Interrupted');
+  expect(saved.counts.total).toBe(20);
+  expect(items.length).toBeGreaterThanOrEqual(finished);
+  expect(items.length).toBeLessThan(20);
+  expect(saved.counts.done).toBe(items.length);
+  expect(items.map((item) => item.status)).not.toContain('error');
+}, 60_000);
+
 test("SIGTERM with the monitor's programs running leaves none of them", async () => {
   const data = dataDir();
   // A fake nvidia-smi, one process as the real one is: each run records its pid, the stream prints one card every

@@ -282,6 +282,7 @@ environment variables to `llama-server`, so you can set them in either place.
 | `FAKE_CRASH_ON_PREDICT`                 | server | Dies in the middle of a `/completion` request with this `n_predict`.                                                                 |
 | `FAKE_N_CTX`                            | server | Context size of the simulated chat (default 40192 tokens); a larger prompt gets `llama-server`'s context error.                      |
 | `FAKE_CHAT_DELAY_MS`, `FAKE_CHAT_LINES` | server | Delay between streamed chunks (default 60 ms), extra lines appended to the reply.                                                    |
+| `FAKE_CHAT_TAIL`                        | server | A last chunk of content ending the streamed reply, such as `\n\nAnswer: A` for a graded multiple-choice question.                    |
 | `FAKE_DRAFT`                            | server | `1` adds draft statistics (speculative decoding) to `/completion` and non-streamed replies; the streamed chat reply always has them. |
 | `FAKE_PP`, `FAKE_TG`                    | both   | Prompt and generation speed reported, in tokens per second (server: `/completion` and non-streamed replies).                         |
 | `FAKE_TG_BY_ARG`                        | bench  | Generation speed per argument fragment, the first match wins, for example `-ncmoe 8=30;-ncmoe 16=20`.                                |
