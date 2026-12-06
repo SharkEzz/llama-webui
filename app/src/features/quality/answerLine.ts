@@ -1,3 +1,4 @@
+import type { QualityItemStatus } from '@llama-webui/shared';
 import { answerLinePattern, normalizeReply } from '@llama-webui/shared';
 
 /**
@@ -15,4 +16,13 @@ export function splitAtAnswer(content: string): { before: string; line: string; 
     line: lines[at] ?? '',
     after: at === lines.length - 1 ? '' : `\n${after}`,
   };
+}
+
+/** What a reply's header says, from the item's outcome: the stored text may have lost the line the grader read. */
+export function replyLabel(content: string, status: QualityItemStatus): string {
+  if (content === '') return 'No reply';
+  if (status === 'error') return 'Request failed';
+  if (status === 'unparsed') return 'No answer line the grader could read';
+  if (status === 'truncated') return 'Cut by max tokens';
+  return 'Reply';
 }

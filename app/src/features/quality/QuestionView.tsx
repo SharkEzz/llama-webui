@@ -40,7 +40,7 @@ export function QuestionView({
         <QuestionText question={view.question} picks={[{ letter: sample?.extracted ?? null, label: 'Model' }]} />
       )}
       <SampleTabs samples={view.samples} tab={tab} onTab={setTab} />
-      {sample && <ReplyView key={`${questionId}/${sample.sample}`} content={sample.content} />}
+      {sample && <ReplyView key={`${questionId}/${sample.sample}`} content={sample.content} status={sample.status} />}
     </div>
   );
 }

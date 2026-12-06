@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitAtAnswer } from './answerLine';
+import { replyLabel, splitAtAnswer } from './answerLine';
 
 describe('splitAtAnswer', () => {
   it('splits around the answer line', () => {
@@ -37,5 +37,17 @@ describe('splitAtAnswer', () => {
 
   it('matches any case', () => {
     expect(splitAtAnswer('so ANSWER: b')?.line).toBe('so ANSWER: b');
+  });
+});
+
+describe('replyLabel', () => {
+  it('says what the grader made of a reply from its outcome, not from the stored text', () => {
+    expect(replyLabel('', 'error')).toBe('No reply');
+    expect(replyLabel('fetch failed', 'error')).toBe('Request failed');
+    expect(replyLabel('I think it is B.', 'unparsed')).toBe('No answer line the grader could read');
+    expect(replyLabel('… long reasoning, its end cut', 'truncated')).toBe('Cut by max tokens');
+    // A reply stored before its end was kept: the answer line is gone from the text, not from the grading.
+    expect(replyLabel('… [no answer line left]', 'correct')).toBe('Reply');
+    expect(replyLabel('Answer: B', 'wrong')).toBe('Reply');
   });
 });

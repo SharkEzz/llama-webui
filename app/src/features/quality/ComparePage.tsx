@@ -292,7 +292,13 @@ function CompareQuestion({ a, b, row }: { a: QualityRun; b: QualityRun; row: Com
           <div key={side.label} className="flex min-w-0 flex-col gap-2">
             <SampleLine title={side.label} category={null} sample={side.sample} />
             <SampleTabs samples={side.view.samples} tab={side.tab} onTab={side.onTab} />
-            {side.sample && <ReplyView key={`${side.label}/${side.sample.sample}`} content={side.sample.content} />}
+            {side.sample && (
+              <ReplyView
+                key={`${side.label}/${side.sample.sample}`}
+                content={side.sample.content}
+                status={side.sample.status}
+              />
+            )}
           </div>
         ))}
       </div>

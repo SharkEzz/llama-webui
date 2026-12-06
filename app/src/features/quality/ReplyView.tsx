@@ -1,7 +1,8 @@
+import type { QualityItemStatus } from '@llama-webui/shared';
 import { lazy, Suspense, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { splitAtAnswer } from './answerLine';
+import { replyLabel, splitAtAnswer } from './answerLine';
 
 // The chat's renderer, loaded with the first reply shown: its highlighter stays out of the Quality page's chunk.
 const Markdown = lazy(async () => ({ default: (await import('@/features/chat/Markdown')).Markdown }));
@@ -10,15 +11,21 @@ const Markdown = lazy(async () => ({ default: (await import('@/features/chat/Mar
  * A reply rendered as the chat renders one, the line the grader read highlighted; “Raw” shows the text as it came
  * (a long reply keeps its start and end around a `[… N bytes cut …]` marker).
  */
-export function ReplyView({ content, className }: { content: string; className?: string }) {
+export function ReplyView({
+  content,
+  status,
+  className,
+}: {
+  content: string;
+  status: QualityItemStatus;
+  className?: string;
+}) {
   const [raw, setRaw] = useState(false);
   const split = splitAtAnswer(content);
   return (
     <div className={cn('flex min-w-0 flex-col gap-2', className)}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">
-          {content === '' ? 'No reply' : split === null ? 'No answer line the grader could read' : 'Reply'}
-        </span>
+        <span className="text-xs text-muted-foreground">{replyLabel(content, status)}</span>
         <Button variant="ghost" size="xs" aria-pressed={raw} onClick={() => setRaw((r) => !r)}>
           {raw ? 'Rendered' : 'Raw'}
         </Button>
