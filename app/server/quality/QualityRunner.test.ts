@@ -544,7 +544,9 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const items = yield* itemsOf(run.id);
       for (const item of items) {
         assert.isTrue(Str.startsWith('llama-server: HTTP 500')(item.content));
-        assert.strictEqual(new TextEncoder().encode(item.content).length, 8192);
+        // Its start and its end, 8 KiB, with the line that says how much was cut between them.
+        assert.isTrue(Str.includes(' bytes cut …]')(item.content));
+        assert.isAtMost(new TextEncoder().encode(item.content).length, 8192 + 64);
       }
     }),
   );

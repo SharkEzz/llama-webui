@@ -1,8 +1,10 @@
-import { Array as Arr } from 'effect';
+import { Array as Arr, String as Str } from 'effect';
 import { describe, expect, it } from 'vitest';
 import {
   CONTENT_LIMIT,
-  cutContent,
+  HEAD,
+  keepEnds,
+  TAIL,
   etaOf,
   itemKey,
   itemPlan,
@@ -92,19 +94,26 @@ describe('requestBody', () => {
   });
 });
 
-describe('cutContent', () => {
+describe('keepEnds', () => {
   it('keeps a reply within the limit as it is', () => {
-    expect(cutContent('Answer: A', 9)).toBe('Answer: A');
+    expect(keepEnds('Answer: A', { head: 4, tail: 5 })).toBe('Answer: A');
   });
 
-  it('cuts at the limit in bytes, never inside a character', () => {
-    expect(cutContent('abcdef', 4)).toBe('abcd');
+  it('keeps the start, a marker of what was cut, and the end', () => {
+    expect(keepEnds('abcdefghij', { head: 2, tail: 3 })).toBe('ab\n\n[… 5 bytes cut …]\n\nhij');
+  });
+
+  it('never cuts inside a character', () => {
     // `é` is 2 bytes, `😀` 4: a cut that would split one leaves it out.
-    expect(cutContent('aé', 2)).toBe('a');
-    expect(cutContent('a😀b', 4)).toBe('a');
-    expect(cutContent('a😀b', 5)).toBe('a😀');
-    const long = Arr.join(Arr.replicate('é', 5000), '');
-    expect(new TextEncoder().encode(cutContent(long, CONTENT_LIMIT))).toHaveLength(8192);
+    expect(keepEnds('aéé😀b', { head: 2, tail: 3 })).toBe('a\n\n[… 8 bytes cut …]\n\nb');
+  });
+
+  it('keeps the answer line of a long reply', () => {
+    const long = `${Str.repeat(20_000)('x')}\nAnswer: **C**`;
+    const kept = keepEnds(long, { head: HEAD, tail: TAIL });
+    expect(Str.endsWith('Answer: **C**')(kept)).toBe(true);
+    expect(kept).toContain('[… 11,822 bytes cut …]');
+    expect(HEAD + TAIL).toBe(CONTENT_LIMIT);
   });
 });
 

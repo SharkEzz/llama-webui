@@ -48,8 +48,9 @@ import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { gradeMcq, mcqPrompt, PROMPT_VERSION } from './graders/mcq.ts';
 import {
-  CONTENT_LIMIT,
-  cutContent,
+  HEAD,
+  keepEnds,
+  TAIL,
   etaOf,
   itemKey,
   itemPlan,
@@ -411,7 +412,7 @@ export class QualityRunner extends Context.Service<
               return yield* halt(SERVER_GONE);
             }
             // An error body can be of any length: stored within the same limit as a reply.
-            const content = failure.pipe(failureMessage, cutContent(CONTENT_LIMIT));
+            const content = failure.pipe(failureMessage, keepEnds({ head: HEAD, tail: TAIL }));
             return yield* record(active, { ...base, status: 'error', extracted: null, tokens: null, content });
           }
           if (Option.isNone(answer.success)) {
@@ -431,7 +432,7 @@ export class QualityRunner extends Context.Service<
             status: grade.status,
             extracted: grade.extracted,
             tokens: reply.tokens,
-            content: cutContent(reply.content, CONTENT_LIMIT),
+            content: keepEnds(reply.content, { head: HEAD, tail: TAIL }),
           });
         });
 

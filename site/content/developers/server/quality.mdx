@@ -131,8 +131,10 @@ question's. The verdict of `gradeMcq()`:
 | `error`     | The request failed or took too long (see [Errors](#errors-and-the-server-going-away)) | Out of the score     |
 
 `unparsed` and `truncated` items are counted in `counts.wrong` **and** apart (`counts.unparsed`, `counts.truncated`), so
-a person sees how many answers were lost rather than wrong. The reply is graded whole; the item stores its first 8 KiB
-(`CONTENT_LIMIT`), its generated tokens (`timings.predicted_n` of the last chunk: the stream does not split content from
+a person sees how many answers were lost rather than wrong. The reply is graded whole; the item stores it within 8 KiB
+(`CONTENT_LIMIT`): a longer reply keeps its first 2 KiB (`HEAD`), a line `[… <n> bytes cut …]` and its last 6 KiB
+(`TAIL`), so its final `Answer: X` line is always kept (runs stored before this kept only their first 8 KiB). It also
+stores its generated tokens (`timings.predicted_n` of the last chunk: the stream does not split content from
 reasoning), its duration, the letter extracted and the one expected.
 
 ## The requests
