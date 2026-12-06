@@ -11,6 +11,7 @@ import {
   Option,
   Order,
   Path,
+  Ref,
   Schema,
   type Scope,
   Semaphore,
@@ -27,6 +28,9 @@ import { fixedOrder, fnv1a } from './order.ts';
 
 /** The revision of `Idavidrein/gpqa` the questions are read at: it is the version of the dataset. */
 export const GPQA_REVISION = '83022cefff930aea54f654c0b282e74b9eeda5c6';
+/** How many versions of a benchmark's dataset are kept in memory. */
+const KEPT_VERSIONS = 2;
+
 const GPQA_REPO = 'Idavidrein/gpqa';
 const GPQA_FILE = 'gpqa_diamond.csv';
 const MMLU_PRO_REPO = 'TIGER-Lab/MMLU-Pro';
@@ -247,6 +251,12 @@ export class QualityDatasets extends Context.Service<
     readonly load: (benchmark: QualityBenchmark) => Effect.Effect<Dataset, LoadError>;
     /** Whether a dataset file of `benchmark` is on the disk (no network). */
     readonly cached: (benchmark: QualityBenchmark) => Effect.Effect<boolean>;
+    /**
+     * The dataset of `benchmark` at `version` (a run's `datasetVersion`) when its file is on the disk, never downloaded:
+     * none when it is missing or does not decode (logged). The last one read or loaded of each benchmark is kept, so the
+     * questions of a run opened in turn read the file once.
+     */
+    readonly atVersion: (benchmark: QualityBenchmark, version: string) => Effect.Effect<Option.Option<Dataset>>;
   }
 >()('@llama-webui/app/server/quality/QualityDatasets') {
   /**
@@ -278,6 +288,22 @@ export class QualityDatasets extends Context.Service<
         };
 
         const dirOf = (benchmark: QualityBenchmark) => path.join(dataDir, 'quality', benchmark);
+        /**
+         * The last datasets read or loaded of each benchmark, the newest first, `KEPT_VERSIONS` at most: a comparison
+         * of two runs on two versions reads each once.
+         */
+        const lastRead = yield* Ref.make<Partial<Record<QualityBenchmark, ReadonlyArray<Dataset>>>>({});
+        const remember = (dataset: Dataset) =>
+          Ref.update(lastRead, (all) => ({
+            ...all,
+            [dataset.benchmark]: Arr.take(
+              Arr.prepend(
+                Arr.filter(all[dataset.benchmark] ?? [], (d) => d.version !== dataset.version),
+                dataset,
+              ),
+              KEPT_VERSIONS,
+            ),
+          }));
         const partialFile = path.join(dirOf('mmlu-pro'), PARTIAL);
         const dropPartial = fs.remove(partialFile, { force: true }).pipe(Effect.ignore);
 
@@ -586,12 +612,31 @@ export class QualityDatasets extends Context.Service<
           }
         };
 
+        const atVersion = Effect.fn('QualityDatasets.atVersion')(function* (
+          benchmark: QualityBenchmark,
+          version: string,
+        ) {
+          const known = Arr.findFirst((yield* Ref.get(lastRead))[benchmark] ?? [], (d) => d.version === version);
+          if (Option.isSome(known)) return known;
+          const file = path.join(dirOf(benchmark), fileName(version));
+          const found = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false));
+          if (!found) return Option.none<Dataset>();
+          return yield* read(file, benchmark).pipe(
+            Effect.tap(remember),
+            Effect.asSome,
+            Effect.catch((error) =>
+              Effect.logWarning(`[llama-webui] ${error.message}`).pipe(Effect.as(Option.none<Dataset>())),
+            ),
+          );
+        });
+
         const load = Effect.fn('QualityDatasets.load')(function* (benchmark: QualityBenchmark) {
           const file = yield* existing(benchmark);
-          if (Option.isSome(file)) return yield* read(file.value, benchmark);
+          if (Option.isSome(file)) return yield* read(file.value, benchmark).pipe(Effect.tap(remember));
           yield* Effect.logInfo(`[llama-webui] downloading the ${benchmark} dataset`);
           const dataset = yield* download(benchmark);
           yield* store(dataset);
+          yield* remember(dataset);
           yield* Effect.logInfo(`[llama-webui] ${benchmark} dataset ready: ${dataset.questions.length} questions`);
           return dataset;
         });
@@ -603,6 +648,7 @@ export class QualityDatasets extends Context.Service<
               .withPermits(1)(load(benchmark))
               .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config)),
           cached: (benchmark) => existing(benchmark).pipe(Effect.map(Option.isSome)),
+          atVersion,
         });
       }),
     );
@@ -629,6 +675,10 @@ export class QualityDatasets extends Context.Service<
             Effect.mapError(() => missing(benchmark)),
           ),
         cached: (benchmark) => Effect.succeed(Arr.some(datasets, (dataset) => dataset.benchmark === benchmark)),
+        atVersion: (benchmark, version) =>
+          Effect.succeed(
+            Arr.findFirst(datasets, (dataset) => dataset.benchmark === benchmark && dataset.version === version),
+          ),
       }),
     );
 }

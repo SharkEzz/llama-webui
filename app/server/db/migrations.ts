@@ -312,4 +312,6 @@ export const MIGRATIONS: Record<string, Migration> = {
     PRIMARY KEY(run_id, question_id, sample)
   );`,
   ),
+  // the time a quality run spent stopped before its resumes, left out of its duration
+  '0020_quality_paused': statements(`ALTER TABLE quality_runs ADD COLUMN paused_ms INTEGER NOT NULL DEFAULT 0;`),
 };

@@ -15,6 +15,9 @@ const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 /** What the statistics read of an item: its question and its outcome. */
 export type ScoredItem = Pick<QualityItem, 'questionId' | 'status'>;
 
+/** An item as the statistics keep it: a whole item (its reply among the rest) narrowed to its question and outcome. */
+export const scoredOf = (item: ScoredItem): ScoredItem => ({ questionId: item.questionId, status: item.status });
+
 /** What an item counts for: 1 when correct, 0 when wrong, unparsed or truncated, nothing when the request failed. */
 export const itemScore = (status: QualityItemStatus): 0 | 1 | null =>
   status === 'error' ? null : status === 'correct' ? 1 : 0;

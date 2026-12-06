@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect';
 import { expect, test } from 'vitest';
 import { issuesOf } from './api/errors.ts';
 import { STRICT } from './profile.ts';
-import { QUALITY_CATALOGUE, QualityRun, QualityRunRequest } from './quality.ts';
+import { QUALITY_CATALOGUE, QualityRun, QualityRunRequest, pausedAfter, runDuration } from './quality.ts';
 
 const decode = Schema.decodeUnknownResult(QualityRunRequest, STRICT);
 
@@ -71,6 +71,7 @@ test('a run without a score encodes', () => {
     createdAt: 1,
     startedAt: null,
     finishedAt: null,
+    pausedMs: 0,
   };
   expect(Result.getOrThrow(Schema.encodeResult(QualityRun)(run))).toEqual(run);
 });
@@ -80,4 +81,21 @@ test('the catalogue offers the sizes of each benchmark, its default among them',
   expect(QUALITY_CATALOGUE['gpqa-diamond'].gated).toBe(true);
   expect(QUALITY_CATALOGUE['mmlu-pro'].sizes).toEqual([200, 500, 1000, 12032]);
   for (const entry of Object.values(QUALITY_CATALOGUE)) expect(entry.sizes).toContain(entry.defaultSize);
+});
+
+test("GPQA's choices are shuffled per question (its dataset lists the right one first), MMLU-Pro's are not", () => {
+  expect(QUALITY_CATALOGUE['gpqa-diamond'].shuffleChoices).toBe(true);
+  expect(QUALITY_CATALOGUE['mmlu-pro'].shuffleChoices).toBe(false);
+});
+
+test('a run lasts from its start to its end, without the time it spent stopped before a resume', () => {
+  // Started at 1,000, stopped at 5,000, resumed at 65,000: 60 s stopped.
+  const paused = pausedAfter({ pausedMs: 0, finishedAt: 5_000 }, 65_000);
+  expect(paused).toBe(60_000);
+  expect(pausedAfter({ pausedMs: paused, finishedAt: 70_000 }, 71_000)).toBe(61_000);
+  // A run left running by a process that was killed has no end: its stop is not known, nothing is added.
+  expect(pausedAfter({ pausedMs: 7, finishedAt: null }, 71_000)).toBe(7);
+  expect(runDuration({ startedAt: 1_000, finishedAt: 90_000, pausedMs: 60_000 }, 100_000)).toBe(29_000);
+  expect(runDuration({ startedAt: 1_000, finishedAt: null, pausedMs: 60_000 }, 100_000)).toBe(39_000);
+  expect(runDuration({ startedAt: null, finishedAt: null, pausedMs: 0 }, 100_000)).toBeNull();
 });

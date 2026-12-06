@@ -13,6 +13,7 @@ export const PAGE_PATHS = [
   '/profiles',
   '/chat',
   '/bench',
+  '/quality',
   '/tuning',
   '/settings',
 ];

@@ -1,10 +1,11 @@
+import { answerLinePattern, normalizeReply } from '@llama-webui/shared';
 import { Array as Arr, Option, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { shuffledChoices } from '../order.ts';
 import type { McqQuestion } from '../QualityDatasets.ts';
 
 /** The version of the prompts: a change to a template or to the extraction bumps it, so old results stay comparable. */
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 /** The option letters, in order: a question has at most as many options as there are letters. */
 const ALL_LETTERS = 'ABCDEFGHIJ';
@@ -17,54 +18,40 @@ const template = (letters: string): string =>
   `Answer the following multiple choice question. The last line of your response should be of the following format: 'Answer: $LETTER' (without quotes) where LETTER is one of ${letters}. Think step by step before answering.`;
 
 /**
- * The request of a question. `shuffle` puts the choices in the order of `shuffledChoices` (GPQA stores the right one
- * first); `expected` is the letter of the right one in the order shown.
+ * A question's choices as the model is shown them: `shuffle` puts them in the order of `shuffledChoices` (GPQA stores
+ * the right one first), `letters[i]` names `choices[i]`, `expected` is the letter of the right one.
  */
-export const mcqPrompt: {
-  (shuffle: boolean): (q: McqQuestion) => { prompt: string; letters: string; expected: string };
-  (q: McqQuestion, shuffle: boolean): { prompt: string; letters: string; expected: string };
+export const shownChoices: {
+  (shuffle: boolean): (q: McqQuestion) => { choices: ReadonlyArray<string>; letters: string; expected: string };
+  (q: McqQuestion, shuffle: boolean): { choices: ReadonlyArray<string>; letters: string; expected: string };
 } = dual(2, (q: McqQuestion, shuffle: boolean) => {
   const shown = shuffle
     ? shuffledChoices(q.id, q.choices)
     : { choices: q.choices, order: Arr.makeBy(q.choices.length, (i) => i) };
-  const letters = Str.slice(0, shown.choices.length)(ALL_LETTERS);
-  const lines = Arr.map(shown.choices, (choice, i) => `${letterAt(i)}) ${choice}`);
   const position = Arr.findFirstIndex(shown.order, (original) => original === q.answer);
   return {
-    prompt: `${template(letters)}\n\n${q.question}\n\n${Arr.join(lines, '\n')}`,
-    letters,
+    choices: shown.choices,
+    letters: Str.slice(0, shown.choices.length)(ALL_LETTERS),
     expected: Option.match(position, { onNone: () => '', onSome: letterAt }),
   };
 });
 
-/** simple-evals' `normalize_response`: these removals, in this order, each of every occurrence. */
-const REMOVALS = [
-  '**',
-  '$\\boxed{',
-  '}$',
-  '\\$',
-  '$\\text{',
-  '$',
-  '\\mathrm{',
-  '\\{',
-  '\\text',
-  '\\(',
-  '\\mathbf{',
-  '{',
-  '\\boxed',
-] as const;
-
-const normalized = (content: string): string =>
-  Arr.reduce(REMOVALS, content, (text, removal) => Str.replaceAll(removal, '')(text));
-
-const ANSWER_LINE = /Answer[ \t]*:[ \t]*\$?([A-J])\$?/gi;
+/** The request of a question, its choices as `shownChoices` shows them. */
+export const mcqPrompt: {
+  (shuffle: boolean): (q: McqQuestion) => { prompt: string; letters: string; expected: string };
+  (q: McqQuestion, shuffle: boolean): { prompt: string; letters: string; expected: string };
+} = dual(2, (q: McqQuestion, shuffle: boolean) => {
+  const { choices, letters, expected } = shownChoices(q, shuffle);
+  const lines = Arr.map(choices, (choice, i) => `${letterAt(i)}) ${choice}`);
+  return { prompt: `${template(letters)}\n\n${q.question}\n\n${Arr.join(lines, '\n')}`, letters, expected };
+});
 
 /** The letter of the last `Answer: X` of a reply, upper-cased, when it is one of `letters`. */
 export const extractChoice: {
   (letters: string): (content: string) => string | null;
   (content: string, letters: string): string | null;
 } = dual(2, (content: string, letters: string): string | null => {
-  const last = Arr.last(Arr.fromIterable(Str.matchAll(ANSWER_LINE)(normalized(content))));
+  const last = Arr.last(Arr.fromIterable(Str.matchAll(answerLinePattern())(normalizeReply(content))));
   const letter = last._tag === 'Some' ? Str.toUpperCase(last.value[1] ?? '') : '';
   return letter !== '' && Str.includes(letter)(letters) ? letter : null;
 });

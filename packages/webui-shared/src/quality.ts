@@ -1,4 +1,5 @@
 import { Array as Arr, Schema } from 'effect';
+import { dual } from 'effect/Function';
 
 /** L3 and L4 add `aime-2025` and `ifeval`. */
 export const QualityBenchmark = Schema.Literals(['gpqa-diamond', 'mmlu-pro']).annotate({
@@ -82,6 +83,8 @@ export interface QualityBenchmarkInfo {
   readonly maxTokens: number;
   /** The dataset needs a Hugging Face token whose owner accepted its terms. */
   readonly gated: boolean;
+  /** The choices are shuffled per question, the same way on every run (GPQA lists the right one first). */
+  readonly shuffleChoices: boolean;
   /** The Hugging Face dataset repository. */
   readonly source: string;
 }
@@ -93,6 +96,7 @@ export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> =
     defaultSize: 100,
     maxTokens: 16_384,
     gated: true,
+    shuffleChoices: true,
     source: 'Idavidrein/gpqa',
   },
   'mmlu-pro': {
@@ -101,6 +105,7 @@ export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> =
     defaultSize: 200,
     maxTokens: 16_384,
     gated: false,
+    shuffleChoices: false,
     source: 'TIGER-Lab/MMLU-Pro',
   },
 };
@@ -193,6 +198,8 @@ export const QualityRun = Schema.Struct({
   createdAt: Schema.Int,
   startedAt: Schema.NullOr(Schema.Int),
   finishedAt: Schema.NullOr(Schema.Int),
+  /** The time the run spent stopped before its resumes, in ms: out of its duration. */
+  pausedMs: Schema.Int,
 }).annotate({
   identifier: 'QualityRun',
   description: 'A persisted quality benchmark run with its settings, server, counts and score.',
@@ -215,6 +222,51 @@ export const QualityItem = Schema.Struct({
 });
 export type QualityItem = typeof QualityItem.Type;
 
+/** An item without its reply, with its question's subject: what the list of a run's questions reads. */
+export const QualityOutcome = Schema.Struct({
+  questionId: Schema.String,
+  sample: Schema.Int,
+  status: QualityItemStatus,
+  extracted: Schema.NullOr(Schema.String),
+  expected: Schema.String,
+  tokens: Schema.NullOr(Schema.Int),
+  durationMs: Schema.Int,
+  /** The question's subject in its dataset; null without one, or when the run's dataset version is not on the disk. */
+  category: Schema.NullOr(Schema.String),
+}).annotate({
+  identifier: 'QualityOutcome',
+  description:
+    'The outcome of one sample of one question, without the reply: the answer extracted, the one expected, its tokens, its duration and the subject of its question.',
+});
+export type QualityOutcome = typeof QualityOutcome.Type;
+
+/** A question as the model was asked it. */
+export const QualityQuestion = Schema.Struct({
+  text: Schema.String,
+  /** The choices in the order of the prompt (GPQA's shuffled per question), `letters[i]` naming `choices[i]`. */
+  choices: Schema.Array(Schema.String),
+  letters: Schema.String,
+  /** The letter of the right choice. */
+  expected: Schema.String,
+  category: Schema.NullOr(Schema.String),
+}).annotate({
+  identifier: 'QualityQuestion',
+  description:
+    'A question of a quality run as it was asked: its text, its choices in the order of the prompt and the right letter.',
+});
+export type QualityQuestion = typeof QualityQuestion.Type;
+
+/** One question of a run: the question (null when the run's dataset version is not on the disk) and its samples. */
+export const QualityQuestionView = Schema.Struct({
+  question: Schema.NullOr(QualityQuestion),
+  samples: Schema.Array(QualityItem),
+}).annotate({
+  identifier: 'QualityQuestionView',
+  description:
+    'One question of a quality run with each of its samples and their replies; `question` is null when the dataset version the run was asked from is not on the disk.',
+});
+export type QualityQuestionView = typeof QualityQuestionView.Type;
+
 /** The live state of the current run. */
 export const QualityLive = Schema.Struct({
   runId: Schema.Int,
@@ -222,11 +274,19 @@ export const QualityLive = Schema.Struct({
   done: Schema.Int,
   total: Schema.Int,
   correct: Schema.Int,
+  /** Counted as the run's `counts`: `unparsed` and `truncated` are wrong answers counted apart, `error` out of the score. */
+  unparsed: Schema.Int,
+  truncated: Schema.Int,
+  error: Schema.Int,
+  /** The running score and its 95 % interval, as the run's; null until an item is scored. */
+  score: Schema.NullOr(Schema.Finite),
+  low: Schema.NullOr(Schema.Finite),
+  high: Schema.NullOr(Schema.Finite),
   etaMs: Schema.NullOr(Schema.Int),
 }).annotate({
   identifier: 'QualityLive',
   description:
-    'Progress of the quality run in progress (`done`: the items with a stored result, errors included, as the run’s `counts.done`) and the time it should still take.',
+    'Progress of the quality run in progress (`done`: the items with a stored result, errors included, as the run’s `counts.done`), its outcomes so far, its running score with its 95 % interval, and the time it should still take.',
 });
 export type QualityLive = typeof QualityLive.Type;
 
@@ -258,6 +318,39 @@ export const QualityDatasetState = Schema.Literals(['cached', 'download', 'token
     'Where the dataset of a benchmark is: `cached` on the disk, `download` on the first run, `token-required` (gated, and no Hugging Face token found).',
 });
 export type QualityDatasetState = typeof QualityDatasetState.Type;
+
+/**
+ * The `max_tokens` of every request: the run's setting, else the benchmark's default capped by the slot's context when
+ * it is known (a reply that loops ends `truncated`).
+ */
+export const maxTokensOf = (options: {
+  readonly benchmark: QualityBenchmark;
+  readonly sampling: QualitySamplingStored;
+  readonly slotContext: number | null;
+}): number => {
+  if (options.sampling.maxTokens !== undefined) return options.sampling.maxTokens;
+  const benchmarkDefault = QUALITY_CATALOGUE[options.benchmark].maxTokens;
+  return options.slotContext === null ? benchmarkDefault : Math.min(benchmarkDefault, options.slotContext);
+};
+
+/**
+ * The time a run has spent stopped once it is resumed at `now`: the gap since its end added. A run left running by a
+ * process that was killed has no end, so its stop is not known: nothing is added.
+ */
+export const pausedAfter: {
+  (now: number): (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>) => number;
+  (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>, now: number): number;
+} = dual(2, (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>, now: number): number =>
+  run.finishedAt === null ? run.pausedMs : run.pausedMs + Math.max(0, now - run.finishedAt),
+);
+
+/** How long a run has run: from its start to its end (`now` while it goes on), the time it spent stopped left out. */
+export const runDuration: {
+  (now: number): (run: Pick<QualityRun, 'startedAt' | 'finishedAt' | 'pausedMs'>) => number | null;
+  (run: Pick<QualityRun, 'startedAt' | 'finishedAt' | 'pausedMs'>, now: number): number | null;
+} = dual(2, (run: Pick<QualityRun, 'startedAt' | 'finishedAt' | 'pausedMs'>, now: number): number | null =>
+  run.startedAt === null ? null : Math.max(0, (run.finishedAt ?? now) - run.startedAt - run.pausedMs),
+);
 
 /** A benchmark of the catalogue as the form offers it, with the state of its dataset. */
 export const QualityBenchmarkEntry = Schema.Struct({

@@ -5,6 +5,7 @@ import {
   type QualityRun,
   type QualityRunRequest,
   runInterval,
+  wilson,
   type WsMessage,
 } from '@llama-webui/shared';
 import {
@@ -200,6 +201,12 @@ const lastLive = Effect.map(published, (all) =>
   Arr.last(Arr.flatMap(all, (m) => (m.type === 'quality-progress' ? [m.payload] : []))),
 );
 
+/** The lives published for run `id`, in order. */
+const livesOf = (id: number) =>
+  Effect.map(published, (all) =>
+    Arr.flatMap(all, (m) => (m.type === 'quality-progress' && m.payload?.runId === id ? [m.payload] : [])),
+  );
+
 /** No run holds the runner nor the lock: a benchmark's claim goes through. */
 const free = Effect.fnUntraced(function* (runner: QualityRunner['Service']) {
   const lock = yield* ServerLock;
@@ -220,7 +227,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const run = yield* runner.start(REQUEST);
       assert.deepStrictEqual(
         [run.status, run.counts.total, run.concurrency, run.samples, run.promptVersion],
-        ['preparing', 4, 2, 1, 1],
+        ['preparing', 4, 2, 1, PROMPT_VERSION],
       );
       assert.deepStrictEqual(run.server.props, PROPS);
       assert.deepStrictEqual([run.server.profileId, run.server.command, run.server.modelPath], [null, null, '/m.gguf']);
@@ -430,8 +437,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       yield* free(runner);
 
       yield* llama.up;
+      yield* Effect.sleep('50 millis');
       const resumed = yield* runner.resume(run.id);
       assert.deepStrictEqual([resumed.status, resumed.error, resumed.finishedAt], ['preparing', null, null]);
+      // The time it spent stopped is kept apart, out of its duration.
+      assert.isAtLeast(resumed.pausedMs, 50);
       const done = yield* ended(run.id);
       assert.deepStrictEqual([done.status, done.counts.done, done.counts.correct], ['done', 4, 2]);
       assert.strictEqual(done.startedAt, stopped.startedAt);
@@ -544,7 +554,9 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const items = yield* itemsOf(run.id);
       for (const item of items) {
         assert.isTrue(Str.startsWith('llama-server: HTTP 500')(item.content));
-        assert.strictEqual(new TextEncoder().encode(item.content).length, 8192);
+        // Its start and its end, 8 KiB, with the line that says how much was cut between them.
+        assert.isTrue(Str.includes(' bytes cut …]')(item.content));
+        assert.isAtMost(new TextEncoder().encode(item.content).length, 8192 + 64);
       }
     }),
   );
@@ -614,6 +626,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
         QualityDatasets.of({
           load: () => Effect.fail(HfGated.make({ message: 'Accept the terms of Idavidrein/gpqa first' })),
           cached: () => Effect.succeed(false),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: gated });
@@ -655,6 +668,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
         QualityDatasets.of({
           load: () => Deferred.await(gate).pipe(Effect.as(DATASET)),
           cached: () => Effect.succeed(true),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: slow });
@@ -685,6 +699,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
           QualityDatasets.of({
             load: () => Deferred.await(gate).pipe(Effect.as(DATASET)),
             cached: () => Effect.succeed(true),
+            atVersion: () => Effect.succeedNone,
           }),
         );
         const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: slow });
@@ -746,6 +761,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
               ),
             ),
           cached: () => Effect.succeed(true),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
@@ -783,6 +799,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
               ),
             ),
           cached: () => Effect.succeed(true),
+          atVersion: () => Effect.succeedNone,
         }),
       );
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
@@ -856,6 +873,60 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       assert.deepStrictEqual(
         Option.map(Arr.last(lives), (l) => [l.done, l.correct, l.etaMs]),
         Option.some([4, 2, 0]),
+      );
+    }),
+  );
+
+  it.effect('the live counts each outcome and the running score', () =>
+    Effect.gen(function* () {
+      // q1 right, q2 wrong, q3 without an answer line, q4 cut by the token limit.
+      const reply = (body: unknown): QualityReply => {
+        const prompt = promptOf(body);
+        if (Str.includes('Zorb3?')(prompt)) return { ...answerA(), content: 'The sky is teal.' };
+        if (Str.includes('Zorb4?')(prompt)) return { ...answerA(), content: 'The sky', finishReason: 'length' };
+        return answerA();
+      };
+      const llama = yield* qualityStub({ props: PROPS, reply });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const run = yield* runner.start(REQUEST);
+      yield* ended(run.id);
+      yield* free(runner);
+      const lives = yield* livesOf(run.id);
+      const last = Arr.last(lives);
+      assert.deepStrictEqual(
+        Option.map(last, (l) => [l.done, l.correct, l.unparsed, l.truncated, l.error, l.score]),
+        Option.some([4, 1, 1, 1, 0, 0.25]),
+      );
+      const { low, high } = wilson(1, 4);
+      assert.deepStrictEqual(
+        Option.map(last, (l) => [l.low, l.high]),
+        Option.some([low, high]),
+      );
+    }),
+  );
+
+  it.effect("a resume's first live counts the kept items", () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(20) });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const repo = yield* QualityRunsRepo;
+      // Interrupted after two items: q1 right, q2 wrong.
+      const created = yield* repo.create(STORED);
+      const base = { sample: 0, expected: 'A', durationMs: 10, extracted: 'A', tokens: 5, content: 'Answer: A' };
+      yield* repo.putItem(created.id, { ...base, questionId: 'q1', status: 'correct' });
+      yield* repo.putItem(created.id, { ...base, questionId: 'q2', expected: 'B', status: 'wrong' });
+      yield* repo.setStatus(created.id, 'interrupted', { finishedAt: 1, startedAt: 1 });
+      yield* runner.resume(created.id);
+      yield* ended(created.id);
+      yield* free(runner);
+      const lives = yield* livesOf(created.id);
+      // The start and `running`, before any new item.
+      assert.deepStrictEqual(
+        Arr.map(Arr.take(lives, 2), (l) => [l.done, l.correct, l.score]),
+        [
+          [2, 1, 0.5],
+          [2, 1, 0.5],
+        ],
       );
     }),
   );

@@ -1,10 +1,14 @@
-import { QUALITY_CATALOGUE, type QualityBenchmark, type QualitySamplingStored } from '@llama-webui/shared';
-import { Array as Arr, Option, Predicate, Record as Rec, String as Str } from 'effect';
+import { fmtInt, type QualitySamplingStored } from '@llama-webui/shared';
+import { Array as Arr, Number as Num, Option, Predicate, Record as Rec, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import type { McqQuestion } from './QualityDatasets.ts';
 
-/** The most of a reply an item stores, in bytes of UTF-8: the rest is cut (the grade reads the whole reply). */
-export const CONTENT_LIMIT = 8 * 1024;
+/** The start of a long reply an item stores, in bytes of UTF-8. */
+export const HEAD = 2 * 1024;
+/** The end of a long reply an item stores, in bytes of UTF-8: where its answer line is. */
+export const TAIL = 6 * 1024;
+/** The most of a reply an item stores, in bytes of UTF-8: its start and its end (the grade reads the whole reply). */
+export const CONTENT_LIMIT = HEAD + TAIL;
 
 /** One sample of one question to ask. */
 export interface PlannedItem {
@@ -51,20 +55,6 @@ export const totalSlotsOf = (props: Readonly<Record<string, unknown>>): number |
 export const slotContextOf = (props: Readonly<Record<string, unknown>>): number | null =>
   positiveAt(props, ['default_generation_settings', 'n_ctx']);
 
-/**
- * The `max_tokens` of every request: the run's setting, else the benchmark's default capped by the slot's context when
- * it is known (a reply that loops ends `truncated`).
- */
-export const maxTokensOf = (options: {
-  readonly benchmark: QualityBenchmark;
-  readonly sampling: QualitySamplingStored;
-  readonly slotContext: number | null;
-}): number => {
-  if (options.sampling.maxTokens !== undefined) return options.sampling.maxTokens;
-  const benchmarkDefault = QUALITY_CATALOGUE[options.benchmark].maxTokens;
-  return options.slotContext === null ? benchmarkDefault : Math.min(benchmarkDefault, options.slotContext);
-};
-
 /** The body of one streamed request: the prompt as the user's message, `temperature` and `seed` only when set. */
 export const requestBody = (options: {
   readonly prompt: string;
@@ -78,21 +68,42 @@ export const requestBody = (options: {
   ...(options.sampling.seed === undefined ? {} : { seed: options.sampling.seed }),
 });
 
-/** `content` cut to `limit` bytes of UTF-8 (`CONTENT_LIMIT` for an item), never inside a character. */
-export const cutContent: {
-  (limit: number): (content: string) => string;
-  (content: string, limit: number): string;
-} = dual(2, (content: string, limit: number): string => {
+/** The bytes of one character (a code point) in UTF-8. */
+const utf8Size = (char: string): number => {
+  const code = Option.getOrElse(Str.codePointAt(0)(char), () => 0);
+  return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+};
+
+/** How many of `sizes`, taken in order, fit in `limit` bytes. */
+const fitting = (sizes: ReadonlyArray<number>, limit: number): number => {
   let bytes = 0;
-  let end = 0;
-  for (const char of content) {
-    const code = Option.getOrElse(Str.codePointAt(0)(char), () => 0);
-    const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  let count = 0;
+  for (const size of sizes) {
     if (bytes + size > limit) break;
     bytes += size;
-    end += char.length;
+    count += 1;
   }
-  return Str.slice(0, end)(content);
+  return count;
+};
+
+/**
+ * `content` within `head + tail` bytes of UTF-8 as it is; else its first `head` bytes, a line that says how many were
+ * cut, and its last `tail` bytes, never cut inside a character: the answer line, at the end of a reply, is kept.
+ */
+export const keepEnds: {
+  (limits: { readonly head: number; readonly tail: number }): (content: string) => string;
+  (content: string, limits: { readonly head: number; readonly tail: number }): string;
+} = dual(2, (content: string, limits: { readonly head: number; readonly tail: number }): string => {
+  const chars = Arr.fromIterable(content);
+  const sizes = Arr.map(chars, utf8Size);
+  const total = Num.sumAll(sizes);
+  if (total <= limits.head + limits.tail) return content;
+  const first = fitting(sizes, limits.head);
+  const last = fitting(Arr.reverse(sizes), limits.tail);
+  const kept = Num.sumAll(Arr.take(sizes, first)) + Num.sumAll(Arr.takeRight(sizes, last));
+  const start = Arr.join(Arr.take(chars, first), '');
+  const end = Arr.join(Arr.takeRight(chars, last), '');
+  return `${start}\n\n[… ${fmtInt(total - kept)} bytes cut …]\n\n${end}`;
 });
 
 /**

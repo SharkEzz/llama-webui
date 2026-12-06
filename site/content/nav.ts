@@ -51,6 +51,7 @@ export const NAV: NavSection[] = [
         title: 'Measure and tune',
         pages: [
           { path: 'docs/benchmark', title: 'Benchmark' },
+          { path: 'docs/quality', title: 'Quality' },
           { path: 'docs/tuning', title: 'Tuning' },
           { path: 'docs/sweeps', title: 'Sweeps' },
         ],

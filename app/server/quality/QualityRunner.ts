@@ -14,6 +14,12 @@ import {
   QualityRunStillRunning,
   type QualityServer,
   type QualityServerUnsupported,
+  runInterval,
+  type ScoredItem,
+  maxTokensOf,
+  pausedAfter,
+  QUALITY_CATALOGUE,
+  scoredOf,
   ServerNotReady,
 } from '@llama-webui/shared';
 import {
@@ -48,12 +54,12 @@ import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { gradeMcq, mcqPrompt, PROMPT_VERSION } from './graders/mcq.ts';
 import {
-  CONTENT_LIMIT,
-  cutContent,
+  HEAD,
+  keepEnds,
+  TAIL,
   etaOf,
   itemKey,
   itemPlan,
-  maxTokensOf,
   type PlannedItem,
   requestBody,
   slotContextOf,
@@ -109,11 +115,34 @@ interface Progress {
   readonly finished: number;
   /** The keys (`itemKey`) of the `error` items stored before this start and asked again by it. */
   readonly retried: ReadonlySet<string>;
+  /**
+   * The outcome of every item stored, by `itemKey`: the live's score is computed from it when it is published. Held
+   * without the replies, and changed in place by `record` (under the progress lock): a copy per item would cost the
+   * size of the run each time.
+   */
+  readonly outcomes: Map<string, ScoredItem>;
+  /** The run's samples per question (its interval: Wilson for one, a t interval for more). */
+  readonly samples: number;
   /** When the live was last published. */
   readonly publishedAt: number;
   /** A live not published yet (dropped by the throttle): the flush of the run sends it. */
   readonly pending: boolean;
 }
+
+/** The live of `p` with its score and interval computed from the outcomes stored so far. */
+const scoredLive = (p: Progress): QualityLive => {
+  const interval = runInterval(Array.from(p.outcomes.values()), p.samples);
+  return { ...p.live, score: interval?.score ?? null, low: interval?.low ?? null, high: interval?.high ?? null };
+};
+
+/** The counts of a live: each outcome of `outcomes`, as the run's `counts` count them (errors apart). */
+const liveCounts = (
+  outcomes: Iterable<ScoredItem>,
+): Pick<QualityLive, 'correct' | 'unparsed' | 'truncated' | 'error'> => {
+  const counts = { correct: 0, unparsed: 0, truncated: 0, error: 0 };
+  for (const { status } of outcomes) if (status !== 'wrong') counts[status] += 1;
+  return counts;
+};
 
 /** The run of the moment. */
 interface Active {
@@ -280,7 +309,8 @@ export class QualityRunner extends Context.Service<
             readonly startedAt: number | null;
             /** The items stored already (errors included), the run's `counts.done`. */
             readonly done: number;
-            readonly correct: number;
+            /** Those items' outcomes: the live counts them and scores them. */
+            readonly stored: ReadonlyArray<ScoredItem & { readonly sample: number }>;
             readonly planned: number;
             readonly retried: ReadonlySet<string>;
           },
@@ -299,17 +329,17 @@ export class QualityRunner extends Context.Service<
                     ...(fields.startedAt === null ? { startedAt: now } : {}),
                   });
                   yield* publishRun(saved);
-                  const live: QualityLive = {
-                    runId: active.runId,
-                    done: fields.done,
-                    total: fields.totalItems,
-                    correct: fields.correct,
-                    etaMs: null,
-                  };
-                  yield* publishLive(live);
+                  const outcomes = new Map(Arr.map(fields.stored, (item) => [itemKey(item), scoredOf(item)] as const));
                   const next: Progress = {
                     ...p,
-                    live,
+                    live: {
+                      ...p.live,
+                      done: fields.done,
+                      total: fields.totalItems,
+                      ...liveCounts(outcomes.values()),
+                      etaMs: null,
+                    },
+                    outcomes,
                     since: now,
                     planned: fields.planned,
                     finished: 0,
@@ -317,7 +347,9 @@ export class QualityRunner extends Context.Service<
                     publishedAt: now,
                     pending: false,
                   };
-                  return [true, next] as const;
+                  const live = scoredLive(next);
+                  yield* publishLive(live);
+                  return [true, { ...next, live }] as const;
                 }),
           ).pipe(Effect.uninterruptible);
 
@@ -333,16 +365,29 @@ export class QualityRunner extends Context.Service<
                   // An `error` item asked again replaces its row: it was counted when it was first stored.
                   const done = p.live.done + (p.retried.has(itemKey(item)) ? 0 : 1);
                   const finished = p.finished + 1;
-                  const live: QualityLive = {
-                    ...p.live,
-                    done,
-                    correct: p.live.correct + (item.status === 'correct' ? 1 : 0),
-                    etaMs: etaOf({ elapsedMs: now - p.since, finished, remaining: p.planned - finished }),
+                  const key = itemKey(item);
+                  // The counts move by one: the item's outcome in, the one it replaces (an error retried) out.
+                  const { correct, unparsed, truncated, error } = p.live;
+                  const counts = { correct, unparsed, truncated, error };
+                  const previous = p.outcomes.get(key)?.status;
+                  if (previous !== undefined && previous !== 'wrong') counts[previous] -= 1;
+                  if (item.status !== 'wrong') counts[item.status] += 1;
+                  p.outcomes.set(key, scoredOf(item));
+                  const next: Progress = {
+                    ...p,
+                    finished,
+                    live: {
+                      ...p.live,
+                      ...counts,
+                      done,
+                      etaMs: etaOf({ elapsedMs: now - p.since, finished, remaining: p.planned - finished }),
+                    },
                   };
                   // At most one live every `throttleMs`; one dropped is sent by the run's flush.
-                  if (now - p.publishedAt < throttleMs) return { ...p, live, finished, pending: true };
+                  if (now - p.publishedAt < throttleMs) return { ...next, pending: true };
+                  const live = scoredLive(next);
                   yield* publishLive(live);
-                  return { ...p, live, finished, publishedAt: now, pending: false };
+                  return { ...next, live, publishedAt: now, pending: false };
                 }),
           ).pipe(Effect.uninterruptible);
 
@@ -353,8 +398,9 @@ export class QualityRunner extends Context.Service<
               ? Effect.succeed(p)
               : Effect.gen(function* () {
                   const now = yield* Clock.currentTimeMillis;
-                  yield* publishLive(p.live);
-                  return { ...p, publishedAt: now, pending: false };
+                  const live = scoredLive(p);
+                  yield* publishLive(live);
+                  return { ...p, live, publishedAt: now, pending: false };
                 }),
           );
 
@@ -392,7 +438,10 @@ export class QualityRunner extends Context.Service<
             Option.getOrNull,
           );
           if (to.value.profileId !== origin.profileId || command !== job.command) return yield* halt(CONFIG_CHANGED);
-          const { prompt, letters, expected } = mcqPrompt(item.question, run.benchmark === 'gpqa-diamond');
+          const { prompt, letters, expected } = mcqPrompt(
+            item.question,
+            QUALITY_CATALOGUE[run.benchmark].shuffleChoices,
+          );
           const body = requestBody({
             prompt,
             maxTokens: maxTokensOf({ benchmark: run.benchmark, sampling: run.sampling, slotContext: job.slotContext }),
@@ -411,7 +460,7 @@ export class QualityRunner extends Context.Service<
               return yield* halt(SERVER_GONE);
             }
             // An error body can be of any length: stored within the same limit as a reply.
-            const content = failure.pipe(failureMessage, cutContent(CONTENT_LIMIT));
+            const content = failure.pipe(failureMessage, keepEnds({ head: HEAD, tail: TAIL }));
             return yield* record(active, { ...base, status: 'error', extracted: null, tokens: null, content });
           }
           if (Option.isNone(answer.success)) {
@@ -431,7 +480,7 @@ export class QualityRunner extends Context.Service<
             status: grade.status,
             extracted: grade.extracted,
             tokens: reply.tokens,
-            content: cutContent(reply.content, CONTENT_LIMIT),
+            content: keepEnds(reply.content, { head: HEAD, tail: TAIL }),
           });
         });
 
@@ -471,7 +520,7 @@ export class QualityRunner extends Context.Service<
               totalItems,
               startedAt: run.startedAt,
               done: stored.length,
-              correct: Arr.filter(kept, (i) => i.status === 'correct').length,
+              stored,
               planned: plan.length,
               retried: new Set(Arr.flatMap(stored, (i) => (i.status === 'error' ? [itemKey(i)] : []))),
             });
@@ -534,6 +583,12 @@ export class QualityRunner extends Context.Service<
                     done: run.counts.done,
                     total: run.counts.total,
                     correct: run.counts.correct,
+                    unparsed: run.counts.unparsed,
+                    truncated: run.counts.truncated,
+                    error: run.counts.error,
+                    score: run.score,
+                    low: run.low,
+                    high: run.high,
                     etaMs: null,
                   };
                   const active: Active = {
@@ -545,6 +600,9 @@ export class QualityRunner extends Context.Service<
                       planned: run.counts.total - run.counts.done + run.counts.error,
                       finished: 0,
                       retried: new Set(),
+                      // Read again when the run begins (its items, once the dataset says which are planned).
+                      outcomes: new Map(),
+                      samples: run.samples,
                       publishedAt: since,
                       pending: false,
                     }),
@@ -673,7 +731,16 @@ export class QualityRunner extends Context.Service<
                 Effect.flatMap(
                   Option.match({
                     onNone: () => Effect.fail(notFound()),
-                    onSome: () => repo.setStatus(id, 'preparing', { error: null, finishedAt: null }),
+                    onSome: (stopped) =>
+                      Clock.currentTimeMillis.pipe(
+                        Effect.flatMap((now) =>
+                          repo.setStatus(id, 'preparing', {
+                            error: null,
+                            finishedAt: null,
+                            pausedMs: pausedAfter(stopped, now),
+                          }),
+                        ),
+                      ),
                   }),
                 ),
               );
@@ -761,7 +828,7 @@ export class QualityRunner extends Context.Service<
             Effect.flatMap((s) =>
               Option.match(s.current, {
                 onNone: () => Effect.succeed(null),
-                onSome: (c) => SynchronizedRef.get(c.active.progress).pipe(Effect.map((p) => p.live)),
+                onSome: (c) => SynchronizedRef.get(c.active.progress).pipe(Effect.map(scoredLive)),
               }),
             ),
           ),

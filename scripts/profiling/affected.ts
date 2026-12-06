@@ -38,6 +38,7 @@ export const AFFECTED: readonly Entry[] = [
   { path: 'app/src/features/models/', moves: ['wire', 'pages'] },
   { path: 'app/src/features/_placeholder/', moves: ['wire', 'pages'] },
   { path: 'app/src/features/profiles/', moves: ['wire', 'pages'] },
+  { path: 'app/src/features/quality/', moves: ['wire', 'pages'] },
   { path: 'app/src/features/server/', moves: ['wire', 'pages'] },
   { path: 'app/src/features/settings/', moves: ['wire', 'pages'] },
   { path: 'app/src/features/system/', moves: ['wire', 'pages'] },

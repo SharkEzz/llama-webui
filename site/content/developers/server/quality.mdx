@@ -11,23 +11,23 @@ figure: a run only holds the user's own score. It lives in `app/server/quality/`
 `packages/webui-shared/src/api/QualityApi.ts`. This first engine does two multiple-choice benchmarks; the Quality page of
 the web app comes after it.
 
-| File                                             | Role                                                                                                                         |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `app/server/quality/QualityRunner.ts`            | `QualityRunner`: start, resume, cancel and delete a run, the run's fiber, the live state, the shutdown step                  |
-| `app/server/quality/QualityDatasets.ts`          | `QualityDatasets`: download, normalise, order and cache the questions of a benchmark                                         |
-| `app/server/quality/QualityRunsRepo.ts`          | `QualityRunsRepo`: the `quality_runs` and `quality_items` tables, a run's counts, score and tokens read from its items       |
-| `app/server/quality/order.ts`                    | `fixedOrder()` and `shuffledChoices()`: the fixed order of the questions and of a question's choices                         |
-| `app/server/quality/csv.ts`                      | `parseCsv()`: a small RFC 4180 parser for GPQA's file (the server imports nothing but `node:*`)                              |
-| `app/server/quality/graders/mcq.ts`              | `mcqPrompt()`, `extractChoice()`, `gradeMcq()`, `PROMPT_VERSION`: the prompt, the extraction and the verdict                 |
-| `app/server/quality/plan.ts`                     | `itemPlan()`, `maxTokensOf()`, `requestBody()`, `cutContent()`, `etaOf()`: what a run asks and how                           |
-| `app/server/quality/serverSnapshot.ts`           | `snapshotOf()` and `sameConfig()`: the server a run records, and whether two records are the same configuration              |
-| `app/server/quality/estimate.ts`                 | `estimateOf()`: the duration of a run before it starts                                                                       |
-| `app/server/quality/http.ts`                     | `QualityHandlers`, `compare` and `estimate`                                                                                  |
-| `app/server/runtime/ServerLock.ts`               | `ServerLock`: keeps a quality run and a speed benchmark apart                                                                |
-| `packages/webui-shared/src/quality.ts`           | `QUALITY_CATALOGUE`, `QualityRunRequest`, `QualityRun`, `QualityItem`, `QualityLive`, `QualityComparison`, `QualityEstimate` |
-| `packages/webui-shared/src/qualityStats.ts`      | `runInterval()`, `wilson()`, `questionScores()`, `compareRuns()`: the statistics, pure                                       |
-| `packages/webui-shared/src/api/QualityApi.ts`    | `QualityApi`, its endpoints                                                                                                  |
-| `packages/webui-shared/src/api/QualityErrors.ts` | The tagged errors, in a module of their own (`QualityRunning` is also an error of the bench and server groups)               |
+| File                                             | Role                                                                                                                                                                                                |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/server/quality/QualityRunner.ts`            | `QualityRunner`: start, resume, cancel and delete a run, the run's fiber, the live state, the shutdown step                                                                                         |
+| `app/server/quality/QualityDatasets.ts`          | `QualityDatasets`: download, normalise, order and cache the questions of a benchmark                                                                                                                |
+| `app/server/quality/QualityRunsRepo.ts`          | `QualityRunsRepo`: the `quality_runs` and `quality_items` tables, a run's counts, score and tokens read from its items                                                                              |
+| `app/server/quality/order.ts`                    | `fixedOrder()` and `shuffledChoices()`: the fixed order of the questions and of a question's choices                                                                                                |
+| `app/server/quality/csv.ts`                      | `parseCsv()`: a small RFC 4180 parser for GPQA's file (the server imports nothing but `node:*`)                                                                                                     |
+| `app/server/quality/graders/mcq.ts`              | `mcqPrompt()`, `extractChoice()`, `gradeMcq()`, `PROMPT_VERSION`: the prompt, the extraction and the verdict                                                                                        |
+| `app/server/quality/plan.ts`                     | `itemPlan()`, `requestBody()`, `cutContent()`, `etaOf()`: what a run asks and how                                                                                                                   |
+| `app/server/quality/serverSnapshot.ts`           | `snapshotOf()` and `sameConfig()`: the server a run records, and whether two records are the same configuration                                                                                     |
+| `app/server/quality/estimate.ts`                 | `estimateOf()`: the duration of a run before it starts                                                                                                                                              |
+| `app/server/quality/http.ts`                     | `QualityHandlers`, `compare` and `estimate`                                                                                                                                                         |
+| `app/server/runtime/ServerLock.ts`               | `ServerLock`: keeps a quality run and a speed benchmark apart                                                                                                                                       |
+| `packages/webui-shared/src/quality.ts`           | `QUALITY_CATALOGUE`, `QualityRunRequest`, `QualityRun`, `QualityItem`, `QualityLive`, `QualityComparison`, `QualityEstimate`, `maxTokensOf()` (the `max_tokens` a run asks, also shown by its page) |
+| `packages/webui-shared/src/qualityStats.ts`      | `runInterval()`, `wilson()`, `questionScores()`, `compareRuns()`, `scoredOf()`: the statistics, pure                                                                                                |
+| `packages/webui-shared/src/api/QualityApi.ts`    | `QualityApi`, its endpoints                                                                                                                                                                         |
+| `packages/webui-shared/src/api/QualityErrors.ts` | The tagged errors, in a module of their own (`QualityRunning` is also an error of the bench and server groups)                                                                                      |
 
 The endpoints are documented in the [HTTP reference](/developers/api/reference/) (`Quality benchmarks` group).
 
@@ -119,8 +119,10 @@ D) Argon
 
 Only `content` is read, never `reasoning_content`. The extraction follows the `simple-evals` one: the reply is cleaned
 of `**`, `$\boxed{`, `}$`, `$`, `\text{`, `\mathrm{` and the like, then the **last** match of
-`Answer[ \t]*:[ \t]*\$?([A-J])\$?` (case-insensitive) is taken, and only counts when its letter is one of the
-question's. The verdict of `gradeMcq()`:
+`Answer[ \t]*:[ \t]*\$?([A-J])(?![A-Za-z0-9])\$?` (case-insensitive) is taken, and only counts when its letter is
+one of the question's. Unlike `simple-evals`, the letter must not start a word: `Answer: apple` is no answer
+(`unparsed`), not `A`. That rule came with `PROMPT_VERSION` 2: runs of version 1 can no longer be resumed or compared
+with newer ones. The verdict of `gradeMcq()`:
 
 | Status      | When                                                                                  | In the score         |
 | ----------- | ------------------------------------------------------------------------------------- | -------------------- |
@@ -131,8 +133,14 @@ question's. The verdict of `gradeMcq()`:
 | `error`     | The request failed or took too long (see [Errors](#errors-and-the-server-going-away)) | Out of the score     |
 
 `unparsed` and `truncated` items are counted in `counts.wrong` **and** apart (`counts.unparsed`, `counts.truncated`), so
-a person sees how many answers were lost rather than wrong. The reply is graded whole; the item stores its first 8 KiB
-(`CONTENT_LIMIT`), its generated tokens (`timings.predicted_n` of the last chunk: the stream does not split content from
+a person sees how many answers were lost rather than wrong. The pages count each item once instead (`outcomeTally()` of
+`app/src/features/quality/format.ts`): their **Wrong** is a wrong letter only, so the five outcomes add up to the
+items answered. The reply is graded whole; the item stores it within 8 KiB
+(`CONTENT_LIMIT`): a longer reply keeps its first 2 KiB (`HEAD`), a line `[… <n> bytes cut …]` and its last 6 KiB
+(`TAIL`), so its final `Answer: X` line is kept when it is within its last 6 KiB, where a reply ends with it (runs
+stored before this kept only their first 8 KiB). The pages label a reply by its item's status, not by what is left of
+its text. It also
+stores its generated tokens (`timings.predicted_n` of the last chunk: the stream does not split content from
 reasoning), its duration, the letter extracted and the one expected.
 
 ## The requests
@@ -224,7 +232,9 @@ with it. An external server has no profile and no command: only its disappearanc
 
 `POST /api/quality/runs/:id/resume` runs again the missing items and the `error` ones of an `interrupted` or `cancelled`
 run, and the `error` items of a `done` run. It answers `202` with the run, saved `preparing` again with its error
-cleared and its first `startedAt` kept. Its refusals, in order:
+cleared, its first `startedAt` kept and the time since its `finishedAt` added to `pausedMs` (`pausedAfter()`; nothing
+for a run whose process was killed, which has no end): the pages show its duration without it (`runDuration()`). Its
+refusals, in order:
 
 - `404 QualityRunNotFound`, then `409 QualityRunStillRunning` (a run `preparing` or `running`);
 - `409 QualityNothingToResume`: not one of the statuses above, or no item left to run;
@@ -322,20 +332,30 @@ counted twice, so `done` never exceeds `total`.
 
 ## API
 
-| Method and path                     | Success                                  | Errors                                                                                                                                                                                  |
-| ----------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/quality/benchmarks`       | The catalogue with each dataset's state  |                                                                                                                                                                                         |
-| `GET /api/quality/runs`             | `{ runs, live }`, newest first           |                                                                                                                                                                                         |
-| `POST /api/quality/runs`            | `202` and the run, `preparing`           | `409` `QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`; `400` `RequestInvalid`                                                                            |
-| `GET /api/quality/runs/:id`         | `{ run, items }`, items in write order   | `404` `QualityRunNotFound`                                                                                                                                                              |
-| `POST /api/quality/runs/:id/cancel` | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunNotRunning`                                                                                                                                |
-| `POST /api/quality/runs/:id/resume` | `202` and the run                        | `404` `QualityRunNotFound`; `409` `QualityRunStillRunning`, `QualityNothingToResume`, `QualityConfigChanged` and the start's; the Hub's errors and `502` `DatasetInvalid` (its dataset) |
-| `DELETE /api/quality/runs/:id`      | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunStillRunning`                                                                                                                              |
-| `GET /api/quality/compare?a=&b=`    | The paired difference of `b` against `a` | `404` `QualityRunNotFound`, `409` `QualityNotComparable`                                                                                                                                |
-| `GET /api/quality/estimate`         | The estimate                             | `400` `RequestInvalid`                                                                                                                                                                  |
+| Method and path                                   | Success                                                                      | Errors                                                                                                                                                                                  |
+| ------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/quality/benchmarks`                     | The catalogue with each dataset's state                                      |                                                                                                                                                                                         |
+| `GET /api/quality/runs`                           | `{ runs, live }`, newest first                                               |                                                                                                                                                                                         |
+| `POST /api/quality/runs`                          | `202` and the run, `preparing`                                               | `409` `QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`; `400` `RequestInvalid`                                                                            |
+| `GET /api/quality/runs/:id`                       | `{ run }`                                                                    | `404` `QualityRunNotFound`                                                                                                                                                              |
+| `GET /api/quality/runs/:id/outcomes`              | `{ outcomes }`: every item without its reply, with its question's `category` | `404` `QualityRunNotFound`                                                                                                                                                              |
+| `GET /api/quality/runs/:id/questions/:questionId` | `{ question, samples }`: the question as asked, each sample with its reply   | `404` `QualityRunNotFound`, `QualityQuestionNotFound`; a `questionId` outside `[A-Za-z0-9_-]{1,64}` is a `404` `RouteNotFound`                                                          |
+| `POST /api/quality/runs/:id/cancel`               | `204`                                                                        | `404` `QualityRunNotFound`, `409` `QualityRunNotRunning`                                                                                                                                |
+| `POST /api/quality/runs/:id/resume`               | `202` and the run                                                            | `404` `QualityRunNotFound`; `409` `QualityRunStillRunning`, `QualityNothingToResume`, `QualityConfigChanged` and the start's; the Hub's errors and `502` `DatasetInvalid` (its dataset) |
+| `DELETE /api/quality/runs/:id`                    | `204`                                                                        | `404` `QualityRunNotFound`, `409` `QualityRunStillRunning`                                                                                                                              |
+| `GET /api/quality/compare?a=&b=`                  | The paired difference of `b` against `a`                                     | `404` `QualityRunNotFound`, `409` `QualityNotComparable`                                                                                                                                |
+| `GET /api/quality/estimate`                       | The estimate                                                                 | `400` `RequestInvalid`                                                                                                                                                                  |
 
 The body of a start is strict (an unknown key is a `400`): `benchmark`, `size`, and optional `samples`, `concurrency`
 and `sampling` (`maxTokens`, `temperature`, `seed`).
+
+A run's items are read in two steps, so a page never downloads every reply of a run (up to some 94 MiB for a whole
+MMLU-Pro run): `outcomes` lists them without their reply, in the dataset's fixed order, each with its question's
+subject; `questions/:questionId` gives one question as the model was asked it (`text`, `choices` in the order of the
+prompt, GPQA's shuffled by `shownChoices` as `mcqPrompt` shows them, `letters`, `expected`) and each of its samples
+with its reply. Both read the dataset at the run's `datasetVersion` through `QualityDatasets.atVersion`, from the
+disk only (never a download; the last two versions read of each benchmark are kept in memory): without it, `outcomes` come in
+write order with `category: null` and `question` is `null`, the samples still there.
 
 ## WebSocket messages
 
@@ -348,7 +368,10 @@ The runner publishes these on the hub (payloads in `packages/webui-shared/src/ws
 | `quality-progress` | `QualityLive \| null` | When a run starts, as items end (at most every 500 ms, the last one flushed within it); `null` when the run is over |
 | `quality-deleted`  | `{ id }`              | A run is deleted                                                                                                    |
 
-A client that connects late reads `GET /api/quality/runs`, which returns the current `live` with the list.
+A `quality-progress` carries the run's outcomes so far (`correct`, `unparsed`, `truncated`, `error`, counted as the
+run's `counts`) and its running `score` with `low` and `high`, computed as the run's when the message is sent (the
+counts move with each item, the score is computed only for the messages the throttle lets through). A client that
+connects late reads `GET /api/quality/runs`, which returns the current `live` with the list.
 
 ## Tests
 

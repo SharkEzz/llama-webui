@@ -21,6 +21,16 @@ export class QualityRunNotFound extends Schema.TaggedError<
   { httpApiStatus: 404, description: 'QualityRunNotFound: No quality run exists with the given id.' },
 ) {}
 
+/** The run has no item of this question: `Question not found`. */
+export class QualityQuestionNotFound extends Schema.TaggedError<
+  QualityQuestionNotFound,
+  { readonly QualityQuestionNotFound: unique symbol }
+>()(
+  'QualityQuestionNotFound',
+  { message: Schema.String },
+  { httpApiStatus: 404, description: 'QualityQuestionNotFound: The quality run asked no question with this id.' },
+) {}
+
 /** The run is still going: `This quality run is still running: cancel it first`. */
 export class QualityRunStillRunning extends Schema.TaggedError<
   QualityRunStillRunning,

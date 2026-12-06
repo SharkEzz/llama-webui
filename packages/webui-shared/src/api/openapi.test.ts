@@ -94,7 +94,7 @@ describe('OpenAPI specification completeness', () => {
         if (!isNonEmptyText(op.description)) missingDescription.push(label);
       }
     }
-    expect(count).toBe(76);
+    expect(count).toBe(78);
     expect(missingSummary).toEqual([]);
     expect(missingDescription).toEqual([]);
   });

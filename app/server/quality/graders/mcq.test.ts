@@ -15,8 +15,8 @@ const question = (choices: ReadonlyArray<string>, answer: number): McqQuestion =
 });
 
 describe('PROMPT_VERSION', () => {
-  it('is 1', () => {
-    expect(PROMPT_VERSION).toBe(1);
+  it('is 2: the extraction no longer reads the first letter of a word', () => {
+    expect(PROMPT_VERSION).toBe(2);
   });
 });
 
@@ -32,6 +32,14 @@ describe('extractChoice', () => {
     ['Reasoning first.\nAnswer: D\n', 'D'],
   ])('reads %j as %s', (content, letter) => {
     expect(extractChoice(content, 'ABCD')).toBe(letter);
+  });
+
+  it('does not read the first letter of a word: "Answer: apple" is no answer, unparsed (v2)', () => {
+    expect(extractChoice('Answer: apple', 'ABCD')).toBeNull();
+    expect(extractChoice('Answer: Based on the above, C', 'ABCD')).toBeNull();
+    expect(extractChoice('Answer: B because the rest fails', 'ABCD')).toBe('B');
+    expect(extractChoice('Answer: C.', 'ABCD')).toBe('C');
+    expect(extractChoice('Answer: D) the last one', 'ABCD')).toBe('D');
   });
 
   it('does not read a parenthesised letter (simple-evals does not either)', () => {
