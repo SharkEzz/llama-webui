@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { QualityItem } from './quality.ts';
-import { compareRuns, itemScore, questionScores, runInterval, wilson } from './qualityStats.ts';
+import { compareRuns, itemScore, questionScores, runInterval, scoredOf, wilson } from './qualityStats.ts';
 
 const item = (questionId: string, status: QualityItem['status'], sample = 0): QualityItem => ({
   questionId,
@@ -162,4 +162,9 @@ test('compareRuns beyond 30 degrees of freedom uses 1.96', () => {
   const r = compareRuns(a, b);
   const half = (1.96 * Math.sqrt((0.25 * 40) / 39)) / Math.sqrt(40);
   expect(r.high).toBeCloseTo(0.5 + half, 10);
+});
+
+test("scoredOf keeps an item's question and outcome, not its reply: a run holds every outcome till it ends", () => {
+  const long = { ...item('q1', 'correct', 2), content: 'x'.repeat(8192) };
+  expect(scoredOf(long)).toEqual({ questionId: 'q1', status: 'correct' });
 });

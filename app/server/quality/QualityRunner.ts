@@ -16,6 +16,7 @@ import {
   type QualityServerUnsupported,
   runInterval,
   type ScoredItem,
+  scoredOf,
   ServerNotReady,
 } from '@llama-webui/shared';
 import {
@@ -112,8 +113,12 @@ interface Progress {
   readonly finished: number;
   /** The keys (`itemKey`) of the `error` items stored before this start and asked again by it. */
   readonly retried: ReadonlySet<string>;
-  /** The outcome of every item stored, by `itemKey`: the live's score is computed from it when it is published. */
-  readonly outcomes: ReadonlyMap<string, ScoredItem>;
+  /**
+   * The outcome of every item stored, by `itemKey`: the live's score is computed from it when it is published. Held
+   * without the replies, and changed in place by `record` (under the progress lock): a copy per item would cost the
+   * size of the run each time.
+   */
+  readonly outcomes: Map<string, ScoredItem>;
   /** The run's samples per question (its interval: Wilson for one, a t interval for more). */
   readonly samples: number;
   /** When the live was last published. */
@@ -322,7 +327,7 @@ export class QualityRunner extends Context.Service<
                     ...(fields.startedAt === null ? { startedAt: now } : {}),
                   });
                   yield* publishRun(saved);
-                  const outcomes = new Map(Arr.map(fields.stored, (item) => [itemKey(item), item] as const));
+                  const outcomes = new Map(Arr.map(fields.stored, (item) => [itemKey(item), scoredOf(item)] as const));
                   const next: Progress = {
                     ...p,
                     live: {
@@ -359,16 +364,15 @@ export class QualityRunner extends Context.Service<
                   const done = p.live.done + (p.retried.has(itemKey(item)) ? 0 : 1);
                   const finished = p.finished + 1;
                   const key = itemKey(item);
-                  const outcomes = new Map(p.outcomes).set(key, item);
                   // The counts move by one: the item's outcome in, the one it replaces (an error retried) out.
                   const { correct, unparsed, truncated, error } = p.live;
                   const counts = { correct, unparsed, truncated, error };
                   const previous = p.outcomes.get(key)?.status;
                   if (previous !== undefined && previous !== 'wrong') counts[previous] -= 1;
                   if (item.status !== 'wrong') counts[item.status] += 1;
+                  p.outcomes.set(key, scoredOf(item));
                   const next: Progress = {
                     ...p,
-                    outcomes,
                     finished,
                     live: {
                       ...p.live,
