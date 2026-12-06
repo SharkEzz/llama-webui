@@ -356,8 +356,11 @@ export class QualityDatasets extends Context.Service<
           Schema.encodeEffect(PartialRowsJson)(partial).pipe(
             Effect.orDie,
             Effect.flatMap((text) => writeWhole('mmlu-pro', partialFile, text)),
+            Effect.as(true),
             Effect.catch((error) =>
-              Effect.logWarning(`[llama-webui] cannot keep the MMLU-Pro rows received so far: ${error.message}`),
+              Effect.logWarning(`[llama-webui] cannot keep the MMLU-Pro rows received so far: ${error.message}`).pipe(
+                Effect.as(false),
+              ),
             ),
           );
 
@@ -504,9 +507,17 @@ export class QualityDatasets extends Context.Service<
           // How many questions `rows.part` holds: nothing to write again while it is the same.
           let kept = questions.length;
           const keep = Effect.suspend(() => {
-            if (questions.length === kept || questions.length === 0 || questions.length >= total) return Effect.void;
-            kept = questions.length;
-            return keepPartial({ num_rows_total: total, questions });
+            const count = questions.length;
+            if (count === kept || count === 0 || count >= total) return Effect.void;
+            // Counted as kept only once written: a write that fails or is cut off is tried again next time.
+            return keepPartial({ num_rows_total: total, questions }).pipe(
+              Effect.tap((written) =>
+                Effect.sync(() => {
+                  if (written) kept = count;
+                }),
+              ),
+              Effect.asVoid,
+            );
           });
           const pages = Effect.gen(function* () {
             let offset = questions.length;
