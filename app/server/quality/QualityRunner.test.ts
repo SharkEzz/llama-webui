@@ -19,7 +19,10 @@ import type { ChatTarget } from '../chat/target.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
-import { freePort, type QualityReply, type QualityStub, qualityStub } from '../testing/llama.ts';
+import { SettingsRepo } from '../settings/SettingsRepo.ts';
+import { buildCommand } from '../supervisor/command.ts';
+import { Supervisor } from '../supervisor/Supervisor.ts';
+import { FAKE, freePort, pidAlive, type QualityReply, type QualityStub, qualityStub } from '../testing/llama.ts';
 import { ServicesWithoutBench } from '../testing/services.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { PROMPT_VERSION } from './graders/mcq.ts';
@@ -87,7 +90,8 @@ const STORED: NewQualityRun = {
 
 /** The runner under test, built in the test's scope, on the stub's server by default. */
 const runnerWith = (options: {
-  readonly target: Effect.Effect<Option.Option<ChatTarget>>;
+  /** None: the server `chatTarget` finds (the supervisor's). */
+  readonly target: Effect.Effect<Option.Option<ChatTarget>> | null;
   readonly datasets?: Layer.Layer<QualityDatasets>;
   readonly itemTimeout?: Duration.Input;
   readonly liveThrottle?: Duration.Input;
@@ -98,7 +102,7 @@ const runnerWith = (options: {
     QualityRunner.layerWith({
       itemTimeout: options.itemTimeout ?? '10 seconds',
       liveThrottle: options.liveThrottle ?? '0 millis',
-      target: options.target,
+      ...(options.target === null ? {} : { target: options.target }),
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -109,6 +113,16 @@ const runnerWith = (options: {
       ),
     ),
   ).pipe(Effect.map((context) => Context.get(context, QualityRunner)));
+
+/** The pid of the managed llama-server once it is ready. */
+const readyPid = Effect.flatMap(Supervisor, (supervisor) =>
+  supervisor.state.pipe(
+    Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: (s) => s.kind === 'ready' }),
+    Effect.timeout('10 seconds'),
+    Effect.orDie,
+    Effect.map((s) => (s.kind === 'ready' ? s.pid : -1)),
+  ),
+);
 
 /** The runs' repository for the runner only, whose `putItem` dies once `writes` items are written: a defect of the work. */
 const dyingPutItem = (writes: number) =>
@@ -655,6 +669,47 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
     }),
   );
 
+  it.effect('a resume whose dataset is read only by the work still checks its version', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
+      // The first read (the request's) fails; the work's reads another version.
+      const reads = yield* Ref.make(0);
+      const flaky = Layer.succeed(
+        QualityDatasets,
+        QualityDatasets.of({
+          load: () =>
+            Ref.getAndUpdate(reads, Num.increment).pipe(
+              Effect.flatMap((n) =>
+                n === 0
+                  ? Effect.fail(HfGated.make({ message: 'gated' }))
+                  : Effect.succeed({ ...DATASET, version: 'test-v2' }),
+              ),
+            ),
+          cached: () => Effect.succeed(true),
+        }),
+      );
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
+      const repo = yield* QualityRunsRepo;
+      const created = yield* repo.create(STORED);
+      yield* repo.setStatus(created.id, 'interrupted', { finishedAt: 1 });
+      yield* runner.resume(created.id);
+      const stopped = yield* ended(created.id);
+      assert.deepStrictEqual(
+        [stopped.status, stopped.error, stopped.datasetVersion],
+        [
+          'interrupted',
+          {
+            tag: 'QualityConfigChanged',
+            message: 'The prompts or the dataset of this benchmark changed since this run: start a new run',
+          },
+          'test-v1',
+        ],
+      );
+      assert.strictEqual(llama.bodies().length, 0);
+      yield* free(runner);
+    }),
+  );
+
   it.effect('a run asked with other prompts, or of another dataset version, is not resumed', () =>
     Effect.gen(function* () {
       const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
@@ -705,6 +760,68 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const run = yield* runner.start(REQUEST);
       const done = yield* ended(run.id);
       assert.deepStrictEqual([done.status, done.error, done.counts.done], ['done', null, 4]);
+    }),
+  );
+
+  it.effect('on a managed llama-server, its profile edited then deleted during the run: the run ends done', () =>
+    Effect.gen(function* () {
+      const settings = yield* SettingsRepo;
+      const profiles = yield* ProfilesRepo;
+      const supervisor = yield* Supervisor;
+      yield* settings.patch({ binary: FAKE }).pipe(Effect.orDie);
+      const port = yield* freePort;
+      // Replies of about 60 words, 5 ms apart: each item takes some 300 ms.
+      const env = { FAKE_CHAT_DELAY_MS: '5', FAKE_LOAD_MS: '50' };
+      const input = { name: 'A', model: 'm.gguf', host: '127.0.0.1', port, args: [], env };
+      const profile = yield* profiles.create(input).pipe(Effect.orDie);
+      const cmd = yield* buildCommand({ profile, settings: yield* settings.get });
+      yield* supervisor.start(cmd).pipe(Effect.orDie);
+      const pid = yield* readyPid;
+      const runner = yield* runnerWith({ target: null });
+      const run = yield* runner.start(REQUEST);
+      assert.deepStrictEqual([run.server.profileId, run.server.command], [profile.id, cmd.display]);
+      yield* waitFor(itemsOf(run.id), Arr.isReadonlyArrayNonEmpty);
+      yield* profiles.update({ id: profile.id, input: { ...input, model: 'other.gguf' } }).pipe(Effect.orDie);
+      yield* waitFor(itemsOf(run.id), (items) => items.length >= 2);
+      yield* profiles.remove(profile.id).pipe(Effect.orDie);
+      const done = yield* ended(run.id);
+      assert.deepStrictEqual([done.status, done.error, done.counts.done], ['done', null, 4]);
+      yield* supervisor.stop;
+      assert.isFalse(pidAlive(pid));
+    }),
+  );
+
+  it.effect('the same profile relaunched with another command line during the run stops it', () =>
+    Effect.gen(function* () {
+      const settings = yield* SettingsRepo;
+      const profiles = yield* ProfilesRepo;
+      const supervisor = yield* Supervisor;
+      yield* settings.patch({ binary: FAKE }).pipe(Effect.orDie);
+      const port = yield* freePort;
+      const input = { name: 'A', model: 'm.gguf', host: '127.0.0.1', port, args: [], env: {} };
+      const profile = yield* profiles.create(input).pipe(Effect.orDie);
+      const cmd = yield* buildCommand({ profile, settings: yield* settings.get });
+      yield* supervisor.start(cmd).pipe(Effect.orDie);
+      yield* readyPid;
+      // The stub answers for the profile, so the relaunch does not cut a request: only the command line differs.
+      const llama = yield* qualityStub({ props: { ...PROPS, total_slots: 1 }, reply: () => answerA(150) });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profile.id)) });
+      const run = yield* runner.start(REQUEST);
+      assert.strictEqual(run.server.command, cmd.display);
+      yield* waitFor(itemsOf(run.id), Arr.isReadonlyArrayNonEmpty);
+      const edited = yield* profiles
+        .update({ id: profile.id, input: { ...input, args: ['-c', '8192'] } })
+        .pipe(Effect.orDie);
+      const relaunched = yield* buildCommand({ profile: edited, settings: yield* settings.get });
+      yield* supervisor.switchTo(relaunched).pipe(Effect.orDie);
+      const stopped = yield* ended(run.id);
+      assert.deepStrictEqual(
+        [stopped.status, stopped.error],
+        ['interrupted', { tag: 'QualityConfigChanged', message: 'llama-server now runs another model or profile' }],
+      );
+      const pid = yield* readyPid;
+      yield* supervisor.stop;
+      assert.isFalse(pidAlive(pid));
     }),
   );
 

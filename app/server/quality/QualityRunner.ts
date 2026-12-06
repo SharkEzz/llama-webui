@@ -414,6 +414,11 @@ export class QualityRunner extends Context.Service<
               return;
             }
             const dataset = loaded.success;
+            // A resume whose dataset could not be read at the request: its version is checked here.
+            if (run.datasetVersion !== '' && dataset.version !== run.datasetVersion) {
+              yield* finish(active, 'interrupted', { tag: 'QualityConfigChanged', message: CONTENT_CHANGED });
+              return;
+            }
             const questions = Arr.take(dataset.questions, run.size);
             const planned = new Set(Arr.map(questions, (q) => q.id));
             const stored = yield* repo.items(run.id);
