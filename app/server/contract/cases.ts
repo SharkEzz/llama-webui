@@ -474,6 +474,20 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   add('write', 'POST /api/downloads/clear (nothing to clear)', bare('POST', '/api/downloads/clear'));
   add('read', 'GET /api/downloads (after the writes)', bare('GET', '/api/downloads'));
 
+  // The quality benchmarks: no llama-server runs (a run is refused before anything is read), no run is saved. The
+  // estimate has no server to ask, so it plans on the defaults.
+  const quality = JSON.stringify({ benchmark: 'mmlu-pro', size: 200 });
+  add('read', 'GET /api/quality/benchmarks', bare('GET', '/api/quality/benchmarks'));
+  add('read', 'GET /api/quality/runs', bare('GET', '/api/quality/runs'));
+  add('read', 'GET /api/quality/estimate', bare('GET', '/api/quality/estimate?benchmark=mmlu-pro&size=200&samples=1'));
+  add('refusal', 'POST /api/quality/runs (no server)', json('POST', '/api/quality/runs', quality));
+  add(
+    'violation',
+    'POST /api/quality/runs (size not offered)',
+    json('POST', '/api/quality/runs', JSON.stringify({ benchmark: 'mmlu-pro', size: 7 })),
+  );
+  add('refusal', 'GET /api/quality/compare (no such run)', bare('GET', '/api/quality/compare?a=1&b=2'));
+
   // Last: the matrix of the API definition (a body the edge refuses must not reach a domain, so nothing it records
   // depends on what ran before).
   matrix(add);
@@ -665,7 +679,8 @@ function idOf(res: WireResponse, ...path: string[]): number {
 /**
  * The cases that hold a connection, after the HTTP cases: the WebSocket (hello, ping → pong), then a profile on the
  * folder's model and `livePort`, started on the fake llama-server, its ready state, a conversation on it, the chat's
- * SSE reply (its first event and the name of its last: the deltas depend on timing), and the stop.
+ * SSE reply (its first event and the name of its last: the deltas depend on timing), a quality run that fails on its
+ * offline dataset, and the stop.
  */
 export async function runStreams(
   base: string,
@@ -723,6 +738,25 @@ export async function runStreams(
     ...record({ ...stream, body: '' }, ctx),
     body: { first: sseEvent(blocks[0] ?? '', ctx), last: sseEvent(blocks.at(-1) ?? '', ctx).event },
   };
+  // A quality run on that server: saved `preparing` (202), then its dataset is loaded (offline here, and not on the
+  // disk of the run): the run fails `HfUnreachable`. GPQA's download is not retried; MMLU-Pro's pages are (17 s of
+  // delays), too long to wait for.
+  const quality = await send(
+    'POST /api/quality/runs (the live server, dataset offline)',
+    json('POST', '/api/quality/runs', JSON.stringify({ benchmark: 'gpqa-diamond', size: 50 })),
+  );
+  const qualityId = idOf(quality);
+  const failed = await withTimeout(
+    'the quality run to fail',
+    (async () => {
+      for (;;) {
+        const res = await request(base, bare('GET', `/api/quality/runs/${qualityId}`));
+        if (valueAt(JSON.parse(res.body), 'run', 'status') === 'failed') return res;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    })(),
+  );
+  out['GET /api/quality/runs/:id (failed: the dataset is offline)'] = record(failed, ctx);
   await send('POST /api/server/stop (running)', bare('POST', '/api/server/stop'));
   return out;
 }
