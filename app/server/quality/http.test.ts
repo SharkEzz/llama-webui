@@ -414,7 +414,8 @@ const OnStub = Layer.effectDiscard(
 ).pipe(
   Layer.provideMerge(
     QualityRunner.layerWith({ itemTimeout: '30 seconds', liveThrottle: '0 millis' }).pipe(
-      Layer.provide(QualityDatasets.layerFixed([MMLU, GPQA])),
+      // Merged: the routes see these datasets too (both cached).
+      Layer.provideMerge(QualityDatasets.layerFixed([MMLU, GPQA])),
     ),
   ),
   Layer.provideMerge(Layer.effect(Llama, qualityStub({ props: PROPS, reply }))),
@@ -439,6 +440,21 @@ const runWhen = (id: number, ok: (run: QualityRun) => boolean) =>
   );
 
 layer(ServedOnStub, { excludeTestServices: true })('QualityApi on a llama-server', (it) => {
+  it.effect('a dataset on the disk is cached, gated or not, a token or none', () =>
+    Effect.gen(function* () {
+      const res = yield* send('GET', '/api/quality/benchmarks');
+      assert.strictEqual(res.status, 200);
+      const entries = res.json as ReadonlyArray<{ id: string; dataset: string }>;
+      assert.deepStrictEqual(
+        Arr.map(entries, (entry) => [entry.id, entry.dataset]),
+        [
+          ['gpqa-diamond', 'cached'],
+          ['mmlu-pro', 'cached'],
+        ],
+      );
+    }),
+  );
+
   it.effect('a run is accepted 202 preparing, then ends done with its items', () =>
     Effect.gen(function* () {
       const started = yield* send('POST', '/api/quality/runs', '{"benchmark":"mmlu-pro","size":200}');
