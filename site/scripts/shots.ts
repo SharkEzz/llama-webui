@@ -142,6 +142,36 @@ const debugTab = (page: Page, label: string) =>
 /** Wide enough for the Topology page to keep its column at the right of both views. */
 const TOPOLOGY_VIEWPORT = { width: 1920, height: 1200 };
 
+/**
+ * The ids of the newest `n` finished MMLU-Pro runs, newest first. The Quality shots open only those: a GPQA run's
+ * questions must never reach a capture. Fewer than `n`: an error, so a shot fails rather than show another run.
+ */
+export function mmluProRuns(
+  runs: ReadonlyArray<{ readonly id: number; readonly benchmark: string; readonly status: string }>,
+  n: number,
+): number[] {
+  const ids = runs.filter((r) => r.benchmark === 'mmlu-pro' && r.status === 'done').map((r) => r.id);
+  if (ids.length < n) throw new Error(`${n} finished MMLU-Pro runs needed: run pnpm demo-seed quality first`);
+  return ids.slice(0, n);
+}
+
+/** Opens a page of the app on the newest `n` finished MMLU-Pro runs of the instance (newest first). */
+async function openOnMmluPro(page: Page, n: number, path: (ids: number[]) => string) {
+  const runs = await page.evaluate(async () => {
+    const body: unknown = await (await fetch('/api/quality/runs')).json();
+    const list: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'runs') : null;
+    const rows: ReadonlyArray<unknown> = Array.isArray(list) ? list : [];
+    const field = (row: unknown, key: string): unknown =>
+      typeof row === 'object' && row !== null ? Reflect.get(row, key) : undefined;
+    return rows.map((row) => ({
+      id: Number(field(row, 'id')),
+      benchmark: String(field(row, 'benchmark')),
+      status: String(field(row, 'status')),
+    }));
+  });
+  await page.goto(new URL(path(mmluProRuns(runs, n)), page.url()).href);
+}
+
 export const SHOTS: Shot[] = [
   // Captured on the empty demo instance, before `demo-seed.ts setup`.
   { name: 'setup', path: '/setup', readyText: 'Welcome to llama-webui', goneText: 'Checking…', manual: true },
@@ -218,18 +248,18 @@ export const SHOTS: Shot[] = [
       await page.waitForSelector(byText('Comparing 2 runs'));
     },
   },
-  // The Quality pages, on the two MMLU-Pro runs of `demo-seed quality` (never a GPQA run: its questions stay private).
+  // The Quality pages, on the MMLU-Pro runs of `demo-seed quality` (mmluProRuns: never a GPQA run, its questions stay private).
   { name: 'quality', path: '/quality', readyText: 'History' },
   {
     name: 'quality-run',
     path: '/quality',
     readyText: 'History',
     prepare: async (page) => {
-      // The newest run, on its first wrong answer.
-      await click(page, 'a[href^="/quality/runs/"]');
+      // The newest MMLU-Pro run, on its first wrong answer.
+      await openOnMmluPro(page, 1, ([id]) => `/quality/runs/${id}`);
       await page.waitForSelector(byText('What produced it'));
       await click(page, `[aria-label="Filter by outcome"] ${byText('Wrong')}`);
-      await page.waitForSelector(byText('Reply'), { timeout: 15_000 });
+      await page.waitForSelector(byText('Raw'), { timeout: 15_000 });
       await scrollTo(page, 'Questions');
     },
     delayMs: 1000,
@@ -239,14 +269,10 @@ export const SHOTS: Shot[] = [
     path: '/quality',
     readyText: 'History',
     prepare: async (page) => {
-      await page.$$eval('[aria-label^="Select run #"]', (boxes) =>
-        boxes.slice(0, 2).forEach((box) => {
-          if (box instanceof HTMLElement) box.click();
-        }),
-      );
-      await clickButton(page, 'Compare (2)');
+      // The two newest MMLU-Pro runs, the older as A.
+      await openOnMmluPro(page, 2, ([newer, older]) => `/quality/compare?a=${older}&b=${newer}`);
       await page.waitForSelector(byText('Verdict'));
-      await page.waitForSelector(byText('Reply'), { timeout: 15_000 });
+      await page.waitForSelector(byText('Raw'), { timeout: 15_000 });
     },
     delayMs: 1000,
   },
