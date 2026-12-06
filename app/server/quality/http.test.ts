@@ -7,7 +7,18 @@ import {
   type QualityRunStatus,
   type QualitySamplingStored,
 } from '@llama-webui/shared';
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, Option, Schedule, Schema, String as Str } from 'effect';
+import {
+  Array as Arr,
+  ConfigProvider,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Record as Rec,
+  Schedule,
+  Schema,
+  String as Str,
+} from 'effect';
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http';
 import { HttpApiTest } from 'effect/http-api';
 import { ApiRoutes, serve } from '../http/HttpLive.ts';
@@ -17,8 +28,9 @@ import { type QualityReply, type QualityStub, qualityStub } from '../testing/lla
 import { ServicesTest } from '../testing/services.ts';
 import { ofType, openWs, type WsClient } from '../testing/ws.ts';
 import { WsHub } from '../ws/WsHub.ts';
-import { PROMPT_VERSION } from './graders/mcq.ts';
+import { mcqPrompt, PROMPT_VERSION } from './graders/mcq.ts';
 import { QualityHandlers } from './http.ts';
+import { shuffledChoices } from './order.ts';
 import { type Dataset, type McqQuestion, QualityDatasets } from './QualityDatasets.ts';
 import { QualityRunner } from './QualityRunner.ts';
 import { QualityRunsRepo } from './QualityRunsRepo.ts';
@@ -132,8 +144,63 @@ const stored = Effect.fnUntraced(function* (options: {
 const ITEMS_A = [item('q1', 'correct'), item('q2', 'wrong'), item('q3', 'correct'), item('q4', 'wrong')];
 const ITEMS_B = [item('q1', 'correct'), item('q2', 'correct'), item('q3', 'correct'), item('q5', 'wrong')];
 
+/** A cached question, its four choices and the right one A. */
+const subjectQuestion = (id: string, category: string): McqQuestion => ({
+  id,
+  question: `Invented question ${id}: which colour is the ring of planet Quux?`,
+  choices: ['ochre', 'lilac', 'cyan', 'umber'],
+  answer: 0,
+  category,
+});
+
+/** The MMLU-Pro questions of `ITEMS_A` on the disk, in an order other than the one the items were written in. */
+const SUBJECTS: Dataset = {
+  benchmark: 'mmlu-pro',
+  version: 'test-v1',
+  questions: [
+    subjectQuestion('q2', 'law'),
+    subjectQuestion('q1', 'physics'),
+    subjectQuestion('q4', 'history'),
+    subjectQuestion('q3', 'math'),
+  ],
+};
+
+/** An invented GPQA question, its right answer first as GPQA stores it. */
+const GPQA_QUESTION: McqQuestion = {
+  id: 'recZZZ',
+  question: 'Invented: how many moons circle the planet Quux?',
+  choices: ['Seven', 'Three', 'Nine', 'Twelve'],
+  answer: 0,
+  category: 'Invented science',
+};
+const GPQA_VIEW: Dataset = { benchmark: 'gpqa-diamond', version: 'test-v1', questions: [GPQA_QUESTION] };
+
 describe('QualityApi', () => {
   layer(Served, { excludeTestServices: true })('over HTTP, no llama-server', (it) => {
+    it.effect(
+      'an unknown question is a 404 QualityQuestionNotFound, an unknown run a 404 QualityRunNotFound, a bad question id a 404 RouteNotFound',
+      () =>
+        Effect.gen(function* () {
+          const id = yield* stored({ status: 'done', items: ITEMS_A });
+          yield* expectReply('GET', `/api/quality/runs/${id}/questions/q9`, {
+            status: 404,
+            json: { _tag: 'QualityQuestionNotFound', message: 'Question not found' },
+          });
+          yield* expectReply('GET', '/api/quality/runs/99999/questions/q1', {
+            status: 404,
+            json: { _tag: 'QualityRunNotFound', message: 'Quality run not found' },
+          });
+          yield* expectReply('GET', '/api/quality/runs/99999/outcomes', {
+            status: 404,
+            json: { _tag: 'QualityRunNotFound', message: 'Quality run not found' },
+          });
+          yield* expectReply('GET', `/api/quality/runs/${id}/questions/a.b`, {
+            status: 404,
+            json: { _tag: 'RouteNotFound', message: 'Unknown route' },
+          });
+        }),
+    );
+
     it.effect('the benchmarks: GPQA needs a token that is not there, MMLU-Pro downloads', () =>
       expectReply('GET', '/api/quality/benchmarks', {
         status: 200,
@@ -202,18 +269,23 @@ describe('QualityApi', () => {
       ),
     );
 
-    it.effect('a run with its items; an unknown one is a 404', () =>
+    it.effect('a run and its outcomes; an unknown one is a 404', () =>
       Effect.gen(function* () {
         const id = yield* stored({ status: 'done', items: ITEMS_A });
         const res = yield* send('GET', `/api/quality/runs/${id}`);
         assert.strictEqual(res.status, 200);
-        const reply = yield* as(
-          Schema.Struct({ run: QualityRun, items: Schema.Array(Schema.Struct({ questionId: Schema.String })) }),
-          res.json,
-        );
+        const reply = yield* as(Schema.Struct({ run: QualityRun }), res.json);
         assert.deepStrictEqual([reply.run.id, reply.run.status, reply.run.counts.correct], [id, 'done', 2]);
+        // No dataset on the disk here: as written, without subject.
+        const listed = yield* send('GET', `/api/quality/runs/${id}/outcomes`);
+        const { outcomes } = yield* as(
+          Schema.Struct({
+            outcomes: Schema.Array(Schema.Struct({ questionId: Schema.String, category: Schema.Null })),
+          }),
+          listed.json,
+        );
         assert.deepStrictEqual(
-          Arr.map(reply.items, (i) => i.questionId),
+          Arr.map(outcomes, (i) => i.questionId),
           ['q1', 'q2', 'q3', 'q4'],
         );
         const list = yield* send('GET', '/api/quality/runs');
@@ -351,6 +423,120 @@ describe('QualityApi', () => {
           const res = yield* send('GET', `/api/quality/estimate?${query}`);
           assert.strictEqual(res.status, 400, query);
         }
+      }),
+    );
+  });
+
+  layer(
+    Layer.mergeAll(
+      QualityHandlers.pipe(
+        Layer.provide(QualityDatasets.layerFixed([SUBJECTS, GPQA_VIEW])),
+        Layer.provideMerge(ServicesTest),
+      ),
+      HttpServer.layerServices,
+    ),
+  )('outcomes and questions', (it) => {
+    const makeClient = HttpApiTest.groups(Api, ['quality']);
+
+    it.effect('a run is read without its items', () =>
+      Effect.gen(function* () {
+        const client = yield* makeClient;
+        const id = yield* stored({ status: 'done', items: ITEMS_A });
+        const reply = yield* client.quality.get({ params: { id } });
+        assert.deepStrictEqual(Rec.keys(reply), ['run']);
+        assert.strictEqual(reply.run.id, id);
+      }),
+    );
+
+    it.effect("outcomes: no content, the subject, in the dataset's order", () =>
+      Effect.gen(function* () {
+        const client = yield* makeClient;
+        const id = yield* stored({ status: 'done', items: ITEMS_A });
+        const { outcomes } = yield* client.quality.outcomes({ params: { id } });
+        assert.deepStrictEqual(
+          Arr.map(outcomes, (o) => [o.questionId, o.category, o.status]),
+          [
+            ['q2', 'law', 'wrong'],
+            ['q1', 'physics', 'correct'],
+            ['q4', 'history', 'wrong'],
+            ['q3', 'math', 'correct'],
+          ],
+        );
+        assert.isTrue(Arr.every(outcomes, (o) => !('content' in o)));
+        assert.deepStrictEqual(
+          Option.map(Arr.head(outcomes), (o) => [o.extracted, o.expected, o.tokens, o.durationMs]),
+          Option.some(['B', 'A', 10, 100]),
+        );
+      }),
+    );
+
+    it.effect(
+      'a run whose dataset version is not on the disk: outcomes without subject, a question view without question',
+      () =>
+        Effect.gen(function* () {
+          const client = yield* makeClient;
+          const id = yield* stored({ status: 'done', items: ITEMS_A, datasetVersion: 'gone' });
+          const { outcomes } = yield* client.quality.outcomes({ params: { id } });
+          assert.deepStrictEqual(
+            Arr.map(outcomes, (o) => [o.questionId, o.category]),
+            [
+              ['q1', null],
+              ['q2', null],
+              ['q3', null],
+              ['q4', null],
+            ],
+          );
+          const view = yield* client.quality.question({ params: { id, questionId: 'q1' } });
+          assert.isNull(view.question);
+          assert.deepStrictEqual(
+            Arr.map(view.samples, (sample) => sample.content),
+            ['Answer: A'],
+          );
+        }),
+    );
+
+    it.effect(
+      'the question view: the text, the choices as asked, the expected letter and every sample with its reply',
+      () =>
+        Effect.gen(function* () {
+          const client = yield* makeClient;
+          const second = { ...item('q1', 'wrong'), sample: 1, content: 'Hmm.\nAnswer: B' };
+          const id = yield* stored({ status: 'done', items: [...ITEMS_A, second] });
+          const view = yield* client.quality.question({ params: { id, questionId: 'q1' } });
+          assert.deepStrictEqual(view.question, {
+            text: 'Invented question q1: which colour is the ring of planet Quux?',
+            choices: ['ochre', 'lilac', 'cyan', 'umber'],
+            letters: 'ABCD',
+            expected: 'A',
+            category: 'physics',
+          });
+          assert.deepStrictEqual(
+            Arr.map(view.samples, (sample) => [sample.sample, sample.status, sample.content]),
+            [
+              [0, 'correct', 'Answer: A'],
+              [1, 'wrong', 'Hmm.\nAnswer: B'],
+            ],
+          );
+        }),
+    );
+
+    it.effect('a GPQA question view shows the choices in the shuffled order of its prompt', () =>
+      Effect.gen(function* () {
+        const client = yield* makeClient;
+        const asked = mcqPrompt(GPQA_QUESTION, true);
+        const id = yield* stored({
+          benchmark: 'gpqa-diamond',
+          status: 'done',
+          items: [{ ...item('recZZZ', 'correct'), expected: asked.expected, extracted: asked.expected }],
+        });
+        const view = yield* client.quality.question({ params: { id, questionId: 'recZZZ' } });
+        const shown = shuffledChoices(GPQA_QUESTION.id, GPQA_QUESTION.choices);
+        assert.deepStrictEqual(
+          Option.map(Option.fromNullishOr(view.question), (q) => [q.choices, q.expected, q.letters]),
+          Option.some([shown.choices, asked.expected, 'ABCD']),
+        );
+        // The prompt lists them in that order.
+        assert.isTrue(Str.includes(`A) ${shown.choices[0]}`)(asked.prompt));
       }),
     );
   });
@@ -498,9 +684,9 @@ layer(ServedOnStub, { excludeTestServices: true })('QualityApi on a llama-server
       assert.deepStrictEqual([run.status, run.benchmark, run.size, run.concurrency], ['preparing', 'mmlu-pro', 200, 2]);
       const done = yield* runWhen(run.id, (r) => r.status === 'done');
       assert.deepStrictEqual([done.counts.total, done.counts.done, done.counts.correct], [6, 6, 6]);
-      const res = yield* send('GET', `/api/quality/runs/${run.id}`);
-      const { items } = yield* as(
-        Schema.Struct({ items: Schema.Array(Schema.Struct({ status: Schema.String, durationMs: Schema.Int })) }),
+      const res = yield* send('GET', `/api/quality/runs/${run.id}/outcomes`);
+      const { outcomes: items } = yield* as(
+        Schema.Struct({ outcomes: Schema.Array(Schema.Struct({ status: Schema.String, durationMs: Schema.Int })) }),
         res.json,
       );
       assert.strictEqual(items.length, 6);

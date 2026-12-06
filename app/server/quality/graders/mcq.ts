@@ -17,24 +17,32 @@ const template = (letters: string): string =>
   `Answer the following multiple choice question. The last line of your response should be of the following format: 'Answer: $LETTER' (without quotes) where LETTER is one of ${letters}. Think step by step before answering.`;
 
 /**
- * The request of a question. `shuffle` puts the choices in the order of `shuffledChoices` (GPQA stores the right one
- * first); `expected` is the letter of the right one in the order shown.
+ * A question's choices as the model is shown them: `shuffle` puts them in the order of `shuffledChoices` (GPQA stores
+ * the right one first), `letters[i]` names `choices[i]`, `expected` is the letter of the right one.
  */
-export const mcqPrompt: {
-  (shuffle: boolean): (q: McqQuestion) => { prompt: string; letters: string; expected: string };
-  (q: McqQuestion, shuffle: boolean): { prompt: string; letters: string; expected: string };
+export const shownChoices: {
+  (shuffle: boolean): (q: McqQuestion) => { choices: ReadonlyArray<string>; letters: string; expected: string };
+  (q: McqQuestion, shuffle: boolean): { choices: ReadonlyArray<string>; letters: string; expected: string };
 } = dual(2, (q: McqQuestion, shuffle: boolean) => {
   const shown = shuffle
     ? shuffledChoices(q.id, q.choices)
     : { choices: q.choices, order: Arr.makeBy(q.choices.length, (i) => i) };
-  const letters = Str.slice(0, shown.choices.length)(ALL_LETTERS);
-  const lines = Arr.map(shown.choices, (choice, i) => `${letterAt(i)}) ${choice}`);
   const position = Arr.findFirstIndex(shown.order, (original) => original === q.answer);
   return {
-    prompt: `${template(letters)}\n\n${q.question}\n\n${Arr.join(lines, '\n')}`,
-    letters,
+    choices: shown.choices,
+    letters: Str.slice(0, shown.choices.length)(ALL_LETTERS),
     expected: Option.match(position, { onNone: () => '', onSome: letterAt }),
   };
+});
+
+/** The request of a question, its choices as `shownChoices` shows them. */
+export const mcqPrompt: {
+  (shuffle: boolean): (q: McqQuestion) => { prompt: string; letters: string; expected: string };
+  (q: McqQuestion, shuffle: boolean): { prompt: string; letters: string; expected: string };
+} = dual(2, (q: McqQuestion, shuffle: boolean) => {
+  const { choices, letters, expected } = shownChoices(q, shuffle);
+  const lines = Arr.map(choices, (choice, i) => `${letterAt(i)}) ${choice}`);
+  return { prompt: `${template(letters)}\n\n${q.question}\n\n${Arr.join(lines, '\n')}`, letters, expected };
 });
 
 /** simple-evals' `normalize_response`: these removals, in this order, each of every occurrence. */

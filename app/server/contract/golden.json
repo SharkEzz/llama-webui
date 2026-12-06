@@ -4410,6 +4410,98 @@
       "message": "Unknown route"
     }
   },
+  "HEAD /api/quality/runs/:id/outcomes (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/quality/runs/:id/outcomes (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/quality/runs/:id/outcomes (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/runs/:id/outcomes (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/runs/:id/outcomes (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/quality/runs/:id/questions/:questionId (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/quality/runs/:id/questions/:questionId (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/quality/runs/:id/questions/:questionId (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/quality/runs/:id/questions/:questionId (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/quality/runs/:id/questions/:questionId (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
   "GET /api/quality/runs/:id/cancel (not an endpoint)": {
     "status": 404,
     "headers": {
@@ -5133,6 +5225,46 @@
     }
   },
   "GET /api/quality/runs/:id (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityRunNotFound",
+      "message": "Quality run not found"
+    }
+  },
+  "GET /api/quality/runs/:id/outcomes (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/quality/runs/:id/outcomes (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityRunNotFound",
+      "message": "Quality run not found"
+    }
+  },
+  "GET /api/quality/runs/:id/questions/:questionId (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/quality/runs/:id/questions/:questionId (unknown id)": {
     "status": 404,
     "headers": {
       "content-type": "application/json"
@@ -6969,8 +7101,26 @@
         "createdAt": "<time>",
         "startedAt": null,
         "finishedAt": "<time>"
-      },
-      "items": []
+      }
+    }
+  },
+  "GET /api/quality/runs/:id/outcomes (failed: no items)": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "outcomes": []
+    }
+  },
+  "GET /api/quality/runs/:id/questions/:questionId (none asked)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "QualityQuestionNotFound",
+      "message": "Question not found"
     }
   },
   "POST /api/server/stop (running)": {

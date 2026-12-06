@@ -757,6 +757,15 @@ export async function runStreams(
     })(),
   );
   out['GET /api/quality/runs/:id (failed: the dataset is offline)'] = record(failed, ctx);
+  // Nothing was asked: no outcome, no question.
+  await send(
+    'GET /api/quality/runs/:id/outcomes (failed: no items)',
+    bare('GET', `/api/quality/runs/${qualityId}/outcomes`),
+  );
+  await send(
+    'GET /api/quality/runs/:id/questions/:questionId (none asked)',
+    bare('GET', `/api/quality/runs/${qualityId}/questions/1`),
+  );
   await send('POST /api/server/stop (running)', bare('POST', '/api/server/stop'));
   return out;
 }

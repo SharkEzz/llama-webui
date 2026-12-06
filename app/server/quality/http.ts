@@ -7,10 +7,21 @@ import {
   type QualityCompareQuery,
   type QualityEstimateQuery,
   QualityNotComparable,
+  QualityQuestionNotFound,
   type QualityRun,
   QualityRunNotFound,
 } from '@llama-webui/shared';
-import { Array as Arr, Effect, Equal, type FileSystem, Option, type Path, Predicate, Record as Rec } from 'effect';
+import {
+  Array as Arr,
+  Effect,
+  Equal,
+  type FileSystem,
+  Option,
+  Order,
+  type Path,
+  Predicate,
+  Record as Rec,
+} from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { BenchRunsRepo } from '../bench/BenchRunsRepo.ts';
 import { hfToken } from '../hf/token.ts';
@@ -18,6 +29,7 @@ import type { LlamaHttp } from '../llama/LlamaHttp.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import type { Supervisor } from '../supervisor/Supervisor.ts';
 import { DEFAULT_TOKENS, estimateOf } from './estimate.ts';
+import { shownChoices } from './graders/mcq.ts';
 import { totalSlotsOf } from './plan.ts';
 import { QualityDatasets } from './QualityDatasets.ts';
 import { QualityRunner } from './QualityRunner.ts';
@@ -93,8 +105,53 @@ export const QualityHandlers = HttpApiBuilder.group(
 
     const get = Effect.fn('QualityHandlers.get')(function* (id: number) {
       const run = yield* found(id);
-      const items = yield* runs.items(id);
-      return { run, items };
+      return { run };
+    });
+
+    /** The dataset `run` was asked from, when it is on the disk (a run that failed before reading one has no version). */
+    const datasetOf = (run: QualityRun) =>
+      run.datasetVersion === '' ? Effect.succeedNone : datasets.atVersion(run.benchmark, run.datasetVersion);
+
+    /** The items of a run without their replies, with their subjects, in the dataset's order (else as written). */
+    const outcomes = Effect.fn('QualityHandlers.outcomes')(function* (id: number) {
+      const run = yield* found(id);
+      const items = yield* runs.outcomes(id);
+      const dataset = yield* datasetOf(run);
+      if (Option.isNone(dataset)) return { outcomes: Arr.map(items, (item) => ({ ...item, category: null })) };
+      const known = new Map(Arr.map(dataset.value.questions, (q, index) => [q.id, { index, category: q.category }]));
+      // A question the dataset no longer has goes after the others, as written.
+      const at = (questionId: string) => known.get(questionId)?.index ?? Number.MAX_SAFE_INTEGER;
+      const order = Order.combine(
+        Order.mapInput(Order.Number, (item: (typeof items)[number]) => at(item.questionId)),
+        Order.mapInput(Order.Number, (item: (typeof items)[number]) => item.sample),
+      );
+      return {
+        outcomes: Arr.map(Arr.sort(items, order), (item) => ({
+          ...item,
+          category: known.get(item.questionId)?.category ?? null,
+        })),
+      };
+    });
+
+    /** One question of a run as it was asked, with each of its samples and their replies. */
+    const question = Effect.fn('QualityHandlers.question')(function* (id: number, questionId: string) {
+      const run = yield* found(id);
+      const samples = yield* runs.questionItems(id, questionId);
+      if (!Arr.isReadonlyArrayNonEmpty(samples)) {
+        return yield* QualityQuestionNotFound.make({ message: 'Question not found' });
+      }
+      const dataset = yield* datasetOf(run);
+      const asked = Option.flatMap(dataset, (d) => Arr.findFirst(d.questions, (q) => q.id === questionId));
+      return {
+        question: Option.match(asked, {
+          onNone: () => null,
+          onSome: (q) => {
+            const { choices, letters, expected } = shownChoices(q, run.benchmark === 'gpqa-diamond');
+            return { text: q.question, choices, letters, expected, category: q.category };
+          },
+        }),
+        samples,
+      };
     });
 
     /**
@@ -161,6 +218,8 @@ export const QualityHandlers = HttpApiBuilder.group(
       )
       .handle('start', ({ payload }) => runner.start(payload))
       .handle('get', ({ params }) => get(params.id))
+      .handle('outcomes', ({ params }) => outcomes(params.id))
+      .handle('question', ({ params }) => question(params.id, params.questionId))
       .handle('remove', ({ params }) => runner.remove(params.id))
       .handle('cancel', ({ params }) => runner.cancel(params.id))
       .handle('resume', ({ params }) => runner.resume(params.id))

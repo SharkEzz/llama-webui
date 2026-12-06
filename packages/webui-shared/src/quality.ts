@@ -215,6 +215,51 @@ export const QualityItem = Schema.Struct({
 });
 export type QualityItem = typeof QualityItem.Type;
 
+/** An item without its reply, with its question's subject: what the list of a run's questions reads. */
+export const QualityOutcome = Schema.Struct({
+  questionId: Schema.String,
+  sample: Schema.Int,
+  status: QualityItemStatus,
+  extracted: Schema.NullOr(Schema.String),
+  expected: Schema.String,
+  tokens: Schema.NullOr(Schema.Int),
+  durationMs: Schema.Int,
+  /** The question's subject in its dataset; null without one, or when the run's dataset version is not on the disk. */
+  category: Schema.NullOr(Schema.String),
+}).annotate({
+  identifier: 'QualityOutcome',
+  description:
+    'The outcome of one sample of one question, without the reply: the answer extracted, the one expected, its tokens, its duration and the subject of its question.',
+});
+export type QualityOutcome = typeof QualityOutcome.Type;
+
+/** A question as the model was asked it. */
+export const QualityQuestion = Schema.Struct({
+  text: Schema.String,
+  /** The choices in the order of the prompt (GPQA's shuffled per question), `letters[i]` naming `choices[i]`. */
+  choices: Schema.Array(Schema.String),
+  letters: Schema.String,
+  /** The letter of the right choice. */
+  expected: Schema.String,
+  category: Schema.NullOr(Schema.String),
+}).annotate({
+  identifier: 'QualityQuestion',
+  description:
+    'A question of a quality run as it was asked: its text, its choices in the order of the prompt and the right letter.',
+});
+export type QualityQuestion = typeof QualityQuestion.Type;
+
+/** One question of a run: the question (null when the run's dataset version is not on the disk) and its samples. */
+export const QualityQuestionView = Schema.Struct({
+  question: Schema.NullOr(QualityQuestion),
+  samples: Schema.Array(QualityItem),
+}).annotate({
+  identifier: 'QualityQuestionView',
+  description:
+    'One question of a quality run with each of its samples and their replies; `question` is null when the dataset version the run was asked from is not on the disk.',
+});
+export type QualityQuestionView = typeof QualityQuestionView.Type;
+
 /** The live state of the current run. */
 export const QualityLive = Schema.Struct({
   runId: Schema.Int,

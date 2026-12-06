@@ -5,19 +5,21 @@ import {
   QualityBenchmarkEntry,
   QualityComparison,
   QualityEstimate,
-  QualityItem,
   QualityLive,
+  QualityOutcome,
+  QualityQuestionView,
   QualityRun,
   QualityRunRequest,
 } from '../quality.ts';
 import { BenchRunning } from './BenchApi.ts';
 import { HubErrors } from './HfApi.ts';
-import { IdParam } from './params.ts';
+import { IdParam, QuestionIdParam } from './params.ts';
 import {
   DatasetInvalid,
   QualityConfigChanged,
   QualityNotComparable,
   QualityNothingToResume,
+  QualityQuestionNotFound,
   QualityRunning,
   QualityRunNotFound,
   QualityRunNotRunning,
@@ -93,13 +95,35 @@ export class QualityApi extends HttpApiGroup.make('quality')
     ),
     HttpApiEndpoint.get('get', '/api/quality/runs/:id', {
       params,
-      success: Schema.Struct({ run: QualityRun, items: Schema.Array(QualityItem) }),
+      success: Schema.Struct({ run: QualityRun }),
       error: QualityRunNotFound,
     }).annotateMerge(
       OpenApi.annotations({
-        summary: 'Get a quality run and its items',
+        summary: 'Get a quality run',
         description:
-          'Returns one quality run and its items (one per question and sample) in the order they were written.',
+          'Returns one quality run with its settings, server, counts and score; its items are read through `outcomes` and `questions`.',
+      }),
+    ),
+    HttpApiEndpoint.get('outcomes', '/api/quality/runs/:id/outcomes', {
+      params,
+      success: Schema.Struct({ outcomes: Schema.Array(QualityOutcome) }),
+      error: QualityRunNotFound,
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: "List a quality run's outcomes",
+        description:
+          "Returns every item of a quality run (one per question and sample) without its reply, with its question's subject: in the order of the dataset when the run's dataset version is on the disk, else in the order they were written, `category` null.",
+      }),
+    ),
+    HttpApiEndpoint.get('question', '/api/quality/runs/:id/questions/:questionId', {
+      params: { id: IdParam, questionId: QuestionIdParam },
+      success: QualityQuestionView,
+      error: [QualityRunNotFound, QualityQuestionNotFound],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Get one question of a quality run',
+        description:
+          "Returns one question of a quality run as the model was asked it (text, choices in the order of the prompt, right letter) with each of its samples and their replies; `question` is null when the run's dataset version is not on the disk. Read from the cached dataset only, never downloaded.",
       }),
     ),
     HttpApiEndpoint.delete('remove', '/api/quality/runs/:id', {

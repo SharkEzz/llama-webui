@@ -9,7 +9,7 @@ import {
   QualityServer,
   runInterval,
 } from '@llama-webui/shared';
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from 'effect';
+import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, Struct } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/sql';
 
 /** The error of a run left `preparing` or `running` when llama-webui stopped. */
@@ -57,6 +57,9 @@ const ItemRow = Schema.Struct({
   duration_ms: Schema.Int,
   content: Schema.String,
 });
+
+/** A row of `quality_items` without its reply. */
+const OutcomeRow = ItemRow.mapFields(Struct.omit(['content']));
 
 /** What the score of a run reads of an item: its question, sample and outcome, and its tokens (not the reply). */
 const ScoredRow = Schema.Struct({
@@ -112,6 +115,10 @@ export class QualityRunsRepo extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<QualityRun>>;
     /** The items of a run, in the order they were first written. */
     readonly items: (id: number) => Effect.Effect<ReadonlyArray<QualityItem>>;
+    /** The items of a run without their reply text, in the order they were first written: what a list of them shows. */
+    readonly outcomes: (id: number) => Effect.Effect<ReadonlyArray<Omit<QualityItem, 'content'>>>;
+    /** The items of one question of a run, with their replies, by sample. */
+    readonly questionItems: (id: number, questionId: string) => Effect.Effect<ReadonlyArray<QualityItem>>;
     /** The items of a run without their reply text (`content`), in the order they were first written. */
     readonly scoredItems: (id: number) => Effect.Effect<ReadonlyArray<ScoredQualityItem>>;
     /** Writes an item, replacing the one of the same question and sample (an error retried). */
@@ -165,6 +172,19 @@ export class QualityRunsRepo extends Context.Service<
         Result: ItemRow,
         execute: (id) => sql`SELECT question_id, sample, status, extracted, expected, tokens, duration_ms, content
           FROM quality_items WHERE run_id = ${id} ORDER BY rowid`,
+      });
+      const findOutcomes = SqlSchema.findAll({
+        Request: Schema.Int,
+        Result: OutcomeRow,
+        execute: (id) => sql`SELECT question_id, sample, status, extracted, expected, tokens, duration_ms
+          FROM quality_items WHERE run_id = ${id} ORDER BY rowid`,
+      });
+      const findQuestionItems = SqlSchema.findAll({
+        Request: Schema.Struct({ id: Schema.Int, questionId: Schema.String }),
+        Result: ItemRow,
+        execute: ({ id, questionId }) => sql`SELECT question_id, sample, status, extracted, expected, tokens,
+            duration_ms, content
+          FROM quality_items WHERE run_id = ${id} AND question_id = ${questionId} ORDER BY sample`,
       });
       const findLatestDone = SqlSchema.findOneOption({
         Request: Schema.Struct({ benchmark: QualityBenchmark, modelPath: Schema.String }),
@@ -297,6 +317,22 @@ export class QualityRunsRepo extends Context.Service<
         Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
       );
 
+      const outcomes = Effect.fn('QualityRunsRepo.outcomes')(
+        function* (id: number) {
+          const rows = yield* findOutcomes(id);
+          return Arr.map(rows, (row) => Struct.omit(itemOf({ ...row, content: '' }), ['content']));
+        },
+        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+      );
+
+      const questionItems = Effect.fn('QualityRunsRepo.questionItems')(
+        function* (id: number, questionId: string) {
+          const rows = yield* findQuestionItems({ id, questionId });
+          return Arr.map(rows, itemOf);
+        },
+        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+      );
+
       const scoredItems = Effect.fn('QualityRunsRepo.scoredItems')(
         function* (id: number) {
           const rows = yield* findScored(id);
@@ -364,6 +400,8 @@ export class QualityRunsRepo extends Context.Service<
         get,
         list,
         items,
+        outcomes,
+        questionItems,
         scoredItems,
         putItem,
         setStatus,

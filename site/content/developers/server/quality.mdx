@@ -324,20 +324,30 @@ counted twice, so `done` never exceeds `total`.
 
 ## API
 
-| Method and path                     | Success                                  | Errors                                                                                                                                                                                  |
-| ----------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/quality/benchmarks`       | The catalogue with each dataset's state  |                                                                                                                                                                                         |
-| `GET /api/quality/runs`             | `{ runs, live }`, newest first           |                                                                                                                                                                                         |
-| `POST /api/quality/runs`            | `202` and the run, `preparing`           | `409` `QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`; `400` `RequestInvalid`                                                                            |
-| `GET /api/quality/runs/:id`         | `{ run, items }`, items in write order   | `404` `QualityRunNotFound`                                                                                                                                                              |
-| `POST /api/quality/runs/:id/cancel` | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunNotRunning`                                                                                                                                |
-| `POST /api/quality/runs/:id/resume` | `202` and the run                        | `404` `QualityRunNotFound`; `409` `QualityRunStillRunning`, `QualityNothingToResume`, `QualityConfigChanged` and the start's; the Hub's errors and `502` `DatasetInvalid` (its dataset) |
-| `DELETE /api/quality/runs/:id`      | `204`                                    | `404` `QualityRunNotFound`, `409` `QualityRunStillRunning`                                                                                                                              |
-| `GET /api/quality/compare?a=&b=`    | The paired difference of `b` against `a` | `404` `QualityRunNotFound`, `409` `QualityNotComparable`                                                                                                                                |
-| `GET /api/quality/estimate`         | The estimate                             | `400` `RequestInvalid`                                                                                                                                                                  |
+| Method and path                                   | Success                                                                      | Errors                                                                                                                                                                                  |
+| ------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/quality/benchmarks`                     | The catalogue with each dataset's state                                      |                                                                                                                                                                                         |
+| `GET /api/quality/runs`                           | `{ runs, live }`, newest first                                               |                                                                                                                                                                                         |
+| `POST /api/quality/runs`                          | `202` and the run, `preparing`                                               | `409` `QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`; `400` `RequestInvalid`                                                                            |
+| `GET /api/quality/runs/:id`                       | `{ run }`                                                                    | `404` `QualityRunNotFound`                                                                                                                                                              |
+| `GET /api/quality/runs/:id/outcomes`              | `{ outcomes }`: every item without its reply, with its question's `category` | `404` `QualityRunNotFound`                                                                                                                                                              |
+| `GET /api/quality/runs/:id/questions/:questionId` | `{ question, samples }`: the question as asked, each sample with its reply   | `404` `QualityRunNotFound`, `QualityQuestionNotFound`; a `questionId` outside `[A-Za-z0-9_-]{1,64}` is a `404` `RouteNotFound`                                                          |
+| `POST /api/quality/runs/:id/cancel`               | `204`                                                                        | `404` `QualityRunNotFound`, `409` `QualityRunNotRunning`                                                                                                                                |
+| `POST /api/quality/runs/:id/resume`               | `202` and the run                                                            | `404` `QualityRunNotFound`; `409` `QualityRunStillRunning`, `QualityNothingToResume`, `QualityConfigChanged` and the start's; the Hub's errors and `502` `DatasetInvalid` (its dataset) |
+| `DELETE /api/quality/runs/:id`                    | `204`                                                                        | `404` `QualityRunNotFound`, `409` `QualityRunStillRunning`                                                                                                                              |
+| `GET /api/quality/compare?a=&b=`                  | The paired difference of `b` against `a`                                     | `404` `QualityRunNotFound`, `409` `QualityNotComparable`                                                                                                                                |
+| `GET /api/quality/estimate`                       | The estimate                                                                 | `400` `RequestInvalid`                                                                                                                                                                  |
 
 The body of a start is strict (an unknown key is a `400`): `benchmark`, `size`, and optional `samples`, `concurrency`
 and `sampling` (`maxTokens`, `temperature`, `seed`).
+
+A run's items are read in two steps, so a page never downloads every reply of a run (up to some 94 MiB for a whole
+MMLU-Pro run): `outcomes` lists them without their reply, in the dataset's fixed order, each with its question's
+subject; `questions/:questionId` gives one question as the model was asked it (`text`, `choices` in the order of the
+prompt, GPQA's shuffled by `shownChoices` as `mcqPrompt` shows them, `letters`, `expected`) and each of its samples
+with its reply. Both read the dataset at the run's `datasetVersion` through `QualityDatasets.atVersion`, from the
+disk only (never a download; the last one read of each benchmark is kept in memory): without it, `outcomes` come in
+write order with `category: null` and `question` is `null`, the samples still there.
 
 ## WebSocket messages
 
