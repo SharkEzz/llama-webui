@@ -1,3 +1,4 @@
+import { maxTokensOf } from '@llama-webui/shared';
 import { Array as Arr, String as Str } from 'effect';
 import { describe, expect, it } from 'vitest';
 import {
@@ -8,7 +9,6 @@ import {
   etaOf,
   itemKey,
   itemPlan,
-  maxTokensOf,
   requestBody,
   slotContextOf,
   totalSlotsOf,

@@ -4,21 +4,7 @@ import type { ReactNode } from 'react';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { fmt, formatInt } from '@/lib/format';
 import { stem } from '@/lib/stem';
-
-/** The value at `path` of a `/props` snapshot, when it is there. */
-function at(props: Readonly<Record<string, unknown>>, path: ReadonlyArray<string>): unknown {
-  let value: unknown = props;
-  for (const key of path) {
-    if (typeof value !== 'object' || value === null) return undefined;
-    value = Reflect.get(value, key) as unknown;
-  }
-  return value;
-}
-
-const numberAt = (props: Readonly<Record<string, unknown>>, path: ReadonlyArray<string>) => {
-  const v = at(props, path);
-  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
-};
+import { at, maxTokensText, numberAt } from './snapshot';
 
 /** llama-server's seeds that draw a new one for each request. */
 const RANDOM_SEEDS = new Set([-1, 4_294_967_295]);
@@ -58,11 +44,8 @@ export function RunConfig({ run }: { run: QualityRun }) {
         <Row label="Sampling">
           <span>
             temperature {setting(run.sampling.temperature, 'temperature')} · top-p {setting(undefined, 'top_p')} · top-k{' '}
-            {setting(undefined, 'top_k', 0)} · max tokens{' '}
-            {run.sampling.maxTokens === undefined
-              ? `${formatInt(catalogue.maxTokens)} (default)`
-              : `${formatInt(run.sampling.maxTokens)} (sent)`}{' '}
-            · seed {seed === undefined ? '—' : RANDOM_SEEDS.has(seed) ? 'random' : String(seed)}
+            {setting(undefined, 'top_k', 0)} · max tokens {maxTokensText(run)} · seed{' '}
+            {seed === undefined ? '—' : RANDOM_SEEDS.has(seed) ? 'random' : String(seed)}
           </span>
         </Row>
         <Row label="Server">

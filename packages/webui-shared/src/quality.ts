@@ -312,6 +312,20 @@ export const QualityDatasetState = Schema.Literals(['cached', 'download', 'token
 });
 export type QualityDatasetState = typeof QualityDatasetState.Type;
 
+/**
+ * The `max_tokens` of every request: the run's setting, else the benchmark's default capped by the slot's context when
+ * it is known (a reply that loops ends `truncated`).
+ */
+export const maxTokensOf = (options: {
+  readonly benchmark: QualityBenchmark;
+  readonly sampling: QualitySamplingStored;
+  readonly slotContext: number | null;
+}): number => {
+  if (options.sampling.maxTokens !== undefined) return options.sampling.maxTokens;
+  const benchmarkDefault = QUALITY_CATALOGUE[options.benchmark].maxTokens;
+  return options.slotContext === null ? benchmarkDefault : Math.min(benchmarkDefault, options.slotContext);
+};
+
 /** A benchmark of the catalogue as the form offers it, with the state of its dataset. */
 export const QualityBenchmarkEntry = Schema.Struct({
   id: QualityBenchmark,

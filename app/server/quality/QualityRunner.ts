@@ -16,6 +16,7 @@ import {
   type QualityServerUnsupported,
   runInterval,
   type ScoredItem,
+  maxTokensOf,
   scoredOf,
   ServerNotReady,
 } from '@llama-webui/shared';
@@ -57,7 +58,6 @@ import {
   etaOf,
   itemKey,
   itemPlan,
-  maxTokensOf,
   type PlannedItem,
   requestBody,
   slotContextOf,

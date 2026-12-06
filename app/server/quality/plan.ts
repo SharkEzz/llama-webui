@@ -1,4 +1,4 @@
-import { fmtInt, QUALITY_CATALOGUE, type QualityBenchmark, type QualitySamplingStored } from '@llama-webui/shared';
+import { fmtInt, type QualitySamplingStored } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Predicate, Record as Rec, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import type { McqQuestion } from './QualityDatasets.ts';
@@ -54,20 +54,6 @@ export const totalSlotsOf = (props: Readonly<Record<string, unknown>>): number |
 /** The context of a slot (`default_generation_settings.n_ctx` of `/props`), when it says. */
 export const slotContextOf = (props: Readonly<Record<string, unknown>>): number | null =>
   positiveAt(props, ['default_generation_settings', 'n_ctx']);
-
-/**
- * The `max_tokens` of every request: the run's setting, else the benchmark's default capped by the slot's context when
- * it is known (a reply that loops ends `truncated`).
- */
-export const maxTokensOf = (options: {
-  readonly benchmark: QualityBenchmark;
-  readonly sampling: QualitySamplingStored;
-  readonly slotContext: number | null;
-}): number => {
-  if (options.sampling.maxTokens !== undefined) return options.sampling.maxTokens;
-  const benchmarkDefault = QUALITY_CATALOGUE[options.benchmark].maxTokens;
-  return options.slotContext === null ? benchmarkDefault : Math.min(benchmarkDefault, options.slotContext);
-};
 
 /** The body of one streamed request: the prompt as the user's message, `temperature` and `seed` only when set. */
 export const requestBody = (options: {
