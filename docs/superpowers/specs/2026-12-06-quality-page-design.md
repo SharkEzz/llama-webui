@@ -76,8 +76,8 @@ on each (`openapi.test.ts`).
   `quality-progress` of its run, at most every 10 s, and once at its end (builder's call, 2026-12-06: no new `/ws`
   message).
 - **Stored replies keep their start and their end** (decided with the user, 2026-12-06): a reply over
-  `CONTENT_LIMIT` (8 KiB) is stored as its first 2 KiB, a marker line (`… <n> KiB cut …`, `fmtBytes`-style size) and
-  its last 6 KiB, never cut inside a character, so the final `Answer: X` line is always kept (today `cutContent`
+  `CONTENT_LIMIT` (8 KiB) is stored as its first 2 KiB, a marker line (`[… <n> bytes cut …]`, the exact count by `fmtInt`: `fmtBytes` only gives MiB and GiB) and
+  its last 6 KiB, never cut inside a character, so the final `Answer: X` line is kept when it is within the last 6 KiB (today `cutContent`
   keeps the first 8 KiB and loses it). The total stays within 8 KiB plus the marker; no migration; runs already stored
   keep their old cut. Grading still reads the whole reply. `developers/server/quality.mdx` says so.
 - The dataset reading goes through `QualityDatasets` (it already reads the cache); a dataset is read once per

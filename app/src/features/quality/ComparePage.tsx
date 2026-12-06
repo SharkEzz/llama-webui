@@ -107,7 +107,7 @@ export function ComparePage() {
         <h1 className="text-3xl font-semibold tracking-tight">
           {QUALITY_CATALOGUE[runA.run.benchmark].label} · #{a} against #{b}
         </h1>
-        <Button variant="outline" size="sm" render={<Link to={`/quality/compare?a=${b}&b=${a}`} />}>
+        <Button variant="outline" size="sm" nativeButton={false} render={<Link to={`/quality/compare?a=${b}&b=${a}`} />}>
           <ArrowLeftRight /> Swap A and B
         </Button>
       </div>
