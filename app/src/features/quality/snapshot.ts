@@ -19,7 +19,9 @@ export const numberAt = (props: Readonly<Record<string, unknown>>, path: Readonl
 
 /** The `max_tokens` the run's requests asked, and where it came from: sent, the default, or the slot's context. */
 export function maxTokensText(run: Pick<QualityRun, 'benchmark' | 'sampling' | 'server'>): string {
-  const slotContext = numberAt(run.server.props, ['default_generation_settings', 'n_ctx']) ?? null;
+  // As the server's `slotContextOf`: a context that is not positive is unknown.
+  const nCtx = numberAt(run.server.props, ['default_generation_settings', 'n_ctx']);
+  const slotContext = nCtx !== undefined && nCtx > 0 ? nCtx : null;
   const value = maxTokensOf({ benchmark: run.benchmark, sampling: run.sampling, slotContext });
   const source =
     run.sampling.maxTokens !== undefined

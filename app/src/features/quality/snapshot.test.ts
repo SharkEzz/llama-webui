@@ -15,6 +15,8 @@ describe('maxTokensText', () => {
     expect(maxTokensText(run({}, 65_536))).toBe('16,384 (default)');
     expect(maxTokensText(run({}, 4096))).toBe('4,096 (slot context)');
     expect(maxTokensText(run({}))).toBe('16,384 (default)');
+    // As the server reads it: a context of 0 is no context.
+    expect(maxTokensText(run({}, 0))).toBe('16,384 (default)');
   });
 });
 
