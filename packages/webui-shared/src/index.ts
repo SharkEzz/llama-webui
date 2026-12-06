@@ -87,6 +87,7 @@ export {
 } from './api/ServerApi.ts';
 export { QualityApi, QualityCompareQuery, QualityEstimateQuery } from './api/QualityApi.ts';
 export {
+  DatasetInvalid,
   QualityConfigChanged,
   QualityNotComparable,
   QualityNothingToResume,

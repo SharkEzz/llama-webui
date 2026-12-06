@@ -1,5 +1,12 @@
 import { assert, layer } from '@effect/vitest';
-import { HfGated, type QualityRun, type QualityRunRequest, runInterval, type WsMessage } from '@llama-webui/shared';
+import {
+  HfGated,
+  HfUnreachable,
+  type QualityRun,
+  type QualityRunRequest,
+  runInterval,
+  type WsMessage,
+} from '@llama-webui/shared';
 import {
   Array as Arr,
   Context,
@@ -320,6 +327,22 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const done = yield* ended(run.id);
       assert.deepStrictEqual([done.status, done.counts.done], ['done', 4]);
       assert.strictEqual(llama.peak(), 1);
+    }),
+  );
+
+  it.effect('a concurrency asked above the slots is capped to them, and stored so', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: { ...PROPS, total_slots: 1 }, reply: () => answerA() });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const run = yield* runner.start({ ...REQUEST, concurrency: 4 });
+      assert.strictEqual(run.concurrency, 1);
+      const done = yield* ended(run.id);
+      assert.deepStrictEqual([done.status, done.counts.done, done.concurrency], ['done', 4, 1]);
+      assert.strictEqual(llama.peak(), 1);
+      // Below the slots, the request's is kept.
+      const fewer = yield* runner.start({ ...REQUEST, concurrency: 1 });
+      assert.strictEqual(fewer.concurrency, 1);
+      yield* ended(fewer.id);
     }),
   );
 
@@ -706,10 +729,10 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
     }),
   );
 
-  it.effect('a resume whose dataset is read only by the work still checks its version', () =>
+  it.effect('a resume whose dataset cannot be read is refused with its error, the run left as it was', () =>
     Effect.gen(function* () {
       const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
-      // The first read (the request's) fails; the work's reads another version.
+      // The first read fails; the next ones give the run's version.
       const reads = yield* Ref.make(0);
       const flaky = Layer.succeed(
         QualityDatasets,
@@ -718,8 +741,8 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
             Ref.getAndUpdate(reads, Num.increment).pipe(
               Effect.flatMap((n) =>
                 n === 0
-                  ? Effect.fail(HfGated.make({ message: 'gated' }))
-                  : Effect.succeed({ ...DATASET, version: 'test-v2' }),
+                  ? Effect.fail(HfUnreachable.make({ message: 'Hugging Face unreachable: offline' }))
+                  : Effect.succeed(DATASET),
               ),
             ),
           cached: () => Effect.succeed(true),
@@ -728,22 +751,112 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
       const repo = yield* QualityRunsRepo;
       const created = yield* repo.create(STORED);
-      yield* repo.setStatus(created.id, 'interrupted', { finishedAt: 1 });
+      const error = { tag: 'LlamaUnreachable', message: 'llama-server stopped during the run' };
+      const stopped = yield* repo.setStatus(created.id, 'interrupted', { error, finishedAt: 1 });
+      const refused = yield* Effect.flip(runner.resume(created.id));
+      assert.deepStrictEqual([refused._tag, refused.message], ['HfUnreachable', 'Hugging Face unreachable: offline']);
+      const after = yield* runOf(created.id);
+      assert.deepStrictEqual(after, stopped);
+      const statuses = yield* runStatuses(created.id);
+      assert.deepStrictEqual(statuses, []);
+      assert.strictEqual(llama.bodies().length, 0);
+      yield* free(runner);
+      // Once the dataset reads, the same run resumes.
       yield* runner.resume(created.id);
+      const done = yield* ended(created.id);
+      assert.deepStrictEqual([done.status, done.datasetVersion, done.counts.done], ['done', 'test-v1', 4]);
+      yield* free(runner);
+    }),
+  );
+
+  it.effect('a resume of a run stopped before its dataset was read stays resumable when the dataset fails', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
+      const reads = yield* Ref.make(0);
+      const flaky = Layer.succeed(
+        QualityDatasets,
+        QualityDatasets.of({
+          load: () =>
+            Ref.getAndUpdate(reads, Num.increment).pipe(
+              Effect.flatMap((n) =>
+                n === 0 ? Effect.fail(HfGated.make({ message: 'Accept the terms first' })) : Effect.succeed(DATASET),
+              ),
+            ),
+          cached: () => Effect.succeed(true),
+        }),
+      );
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
+      const repo = yield* QualityRunsRepo;
+      // Cancelled while it prepared: no dataset version, no item.
+      const created = yield* repo.create({ ...STORED, datasetVersion: '' });
+      yield* repo.setStatus(created.id, 'cancelled', { finishedAt: 1 });
+      // Its dataset is read by the work, after the 202.
+      const resumed = yield* runner.resume(created.id);
+      assert.strictEqual(resumed.status, 'preparing');
       const stopped = yield* ended(created.id);
       assert.deepStrictEqual(
         [stopped.status, stopped.error, stopped.datasetVersion],
-        [
-          'interrupted',
-          {
-            tag: 'QualityConfigChanged',
-            message: 'The prompts or the dataset of this benchmark changed since this run: start a new run',
-          },
-          'test-v1',
-        ],
+        ['interrupted', { tag: 'HfGated', message: 'Accept the terms first' }, ''],
       );
-      assert.strictEqual(llama.bodies().length, 0);
       yield* free(runner);
+      // Not `failed`: it is resumed again, and goes to its end.
+      yield* runner.resume(created.id);
+      const done = yield* ended(created.id);
+      assert.deepStrictEqual(
+        [done.status, done.error, done.datasetVersion, done.counts.done],
+        ['done', null, 'test-v1', 4],
+      );
+      yield* free(runner);
+    }),
+  );
+
+  it.effect('the live counts the stored items, errors included, across a resume that retries one', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(20) });
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const repo = yield* QualityRunsRepo;
+      // Interrupted after two items, one of them an error: two left, one to ask again.
+      const created = yield* repo.create(STORED);
+      const base = { sample: 0, expected: 'A', durationMs: 10 };
+      yield* repo.putItem(created.id, {
+        ...base,
+        questionId: 'q1',
+        status: 'correct',
+        extracted: 'A',
+        tokens: 5,
+        content: 'Answer: A',
+      });
+      yield* repo.putItem(created.id, {
+        ...base,
+        questionId: 'q2',
+        status: 'error',
+        extracted: null,
+        tokens: null,
+        content: 'timed out',
+      });
+      yield* repo.setStatus(created.id, 'interrupted', { finishedAt: 1, startedAt: 1 });
+      const resumed = yield* runner.resume(created.id);
+      assert.deepStrictEqual([resumed.counts.done, resumed.counts.error], [2, 1]);
+      const done = yield* ended(created.id);
+      assert.deepStrictEqual([done.status, done.counts.done, done.counts.error], ['done', 4, 0]);
+      yield* free(runner);
+      const lives = yield* Effect.map(published, (all) =>
+        Arr.flatMap(all, (m) =>
+          m.type === 'quality-progress' && m.payload !== null && m.payload.runId === created.id ? [m.payload] : [],
+        ),
+      );
+      // The start and `running` (the run's `counts.done`), then one per item: the retried error is not counted twice.
+      assert.deepStrictEqual(
+        Arr.map(lives, (l) => [l.done, l.total]),
+        [[2, 4], [2, 4], ...Arr.map(Arr.drop(lives, 2), (l) => [l.done, 4])],
+      );
+      assert.strictEqual(lives.length, 5);
+      const dones = Arr.map(lives, (l) => l.done);
+      assert.isTrue(Arr.every(Arr.zip(dones, Arr.drop(dones, 1)), ([x, y]) => x <= y));
+      assert.deepStrictEqual(
+        Option.map(Arr.last(lives), (l) => [l.done, l.correct, l.etaMs]),
+        Option.some([4, 2, 0]),
+      );
     }),
   );
 

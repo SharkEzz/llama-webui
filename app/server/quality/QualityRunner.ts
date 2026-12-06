@@ -1,5 +1,6 @@
 import {
   type BenchRunning,
+  type DatasetInvalid,
   QualityConfigChanged,
   type QualityItem,
   type QualityLive,
@@ -36,6 +37,7 @@ import {
 import { probeUrl } from 'llamacpp-js/client';
 import { failureMessage } from '../chat/request.ts';
 import { type ChatTarget, chatTarget } from '../chat/target.ts';
+import type { HubError } from '../hf/HfClient.ts';
 import { type ChatStreamFailure, streamChat } from '../llama/chatStream.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
@@ -91,14 +93,22 @@ const halt = (error: RunError) => Halt.make({ tag: error.tag, message: error.mes
 const notReady = () => ServerNotReady.make({ message: 'llama-server is not ready' });
 const notFound = () => QualityRunNotFound.make({ message: 'Quality run not found' });
 
-/** What the run of the moment has done, under its own lock: once `final`, its result is saved and it writes nothing. */
+/**
+ * What the run of the moment has done, under its own lock: once `final`, its result is saved and it writes nothing.
+ * `live.done` is the run's `counts.done` (the items with a stored result, errors included): an `error` item asked again
+ * replaces its row and is not counted twice.
+ */
 interface Progress {
   readonly final: boolean;
   readonly live: QualityLive;
   /** When the items of this start began (the ETA's clock). */
   readonly since: number;
+  /** The items this start asks (its plan). */
+  readonly planned: number;
   /** Items finished since `since`. */
   readonly finished: number;
+  /** The keys (`itemKey`) of the `error` items stored before this start and asked again by it. */
+  readonly retried: ReadonlySet<string>;
   /** When the live was last published. */
   readonly publishedAt: number;
   /** A live not published yet (dropped by the throttle): the flush of the run sends it. */
@@ -131,6 +141,8 @@ interface Job {
   readonly slotContext: number | null;
   /** The dataset a resume already read to check its version. */
   readonly dataset: Option.Option<Dataset>;
+  /** A resume: a dataset that cannot be read leaves the run `interrupted` (resumable), not `failed`. */
+  readonly resumed: boolean;
 }
 
 /** A reply gathered: its content (never its reasoning), how it ended and its generated tokens. */
@@ -155,7 +167,8 @@ export class QualityRunner extends Context.Service<
     ) => Effect.Effect<QualityRun, QualityRunning | BenchRunning | ServerNotReady | QualityServerUnsupported>;
     /**
      * Runs the missing and `error` items of an `interrupted` or `cancelled` run, or the `error` items of a `done` one, on
-     * the same configuration (the same server, prompts and dataset).
+     * the same configuration (the same server, prompts and dataset). A dataset that cannot be read at the request refuses
+     * it with its error, the run left as it was.
      */
     readonly resume: (
       id: number,
@@ -169,6 +182,8 @@ export class QualityRunner extends Context.Service<
       | QualityRunStillRunning
       | QualityNothingToResume
       | QualityConfigChanged
+      | HubError
+      | DatasetInvalid
     >;
     /**
      * Deletes a run that is not running, with its items, and publishes `quality-deleted`: under the state's lock, so a
@@ -263,8 +278,11 @@ export class QualityRunner extends Context.Service<
             readonly datasetVersion: Option.Option<string>;
             readonly totalItems: number;
             readonly startedAt: number | null;
+            /** The items stored already (errors included), the run's `counts.done`. */
             readonly done: number;
             readonly correct: number;
+            readonly planned: number;
+            readonly retried: ReadonlySet<string>;
           },
         ) =>
           SynchronizedRef.modifyEffect(active.progress, (p) =>
@@ -289,7 +307,17 @@ export class QualityRunner extends Context.Service<
                     etaMs: null,
                   };
                   yield* publishLive(live);
-                  return [true, { ...p, live, since: now, finished: 0, publishedAt: now, pending: false }] as const;
+                  const next: Progress = {
+                    ...p,
+                    live,
+                    since: now,
+                    planned: fields.planned,
+                    finished: 0,
+                    retried: fields.retried,
+                    publishedAt: now,
+                    pending: false,
+                  };
+                  return [true, next] as const;
                 }),
           ).pipe(Effect.uninterruptible);
 
@@ -302,13 +330,14 @@ export class QualityRunner extends Context.Service<
                   yield* repo.putItem(active.runId, item);
                   yield* QualityMetrics.items.pipe(Metric.withAttributes({ status: item.status }), Metric.update(1));
                   const now = yield* Clock.currentTimeMillis;
-                  const done = p.live.done + 1;
+                  // An `error` item asked again replaces its row: it was counted when it was first stored.
+                  const done = p.live.done + (p.retried.has(itemKey(item)) ? 0 : 1);
                   const finished = p.finished + 1;
                   const live: QualityLive = {
                     ...p.live,
                     done,
                     correct: p.live.correct + (item.status === 'correct' ? 1 : 0),
-                    etaMs: etaOf({ elapsedMs: now - p.since, finished, remaining: p.live.total - done }),
+                    etaMs: etaOf({ elapsedMs: now - p.since, finished, remaining: p.planned - finished }),
                   };
                   // At most one live every `throttleMs`; one dropped is sent by the run's flush.
                   if (now - p.publishedAt < throttleMs) return { ...p, live, finished, pending: true };
@@ -410,24 +439,26 @@ export class QualityRunner extends Context.Service<
         const work = (active: Active, job: Job) =>
           Effect.gen(function* () {
             const { run } = job;
+            // A resume of a run whose version is recorded hands the dataset it read (and checked) at the request; a new
+            // run, or a resume of one stopped before its dataset was read (`datasetVersion` empty), reads it here.
             const loaded = yield* Option.match(job.dataset, {
               onNone: () => datasets.load(run.benchmark),
               onSome: Effect.succeed,
             }).pipe(Effect.result);
             if (Result.isFailure(loaded)) {
-              yield* finish(active, 'failed', { tag: loaded.failure._tag, message: loaded.failure.message });
+              const error = { tag: loaded.failure._tag, message: loaded.failure.message };
+              // A resumed run, or one with items, stays resumable: only a new run with nothing done is `failed`.
+              const resumable = job.resumed || run.counts.done > 0;
+              yield* finish(active, resumable ? 'interrupted' : 'failed', error);
               return;
             }
             const dataset = loaded.success;
-            // A resume whose dataset could not be read at the request: its version is checked here.
-            if (run.datasetVersion !== '' && dataset.version !== run.datasetVersion) {
-              yield* finish(active, 'interrupted', { tag: 'QualityConfigChanged', message: CONTENT_CHANGED });
-              return;
-            }
             const questions = Arr.take(dataset.questions, run.size);
             const planned = new Set(Arr.map(questions, (q) => q.id));
-            const stored = yield* repo.items(run.id);
-            const kept = Arr.filter(stored, (i) => i.status !== 'error' && planned.has(i.questionId));
+            // The outcomes only: the plan never reads the replies.
+            const scored = yield* repo.scoredItems(run.id);
+            const stored = Arr.filter(scored, (i) => planned.has(i.questionId));
+            const kept = Arr.filter(stored, (i) => i.status !== 'error');
             const plan = itemPlan({
               questions,
               samples: run.samples,
@@ -439,8 +470,10 @@ export class QualityRunner extends Context.Service<
               datasetVersion: run.datasetVersion === '' ? Option.some(dataset.version) : Option.none(),
               totalItems,
               startedAt: run.startedAt,
-              done: totalItems - plan.length,
+              done: stored.length,
               correct: Arr.filter(kept, (i) => i.status === 'correct').length,
+              planned: plan.length,
+              retried: new Set(Arr.flatMap(stored, (i) => (i.status === 'error' ? [itemKey(i)] : []))),
             });
             if (!began) return;
             yield* Effect.scoped(
@@ -498,7 +531,7 @@ export class QualityRunner extends Context.Service<
                   const since = yield* Clock.currentTimeMillis;
                   const live: QualityLive = {
                     runId: run.id,
-                    done: run.counts.done - run.counts.error,
+                    done: run.counts.done,
                     total: run.counts.total,
                     correct: run.counts.correct,
                     etaMs: null,
@@ -509,7 +542,9 @@ export class QualityRunner extends Context.Service<
                       final: false,
                       live,
                       since,
+                      planned: run.counts.total - run.counts.done + run.counts.error,
                       finished: 0,
+                      retried: new Set(),
                       publishedAt: since,
                       pending: false,
                     }),
@@ -551,11 +586,15 @@ export class QualityRunner extends Context.Service<
         const start = Effect.fn('QualityRunner.start')(function* (request: QualityRunRequest) {
           return yield* withLock(({ origin, server }) => {
             const samples = request.samples ?? 1;
+            // Never more requests at once than the server has slots: a request past them would wait in its queue, and
+            // its time would count against the item's deadline.
+            const slots = totalSlotsOf(server.props);
+            const asked = request.concurrency ?? slots ?? 1;
             const create = repo.create({
               benchmark: request.benchmark,
               size: request.size,
               samples,
-              concurrency: request.concurrency ?? totalSlotsOf(server.props) ?? 1,
+              concurrency: slots === null ? asked : Math.min(asked, slots),
               sampling: request.sampling ?? {},
               server,
               modelPath: server.modelPath,
@@ -569,6 +608,7 @@ export class QualityRunner extends Context.Service<
               command: server.command,
               slotContext: slotContextOf(server.props),
               dataset: Option.none(),
+              resumed: false,
             });
           });
         });
@@ -619,11 +659,12 @@ export class QualityRunner extends Context.Service<
                 });
               }
               // The dataset its items were asked from: read now (from its cache, as a rule) to compare its version, and
-              // handed to the work. A failure to read it is the work's to report (the run `failed`).
+              // handed to the work. One that cannot be read refuses the resume with its error, the run left as it was;
+              // a run stopped before its dataset was read (no version recorded) reads it in the work.
               const dataset =
                 run.datasetVersion === ''
                   ? Option.none<Dataset>()
-                  : yield* datasets.load(run.benchmark).pipe(Effect.option, Effect.interruptible);
+                  : yield* datasets.load(run.benchmark).pipe(Effect.asSome, Effect.interruptible);
               if (Option.exists(dataset, (d) => d.version !== run.datasetVersion)) {
                 return yield* QualityConfigChanged.make({ message: CONTENT_CHANGED });
               }
@@ -641,6 +682,7 @@ export class QualityRunner extends Context.Service<
                 command: server.command,
                 slotContext: slotContextOf(run.server.props),
                 dataset,
+                resumed: true,
               });
             }),
           );

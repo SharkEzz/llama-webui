@@ -1,4 +1,4 @@
-import { HfRateLimited, HfUnreachable, QualityBenchmark } from '@llama-webui/shared';
+import { DatasetInvalid, HfRateLimited, HfUnreachable, QualityBenchmark } from '@llama-webui/shared';
 import {
   Array as Arr,
   ConfigProvider,
@@ -52,12 +52,6 @@ export const Dataset = Schema.Struct({
   questions: McqQuestion.pipe(Schema.Array),
 });
 export type Dataset = typeof Dataset.Type;
-
-/** What was read for a dataset does not make questions (or a cached file is not a dataset). */
-export class DatasetInvalid extends Schema.TaggedError<DatasetInvalid, { readonly DatasetInvalid: unique symbol }>()(
-  'DatasetInvalid',
-  { message: Schema.String },
-) {}
 
 const invalid = (message: string): DatasetInvalid => DatasetInvalid.make({ message });
 

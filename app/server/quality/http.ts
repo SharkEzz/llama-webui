@@ -39,8 +39,9 @@ const serverDefault = (run: QualityRun, key: 'temperature' | 'seed'): unknown =>
 };
 
 /**
- * Whether two runs sampled differently: the temperature and the seed they asked, else their server's default; the
- * `max_tokens` they asked (none: the benchmark's default, capped by the slot's context).
+ * Whether two runs sampled differently: the temperature and the seed they asked, else the default their server recorded
+ * (`default_generation_settings.params`); the `max_tokens` they asked, compared as asked (two runs that asked none are
+ * the same, whatever their slot's context).
  */
 const samplingDiffers = (a: QualityRun, b: QualityRun): boolean =>
   !Equal.equals(a.sampling.maxTokens, b.sampling.maxTokens) ||
@@ -96,7 +97,10 @@ export const QualityHandlers = HttpApiBuilder.group(
       return { run, items };
     });
 
-    /** `b` against `a` on their common questions: runs of one benchmark and one prompt version only. */
+    /**
+     * `b` against `a` on their common questions: runs of one benchmark and one prompt version only; whether they sampled
+     * differently, and whether they were asked from different versions of the dataset.
+     */
     const compare = Effect.fn('QualityHandlers.compare')(function* (query: QualityCompareQuery) {
       const a = yield* found(query.a);
       const b = yield* found(query.b);
@@ -105,12 +109,14 @@ export const QualityHandlers = HttpApiBuilder.group(
           message: 'Runs of different benchmarks or prompts cannot be compared',
         });
       }
-      const [itemsA, itemsB] = yield* Effect.all([runs.items(a.id), runs.items(b.id)]);
+      // The outcomes only: a comparison never reads the replies.
+      const [itemsA, itemsB] = yield* Effect.all([runs.scoredItems(a.id), runs.scoredItems(b.id)]);
       return {
         a: a.id,
         b: b.id,
         ...compareRuns(itemsA, itemsB),
         samplingDiffers: samplingDiffers(a, b),
+        datasetDiffers: a.datasetVersion !== b.datasetVersion,
       };
     });
 

@@ -218,13 +218,15 @@ export type QualityItem = typeof QualityItem.Type;
 /** The live state of the current run. */
 export const QualityLive = Schema.Struct({
   runId: Schema.Int,
+  /** The items with a stored result, errors included: the run's `counts.done` (an `error` item retried counts once). */
   done: Schema.Int,
   total: Schema.Int,
   correct: Schema.Int,
   etaMs: Schema.NullOr(Schema.Int),
 }).annotate({
   identifier: 'QualityLive',
-  description: 'Progress of the quality run in progress and the time it should still take.',
+  description:
+    'Progress of the quality run in progress (`done`: the items with a stored result, errors included, as the run’s `counts.done`) and the time it should still take.',
 });
 export type QualityLive = typeof QualityLive.Type;
 
@@ -240,9 +242,12 @@ export const QualityComparison = Schema.Struct({
   significant: Schema.Boolean,
   /** The two runs did not sample with the same settings. */
   samplingDiffers: Schema.Boolean,
+  /** The two runs were asked from different versions of their dataset (`datasetVersion`). */
+  datasetDiffers: Schema.Boolean,
 }).annotate({
   identifier: 'QualityComparison',
-  description: 'The paired difference between two runs (b − a) over their common questions, with its 95 % interval.',
+  description:
+    'The paired difference between two runs (b − a) over their common questions, with its 95 % interval; whether their sampling settings (`samplingDiffers`) or their dataset versions (`datasetDiffers`) differ.',
 });
 export type QualityComparison = typeof QualityComparison.Type;
 

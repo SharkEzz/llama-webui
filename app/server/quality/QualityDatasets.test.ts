@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { assert, layer } from '@effect/vitest';
-import { HfGated, type QualityBenchmark } from '@llama-webui/shared';
+import { DatasetInvalid, HfGated, type QualityBenchmark } from '@llama-webui/shared';
 import {
   Array as Arr,
   ConfigProvider,
@@ -28,7 +28,7 @@ import {
   seenOf,
 } from '../testing/quality.ts';
 import { fixedOrder } from './order.ts';
-import { type Dataset, DatasetInvalid, GPQA_REVISION, QualityDatasets } from './QualityDatasets.ts';
+import { type Dataset, GPQA_REVISION, QualityDatasets } from './QualityDatasets.ts';
 
 const GPQA_PATH = `/datasets/Idavidrein/gpqa/resolve/${GPQA_REVISION}/gpqa_diamond.csv`;
 const NOWHERE = '/nonexistent/lw-quality-datasets';

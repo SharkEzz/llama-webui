@@ -105,6 +105,7 @@ const stored = Effect.fnUntraced(function* (options: {
   readonly items?: ReadonlyArray<QualityItem>;
   readonly sampling?: QualitySamplingStored;
   readonly promptVersion?: number;
+  readonly datasetVersion?: string;
   readonly props?: Readonly<Record<string, unknown>>;
 }) {
   const repo = yield* QualityRunsRepo;
@@ -117,7 +118,7 @@ const stored = Effect.fnUntraced(function* (options: {
     server: { profileId: null, profileName: null, command: null, modelPath: '/m.gguf', props: options.props ?? {} },
     modelPath: '/m.gguf',
     profileId: null,
-    datasetVersion: 'test-v1',
+    datasetVersion: options.datasetVersion ?? 'test-v1',
     promptVersion: options.promptVersion ?? PROMPT_VERSION,
     totalItems: options.items?.length ?? 4,
   });
@@ -270,7 +271,7 @@ describe('QualityApi', () => {
         const b = yield* stored({ status: 'done', items: ITEMS_B });
         yield* expectReply('GET', `/api/quality/compare?a=${a}&b=${b}`, {
           status: 200,
-          json: { a, b, ...compareRuns(ITEMS_A, ITEMS_B), samplingDiffers: false },
+          json: { a, b, ...compareRuns(ITEMS_A, ITEMS_B), samplingDiffers: false, datasetDiffers: false },
         });
         const c = yield* stored({ status: 'done', items: ITEMS_B, sampling: { temperature: 0 } });
         /** `samplingDiffers` of the comparison of `x` and `y` is `expected`. */
@@ -292,6 +293,17 @@ describe('QualityApi', () => {
         // A temperature asked that is the other server's default: the same sampling.
         const g = yield* stored({ status: 'done', items: ITEMS_B, sampling: { temperature: 0.8 }, props: warm(0.2) });
         yield* differs(d, g, false);
+      }),
+    );
+
+    it.effect('compare: runs asked from other versions of the dataset are compared, datasetDiffers set', () =>
+      Effect.gen(function* () {
+        const a = yield* stored({ status: 'done', items: ITEMS_A });
+        const b = yield* stored({ status: 'done', items: ITEMS_B, datasetVersion: 'test-v2' });
+        yield* expectReply('GET', `/api/quality/compare?a=${a}&b=${b}`, {
+          status: 200,
+          json: { a, b, ...compareRuns(ITEMS_A, ITEMS_B), samplingDiffers: false, datasetDiffers: true },
+        });
       }),
     );
 
@@ -360,7 +372,13 @@ describe('QualityApi', () => {
           );
           assert.isNull(live);
           const comparison = yield* client.quality.compare({ query: { a, b } });
-          assert.deepStrictEqual(comparison, { a, b, ...compareRuns(ITEMS_A, ITEMS_B), samplingDiffers: false });
+          assert.deepStrictEqual(comparison, {
+            a,
+            b,
+            ...compareRuns(ITEMS_A, ITEMS_B),
+            samplingDiffers: false,
+            datasetDiffers: false,
+          });
           const estimate = yield* client.quality.estimate({ query: { benchmark: 'gpqa-diamond', size: 50 } });
           assert.deepStrictEqual(estimate, {
             requests: 50,

@@ -73,7 +73,9 @@ const propAt = (server: QualityServer, key: string, sub?: string): unknown => {
 
 /**
  * Whether `b` is the configuration `a` measured: a managed server runs the same profile with the same command line; an
- * external one (no profile) the same model, build, slot context and default sampling of `/props`.
+ * external one (no profile and no command line on either side) the same model, build, slot context and default sampling
+ * of `/props`. A managed run whose profile was deleted since (its `profileId` gone to null, its command kept) is not
+ * the configuration of an external server.
  */
 export const sameConfig: {
   (b: QualityServer): (a: QualityServer) => boolean;
@@ -81,6 +83,7 @@ export const sameConfig: {
 } = dual(2, (a: QualityServer, b: QualityServer): boolean => {
   if (a.profileId !== b.profileId) return false;
   if (a.profileId !== null) return a.command === b.command;
+  if (a.command !== null || b.command !== null) return false;
   return (
     Equal.equals(propAt(a, 'model_path'), propAt(b, 'model_path')) &&
     Equal.equals(propAt(a, 'build_info'), propAt(b, 'build_info')) &&

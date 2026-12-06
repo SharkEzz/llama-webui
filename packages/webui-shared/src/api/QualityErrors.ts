@@ -98,3 +98,17 @@ export class QualityNotComparable extends Schema.TaggedError<
     description: 'QualityNotComparable: The two runs are of different benchmarks or prompt versions.',
   },
 ) {}
+
+/**
+ * What was read for a benchmark's dataset does not make questions, or its file on the disk is not a dataset: the error
+ * a run saves (`error.tag`), and the refusal of a resume whose dataset is read at the request.
+ */
+export class DatasetInvalid extends Schema.TaggedError<DatasetInvalid, { readonly DatasetInvalid: unique symbol }>()(
+  'DatasetInvalid',
+  { message: Schema.String },
+  {
+    httpApiStatus: 502,
+    description:
+      'DatasetInvalid: The dataset of the benchmark, as downloaded from Hugging Face or cached on the disk, does not make questions.',
+  },
+) {}

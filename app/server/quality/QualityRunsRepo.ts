@@ -58,12 +58,20 @@ const ItemRow = Schema.Struct({
   content: Schema.String,
 });
 
-/** What the score of a run reads of an item: its question and outcome, and its tokens (not the reply). */
+/** What the score of a run reads of an item: its question, sample and outcome, and its tokens (not the reply). */
 const ScoredRow = Schema.Struct({
   question_id: Schema.String,
+  sample: Schema.Int,
   status: QualityItemStatus,
   tokens: Schema.NullOr(Schema.Int),
 });
+
+/** An item without its reply: what a score, a comparison or a resume's plan reads. */
+export interface ScoredQualityItem {
+  readonly questionId: string;
+  readonly sample: number;
+  readonly status: QualityItemStatus;
+}
 
 const itemOf = (row: typeof ItemRow.Type): QualityItem => ({
   questionId: row.question_id,
@@ -104,6 +112,8 @@ export class QualityRunsRepo extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<QualityRun>>;
     /** The items of a run, in the order they were first written. */
     readonly items: (id: number) => Effect.Effect<ReadonlyArray<QualityItem>>;
+    /** The items of a run without their reply text (`content`), in the order they were first written. */
+    readonly scoredItems: (id: number) => Effect.Effect<ReadonlyArray<ScoredQualityItem>>;
     /** Writes an item, replacing the one of the same question and sample (an error retried). */
     readonly putItem: (runId: number, item: QualityItem) => Effect.Effect<void>;
     /** Sets the status, and the error, the dataset version, the number of items planned and the times when given. */
@@ -170,7 +180,8 @@ export class QualityRunsRepo extends Context.Service<
       const findScored = SqlSchema.findAll({
         Request: Schema.Int,
         Result: ScoredRow,
-        execute: (id) => sql`SELECT question_id, status, tokens FROM quality_items WHERE run_id = ${id}`,
+        execute: (id) =>
+          sql`SELECT question_id, sample, status, tokens FROM quality_items WHERE run_id = ${id} ORDER BY rowid`,
       });
 
       /** The run of a row, its counts, score and tokens read from its items now. */
@@ -286,6 +297,18 @@ export class QualityRunsRepo extends Context.Service<
         Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
       );
 
+      const scoredItems = Effect.fn('QualityRunsRepo.scoredItems')(
+        function* (id: number) {
+          const rows = yield* findScored(id);
+          return Arr.map(rows, (row): ScoredQualityItem => ({
+            questionId: row.question_id,
+            sample: row.sample,
+            status: row.status,
+          }));
+        },
+        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+      );
+
       const putItem = Effect.fn('QualityRunsRepo.putItem')(function* (runId: number, item: QualityItem) {
         yield* sql`INSERT INTO quality_items(run_id, question_id, sample, status, extracted, expected, tokens,
               duration_ms, content)
@@ -341,6 +364,7 @@ export class QualityRunsRepo extends Context.Service<
         get,
         list,
         items,
+        scoredItems,
         putItem,
         setStatus,
         latestDone,

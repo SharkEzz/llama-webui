@@ -56,6 +56,13 @@ describe('sameConfig', () => {
     // Pipeable too.
     assert.isTrue(sameConfig(external())(external()));
   });
+
+  it('a managed run whose profile was deleted is not the configuration of an external server', () => {
+    // As `QualityRunsRepo` reads it back: `profile_id` gone to null, the command line and the props kept.
+    const orphan: QualityServer = { ...managed(1, 'llama-server -m /m.gguf'), profileId: null };
+    assert.isFalse(sameConfig(orphan, external()));
+    assert.isFalse(sameConfig(external(), orphan));
+  });
 });
 
 layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('snapshotAt', (it) => {

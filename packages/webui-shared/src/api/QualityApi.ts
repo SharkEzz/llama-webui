@@ -11,8 +11,10 @@ import {
   QualityRunRequest,
 } from '../quality.ts';
 import { BenchRunning } from './BenchApi.ts';
+import { HubErrors } from './HfApi.ts';
 import { IdParam } from './params.ts';
 import {
+  DatasetInvalid,
   QualityConfigChanged,
   QualityNotComparable,
   QualityNothingToResume,
@@ -129,12 +131,14 @@ export class QualityApi extends HttpApiGroup.make('quality')
         QualityRunStillRunning,
         QualityNothingToResume,
         QualityConfigChanged,
+        ...HubErrors,
+        DatasetInvalid,
       ],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Resume a quality run',
         description:
-          'Runs again the missing and `error` items of an `interrupted` or `cancelled` run, or the `error` items of a `done` one, on the same server configuration, prompts and dataset (`202 Accepted`).',
+          'Runs again the missing and `error` items of an `interrupted` or `cancelled` run, or the `error` items of a `done` one, on the same server configuration, prompts and dataset (`202 Accepted`). A run whose dataset version is recorded reads its dataset at the request: a dataset that cannot be read refuses the resume with its error (`HfUnreachable`, `HfGated`, `DatasetInvalid`…) and leaves the run as it was.',
       }),
     ),
     HttpApiEndpoint.get('compare', '/api/quality/compare', {
@@ -145,7 +149,7 @@ export class QualityApi extends HttpApiGroup.make('quality')
       OpenApi.annotations({
         summary: 'Compare two quality runs',
         description:
-          'Compares run `b` with run `a` on the questions both scored: the mean paired difference with its 95 % interval, whether it is significant, and whether the two runs sampled differently. Both runs must be of the same benchmark and prompt version.',
+          'Compares run `b` with run `a` on the questions both scored: the mean paired difference with its 95 % interval, whether it is significant, whether the two runs sampled differently and whether they were asked from different dataset versions. Both runs must be of the same benchmark and prompt version.',
       }),
     ),
     HttpApiEndpoint.get('estimate', '/api/quality/estimate', {

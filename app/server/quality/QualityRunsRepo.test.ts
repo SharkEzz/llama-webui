@@ -105,6 +105,15 @@ describe('QualityRunsRepo', () => {
           item('q2', 'wrong', { extracted: 'B', tokens: null }),
           item('q3', 'error', { tokens: 7, content: '' }),
         ]);
+        // Without the replies: the question, the sample and the outcome, in write order.
+        yield* repo.putItem(run.id, item('q1', 'wrong', { sample: 1 }));
+        const scored = yield* repo.scoredItems(run.id);
+        assert.deepStrictEqual(scored, [
+          { questionId: 'q1', sample: 0, status: 'correct' },
+          { questionId: 'q2', sample: 0, status: 'wrong' },
+          { questionId: 'q3', sample: 0, status: 'error' },
+          { questionId: 'q1', sample: 1, status: 'wrong' },
+        ]);
       }),
     ),
   );
