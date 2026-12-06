@@ -170,6 +170,11 @@ export class QualityRunner extends Context.Service<
       | QualityNothingToResume
       | QualityConfigChanged
     >;
+    /**
+     * Deletes a run that is not running, with its items, and publishes `quality-deleted`: under the state's lock, so a
+     * start or a resume of it in flight is either refused after it or seen by it.
+     */
+    readonly remove: (id: number) => Effect.Effect<void, QualityRunNotFound | QualityRunStillRunning>;
     /** Saves the current run `cancelled` if it has this id, then stops it and waits for its end. */
     readonly cancel: (id: number) => Effect.Effect<void, QualityRunNotFound | QualityRunNotRunning>;
     readonly live: Effect.Effect<QualityLive | null>;
@@ -481,10 +486,10 @@ export class QualityRunner extends Context.Service<
         /**
          * The last step of a start, under the state's lock and uninterrupted: refused while llama-webui stops, else
          * `prepare` saves the run `preparing`, it is published, and its work is forked in the layer's scope and
-         * registered.
+         * registered. A resume's `prepare` fails when a delete took its row first.
          */
-        const launch = (prepare: Effect.Effect<QualityRun>, job: Omit<Job, 'run'>) =>
-          SynchronizedRef.modifyEffect(state, (s) =>
+        const launch = <E>(prepare: Effect.Effect<QualityRun, E>, job: Omit<Job, 'run'>) =>
+          SynchronizedRef.modifyEffect(state, (s): Effect.Effect<readonly [QualityRun, State], ServerNotReady | E> =>
             s.closing
               ? Effect.fail(notReady())
               : Effect.gen(function* () {
@@ -622,7 +627,15 @@ export class QualityRunner extends Context.Service<
               if (Option.exists(dataset, (d) => d.version !== run.datasetVersion)) {
                 return yield* QualityConfigChanged.make({ message: CONTENT_CHANGED });
               }
-              const reset = repo.setStatus(id, 'preparing', { error: null, finishedAt: null });
+              // Under the state's lock (`launch`): a delete that went first leaves no row to resume.
+              const reset = repo.get(id).pipe(
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () => Effect.fail(notFound()),
+                    onSome: () => repo.setStatus(id, 'preparing', { error: null, finishedAt: null }),
+                  }),
+                ),
+              );
               return yield* launch(reset, {
                 origin,
                 command: server.command,
@@ -631,6 +644,29 @@ export class QualityRunner extends Context.Service<
               });
             }),
           );
+        });
+
+        const remove = Effect.fn('QualityRunner.remove')(function* (id: number) {
+          yield* SynchronizedRef.modifyEffect(state, (s) =>
+            Effect.gen(function* () {
+              const found = yield* repo.get(id);
+              if (Option.isNone(found)) return yield* notFound();
+              const { status } = found.value;
+              if (
+                status === 'preparing' ||
+                status === 'running' ||
+                Option.exists(s.current, (c) => c.active.runId === id)
+              ) {
+                return yield* QualityRunStillRunning.make({
+                  message: 'This quality run is still running: cancel it first',
+                });
+              }
+              const went = yield* repo.delete(id);
+              if (!went) return yield* notFound();
+              yield* hub.publish({ type: 'quality-deleted', payload: { id } });
+              return [undefined, s] as const;
+            }),
+          ).pipe(Effect.uninterruptible);
         });
 
         const cancel = Effect.fn('QualityRunner.cancel')(function* (id: number) {
@@ -677,6 +713,7 @@ export class QualityRunner extends Context.Service<
         return QualityRunner.of({
           start,
           resume,
+          remove,
           cancel,
           live: SynchronizedRef.get(state).pipe(
             Effect.flatMap((s) =>

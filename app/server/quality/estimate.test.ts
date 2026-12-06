@@ -26,7 +26,7 @@ const run = (more: Partial<QualityRun>): QualityRun => ({
   ...more,
 });
 
-const base = { requests: 200, previous: [], benchTg: null, concurrency: 1, defaultTokens: 1500 };
+const base = { requests: 200, previous: null, benchTg: null, concurrency: 1, defaultTokens: 1500 };
 
 describe('estimateOf', () => {
   it('without an earlier run nor a speed benchmark: the default tokens, no throughput, no duration', () => {
@@ -42,21 +42,9 @@ describe('estimateOf', () => {
     });
   });
 
-  it('the newest done run gives the tokens per answer and the throughput', () => {
-    const previous = [
-      run({ id: 1, createdAt: 1_000, tokens: 1_000 }),
-      // The newest done run: 3,000 tokens for 10 answers in 10 s.
-      run({ id: 2, createdAt: 2_000, tokens: 3_000, startedAt: 2_000, finishedAt: 12_000 }),
-      // Newer, but not done, or with nothing done: not read.
-      run({ id: 3, createdAt: 3_000, status: 'failed', tokens: 99_000 }),
-      run({ id: 4, createdAt: 4_000, status: 'interrupted', tokens: 99_000 }),
-      run({
-        id: 5,
-        createdAt: 5_000,
-        tokens: 0,
-        counts: { total: 10, done: 0, correct: 0, wrong: 0, unparsed: 0, truncated: 0, error: 0 },
-      }),
-    ];
+  it('the earlier run gives the tokens per answer and the throughput over its active time', () => {
+    // 3,000 tokens for 10 answers, 20 s of requests two at a time: 10 s of activity, 300 tokens/s.
+    const previous = { run: run({ tokens: 3_000 }), activeMs: 20_000 };
     expect(estimateOf({ ...base, requests: 100, previous, benchTg: 40, concurrency: 2 })).toEqual({
       requests: 100,
       tokensPerAnswer: 300,
@@ -65,18 +53,46 @@ describe('estimateOf', () => {
     });
   });
 
-  it("a done run without its times gives the tokens per answer; the throughput is the speed benchmark's", () => {
-    const previous = [run({ tokens: 2_000, startedAt: null, finishedAt: null })];
+  it('a resumed run: its pause between the first start and the end does not count', () => {
+    // Started an hour before it finished, but asked for 20 s only.
+    const resumed = run({ tokens: 3_000, startedAt: 0, finishedAt: 3_600_000 });
+    expect(estimateOf({ ...base, previous: { run: resumed, activeMs: 20_000 } })).toEqual({
+      requests: 200,
+      tokensPerAnswer: 300,
+      tokensPerSecond: 300,
+      seconds: 200,
+    });
+  });
+
+  it('the tokens per answer leave the failed requests out', () => {
+    const withErrors = run({
+      tokens: 2_000,
+      counts: { total: 10, done: 10, correct: 4, wrong: 4, unparsed: 0, truncated: 0, error: 2 },
+    });
+    expect(estimateOf({ ...base, previous: { run: withErrors, activeMs: 10_000 } }).tokensPerAnswer).toBe(250);
+  });
+
+  it('an earlier run with no answer or no tokens is not read', () => {
+    const failedOnly = run({
+      tokens: 0,
+      counts: { total: 10, done: 3, correct: 0, wrong: 0, unparsed: 0, truncated: 0, error: 3 },
+    });
+    expect(estimateOf({ ...base, previous: { run: failedOnly, activeMs: 0 }, benchTg: 10 })).toEqual({
+      requests: 200,
+      tokensPerAnswer: 1500,
+      tokensPerSecond: 10,
+      seconds: 30_000,
+    });
+  });
+
+  it("an earlier run without active time gives the tokens per answer; the throughput is the speed benchmark's", () => {
+    const previous = { run: run({ tokens: 2_000 }), activeMs: 0 };
     expect(estimateOf({ ...base, previous, benchTg: 25, concurrency: 4 })).toEqual({
       requests: 200,
       tokensPerAnswer: 200,
       tokensPerSecond: 100,
       seconds: 400,
     });
-  });
-
-  it('a done run that took no time gives no throughput; nothing else known: no duration', () => {
-    const previous = [run({ tokens: 2_000, startedAt: 5_000, finishedAt: 5_000 })];
     expect(estimateOf({ ...base, previous })).toEqual({
       requests: 200,
       tokensPerAnswer: 200,

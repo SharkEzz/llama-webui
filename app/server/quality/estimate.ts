@@ -1,5 +1,4 @@
 import type { QualityBenchmark, QualityEstimate, QualityRun } from '@llama-webui/shared';
-import { Array as Arr, Option, Order } from 'effect';
 
 /** The tokens of an answer when no earlier run says: a multiple-choice answer with its reasoning. */
 export const DEFAULT_TOKENS: Record<QualityBenchmark, number> = {
@@ -11,8 +10,11 @@ export const DEFAULT_TOKENS: Record<QualityBenchmark, number> = {
 export interface EstimateInput {
   /** Questions × samples. */
   readonly requests: number;
-  /** The runs of the benchmark on the model of the server that serves, in any order and any status. */
-  readonly previous: ReadonlyArray<QualityRun>;
+  /**
+   * The newest `done` run of the benchmark on the model of the server that serves (`QualityRunsRepo.latestDone`), with
+   * its active time: the sum of the durations of its answered items, in ms.
+   */
+  readonly previous: { readonly run: QualityRun; readonly activeMs: number } | null;
   /** The `tg` (tokens/s) of the newest successful speed benchmark of that model, if any. */
   readonly benchTg: number | null;
   /** The slots of the server (`total_slots`), 1 when unknown: the requests answered at once. */
@@ -20,37 +22,25 @@ export interface EstimateInput {
   readonly defaultTokens: number;
 }
 
-const newestFirst = Order.flip(
-  Order.combine(
-    Order.mapInput(Order.Number, (run: QualityRun) => run.createdAt),
-    Order.mapInput(Order.Number, (run: QualityRun) => run.id),
-  ),
-);
-
-/** The tokens per second of a run: its tokens over its duration, when it has one. */
-const throughputOf = (run: QualityRun): number | null =>
-  run.startedAt !== null && run.finishedAt !== null && run.finishedAt > run.startedAt
-    ? run.tokens / ((run.finishedAt - run.startedAt) / 1000)
-    : null;
+/**
+ * The tokens per second of a run while it asked: its tokens over its active time shared by the requests it sent at once
+ * (`concurrency`). Not its wall time: a resumed run keeps its first `startedAt`, and its pause would count.
+ */
+const throughputOf = (run: QualityRun, activeMs: number): number | null =>
+  activeMs > 0 ? run.tokens / (activeMs / run.concurrency / 1000) : null;
 
 /**
- * How long a run should take. The newest `done` run of `previous` that answered something gives the tokens per answer
- * (its tokens over its finished items) and the throughput (its tokens over its duration); else the default tokens, and
- * the speed benchmark's `tg` times the server's slots. No throughput: no duration.
+ * How long a run should take. The earlier run, when it answered something, gives the tokens per answer (its tokens
+ * over its answered items, `error` ones out) and the throughput (`throughputOf`); else the default tokens, and the
+ * speed benchmark's `tg` times the server's slots. No throughput: no duration.
  */
 export const estimateOf = (input: EstimateInput): QualityEstimate => {
-  const last = Arr.head(
-    Arr.sort(
-      Arr.filter(input.previous, (run) => run.status === 'done' && run.counts.done > 0 && run.tokens > 0),
-      newestFirst,
-    ),
-  );
-  const tokensPerAnswer = Option.match(last, {
-    onNone: () => input.defaultTokens,
-    onSome: (run) => run.tokens / run.counts.done,
-  });
+  const { previous } = input;
+  const answered = previous === null ? 0 : previous.run.counts.done - previous.run.counts.error;
+  const read = previous !== null && answered > 0 && previous.run.tokens > 0 ? previous : null;
+  const tokensPerAnswer = read === null ? input.defaultTokens : read.run.tokens / answered;
   const fromBench = input.benchTg !== null && input.benchTg > 0 ? input.benchTg * input.concurrency : null;
-  const tokensPerSecond = Option.flatMapNullishOr(last, throughputOf).pipe(Option.getOrElse(() => fromBench));
+  const tokensPerSecond = (read === null ? null : throughputOf(read.run, read.activeMs)) ?? fromBench;
   return {
     requests: input.requests,
     tokensPerAnswer,

@@ -108,6 +108,7 @@ export const QUALITY_CATALOGUE: Record<QualityBenchmark, QualityBenchmarkInfo> =
 /** Why `size` is not one `benchmark` offers, if it is not: `size must be one of 50, 100, 198`. */
 const sizeIssue = (request: { readonly benchmark: QualityBenchmark; readonly size: number }): string | null => {
   const { sizes } = QUALITY_CATALOGUE[request.benchmark];
+  // Plain digits: a thousands separator inside a comma-separated list would read as two sizes.
   return Arr.contains(sizes, request.size) ? null : `size must be one of ${Arr.join(Arr.map(sizes, String), ', ')}`;
 };
 

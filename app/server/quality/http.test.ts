@@ -105,6 +105,7 @@ const stored = Effect.fnUntraced(function* (options: {
   readonly items?: ReadonlyArray<QualityItem>;
   readonly sampling?: QualitySamplingStored;
   readonly promptVersion?: number;
+  readonly props?: Readonly<Record<string, unknown>>;
 }) {
   const repo = yield* QualityRunsRepo;
   const run = yield* repo.create({
@@ -113,7 +114,7 @@ const stored = Effect.fnUntraced(function* (options: {
     samples: 1,
     concurrency: 2,
     sampling: options.sampling ?? {},
-    server: { profileId: null, profileName: null, command: null, modelPath: '/m.gguf', props: {} },
+    server: { profileId: null, profileName: null, command: null, modelPath: '/m.gguf', props: options.props ?? {} },
     modelPath: '/m.gguf',
     profileId: null,
     datasetVersion: 'test-v1',
@@ -272,9 +273,25 @@ describe('QualityApi', () => {
           json: { a, b, ...compareRuns(ITEMS_A, ITEMS_B), samplingDiffers: false },
         });
         const c = yield* stored({ status: 'done', items: ITEMS_B, sampling: { temperature: 0 } });
-        const res = yield* send('GET', `/api/quality/compare?a=${a}&b=${c}`);
-        assert.strictEqual(res.status, 200);
-        assert.isTrue((res.json as { samplingDiffers: boolean }).samplingDiffers);
+        /** `samplingDiffers` of the comparison of `x` and `y` is `expected`. */
+        const differs = Effect.fnUntraced(function* (x: number, y: number, expected: boolean) {
+          const res = yield* send('GET', `/api/quality/compare?a=${x}&b=${y}`);
+          assert.strictEqual(res.status, 200);
+          assert.strictEqual((res.json as { samplingDiffers: boolean }).samplingDiffers, expected, `${x} ${y}`);
+        });
+        yield* differs(a, c, true);
+        // No setting asked: the defaults of each run's server are compared.
+        const warm = (temperature: number) => ({
+          default_generation_settings: { n_ctx: 4096, params: { temperature, seed: 4_294_967_295 } },
+        });
+        const d = yield* stored({ status: 'done', items: ITEMS_A, props: warm(0.8) });
+        const e = yield* stored({ status: 'done', items: ITEMS_B, props: warm(0.2) });
+        const f = yield* stored({ status: 'done', items: ITEMS_B, props: warm(0.8) });
+        yield* differs(d, e, true);
+        yield* differs(d, f, false);
+        // A temperature asked that is the other server's default: the same sampling.
+        const g = yield* stored({ status: 'done', items: ITEMS_B, sampling: { temperature: 0.8 }, props: warm(0.2) });
+        yield* differs(d, g, false);
       }),
     );
 
@@ -464,20 +481,20 @@ layer(ServedOnStub, { excludeTestServices: true })('QualityApi on a llama-server
       const done = yield* runWhen(run.id, (r) => r.status === 'done');
       assert.deepStrictEqual([done.counts.total, done.counts.done, done.counts.correct], [6, 6, 6]);
       const res = yield* send('GET', `/api/quality/runs/${run.id}`);
-      const { items } = yield* as(Schema.Struct({ items: Schema.Array(Schema.Unknown) }), res.json);
+      const { items } = yield* as(
+        Schema.Struct({ items: Schema.Array(Schema.Struct({ status: Schema.String, durationMs: Schema.Int })) }),
+        res.json,
+      );
       assert.strictEqual(items.length, 6);
-      // The estimate on this server reads the run: 7 tokens per answer.
-      const estimate = yield* send('GET', '/api/quality/estimate?benchmark=mmlu-pro&size=200');
-      assert.strictEqual(estimate.status, 200);
-      const { tokensPerAnswer, tokensPerSecond, seconds } = estimate.json as {
-        tokensPerAnswer: number;
-        tokensPerSecond: number | null;
-        seconds: number | null;
-      };
-      assert.strictEqual(tokensPerAnswer, 7);
-      // Its throughput: 42 tokens over its duration.
-      assert.isNotNull(tokensPerSecond);
-      assert.isNotNull(seconds);
+      // The estimate on this server reads the run: 7 tokens per answer, its 42 tokens over its active time (the
+      // durations of its answers, two at a time).
+      const activeMs = Arr.reduce(items, 0, (sum, i) => (i.status === 'error' ? sum : sum + i.durationMs));
+      const tokensPerSecond = done.tokens / (activeMs / done.concurrency / 1000);
+      assert.strictEqual(done.tokens, 42);
+      yield* expectReply('GET', '/api/quality/estimate?benchmark=mmlu-pro&size=200', {
+        status: 200,
+        json: { requests: 200, tokensPerAnswer: 7, tokensPerSecond, seconds: Math.round((200 * 7) / tokensPerSecond) },
+      });
     }),
   );
 

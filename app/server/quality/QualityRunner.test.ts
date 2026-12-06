@@ -651,6 +651,43 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
     }),
   );
 
+  it.effect(
+    'a delete is refused while the run prepares; once cancelled, it is deleted and quality-deleted published',
+    () =>
+      Effect.gen(function* () {
+        const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
+        const gate = yield* Deferred.make<void>();
+        const slow = Layer.succeed(
+          QualityDatasets,
+          QualityDatasets.of({
+            load: () => Deferred.await(gate).pipe(Effect.as(DATASET)),
+            cached: () => Effect.succeed(true),
+          }),
+        );
+        const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: slow });
+        const run = yield* runner.start(REQUEST);
+        assert.strictEqual(run.status, 'preparing');
+        const refused = yield* Effect.flip(runner.remove(run.id));
+        assert.deepStrictEqual(
+          [refused._tag, refused.message],
+          ['QualityRunStillRunning', 'This quality run is still running: cancel it first'],
+        );
+        const kept = yield* runOf(run.id);
+        assert.strictEqual(kept.status, 'preparing');
+        yield* runner.cancel(run.id);
+        yield* runner.remove(run.id);
+        const gone = yield* Effect.flatMap(QualityRunsRepo, (repo) => repo.get(run.id));
+        assert.isTrue(Option.isNone(gone));
+        const deleted = yield* Effect.map(published, (all) =>
+          Arr.flatMap(all, (m) => (m.type === 'quality-deleted' ? [m.payload] : [])),
+        );
+        assert.deepStrictEqual(deleted, [{ id: run.id }]);
+        const missing = yield* Effect.flip(runner.remove(run.id));
+        assert.deepStrictEqual([missing._tag, missing.message], ['QualityRunNotFound', 'Quality run not found']);
+        yield* free(runner);
+      }),
+  );
+
   it.effect('a cancel right after the start, twice at once: one cancels, the lock is given back', () =>
     Effect.gen(function* () {
       const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(100) });

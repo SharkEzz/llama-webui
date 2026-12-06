@@ -118,6 +118,14 @@ export class QualityRunsRepo extends Context.Service<
         readonly finishedAt?: number | null;
       },
     ) => Effect.Effect<QualityRun>;
+    /**
+     * The newest `done` run of `benchmark` on `modelPath` that answered something (an item not `error`, with tokens),
+     * with its active time: the sum of the durations of its answered items, in ms (a resumed run's pause is not in it).
+     */
+    readonly latestDone: (
+      benchmark: QualityBenchmark,
+      modelPath: string,
+    ) => Effect.Effect<Option.Option<{ readonly run: QualityRun; readonly activeMs: number }>>;
     /** Deletes the run and its items (cascade): whether it was there. */
     readonly delete: (id: number) => Effect.Effect<boolean>;
     /**
@@ -147,6 +155,17 @@ export class QualityRunsRepo extends Context.Service<
         Result: ItemRow,
         execute: (id) => sql`SELECT question_id, sample, status, extracted, expected, tokens, duration_ms, content
           FROM quality_items WHERE run_id = ${id} ORDER BY rowid`,
+      });
+      const findLatestDone = SqlSchema.findOneOption({
+        Request: Schema.Struct({ benchmark: QualityBenchmark, modelPath: Schema.String }),
+        Result: Schema.Struct({ ...Row.fields, active_ms: Schema.Int }),
+        execute: ({ benchmark, modelPath }) => sql`SELECT r.*,
+            (SELECT COALESCE(SUM(i.duration_ms), 0) FROM quality_items i
+              WHERE i.run_id = r.id AND i.status != 'error') AS active_ms
+          FROM quality_runs r
+          WHERE r.benchmark = ${benchmark} AND r.model_path = ${modelPath} AND r.status = 'done'
+            AND EXISTS (SELECT 1 FROM quality_items i WHERE i.run_id = r.id AND i.status != 'error' AND i.tokens > 0)
+          ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
       });
       const findScored = SqlSchema.findAll({
         Request: Schema.Int,
@@ -248,6 +267,17 @@ export class QualityRunsRepo extends Context.Service<
         Effect.withSpan('QualityRunsRepo.list'),
       );
 
+      const latestDone = Effect.fn('QualityRunsRepo.latestDone')(
+        function* (benchmark: QualityBenchmark, modelPath: string) {
+          const row = yield* findLatestDone({ benchmark, modelPath });
+          if (Option.isNone(row)) return Option.none<{ readonly run: QualityRun; readonly activeMs: number }>();
+          const { active_ms, ...fields } = row.value;
+          const run = yield* runOf(fields);
+          return Option.some({ run, activeMs: active_ms });
+        },
+        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+      );
+
       const items = Effect.fn('QualityRunsRepo.items')(
         function* (id: number) {
           const rows = yield* findItems(id);
@@ -306,7 +336,17 @@ export class QualityRunsRepo extends Context.Service<
         return rows.length;
       }).pipe(Effect.orDie, Effect.withSpan('QualityRunsRepo.stopOrphans'));
 
-      return QualityRunsRepo.of({ create, get, list, items, putItem, setStatus, delete: remove, stopOrphans });
+      return QualityRunsRepo.of({
+        create,
+        get,
+        list,
+        items,
+        putItem,
+        setStatus,
+        latestDone,
+        delete: remove,
+        stopOrphans,
+      });
     }),
   );
 }

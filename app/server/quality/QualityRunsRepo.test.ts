@@ -202,6 +202,44 @@ describe('QualityRunsRepo', () => {
     ),
   );
 
+  it.effect('latestDone: the newest done run of the benchmark on the model that answered, with its active time', () =>
+    fresh(
+      Effect.gen(function* () {
+        const repo = yield* QualityRunsRepo;
+        const done = Effect.fnUntraced(function* (
+          fields: Partial<NewQualityRun>,
+          items: ReadonlyArray<QualityItem>,
+          status: 'done' | 'failed' = 'done',
+        ) {
+          const run = yield* repo.create(newRun(fields));
+          for (const one of items) yield* repo.putItem(run.id, one);
+          yield* repo.setStatus(run.id, status, { startedAt: 0, finishedAt: 1_000_000 });
+          return run.id;
+        });
+        const none = yield* repo.latestDone('gpqa-diamond', '/m/a.gguf');
+        assert.isTrue(Option.isNone(none));
+        const older = yield* done({}, [item('q1', 'correct')]);
+        // The newest done one: its active time counts the answered items only (the error's 9 s are not).
+        const newest = yield* done({}, [
+          item('q1', 'correct', { durationMs: 2000 }),
+          item('q2', 'wrong', { durationMs: 3000 }),
+          item('q3', 'error', { tokens: null, durationMs: 9000 }),
+        ]);
+        // Newer, but failed, of another benchmark or model, or with no answer: not read.
+        yield* done({}, [item('q1', 'correct')], 'failed');
+        yield* done({ benchmark: 'mmlu-pro', size: 200, totalItems: 200 }, [item('q1', 'correct')]);
+        yield* done({ modelPath: '/m/b.gguf' }, [item('q1', 'correct')]);
+        yield* done({}, [item('q1', 'error', { tokens: null })]);
+        yield* done({}, []);
+        const latest = yield* repo.latestDone('gpqa-diamond', '/m/a.gguf');
+        assert.isTrue(Option.isSome(latest));
+        const found = Option.getOrThrow(latest);
+        assert.deepStrictEqual([found.run.id, found.run.tokens, found.activeMs], [newest, 200, 5000]);
+        assert.notStrictEqual(found.run.id, older);
+      }),
+    ),
+  );
+
   it.effect('delete removes the run and its items', () =>
     fresh(
       Effect.gen(function* () {
