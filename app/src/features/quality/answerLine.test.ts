@@ -32,6 +32,7 @@ describe('splitAtAnswer', () => {
       standalone: true,
     });
     expect(splitAtAnswer('Answer: perhaps C')).toBeNull();
+    expect(splitAtAnswer('Answer: apple')).toBeNull();
   });
 
   it('reads a letter in LaTeX as the grader does', () => {

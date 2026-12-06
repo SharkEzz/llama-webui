@@ -119,8 +119,10 @@ D) Argon
 
 Only `content` is read, never `reasoning_content`. The extraction follows the `simple-evals` one: the reply is cleaned
 of `**`, `$\boxed{`, `}$`, `$`, `\text{`, `\mathrm{` and the like, then the **last** match of
-`Answer[ \t]*:[ \t]*\$?([A-J])\$?` (case-insensitive) is taken, and only counts when its letter is one of the
-question's. The verdict of `gradeMcq()`:
+`Answer[ \t]*:[ \t]*\$?([A-J])(?![A-Za-z0-9])\$?` (case-insensitive) is taken, and only counts when its letter is
+one of the question's. Unlike `simple-evals`, the letter must not start a word: `Answer: apple` is no answer
+(`unparsed`), not `A`. That rule came with `PROMPT_VERSION` 2: runs of version 1 can no longer be resumed or compared
+with newer ones. The verdict of `gradeMcq()`:
 
 | Status      | When                                                                                  | In the score         |
 | ----------- | ------------------------------------------------------------------------------------- | -------------------- |

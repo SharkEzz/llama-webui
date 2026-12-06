@@ -227,7 +227,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const run = yield* runner.start(REQUEST);
       assert.deepStrictEqual(
         [run.status, run.counts.total, run.concurrency, run.samples, run.promptVersion],
-        ['preparing', 4, 2, 1, 1],
+        ['preparing', 4, 2, 1, PROMPT_VERSION],
       );
       assert.deepStrictEqual(run.server.props, PROPS);
       assert.deepStrictEqual([run.server.profileId, run.server.command, run.server.modelPath], [null, null, '/m.gguf']);

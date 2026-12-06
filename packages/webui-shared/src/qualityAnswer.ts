@@ -24,5 +24,8 @@ const REMOVALS = [
 export const normalizeReply = (content: string): string =>
   Arr.reduce(REMOVALS, content, (text, removal) => Str.replaceAll(removal, '')(text));
 
-/** An answer line, its letter captured: `Answer: C`. A new RegExp each time: a global one keeps its `lastIndex`. */
-export const answerLinePattern = (): RegExp => /Answer[ \t]*:[ \t]*\$?([A-J])\$?/gi;
+/**
+ * An answer line, its letter captured: `Answer: C`. simple-evals' pattern, with the letter not followed by another
+ * letter or digit: `Answer: apple` is no answer, not `A`. A new RegExp each time: a global one keeps its `lastIndex`.
+ */
+export const answerLinePattern = (): RegExp => /Answer[ \t]*:[ \t]*\$?([A-J])(?![A-Za-z0-9])\$?/gi;

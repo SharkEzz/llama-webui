@@ -5,7 +5,7 @@ import { shuffledChoices } from '../order.ts';
 import type { McqQuestion } from '../QualityDatasets.ts';
 
 /** The version of the prompts: a change to a template or to the extraction bumps it, so old results stay comparable. */
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 /** The option letters, in order: a question has at most as many options as there are letters. */
 const ALL_LETTERS = 'ABCDEFGHIJ';
