@@ -9,6 +9,7 @@ import {
   DateTime,
   Duration,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -485,6 +486,74 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
         const fresh = yield* datasetsOn({ hub, rows, dataDir: freshDir });
         const inOneGo = yield* fresh.load('mmlu-pro');
         assert.deepStrictEqual(inOneGo, dataset);
+      }),
+    ),
+  );
+
+  it.effect('MMLU-Pro: rows.part is written every 20 pages on the way, and removed once the dataset is written', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const serve = rowsHandler(seen, () => undefined, 2_500);
+        // The pages at 1000 (the 11th) and 2100 (the 22nd) wait for the test.
+        const held: Array<() => void> = [];
+        const { hub, rows } = yield* stubs(
+          (_, res) => res.writeHead(500).end(),
+          (req, res) => {
+            const offset = offsetOf(req.url ?? '');
+            if (offset === 1_000 || offset === 2_100) held.push(() => serve(req, res));
+            else serve(req, res);
+          },
+        );
+        const heldCount = (n: number): Effect.Effect<void> =>
+          held.length >= n
+            ? Effect.void
+            : Effect.sleep('5 millis').pipe(Effect.andThen(Effect.suspend(() => heldCount(n))));
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        const loading = yield* Effect.forkScoped(datasets.load('mmlu-pro'));
+        yield* heldCount(1);
+        // Ten pages in: nothing written yet.
+        yield* hasFiles(dataDir, 'mmlu-pro', []);
+        held[0]?.();
+        yield* heldCount(2);
+        const dir = yield* cacheDir(dataDir, 'mmlu-pro');
+        const text = yield* fs.readFileString(`${dir}/rows.part`);
+        const partial = yield* Schema.decodeEffect(PartialJson)(text);
+        assert.strictEqual(partial.num_rows_total, 2_500);
+        assert.strictEqual(partial.questions.length, 2_000);
+        held[1]?.();
+        const dataset = yield* Fiber.join(loading);
+        assert.strictEqual(dataset.questions.length, 2_500);
+        yield* hasFiles(dataDir, 'mmlu-pro', [`${dataset.version}.json`]);
+      }),
+    ),
+  );
+
+  it.effect('MMLU-Pro: a load interrupted between two pages keeps the rows received in rows.part', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const { hub, rows } = yield* stubs((_, res) => res.writeHead(500).end(), rowsHandler(seen));
+        const datasets = yield* datasetsOn({ hub, rows, dataDir, pageInterval: '10 seconds' });
+        const loading = yield* Effect.forkScoped(datasets.load('mmlu-pro'));
+        const firstPage = (): Effect.Effect<void> =>
+          seen.length >= 1 ? Effect.void : Effect.sleep('5 millis').pipe(Effect.andThen(Effect.suspend(firstPage)));
+        yield* firstPage();
+        // The first page answered: the load sleeps before the second one; interrupting it keeps page 1.
+        yield* Effect.sleep('100 millis');
+        yield* Fiber.interrupt(loading);
+        yield* hasFiles(dataDir, 'mmlu-pro', ['rows.part']);
+        const resumed = yield* datasetsOn({ hub, rows, dataDir });
+        seen.length = 0;
+        const dataset = yield* resumed.load('mmlu-pro');
+        assert.strictEqual(dataset.questions.length, 300);
+        assert.deepStrictEqual(
+          Arr.map(seen, (s) => offsetOf(s.url)),
+          [100, 200],
+        );
       }),
     ),
   );

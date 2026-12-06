@@ -38,6 +38,8 @@ const MAX_REDIRECTS = 6;
 const FILLER = 'N/A';
 /** The file of the MMLU-Pro pages received so far while the download goes on: not a `.json`, so never taken as a dataset. */
 const PARTIAL = 'rows.part';
+/** How many pages a download receives between two writes of `rows.part` (in case of a kill that runs no finalizer). */
+const PARTIAL_EVERY = 20;
 /** The longest wait a `Retry-After` of the datasets server is followed for. */
 const RETRY_AFTER_CAP = Duration.seconds(120);
 
@@ -483,9 +485,9 @@ export class QualityDatasets extends Context.Service<
 
         /**
          * Every page of MMLU-Pro, in order, `pageInterval` apart, retried on transient failures; the questions once all
-         * have arrived. The pages received are kept in `rows.part` after each one but the last, and a download goes on
-         * from there while the endpoint announces the same total (else it starts over). Questions that do not make a
-         * dataset remove it.
+         * have arrived. The questions received are written to `rows.part` when the pages stop without success (a
+         * failure, an interruption) and every 20 pages (in case of a kill), and a download goes on from there while the
+         * endpoint announces the same total (else it starts over). Questions that do not make a dataset remove it.
          */
         const downloadMmluPro = Effect.gen(function* () {
           let recorded = yield* resumable;
@@ -498,36 +500,48 @@ export class QualityDatasets extends Context.Service<
               `[llama-webui] resuming the MMLU-Pro download at ${questions.length} of ${recorded.value.num_rows_total}`,
             );
           }
-          let offset = questions.length;
           let total = 0;
-          let paced = false;
-          for (;;) {
-            if (paced) yield* Effect.sleep(pageInterval);
-            paced = true;
-            const page = yield* retrying(rowsPage(offset), `MMLU-Pro rows at ${offset}`);
-            if (Option.isSome(recorded) && page.num_rows_total !== recorded.value.num_rows_total) {
-              yield* Effect.logInfo(
-                `[llama-webui] MMLU-Pro now has ${page.num_rows_total} rows, not ${recorded.value.num_rows_total}: its download starts over`,
-              );
-              yield* dropPartial;
+          // How many questions `rows.part` holds: nothing to write again while it is the same.
+          let kept = questions.length;
+          const keep = Effect.suspend(() => {
+            if (questions.length === kept || questions.length === 0 || questions.length >= total) return Effect.void;
+            kept = questions.length;
+            return keepPartial({ num_rows_total: total, questions });
+          });
+          const pages = Effect.gen(function* () {
+            let offset = questions.length;
+            let received = 0;
+            for (;;) {
+              if (received > 0) yield* Effect.sleep(pageInterval);
+              const page = yield* retrying(rowsPage(offset), `MMLU-Pro rows at ${offset}`);
+              if (Option.isSome(recorded) && page.num_rows_total !== recorded.value.num_rows_total) {
+                yield* Effect.logInfo(
+                  `[llama-webui] MMLU-Pro now has ${page.num_rows_total} rows, not ${recorded.value.num_rows_total}: its download starts over`,
+                );
+                yield* dropPartial;
+                recorded = Option.none();
+                questions.length = 0;
+                kept = 0;
+                offset = 0;
+                received += 1;
+                continue;
+              }
               recorded = Option.none();
-              questions.length = 0;
-              offset = 0;
-              continue;
+              total = page.num_rows_total;
+              if (page.rows.length === 0 && offset < total) {
+                return yield* invalid(`The datasets server sent an empty page of MMLU-Pro at ${offset} of ${total}`);
+              }
+              for (const { row } of page.rows) {
+                const question = yield* mmluQuestion(row);
+                questions.push(question);
+              }
+              offset += page.rows.length;
+              received += 1;
+              if (offset >= total) return;
+              if (received % PARTIAL_EVERY === 0) yield* keep;
             }
-            recorded = Option.none();
-            total = page.num_rows_total;
-            if (page.rows.length === 0 && offset < total) {
-              return yield* invalid(`The datasets server sent an empty page of MMLU-Pro at ${offset} of ${total}`);
-            }
-            for (const { row } of page.rows) {
-              const question = yield* mmluQuestion(row);
-              questions.push(question);
-            }
-            offset += page.rows.length;
-            if (offset >= total) break;
-            yield* keepPartial({ num_rows_total: total, questions });
-          }
+          });
+          yield* pages.pipe(Effect.onError(() => keep));
           if (questions.length !== total) {
             return yield* invalid(`The datasets server announced ${total} MMLU-Pro rows and sent ${questions.length}`);
           }

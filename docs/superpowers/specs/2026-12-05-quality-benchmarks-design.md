@@ -59,7 +59,7 @@ measures speed today (llama-bench, sweeps). Decided with the user on 2026-12-05:
   a **hash of the normalised content**. Everywhere a question is identified by its dataset id (`question_id` for
   MMLU-Pro) and comparisons go by those ids. Normalised to JSON in `<dataDir>/quality/<benchmark>/<hash>.json`,
   written only once every page has arrived (pages 500 ms apart, retried after 2, 5, 10, 30, 60 s, a `Retry-After`
-  of a 429 or a 503 followed up to 120 s; the pages received so far kept in `rows.part`, so a failed download resumes
+  of a 429 or a 503 followed up to 120 s; the pages received so far kept in `rows.part` when the download stops without success and every 20 pages, so a failed download resumes
   where it stopped while the total is the same), reused afterwards. A cache file already
   present is taken as is: that is how the black-box suites and the contract suite get a real success path offline.
 - **First task of L1**: read the columns of `gpqa_diamond.csv` (gated, never read during the design) with the
