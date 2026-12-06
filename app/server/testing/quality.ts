@@ -50,14 +50,21 @@ export const rowsReply = (res: ServerResponse, rows: ReadonlyArray<unknown>, tot
 /** `offset` of a request to the rows endpoint. */
 export const offsetOf = (url: string): number => Number(new URL(url, 'http://stub').searchParams.get('offset'));
 
+/** A failure a stub page answers: its status, and the headers it adds (`retry-after`). */
+export interface Failure {
+  readonly status: number;
+  readonly headers?: Record<string, string>;
+}
+
 /**
  * The rows endpoint of the invented MMLU-Pro: the page asked for, 100 rows by default. `fail(offset, attempt)` gives
- * the status that page answers instead (`attempt` counts the requests of that very URL, the current one included).
+ * the status (or the status and headers) that page answers instead (`attempt` counts the requests of that very URL,
+ * the current one included).
  */
 export const rowsHandler =
   (
     seen: Array<Seen>,
-    fail: (offset: number, attempt: number) => number | undefined = () => undefined,
+    fail: (offset: number, attempt: number) => number | Failure | undefined = () => undefined,
     total: number = MMLU_TOTAL,
   ): Handler =>
   (req, res) => {
@@ -65,9 +72,10 @@ export const rowsHandler =
     const url = req.url ?? '';
     const offset = offsetOf(url);
     const attempt = seen.filter((s) => s.url === url).length;
-    const status = fail(offset, attempt);
-    if (status !== undefined) {
-      res.writeHead(status).end('{"error":"invented"}');
+    const failure = fail(offset, attempt);
+    if (failure !== undefined) {
+      const { status, headers } = typeof failure === 'number' ? { status: failure, headers: {} } : failure;
+      res.writeHead(status, headers).end('{"error":"invented"}');
       return;
     }
     const length = Number(new URL(url, 'http://stub').searchParams.get('length'));

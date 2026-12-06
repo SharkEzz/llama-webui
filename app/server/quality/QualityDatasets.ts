@@ -3,6 +3,7 @@ import {
   Array as Arr,
   ConfigProvider,
   Context,
+  DateTime,
   Duration,
   Effect,
   FileSystem,
@@ -15,6 +16,7 @@ import {
   Semaphore,
   String as Str,
 } from 'effect';
+import { dual } from 'effect/Function';
 import { type HttpClientError, HttpClientRequest } from 'effect/http';
 import { AppConfig } from '../config/AppConfig.ts';
 import { type HubError, hubError, reasonOf } from '../hf/HfClient.ts';
@@ -34,6 +36,10 @@ const PAGE_LENGTH = 100;
 const MAX_REDIRECTS = 6;
 /** The filler the MMLU-Pro options are padded with. */
 const FILLER = 'N/A';
+/** The file of the MMLU-Pro pages received so far while the download goes on: not a `.json`, so never taken as a dataset. */
+const PARTIAL = 'rows.part';
+/** The longest wait a `Retry-After` of the datasets server is followed for. */
+const RETRY_AFTER_CAP = Duration.seconds(120);
 
 /** A multiple-choice question: `answer` is the index of the right one in `choices`. */
 export const McqQuestion = Schema.Struct({
@@ -57,6 +63,14 @@ const invalid = (message: string): DatasetInvalid => DatasetInvalid.make({ messa
 
 const DatasetJson = Schema.fromJsonString(Dataset);
 const QuestionsJson = Schema.fromJsonString(McqQuestion.pipe(Schema.Array));
+
+/** The MMLU-Pro pages received before a download stopped: the total the endpoint announced then, and their questions. */
+const PartialRows = Schema.Struct({
+  num_rows_total: Schema.Int,
+  questions: McqQuestion.pipe(Schema.Array),
+});
+type PartialRows = typeof PartialRows.Type;
+const PartialRowsJson = Schema.fromJsonString(PartialRows);
 
 /** The GPQA columns a question is made of. */
 const GPQA_COLUMNS = {
@@ -167,7 +181,36 @@ const unreachable = (reason: string): HfUnreachable =>
  */
 class Transient extends Schema.TaggedError<Transient, { readonly Transient: unique symbol }>()('Transient', {
   error: Schema.Union([HfUnreachable, HfRateLimited]),
+  /** How long the server asked to wait before the next attempt (`Retry-After` of a 429 or a 503). */
+  retryAfter: Schema.optional(Schema.Duration),
 }) {}
+
+/**
+ * The wait a `Retry-After` header asks for at `now`: a number of seconds, or an HTTP date (zero when it is past).
+ * None without the header, or with one that is neither.
+ */
+export const retryAfterOf: {
+  (now: DateTime.Utc): (header: string | undefined) => Option.Option<Duration.Duration>;
+  (header: string | undefined, now: DateTime.Utc): Option.Option<Duration.Duration>;
+} = dual(2, (header: string | undefined, now: DateTime.Utc): Option.Option<Duration.Duration> => {
+  if (header === undefined) return Option.none();
+  const text = Str.trim(header);
+  if (/^\d+$/.test(text)) return Option.some(Duration.seconds(Number(text)));
+  return Option.map(DateTime.make(text), (date) =>
+    Duration.millis(Math.max(0, DateTime.toEpochMillis(date) - DateTime.toEpochMillis(now))),
+  );
+});
+
+/** The wait before the next attempt: the scheduled delay, or what the server asked for (at most 120 s) when longer. */
+export const nextDelay: {
+  (retryAfter: Option.Option<Duration.Duration>): (scheduled: Duration.Duration) => Duration.Duration;
+  (scheduled: Duration.Duration, retryAfter: Option.Option<Duration.Duration>): Duration.Duration;
+} = dual(2, (scheduled: Duration.Duration, retryAfter: Option.Option<Duration.Duration>): Duration.Duration =>
+  Option.match(retryAfter, {
+    onNone: () => scheduled,
+    onSome: (asked) => Duration.max(scheduled, Duration.min(asked, RETRY_AFTER_CAP)),
+  }),
+);
 
 const transport = (error: HttpClientError.HttpClientError): Transient =>
   Transient.make({ error: error.pipe(reasonOf, unreachable) });
@@ -195,7 +238,9 @@ export class QualityDatasets extends Context.Service<
      * is the one of the pinned revision, so a new revision downloads again; MMLU-Pro's the newest, its version being
      * the hash of its content), else downloaded (GPQA: one file of the Hub at a pinned revision, its redirects followed by hand and the
      * token sent to the endpoint only; MMLU-Pro: the pages of the datasets server, without a token), normalised,
-     * put in fixed order and written once complete. A download that fails leaves nothing behind.
+     * put in fixed order and written once complete. A GPQA download that fails leaves nothing behind; MMLU-Pro keeps
+     * the pages it received in `rows.part` (not a dataset file), and the next load goes on from there while the
+     * endpoint announces the same total.
      */
     readonly load: (benchmark: QualityBenchmark) => Effect.Effect<Dataset, LoadError>;
     /** Whether a dataset file of `benchmark` is on the disk (no network). */
@@ -204,12 +249,13 @@ export class QualityDatasets extends Context.Service<
 >()('@llama-webui/app/server/quality/QualityDatasets') {
   /**
    * `rowsEndpoint` is the origin of the datasets server (MMLU-Pro always comes from there, whatever `HF_ENDPOINT`
-   * says); each page is asked under `pageTimeout`, a transient failure of one is asked again after each of
-   * `retryDelays` in turn.
+   * says); each page is asked under `pageTimeout`, `pageInterval` after the previous one, a transient failure of one
+   * is asked again after each of `retryDelays` in turn (or after the server's `Retry-After` when longer, 120 s at most).
    */
   static readonly layerWith = (options: {
     readonly rowsEndpoint: string;
     readonly pageTimeout: Duration.Input;
+    readonly pageInterval: Duration.Input;
     readonly retryDelays: ReadonlyArray<Duration.Input>;
   }): Layer.Layer<QualityDatasets, never, HfHttp | FileSystem.FileSystem | Path.Path | AppConfig> =>
     Layer.effect(
@@ -222,6 +268,7 @@ export class QualityDatasets extends Context.Service<
         // The configuration (the endpoint, the token) is the one the service was built with.
         const config = yield* ConfigProvider.ConfigProvider;
         const pageTimeout = Duration.fromInputUnsafe(options.pageTimeout);
+        const pageInterval = Duration.fromInputUnsafe(options.pageInterval);
         const delays = Arr.map(options.retryDelays, Duration.fromInputUnsafe);
         const locks: Record<QualityBenchmark, Semaphore.Semaphore> = {
           'gpqa-diamond': yield* Semaphore.make(1),
@@ -229,6 +276,8 @@ export class QualityDatasets extends Context.Service<
         };
 
         const dirOf = (benchmark: QualityBenchmark) => path.join(dataDir, 'quality', benchmark);
+        const partialFile = path.join(dirOf('mmlu-pro'), PARTIAL);
+        const dropPartial = fs.remove(partialFile, { force: true }).pipe(Effect.ignore);
 
         /** The newest `.json` file of the folder of `benchmark`: none when the folder has none, or is not there. */
         const newest = Effect.fnUntraced(function* (benchmark: QualityBenchmark) {
@@ -275,23 +324,58 @@ export class QualityDatasets extends Context.Service<
             ),
           );
 
-        /** `dataset` written to its file once complete: to `<name>.tmp`, then renamed. A failure is logged, not fatal. */
-        const store = (dataset: Dataset) => {
-          const dir = dirOf(dataset.benchmark);
-          const file = path.join(dir, fileName(dataset.version));
+        /** `text` written whole to `file` of the folder of `benchmark`: to `<file>.tmp`, then renamed. */
+        const writeWhole = (benchmark: QualityBenchmark, file: string, text: string) => {
           const tmp = `${file}.tmp`;
           return Effect.gen(function* () {
-            const text = yield* Schema.encodeEffect(DatasetJson)(dataset).pipe(Effect.orDie);
-            yield* fs.makeDirectory(dir, { recursive: true });
+            yield* fs.makeDirectory(dirOf(benchmark), { recursive: true });
             yield* fs.writeFileString(tmp, text);
             yield* fs.rename(tmp, file);
+          }).pipe(Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)));
+        };
+
+        /**
+         * `dataset` written to its file once complete, then the MMLU-Pro pages kept on the way removed. A failure is
+         * logged, not fatal.
+         */
+        const store = (dataset: Dataset) =>
+          Effect.gen(function* () {
+            const text = yield* Schema.encodeEffect(DatasetJson)(dataset).pipe(Effect.orDie);
+            yield* writeWhole(dataset.benchmark, path.join(dirOf(dataset.benchmark), fileName(dataset.version)), text);
+            if (dataset.benchmark === 'mmlu-pro') yield* dropPartial;
           }).pipe(
-            Effect.onError(() => fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
             Effect.catch((error) =>
               Effect.logWarning(`[llama-webui] cannot keep the ${dataset.benchmark} dataset: ${error.message}`),
             ),
           );
-        };
+
+        /** The MMLU-Pro pages received so far, written over `rows.part`. A failure is logged, not fatal. */
+        const keepPartial = (partial: PartialRows) =>
+          Schema.encodeEffect(PartialRowsJson)(partial).pipe(
+            Effect.orDie,
+            Effect.flatMap((text) => writeWhole('mmlu-pro', partialFile, text)),
+            Effect.catch((error) =>
+              Effect.logWarning(`[llama-webui] cannot keep the MMLU-Pro rows received so far: ${error.message}`),
+            ),
+          );
+
+        /**
+         * The MMLU-Pro pages an earlier download kept: none without `rows.part`, or when it does not decode or does not
+         * stop before its total (it is then removed).
+         */
+        const resumable = Effect.gen(function* () {
+          const found = yield* fs.exists(partialFile).pipe(Effect.orElseSucceed(() => false));
+          if (!found) return Option.none<PartialRows>();
+          const decoded = yield* fs
+            .readFileString(partialFile)
+            .pipe(Effect.flatMap(Schema.decodeEffect(PartialRowsJson)), Effect.option);
+          const usable = Option.filter(
+            decoded,
+            (partial) => partial.questions.length > 0 && partial.questions.length < partial.num_rows_total,
+          );
+          if (Option.isNone(usable)) yield* dropPartial;
+          return usable;
+        });
 
         /** `attempt`, asked again after each of the delays while it fails in a transient way. */
         const retrying = <A>(
@@ -300,13 +384,13 @@ export class QualityDatasets extends Context.Service<
         ): Effect.Effect<A, LoadError> => {
           const next = (done: number): Effect.Effect<A, LoadError> =>
             attempt.pipe(
-              Effect.catchTag('Transient', ({ error }) => {
+              Effect.catchTag('Transient', ({ error, retryAfter }) => {
                 const delay = Arr.get(delays, done);
                 if (Option.isNone(delay)) return Effect.fail(error);
-                return Effect.logWarning(`[llama-webui] ${what}: ${error.message}, retrying`).pipe(
-                  Effect.andThen(Effect.sleep(delay.value)),
-                  Effect.andThen(next(done + 1)),
-                );
+                const wait = nextDelay(delay.value, Option.fromUndefinedOr(retryAfter));
+                return Effect.logWarning(
+                  `[llama-webui] ${what}: ${error.message}, retrying in ${Duration.format(wait)}`,
+                ).pipe(Effect.andThen(Effect.sleep(wait)), Effect.andThen(next(done + 1)));
               }),
             );
           return next(0);
@@ -379,7 +463,12 @@ export class QualityDatasets extends Context.Service<
                 const error = hubError(response, { repo: MMLU_PRO_REPO, hasToken: true });
                 const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
                 if (retryable && (error._tag === 'HfUnreachable' || error._tag === 'HfRateLimited')) {
-                  return yield* Transient.make({ error });
+                  const now = yield* DateTime.now;
+                  const asked =
+                    response.status === 429 || response.status === 503
+                      ? retryAfterOf(response.headers['retry-after'], now)
+                      : Option.none<Duration.Duration>();
+                  return yield* Transient.make({ error, retryAfter: Option.getOrUndefined(asked) });
                 }
                 return yield* error;
               }
@@ -392,13 +481,41 @@ export class QualityDatasets extends Context.Service<
             }),
           );
 
-        /** Every page of MMLU-Pro, in order, retried on transient failures; the questions once all have arrived. */
+        /**
+         * Every page of MMLU-Pro, in order, `pageInterval` apart, retried on transient failures; the questions once all
+         * have arrived. The pages received are kept in `rows.part` after each one but the last, and a download goes on
+         * from there while the endpoint announces the same total (else it starts over). Questions that do not make a
+         * dataset remove it.
+         */
         const downloadMmluPro = Effect.gen(function* () {
-          const questions: Array<McqQuestion> = [];
-          let offset = 0;
+          let recorded = yield* resumable;
+          const questions: Array<McqQuestion> = Option.match(recorded, {
+            onNone: () => [],
+            onSome: (partial) => Arr.copy(partial.questions),
+          });
+          if (Option.isSome(recorded)) {
+            yield* Effect.logInfo(
+              `[llama-webui] resuming the MMLU-Pro download at ${questions.length} of ${recorded.value.num_rows_total}`,
+            );
+          }
+          let offset = questions.length;
           let total = 0;
-          do {
+          let paced = false;
+          for (;;) {
+            if (paced) yield* Effect.sleep(pageInterval);
+            paced = true;
             const page = yield* retrying(rowsPage(offset), `MMLU-Pro rows at ${offset}`);
+            if (Option.isSome(recorded) && page.num_rows_total !== recorded.value.num_rows_total) {
+              yield* Effect.logInfo(
+                `[llama-webui] MMLU-Pro now has ${page.num_rows_total} rows, not ${recorded.value.num_rows_total}: its download starts over`,
+              );
+              yield* dropPartial;
+              recorded = Option.none();
+              questions.length = 0;
+              offset = 0;
+              continue;
+            }
+            recorded = Option.none();
             total = page.num_rows_total;
             if (page.rows.length === 0 && offset < total) {
               return yield* invalid(`The datasets server sent an empty page of MMLU-Pro at ${offset} of ${total}`);
@@ -408,12 +525,14 @@ export class QualityDatasets extends Context.Service<
               questions.push(question);
             }
             offset += page.rows.length;
-          } while (offset < total);
+            if (offset >= total) break;
+            yield* keepPartial({ num_rows_total: total, questions });
+          }
           if (questions.length !== total) {
             return yield* invalid(`The datasets server announced ${total} MMLU-Pro rows and sent ${questions.length}`);
           }
           return yield* distinct(questions, 'MMLU-Pro');
-        });
+        }).pipe(Effect.tapErrorTag('DatasetInvalid', () => dropPartial));
 
         const download = (benchmark: QualityBenchmark): Effect.Effect<Dataset, LoadError> => {
           switch (benchmark) {
@@ -463,12 +582,16 @@ export class QualityDatasets extends Context.Service<
       }),
     );
 
-  /** The service of the app: the datasets server, a page within 30 s, a transient failure asked again after 2, 5, 10 s. */
+  /**
+   * The service of the app: the datasets server, a page within 30 s and 500 ms after the previous one, a transient
+   * failure asked again after 2, 5, 10, 30, 60 s (about 2 minutes in all).
+   */
   static readonly layer: Layer.Layer<QualityDatasets, never, HfHttp | FileSystem.FileSystem | Path.Path | AppConfig> =
     QualityDatasets.layerWith({
       rowsEndpoint: 'https://datasets-server.huggingface.co',
       pageTimeout: '30 seconds',
-      retryDelays: ['2 seconds', '5 seconds', '10 seconds'],
+      pageInterval: '500 millis',
+      retryDelays: ['2 seconds', '5 seconds', '10 seconds', '30 seconds', '60 seconds'],
     });
 
   /** For tests: these datasets, no disk and no network. A benchmark without one fails with `DatasetInvalid`. */

@@ -1,14 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { assert, layer } from '@effect/vitest';
+import { assert, describe, it, layer } from '@effect/vitest';
 import { DatasetInvalid, HfGated, type QualityBenchmark } from '@llama-webui/shared';
 import {
   Array as Arr,
+  Clock,
   ConfigProvider,
   Context,
-  type Duration,
+  DateTime,
+  Duration,
   Effect,
   FileSystem,
   Layer,
+  Option,
   Order,
   Path,
   Schema,
@@ -28,7 +31,14 @@ import {
   seenOf,
 } from '../testing/quality.ts';
 import { fixedOrder } from './order.ts';
-import { type Dataset, GPQA_REVISION, QualityDatasets } from './QualityDatasets.ts';
+import {
+  type Dataset,
+  GPQA_REVISION,
+  type McqQuestion,
+  nextDelay,
+  QualityDatasets,
+  retryAfterOf,
+} from './QualityDatasets.ts';
 
 const GPQA_PATH = `/datasets/Idavidrein/gpqa/resolve/${GPQA_REVISION}/gpqa_diamond.csv`;
 const NOWHERE = '/nonexistent/lw-quality-datasets';
@@ -58,6 +68,7 @@ interface Env {
   readonly dataDir: string;
   readonly retryDelays?: ReadonlyArray<Duration.Input>;
   readonly pageTimeout?: Duration.Input;
+  readonly pageInterval?: Duration.Input;
   readonly env?: Record<string, string>;
 }
 
@@ -67,6 +78,7 @@ const datasetsOn = (options: Env) =>
     QualityDatasets.layerWith({
       rowsEndpoint: options.rows.url,
       pageTimeout: options.pageTimeout ?? '5 seconds',
+      pageInterval: options.pageInterval ?? 0,
       retryDelays: options.retryDelays ?? ['1 millis', '1 millis'],
     }).pipe(
       Layer.provide(
@@ -139,6 +151,59 @@ const isCached = (datasets: QualityDatasets['Service'], benchmark: QualityBenchm
   Effect.map(datasets.cached(benchmark), (cached) => assert.strictEqual(cached, expected));
 
 const failsWith = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect);
+
+/** The MMLU-Pro pages of a download that stopped, as `rows.part` keeps them. */
+const PartialJson = Schema.fromJsonString(
+  Schema.Struct({ num_rows_total: Schema.Int, questions: Schema.Array(Schema.Unknown) }),
+);
+
+/** Writes `rows.part` with `count` invented questions out of `total`. */
+const seedPartial = Effect.fnUntraced(function* (dataDir: string, total: number, count: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const dir = yield* cacheDir(dataDir, 'mmlu-pro');
+  yield* fs.makeDirectory(dir, { recursive: true });
+  const questions = Arr.makeBy(count, (i): McqQuestion => ({
+    id: `seeded-${i}`,
+    question: 'Invented?',
+    choices: ['x', 'y'],
+    answer: 0,
+    category: null,
+  }));
+  const text = yield* Schema.encodeEffect(PartialJson)({ num_rows_total: total, questions });
+  yield* fs.writeFileString(`${dir}/rows.part`, text);
+});
+
+/** The milliseconds `effect` takes, on the real clock. */
+const timed = Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
+  const start = yield* Clock.currentTimeMillis;
+  const value = yield* effect;
+  const end = yield* Clock.currentTimeMillis;
+  return { value, ms: end - start };
+});
+
+describe('Retry-After', () => {
+  const now = DateTime.makeUnsafe('2026-01-01T00:00:00Z');
+
+  it('is seconds or an HTTP date, a past date is no wait, anything else is ignored', () => {
+    const millis = (header: string | undefined) => Option.map(retryAfterOf(header, now), Duration.toMillis);
+    assert.deepStrictEqual(millis('7'), Option.some(7_000));
+    assert.deepStrictEqual(millis(' 0 '), Option.some(0));
+    assert.deepStrictEqual(millis('Thu, 01 Jan 2026 00:00:30 GMT'), Option.some(30_000));
+    assert.deepStrictEqual(millis('Wed, 31 Dec 2025 23:00:00 GMT'), Option.some(0));
+    assert.deepStrictEqual(millis('soon'), Option.none());
+    assert.deepStrictEqual(millis(''), Option.none());
+    assert.deepStrictEqual(millis(undefined), Option.none());
+  });
+
+  it('waits the longer of the schedule and the header, the header capped at 120 s', () => {
+    const wait = (scheduled: number, asked: Option.Option<number>) =>
+      Duration.millis(scheduled).pipe(nextDelay(Option.map(asked, Duration.millis)), Duration.toMillis);
+    assert.strictEqual(wait(2_000, Option.none()), 2_000);
+    assert.strictEqual(wait(2_000, Option.some(1_000)), 2_000);
+    assert.strictEqual(wait(2_000, Option.some(30_000)), 30_000);
+    assert.strictEqual(wait(2_000, Option.some(600_000)), 120_000);
+  });
+});
 
 layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it) => {
   it.effect('GPQA: one GET at the pinned revision with the token, normalised, in fixed order, cached', () =>
@@ -364,7 +429,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
   );
 
   it.effect(
-    'MMLU-Pro: a 500 on page 2 every time is HfUnreachable, with no cache file, and the next load starts over',
+    'MMLU-Pro: a 500 on page 2 every time is HfUnreachable, page 1 kept in rows.part (not a cache), the next load goes on from page 2',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -379,15 +444,144 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
           assert.strictEqual(error._tag, 'HfUnreachable');
           // Page 1 once, page 2 three times (the first attempt and the two retries).
           assert.deepStrictEqual(
-            Arr.map(seen, (s) => Number(new URL(s.url, 'http://stub').searchParams.get('offset'))),
+            Arr.map(seen, (s) => offsetOf(s.url)),
             [0, 100, 100, 100],
           );
-          yield* hasFiles(dataDir, 'mmlu-pro', []);
+          yield* hasFiles(dataDir, 'mmlu-pro', ['rows.part']);
           yield* isCached(datasets, 'mmlu-pro', false);
           yield* failsWith(datasets.load('mmlu-pro'));
-          assert.strictEqual(Arr.length(Arr.filter(seen, (s) => offsetOf(s.url) === 0)), 2);
+          assert.deepStrictEqual(
+            Arr.map(seen, (s) => offsetOf(s.url)),
+            [0, 100, 100, 100, 100, 100, 100],
+          );
         }),
       ),
+  );
+
+  it.effect('MMLU-Pro: a load that failed after 2 pages, then another: only the rest is asked, rows.part removed', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        let broken = true;
+        const { hub, rows } = yield* stubs(
+          (_, res) => res.writeHead(500).end(),
+          rowsHandler(seen, (offset) => (broken && offset === 200 ? 503 : undefined), 400),
+        );
+        const datasets = yield* datasetsOn({ hub, rows, dataDir, retryDelays: ['1 millis'] });
+        yield* failsWith(datasets.load('mmlu-pro'));
+        yield* hasFiles(dataDir, 'mmlu-pro', ['rows.part']);
+        broken = false;
+        seen.length = 0;
+        const dataset = yield* datasets.load('mmlu-pro');
+        assert.deepStrictEqual(
+          Arr.map(seen, (s) => offsetOf(s.url)),
+          [200, 300],
+        );
+        assert.strictEqual(dataset.questions.length, 400);
+        yield* hasFiles(dataDir, 'mmlu-pro', [`${dataset.version}.json`]);
+        // The same dataset as a download in one go.
+        const freshDir = yield* temp;
+        const fresh = yield* datasetsOn({ hub, rows, dataDir: freshDir });
+        const inOneGo = yield* fresh.load('mmlu-pro');
+        assert.deepStrictEqual(inOneGo, dataset);
+      }),
+    ),
+  );
+
+  it.effect(
+    'MMLU-Pro: a rows.part of another total, or that does not decode, is dropped: the download starts at 0',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const dataDir = yield* temp;
+          const seen: Array<Seen> = [];
+          const { hub, rows } = yield* stubs((_, res) => res.writeHead(500).end(), rowsHandler(seen));
+          yield* seedPartial(dataDir, 999, 50);
+          const datasets = yield* datasetsOn({ hub, rows, dataDir });
+          const dataset = yield* datasets.load('mmlu-pro');
+          // The page at the kept offset says the total changed: the kept questions go, every page is asked.
+          assert.deepStrictEqual(
+            Arr.map(seen, (s) => offsetOf(s.url)),
+            [50, 0, 100, 200],
+          );
+          assert.strictEqual(dataset.questions.length, 300);
+          assert.isFalse(Arr.some(dataset.questions, (q) => Str.startsWith('seeded-')(q.id)));
+          yield* hasFiles(dataDir, 'mmlu-pro', [`${dataset.version}.json`]);
+
+          const otherDir = yield* temp;
+          const dir = yield* cacheDir(otherDir, 'mmlu-pro');
+          yield* fs.makeDirectory(dir, { recursive: true });
+          yield* fs.writeFileString(`${dir}/rows.part`, '{"num_rows_total":300');
+          seen.length = 0;
+          const other = yield* datasetsOn({ hub, rows, dataDir: otherDir });
+          const again = yield* other.load('mmlu-pro');
+          assert.deepStrictEqual(again, dataset);
+          assert.deepStrictEqual(
+            Arr.map(seen, (s) => offsetOf(s.url)),
+            [0, 100, 200],
+          );
+        }),
+      ),
+  );
+
+  it.effect('MMLU-Pro: questions that do not make a dataset (an id twice across pages) remove rows.part', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const repeat = rowsHandler(seen, () => undefined, 200);
+        const { hub, rows } = yield* stubs(
+          (_, res) => res.writeHead(500).end(),
+          (req, res) => {
+            // The second page repeats the first one.
+            req.url = Str.replace('offset=100', 'offset=0')(req.url ?? '');
+            repeat(req, res);
+          },
+        );
+        const datasets = yield* datasetsOn({ hub, rows, dataDir });
+        const error = yield* failsWith(datasets.load('mmlu-pro'));
+        assert.instanceOf(error, DatasetInvalid);
+        assert.strictEqual(seen.length, 2);
+        yield* hasFiles(dataDir, 'mmlu-pro', []);
+      }),
+    ),
+  );
+
+  it.effect('MMLU-Pro: a 429 with Retry-After: 1 waits that second, then the dataset loads', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const { hub, rows } = yield* stubs(
+          (_, res) => res.writeHead(500).end(),
+          rowsHandler(seen, (offset, attempt) =>
+            offset === 100 && attempt === 1 ? { status: 429, headers: { 'retry-after': '1' } } : undefined,
+          ),
+        );
+        const datasets = yield* datasetsOn({ hub, rows, dataDir, retryDelays: ['1 millis'] });
+        const { value: dataset, ms } = yield* timed(datasets.load('mmlu-pro'));
+        assert.strictEqual(dataset.questions.length, 300);
+        assert.strictEqual(seen.length, 4);
+        assert.isAtLeast(ms, 950);
+      }),
+    ),
+  );
+
+  it.effect('MMLU-Pro: the pages are asked pageInterval apart', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dataDir = yield* temp;
+        const seen: Array<Seen> = [];
+        const { hub, rows } = yield* stubs((_, res) => res.writeHead(500).end(), rowsHandler(seen));
+        const datasets = yield* datasetsOn({ hub, rows, dataDir, pageInterval: '150 millis' });
+        const { value: dataset, ms } = yield* timed(datasets.load('mmlu-pro'));
+        assert.strictEqual(dataset.questions.length, 300);
+        // Three pages: two intervals, none before the first.
+        assert.isAtLeast(ms, 290);
+      }),
+    ),
   );
 
   it.effect('MMLU-Pro: a 429 is retried, then the dataset loads', () =>
@@ -546,7 +740,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
           Arr.map(seen, (s) => offsetOf(s.url)),
           [0, 100],
         );
-        yield* hasFiles(dataDir, 'mmlu-pro', []);
+        // A refusal is not about the rows received: they are kept.
+        yield* hasFiles(dataDir, 'mmlu-pro', ['rows.part']);
       }),
     ),
   );
@@ -608,33 +803,54 @@ layer(NodeServices.layer, { excludeTestServices: true })('QualityDatasets', (it)
     ),
   );
 
-  it.effect('several cache files: the most recently modified one is taken; a .tmp file is not a cache', () =>
+  it.effect(
+    'several cache files: the most recently modified one is taken; a .tmp or rows.part file is not a cache',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const dataDir = yield* temp;
+          const dataset = (version: string): Dataset => ({
+            benchmark: 'mmlu-pro',
+            version,
+            questions: [{ id: '1', question: version, choices: ['x', 'y'], answer: 0, category: null }],
+          });
+          const dir = yield* cacheDir(dataDir, 'mmlu-pro');
+          yield* fs.makeDirectory(dir, { recursive: true });
+          const write = Effect.fnUntraced(function* (name: string, value: Dataset, mtime: number) {
+            const text = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value);
+            yield* fs.writeFileString(`${dir}/${name}`, text);
+            yield* fs.utimes(`${dir}/${name}`, mtime, mtime);
+          });
+          yield* write('fnv1a-newer.json', dataset('fnv1a-newer'), 2_000_000);
+          yield* write('fnv1a-older.json', dataset('fnv1a-older'), 1_000_000);
+          yield* write('fnv1a-partial.json.tmp', dataset('fnv1a-partial'), 3_000_000);
+          yield* write('rows.part', dataset('rows-part'), 4_000_000);
+          yield* write('rows.part.tmp', dataset('rows-part-tmp'), 5_000_000);
+          const { hub, rows } = yield* stubs(
+            (_, res) => res.writeHead(500).end(),
+            (_, res) => res.writeHead(500).end(),
+          );
+          const datasets = yield* datasetsOn({ hub, rows, dataDir });
+          const loaded = yield* datasets.load('mmlu-pro');
+          assert.strictEqual(loaded.version, 'fnv1a-newer');
+          assert.strictEqual(hub.requests() + rows.requests(), 0);
+        }),
+      ),
+  );
+
+  it.effect('a rows.part alone is not a cache', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
         const dataDir = yield* temp;
-        const dataset = (version: string): Dataset => ({
-          benchmark: 'mmlu-pro',
-          version,
-          questions: [{ id: '1', question: version, choices: ['x', 'y'], answer: 0, category: null }],
-        });
-        const dir = yield* cacheDir(dataDir, 'mmlu-pro');
-        yield* fs.makeDirectory(dir, { recursive: true });
-        const write = Effect.fnUntraced(function* (name: string, value: Dataset, mtime: number) {
-          const text = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value);
-          yield* fs.writeFileString(`${dir}/${name}`, text);
-          yield* fs.utimes(`${dir}/${name}`, mtime, mtime);
-        });
-        yield* write('fnv1a-newer.json', dataset('fnv1a-newer'), 2_000_000);
-        yield* write('fnv1a-older.json', dataset('fnv1a-older'), 1_000_000);
-        yield* write('fnv1a-partial.json.tmp', dataset('fnv1a-partial'), 3_000_000);
+        yield* seedPartial(dataDir, 300, 100);
         const { hub, rows } = yield* stubs(
           (_, res) => res.writeHead(500).end(),
           (_, res) => res.writeHead(500).end(),
         );
         const datasets = yield* datasetsOn({ hub, rows, dataDir });
-        const loaded = yield* datasets.load('mmlu-pro');
-        assert.strictEqual(loaded.version, 'fnv1a-newer');
+        yield* isCached(datasets, 'mmlu-pro', false);
+        assert.strictEqual(hub.requests() + rows.requests(), 0);
       }),
     ),
   );

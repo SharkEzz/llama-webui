@@ -739,8 +739,8 @@ export async function runStreams(
     body: { first: sseEvent(blocks[0] ?? '', ctx), last: sseEvent(blocks.at(-1) ?? '', ctx).event },
   };
   // A quality run on that server: saved `preparing` (202), then its dataset is loaded (offline here, and not on the
-  // disk of the run): the run fails `HfUnreachable`. GPQA's download is not retried; MMLU-Pro's pages are (17 s of
-  // delays), too long to wait for.
+  // disk of the run): the run fails `HfUnreachable`. GPQA's download is not retried; MMLU-Pro's pages are (about 2
+  // minutes of delays), too long to wait for.
   const quality = await send(
     'POST /api/quality/runs (the live server, dataset offline)',
     json('POST', '/api/quality/runs', JSON.stringify({ benchmark: 'gpqa-diamond', size: 50 })),

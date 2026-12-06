@@ -67,10 +67,17 @@ Requests go through `HfHttp` (the proxy of the environment, `LLAMA_WEBUI_TEST_OF
 - **MMLU-Pro** is only available as Parquet on the Hub, so it is read from the datasets server
   (`https://datasets-server.huggingface.co/rows`, 100 rows a page, 121 pages), always from there: an `HF_ENDPOINT`
   mirror does not apply and no token is sent. That server **ignores** the `revision` parameter, so the version of the
-  dataset is a hash of its normalised content (`fnv1a-` and eight hexadecimal digits). Each page is asked within 30
-  seconds; a network failure, a page that stalls, a `408`, a `429` or a `5xx` is asked again after 2, 5 and 10 seconds,
-  then fails with `HfUnreachable` or `HfRateLimited`. The `N/A` filler options that pad a question to ten choices are
-  dropped (one that is the right answer stays), so a question has two to ten choices.
+  dataset is a hash of its normalised content (`fnv1a-` and eight hexadecimal digits). The pages are asked one at a
+  time, 500 ms apart, each within 30 seconds; a network failure, a page that stalls, a `408`, a `429` or a `5xx` is
+  asked again after 2, 5, 10, 30 and 60 seconds (about two minutes in all), then fails with `HfUnreachable` or
+  `HfRateLimited`. A `429` or a `503` with a `Retry-After` (seconds or an HTTP date) waits that long instead when it is
+  longer than the scheduled delay, 120 seconds at most. After each page but the last, the questions received so far are
+  written whole (`.tmp`, then renamed) to `<dataDir>/quality/mmlu-pro/rows.part` with the total the endpoint announced:
+  a download that fails keeps them, and the next load goes on from that offset while the endpoint announces the same
+  total (another total, or a `rows.part` that does not decode, starts over at 0). `rows.part` is not a `.json`, so it
+  is never taken as the dataset; it is removed once the dataset file is written, or when the questions do not make a
+  dataset (`DatasetInvalid`). The `N/A` filler options that pad a question to ten choices are dropped (one that is the
+  right answer stays), so a question has two to ten choices.
 
 A question is identified by its dataset id (the CSV's `Record ID`, MMLU-Pro's `question_id`), and every comparison goes
 by those ids.
