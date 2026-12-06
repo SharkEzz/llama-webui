@@ -1,8 +1,9 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
+import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { OUTCOME_LOOK, OUTCOMES } from './outcomes';
 import { FilterChip, RowList } from './RowList';
-import { chipCounts, type OutcomeFilter, type QuestionRow } from './rows';
+import { chipCounts, correctText, errorsOf, type OutcomeFilter, type QuestionRow } from './rows';
 
 const ANY = '__any__';
 
@@ -98,9 +99,15 @@ function RowOutcome({ row, samples }: { row: QuestionRow; samples: number }) {
       </span>
     );
   }
+  const errors = errorsOf(row);
+  const failed = plural(errors, '1 failed request', `${errors} failed requests`);
   return (
-    <span className="w-20 shrink-0 num text-muted-foreground">
-      {row.correct}/{row.samples.length} correct
+    <span
+      className="w-20 shrink-0 num text-muted-foreground"
+      title={errors > 0 ? `Out of the score: ${failed}` : undefined}
+    >
+      {correctText(row)} correct
+      {errors > 0 && <span className="sr-only">, {failed} out of the score</span>}
     </span>
   );
 }

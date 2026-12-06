@@ -20,6 +20,7 @@ import {
   compareCounts,
   type CompareRow,
   compareRows,
+  correctText,
   filterCompare,
   questionRows,
   type QuestionRow,
@@ -222,7 +223,7 @@ function Warning({ children }: { children: string }) {
 
 /** What a run answered to a question in the list: its letter (one sample) or how many samples were right. */
 function sideText(row: QuestionRow) {
-  return row.samples.length === 1 ? (row.samples[0]?.extracted ?? '?') : `${row.correct}/${row.samples.length}`;
+  return row.samples.length === 1 ? (row.samples[0]?.extracted ?? '?') : correctText(row);
 }
 
 function CompareRowContent({ row }: { row: CompareRow }) {

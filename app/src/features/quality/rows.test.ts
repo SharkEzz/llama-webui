@@ -6,6 +6,7 @@ import {
   chipCounts,
   compareCounts,
   compareRows,
+  correctText,
   filterCompare,
   filterRows,
   questionRows,
@@ -129,5 +130,19 @@ describe('canCompare', () => {
       reason: 'Pick two runs of the same benchmark',
     });
     expect(canCompare([run(1, 'mmlu-pro'), run(2, 'mmlu-pro')])).toEqual({ ok: true });
+  });
+});
+
+describe('correctText', () => {
+  it('counts right samples over scored ones: a failed request is neither right nor wrong', () => {
+    const [withError, withWrong, allErrors] = questionRows([
+      outcome('q1', 'correct', 0),
+      outcome('q1', 'error', 1),
+      outcome('q2', 'correct', 0),
+      outcome('q2', 'wrong', 1),
+      outcome('q3', 'error', 0),
+      outcome('q3', 'error', 1),
+    ]);
+    expect([withError, withWrong, allErrors].map((row) => row && correctText(row))).toEqual(['1/1', '1/2', '—']);
   });
 });

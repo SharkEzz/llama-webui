@@ -39,6 +39,15 @@ export function questionRows(outcomes: ReadonlyArray<QualityOutcome>): ReadonlyA
   });
 }
 
+/** The samples of a question that failed (`error`): neither right nor wrong. */
+export const errorsOf = (row: QuestionRow): number => row.samples.filter((s) => s.status === 'error').length;
+
+/** A question's right samples over its scored ones (“1/2”), “—” when none was scored. */
+export function correctText(row: QuestionRow): string {
+  const scored = row.samples.length - errorsOf(row);
+  return scored === 0 ? '—' : `${row.correct}/${scored}`;
+}
+
 export type OutcomeFilter = 'all' | Outcome;
 
 /** How many questions each filter keeps. */
