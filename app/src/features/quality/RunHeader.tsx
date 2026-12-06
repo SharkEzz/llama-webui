@@ -13,9 +13,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { modelName } from '@/features/bench/format';
 import { formatDuration, formatInt, formatShortDate, plural } from '@/lib/format';
 import { resumable, STATUS_LABEL, useQuality } from '@/lib/quality';
+import { stem } from '@/lib/stem';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
 import { compareHref } from './form';
@@ -64,7 +64,7 @@ export function RunHeader({ run }: { run: QualityRun }) {
                 <DropdownMenuItem key={o.id} onClick={() => void navigate(compareHref([run, o]))}>
                   <span className="num text-xs text-muted-foreground">#{o.id}</span>
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                    {o.server.modelPath ? modelName(o.server.modelPath) : '—'}
+                    {o.server.modelPath ? stem(o.server.modelPath) : '—'}
                   </span>
                   <span className="num text-xs">{formatScore(o.score)}</span>
                 </DropdownMenuItem>

@@ -5,9 +5,9 @@ import { GlassCard } from '@/components/glass/GlassCard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { modelName } from '@/features/bench/format';
 import { formatDuration, formatInt, plural } from '@/lib/format';
 import { STATUS_LABEL, useQuality } from '@/lib/quality';
+import { stem } from '@/lib/stem';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
 import { formatHalfWidth, formatScore, type OutcomeTally, outcomeTally } from './format';
@@ -98,7 +98,7 @@ function RunLine({ run, status }: { run: QualityRun; status?: string | undefined
         {run.samples > 1 && ` × ${run.samples} samples`}
       </span>
       <span className="min-w-0 truncate font-mono text-sm" title={run.server.modelPath ?? undefined}>
-        {run.server.modelPath ? modelName(run.server.modelPath) : 'unknown model'}
+        {run.server.modelPath ? stem(run.server.modelPath) : 'unknown model'}
       </span>
       {status && <span className="text-xs text-muted-foreground">{status}</span>}
     </div>

@@ -2,8 +2,8 @@ import { QUALITY_CATALOGUE, type QualityRun } from '@llama-webui/shared';
 import { Cog } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { GlassCard } from '@/components/glass/GlassCard';
-import { modelName } from '@/features/bench/format';
 import { fmt, formatInt } from '@/lib/format';
+import { stem } from '@/lib/stem';
 
 /** The value at `path` of a `/props` snapshot, when it is there. */
 function at(props: Readonly<Record<string, unknown>>, path: ReadonlyArray<string>): unknown {
@@ -44,7 +44,7 @@ export function RunConfig({ run }: { run: QualityRun }) {
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
         <Row label="Model">
           <span className="font-mono text-xs" title={run.server.modelPath ?? undefined}>
-            {run.server.modelPath ? modelName(run.server.modelPath) : '—'}
+            {run.server.modelPath ? stem(run.server.modelPath) : '—'}
           </span>
         </Row>
         <Row label="Profile">

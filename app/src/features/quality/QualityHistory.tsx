@@ -18,9 +18,9 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { modelName } from '@/features/bench/format';
 import { formatInt, formatShortDate } from '@/lib/format';
 import { resumable, STATUS_LABEL, useQuality, withLive } from '@/lib/quality';
+import { stem } from '@/lib/stem';
 import { compareHref } from './form';
 import { formatHalfWidth, formatScore } from './format';
 import { canCompare } from './rows';
@@ -170,7 +170,7 @@ export function QualityHistory() {
                   </TableCell>
                   <TableCell className="max-w-44">
                     <div className="truncate font-mono text-xs" title={r.server.modelPath ?? undefined}>
-                      {r.server.modelPath ? modelName(r.server.modelPath) : '—'}
+                      {r.server.modelPath ? stem(r.server.modelPath) : '—'}
                     </div>
                     <div className="truncate text-[0.7rem] text-muted-foreground">
                       {r.server.profileName ?? 'external server'}

@@ -16,13 +16,13 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { modelName } from '@/features/bench/format';
 import { useServerProps } from '@/features/chat/useServerProps';
 import { call } from '@/lib/api';
 import { useBench } from '@/lib/bench';
 import { formatInt, plural } from '@/lib/format';
 import { useQuality } from '@/lib/quality';
 import { useServer } from '@/lib/server';
+import { stem } from '@/lib/stem';
 import { cn } from '@/lib/utils';
 import { type AdvancedFields, EMPTY_ADVANCED, estimateText, requestOf, startBlocker } from './form';
 
@@ -312,7 +312,7 @@ function ServerLine() {
     <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
       <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
       Asks
-      <span className="font-mono text-foreground">{model ? modelName(model) : 'the loaded model'}</span>
+      <span className="font-mono text-foreground">{model ? stem(model) : 'the loaded model'}</span>
       <span>
         · {profile}
         {slots !== undefined && ` · ${slots} ${plural(slots, 'slot')}`}

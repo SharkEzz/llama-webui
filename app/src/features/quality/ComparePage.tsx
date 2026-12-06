@@ -5,10 +5,10 @@ import { Link, useSearchParams } from 'react-router';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { modelName } from '@/features/bench/format';
 import { call, errorMessage } from '@/lib/api';
 import { formatShortDate } from '@/lib/format';
 import { startQualitySync, STATUS_LABEL, useQuality } from '@/lib/quality';
+import { stem } from '@/lib/stem';
 import { cn } from '@/lib/utils';
 import { CompareVerdict } from './CompareVerdict';
 import { formatHalfWidth, formatScore } from './format';
@@ -197,7 +197,7 @@ function RunSummary({ side, run }: { side: 'A' | 'B'; run: QualityRun }) {
         </div>
         <div className="min-w-0">
           <p className="truncate font-mono text-xs" title={run.server.modelPath ?? undefined}>
-            {run.server.modelPath ? modelName(run.server.modelPath) : '—'}
+            {run.server.modelPath ? stem(run.server.modelPath) : '—'}
           </p>
           <p className="truncate text-xs text-muted-foreground">{run.server.profileName ?? 'External server'}</p>
         </div>
