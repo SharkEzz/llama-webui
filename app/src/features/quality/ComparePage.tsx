@@ -27,6 +27,7 @@ import {
   type QuestionRow,
 } from './rows';
 import { ScoreInterval } from './ScoreInterval';
+import { OPEN_QUESTION, useReveal } from './useReveal';
 import { useQuestion, useRunData } from './useRunData';
 
 const FILTERS: ReadonlyArray<{ value: CompareFilter; label: string }> = [
@@ -47,6 +48,7 @@ export function ComparePage() {
   }, []);
   const runA = useRunData(a);
   const runB = useRunData(b);
+  const [questionRef, reveal] = useReveal<HTMLDivElement>();
   const comparison = useComparison(
     a,
     b,
@@ -149,17 +151,20 @@ export function ComparePage() {
                 keyOf={(row) => row.questionId}
                 selected={selected}
                 onSelect={onSelect}
+                onOpen={reveal}
                 label="Questions"
                 empty="No question matches this filter."
               >
                 {(row) => <CompareRowContent row={row} />}
               </RowList>
             </div>
-            {open ? (
-              <CompareQuestion key={open.questionId} a={runA.run} b={runB.run} row={open} />
-            ) : (
-              <p className="text-sm text-muted-foreground">Pick a question to read both replies.</p>
-            )}
+            <div ref={questionRef} className={OPEN_QUESTION}>
+              {open ? (
+                <CompareQuestion key={open.questionId} a={runA.run} b={runB.run} row={open} />
+              ) : (
+                <p className="text-sm text-muted-foreground">Pick a question to read both replies.</p>
+              )}
+            </div>
           </div>
         )}
       </GlassCard>

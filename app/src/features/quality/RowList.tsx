@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatInt } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,8 @@ interface RowListProps<T> {
   readonly keyOf: (row: T) => string;
   readonly selected: string | null;
   readonly onSelect: (key: string) => void;
+  /** A row clicked (not reached by the arrows): the page may bring what it opens into view. */
+  readonly onOpen?: ((key: string) => void) | undefined;
   /** The list's accessible name. */
   readonly label: string;
   /** What the list says when the filters keep nothing. */
@@ -25,12 +27,14 @@ interface RowListProps<T> {
  * A paged list of rows, one selected: ↑ ↓ move the selection (and the page with it). Only the selected row is in the
  * Tab order: the arrows move inside the list.
  */
-export function RowList<T>({ rows, keyOf, selected, onSelect, label, empty, children }: RowListProps<T>) {
+export function RowList<T>({ rows, keyOf, selected, onSelect, onOpen, label, empty, children }: RowListProps<T>) {
   const index = rows.findIndex((r) => keyOf(r) === selected);
   const page = Math.floor(Math.max(0, index) / PAGE_SIZE);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const onPage = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const list = useRef<HTMLUListElement>(null);
+  // A row of another page to focus once that page is rendered.
+  const pendingFocus = useRef<string | null>(null);
 
   const buttonOf = (key: string) =>
     list.current?.querySelector<HTMLButtonElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
@@ -40,11 +44,20 @@ export function RowList<T>({ rows, keyOf, selected, onSelect, label, empty, chil
     const key = keyOf(row);
     onSelect(key);
     if (!focus) return;
-    // On this page: focused now, so a key pressed again at once moves on from it. On another: after its render.
+    // On this page: focused now, so a key pressed again at once moves on from it. On another: once it is rendered.
     const button = buttonOf(key);
     if (button) button.focus();
-    else requestAnimationFrame(() => buttonOf(key)?.focus());
+    else pendingFocus.current = key;
   };
+  // Without dependencies: after every render, until the row of the page it waits for is there.
+  useLayoutEffect(() => {
+    if (pendingFocus.current === null) return;
+    const button = buttonOf(pendingFocus.current);
+    if (button) {
+      pendingFocus.current = null;
+      button.focus();
+    }
+  });
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (step === 0) return;
@@ -68,7 +81,10 @@ export function RowList<T>({ rows, keyOf, selected, onSelect, label, empty, chil
                 data-row={key}
                 aria-current={current ? 'true' : undefined}
                 tabIndex={current || (index === -1 && row === onPage[0]) ? 0 : -1}
-                onClick={() => onSelect(key)}
+                onClick={() => {
+                  onSelect(key);
+                  onOpen?.(key);
+                }}
                 onKeyDown={onKeyDown}
                 className={cn(
                   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',

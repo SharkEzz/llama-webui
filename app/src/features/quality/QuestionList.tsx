@@ -17,6 +17,8 @@ interface QuestionListProps {
   readonly onFilter: (filter: { outcome: OutcomeFilter; category: string | null }) => void;
   readonly selected: string | null;
   readonly onSelect: (questionId: string) => void;
+  /** A question clicked: the page brings it into view when it sits below the list. */
+  readonly onOpen?: (questionId: string) => void;
   readonly samples: number;
 }
 
@@ -69,6 +71,7 @@ export function QuestionList(props: QuestionListProps) {
         keyOf={(row) => row.questionId}
         selected={props.selected}
         onSelect={props.onSelect}
+        onOpen={props.onOpen}
         label="Questions"
         empty="No question matches these filters."
       >

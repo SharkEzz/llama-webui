@@ -11,6 +11,7 @@ import { QuestionView } from './QuestionView';
 import { filterRows, type OutcomeFilter, questionRows } from './rows';
 import { RunConfig } from './RunConfig';
 import { RunHeader } from './RunHeader';
+import { OPEN_QUESTION, useReveal } from './useReveal';
 import { useRunData } from './useRunData';
 
 /** A run: its score and what produced it, then its questions, one open beside the list (`?q=` links one). */
@@ -22,6 +23,7 @@ export function RunPage() {
   }, []);
   const { run, outcomes, outcomesError, error } = useRunData(id);
   const [params, setParams] = useSearchParams();
+  const [questionRef, reveal] = useReveal<HTMLDivElement>();
   const [filter, setFilter] = useState<{ outcome: OutcomeFilter; category: string | null }>({
     outcome: 'all',
     category: null,
@@ -83,17 +85,20 @@ export function RunPage() {
               selected={selected}
               samples={run.samples}
               onSelect={(q) => setParams({ q }, { replace: true })}
+              onOpen={reveal}
             />
-            {open ? (
-              <QuestionView
-                key={open.questionId}
-                runId={run.id}
-                questionId={open.questionId}
-                version={open.samples.map((s) => s.status).join()}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">Pick a question to read it.</p>
-            )}
+            <div ref={questionRef} className={OPEN_QUESTION}>
+              {open ? (
+                <QuestionView
+                  key={open.questionId}
+                  runId={run.id}
+                  questionId={open.questionId}
+                  version={open.samples.map((s) => s.status).join()}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">Pick a question to read it.</p>
+              )}
+            </div>
           </div>
         )}
       </GlassCard>
