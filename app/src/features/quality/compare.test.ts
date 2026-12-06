@@ -52,6 +52,9 @@ describe('differLine', () => {
     expect(differLine({ differ: 1, 'a-better': 1, 'b-better': 0, 'both-wrong': 0 })).toBe(
       '1 question differs: A better on 1, B better on 0.',
     );
+    expect(differLine({ differ: 1234, 'a-better': 1200, 'b-better': 34, 'both-wrong': 0 })).toBe(
+      '1,234 questions differ: A better on 1,200, B better on 34.',
+    );
     expect(differLine({ differ: 0, 'a-better': 0, 'b-better': 0, 'both-wrong': 3 })).toBe(
       'The two runs agree on every common question.',
     );

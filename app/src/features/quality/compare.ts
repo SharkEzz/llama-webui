@@ -1,5 +1,5 @@
 import type { QualityComparison } from '@llama-webui/shared';
-import { num, plural } from '@/lib/format';
+import { formatInt, num, plural } from '@/lib/format';
 import type { CompareFilter } from './rows';
 
 /** A difference of two scores lies within ±1: a normal interval over few questions can reach past it. */
@@ -23,7 +23,7 @@ export function verdictText(c: QualityComparison): string {
 /** How many common questions the two runs scored differently, and which way. */
 export function differLine(counts: Record<CompareFilter, number>): string {
   if (counts.differ === 0) return 'The two runs agree on every common question.';
-  return `${counts.differ} ${plural(counts.differ, 'question differs', 'questions differ')}: A better on ${counts['a-better']}, B better on ${counts['b-better']}.`;
+  return `${formatInt(counts.differ)} ${plural(counts.differ, 'question differs', 'questions differ')}: A better on ${formatInt(counts['a-better'])}, B better on ${formatInt(counts['b-better'])}.`;
 }
 
 /** The axis of the verdict: centred on 0, wide enough for the interval, never narrower than ±5 points. */
