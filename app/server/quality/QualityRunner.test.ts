@@ -204,9 +204,7 @@ const lastLive = Effect.map(published, (all) =>
 /** The lives published for run `id`, in order. */
 const livesOf = (id: number) =>
   Effect.map(published, (all) =>
-    Arr.flatMap(all, (m) =>
-      m.type === 'quality-progress' && m.payload !== null && m.payload.runId === id ? [m.payload] : [],
-    ),
+    Arr.flatMap(all, (m) => (m.type === 'quality-progress' && m.payload?.runId === id ? [m.payload] : [])),
   );
 
 /** No run holds the runner nor the lock: a benchmark's claim goes through. */

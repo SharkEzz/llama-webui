@@ -48,7 +48,7 @@ The user asked for "a nice page with a clean, well-organised layout" and chose e
   (< 200 KiB gzipped, `compressJson` applies), ~8 MiB at 8 samples; every filter, page and key press is local; the
   comparison's lists are two outcome lists crossed. One `GET` per opened question.
 - 2. Server-side paging and filtering (`items?status=&category=&page=`, `compare/questions?…&page=`): scales to any
-  size, but a request per filter, page and step through the list, more SQL and more golden cases.
+     size, but a request per filter, page and step through the list, more SQL and more golden cases.
 - Ruled out: keeping `GET /runs/:id` with every item and adding the question texts (the R22 problem).
 
 ## Server and API

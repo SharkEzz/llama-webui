@@ -286,8 +286,9 @@ export class QualityDatasets extends Context.Service<
 
         const dirOf = (benchmark: QualityBenchmark) => path.join(dataDir, 'quality', benchmark);
         /** The last dataset read or loaded of each benchmark. */
-        const kept = yield* Ref.make<Partial<Record<QualityBenchmark, Dataset>>>({});
-        const keep = (dataset: Dataset) => Ref.update(kept, (all) => ({ ...all, [dataset.benchmark]: dataset }));
+        const lastRead = yield* Ref.make<Partial<Record<QualityBenchmark, Dataset>>>({});
+        const remember = (dataset: Dataset) =>
+          Ref.update(lastRead, (all) => ({ ...all, [dataset.benchmark]: dataset }));
         const partialFile = path.join(dirOf('mmlu-pro'), PARTIAL);
         const dropPartial = fs.remove(partialFile, { force: true }).pipe(Effect.ignore);
 
@@ -600,13 +601,13 @@ export class QualityDatasets extends Context.Service<
           benchmark: QualityBenchmark,
           version: string,
         ) {
-          const known = (yield* Ref.get(kept))[benchmark];
-          if (known !== undefined && known.version === version) return Option.some(known);
+          const known = (yield* Ref.get(lastRead))[benchmark];
+          if (known?.version === version) return Option.some(known);
           const file = path.join(dirOf(benchmark), fileName(version));
           const found = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false));
           if (!found) return Option.none<Dataset>();
           return yield* read(file, benchmark).pipe(
-            Effect.tap(keep),
+            Effect.tap(remember),
             Effect.asSome,
             Effect.catch((error) =>
               Effect.logWarning(`[llama-webui] ${error.message}`).pipe(Effect.as(Option.none<Dataset>())),
@@ -616,11 +617,11 @@ export class QualityDatasets extends Context.Service<
 
         const load = Effect.fn('QualityDatasets.load')(function* (benchmark: QualityBenchmark) {
           const file = yield* existing(benchmark);
-          if (Option.isSome(file)) return yield* read(file.value, benchmark).pipe(Effect.tap(keep));
+          if (Option.isSome(file)) return yield* read(file.value, benchmark).pipe(Effect.tap(remember));
           yield* Effect.logInfo(`[llama-webui] downloading the ${benchmark} dataset`);
           const dataset = yield* download(benchmark);
           yield* store(dataset);
-          yield* keep(dataset);
+          yield* remember(dataset);
           yield* Effect.logInfo(`[llama-webui] ${benchmark} dataset ready: ${dataset.questions.length} questions`);
           return dataset;
         });
