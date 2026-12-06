@@ -11,6 +11,8 @@
  *   start     starts the chat profile and waits until it is ready
  *   chat      one conversation (reasoning + code), the server must be running
  *   generate  starts a long generation and returns at once (to capture live telemetry), server running
+ *   quality   deletes the instance's quality runs, then runs MMLU-Pro 200 on two quantizations of one model (its own
+ *             two profiles, same flags), waiting for each: the Quality pages' shots compare them
  *   stop      stops llama-server
  *
  * The demo instance itself runs with a neutral home so no personal path shows up:
@@ -80,6 +82,23 @@ const PROFILES = [
   },
 ];
 
+/** Two quantizations of one MoE model with the same flags: a comparison of the two shows a quantization's cost. */
+const QUALITY_ARGS = ['-c', '65536', '-np', '4', '-ngl', '99', '-dev', 'CUDA0,CUDA1', '-fa', 'on'];
+const quantization = (name: string, model: string) => ({
+  name,
+  model,
+  cwd: '~/models',
+  args: QUALITY_ARGS,
+  env: { GGML_CUDA_P2P: '1' },
+});
+const QUALITY_PROFILES = [
+  quantization(
+    'Qwen4 35B-A3B · Q5_K_M',
+    'unsloth/Qwen4-35B-A3B-GGUF/UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf',
+  ),
+  quantization('Qwen4 35B-A3B · Q4_K_M', 'Qwen4-looped/models/ggml-org-Q4_K_M/Qwen4-35B-A3B-Q4_K_M.gguf'),
+];
+
 interface Profile {
   id: number;
   name: string;
@@ -114,6 +133,23 @@ async function profileByName(name: string): Promise<Profile> {
   const found = (await api<Profile[]>('/api/profiles')).find((p) => p.name === name);
   if (!found) throw new Error(`profile “${name}” not found: run the setup step first`);
   return found;
+}
+
+interface QualityRun {
+  id: number;
+  status: string;
+  score: number | null;
+  low: number | null;
+  high: number | null;
+  counts: { done: number; total: number };
+  error: { message: string } | null;
+}
+
+/** Creates the profile, or updates the one of that name. */
+async function upsertProfile(profile: { name: string }) {
+  const found = (await api<Profile[]>('/api/profiles')).find((p) => p.name === profile.name);
+  if (found === undefined) await api('/api/profiles', { body: profile });
+  else await api(`/api/profiles/${found.id}`, { method: 'PUT', body: profile });
 }
 
 async function setup() {
@@ -185,15 +221,17 @@ async function sweep() {
 }
 
 async function start() {
-  const chatProfile = await profileByName(PROFILES[0]!.name);
+  await startProfile((await profileByName(PROFILES[0]!.name)).id);
+}
+
+/** Starts the profile (or switches to it) and waits until llama-server is ready. */
+async function startProfile(profileId: number) {
   const current = await api<{ state: { kind: string }; profileId: number | null }>('/api/server/state');
-  if (current.state.kind === 'ready' && current.profileId === chatProfile.id) {
+  if (current.state.kind === 'ready' && current.profileId === profileId) {
     console.log('llama-server already ready');
     return;
   }
-  await api(current.state.kind === 'idle' ? '/api/server/start' : '/api/server/switch', {
-    body: { profileId: chatProfile.id },
-  });
+  await api(current.state.kind === 'idle' ? '/api/server/start' : '/api/server/switch', { body: { profileId } });
   for (;;) {
     const { state } = await api<{ state: { kind: string } }>('/api/server/state');
     if (state.kind === 'ready') break;
@@ -267,12 +305,34 @@ async function generate() {
   console.log(`generation started in conversation #${conversation.id}`);
 }
 
+async function waitQuality(id: number): Promise<QualityRun> {
+  for (;;) {
+    const { run } = await api<{ run: QualityRun }>(`/api/quality/runs/${id}`);
+    if (run.status !== 'preparing' && run.status !== 'running') return run;
+    await sleep(5000);
+  }
+}
+
+async function quality() {
+  const { runs } = await api<{ runs: QualityRun[] }>('/api/quality/runs');
+  for (const old of runs) await api(`/api/quality/runs/${old.id}`, { method: 'DELETE' });
+  for (const profile of QUALITY_PROFILES) {
+    await upsertProfile(profile);
+    await startProfile((await profileByName(profile.name)).id);
+    const created = await api<QualityRun>('/api/quality/runs', { body: { benchmark: 'mmlu-pro', size: 200 } });
+    const run = await waitQuality(created.id);
+    if (run.status !== 'done') throw new Error(`quality #${run.id} ${run.status}: ${run.error?.message ?? ''}`);
+    const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toFixed(1)}%`);
+    console.log(`quality #${run.id} ${profile.name}: ${pct(run.score)} [${pct(run.low)}, ${pct(run.high)}]`);
+  }
+}
+
 async function stop() {
   await api('/api/server/stop', { body: {} });
   console.log('llama-server stopping');
 }
 
-const STEPS: Record<string, () => Promise<void>> = { setup, bench, sweep, start, chat, generate, stop };
+const STEPS: Record<string, () => Promise<void>> = { setup, bench, sweep, start, chat, generate, quality, stop };
 if (positionals.length === 0) throw new Error(`usage: demo-seed.ts <${Object.keys(STEPS).join('|')}>…`);
 for (const step of positionals) {
   const run = STEPS[step];

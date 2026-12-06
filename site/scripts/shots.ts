@@ -218,6 +218,38 @@ export const SHOTS: Shot[] = [
       await page.waitForSelector(byText('Comparing 2 runs'));
     },
   },
+  // The Quality pages, on the two MMLU-Pro runs of `demo-seed quality` (never a GPQA run: its questions stay private).
+  { name: 'quality', path: '/quality', readyText: 'History' },
+  {
+    name: 'quality-run',
+    path: '/quality',
+    readyText: 'History',
+    prepare: async (page) => {
+      // The newest run, on its first wrong answer.
+      await click(page, 'a[href^="/quality/runs/"]');
+      await page.waitForSelector(byText('What produced it'));
+      await click(page, `[aria-label="Filter by outcome"] ${byText('Wrong')}`);
+      await page.waitForSelector(byText('Reply'), { timeout: 15_000 });
+      await scrollTo(page, 'Questions');
+    },
+    delayMs: 1000,
+  },
+  {
+    name: 'quality-compare',
+    path: '/quality',
+    readyText: 'History',
+    prepare: async (page) => {
+      await page.$$eval('[aria-label^="Select run #"]', (boxes) =>
+        boxes.slice(0, 2).forEach((box) => {
+          if (box instanceof HTMLElement) box.click();
+        }),
+      );
+      await clickButton(page, 'Compare (2)');
+      await page.waitForSelector(byText('Verdict'));
+      await page.waitForSelector(byText('Reply'), { timeout: 15_000 });
+    },
+    delayMs: 1000,
+  },
   {
     name: 'tuning',
     path: '/tuning',
