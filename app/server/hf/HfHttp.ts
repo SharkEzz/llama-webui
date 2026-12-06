@@ -1,4 +1,4 @@
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
+import { NodeHttpClient } from '@effect/platform-node';
 import { Context, Effect, Layer, type Scope } from 'effect';
 import { HttpClient, type HttpClientError } from 'effect/http';
 import { isTestOffline, offlineClient, proxyEnv } from '../http/proxyEnv.ts';

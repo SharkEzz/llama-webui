@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, describe, it, layer } from '@effect/vitest';
 import { DatasetInvalid, HfGated, type QualityBenchmark } from '@llama-webui/shared';
 import {

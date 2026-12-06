@@ -1,4 +1,4 @@
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
+import { NodeHttpClient } from '@effect/platform-node';
 import { Array as Arr, Config, Duration, Effect, Layer, Metric, Option, Schema, String as Str } from 'effect';
 import { HttpClient, HttpClientError } from 'effect/http';
 import { OtlpExporter, OtlpMetrics, OtlpSerialization, OtlpTracer } from 'effect/observability';

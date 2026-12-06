@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import { Array as Arr, Duration, Effect, Exit, Logger, Number as Num, Ref, Result, Scope, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';

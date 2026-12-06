@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
-import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
+import { NodeHttpClient, NodeHttpServer } from '@effect/platform-node';
 import { Layer } from 'effect';
 import { HttpServer } from 'effect/http';
 import { AppConfig } from '../config/AppConfig.ts';

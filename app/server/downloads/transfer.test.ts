@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import type { DownloadItem, DownloadLive, WsMessage } from '@llama-webui/shared';
 import {
