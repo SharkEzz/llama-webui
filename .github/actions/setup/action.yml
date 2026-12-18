@@ -1,13 +1,18 @@
-# The workspace on Node 26 with its dependencies, for the CI jobs (after actions/checkout).
 name: Setup
-description: pnpm (version from `packageManager`), Node 26.14.0 with the pnpm store cached, then `pnpm install --frozen-lockfile`.
+description: Install pnpm from `packageManager`, Node.js from `.node-version` and workspace dependencies from the lockfile.
+inputs:
+  cache-pnpm:
+    description: Cache the pnpm store between workflow runs.
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@v7
       with:
-        node-version: "26.14.0"
-        cache: pnpm
+        node-version-file: .node-version
+        package-manager-cache: false
+        cache: ${{ inputs.cache-pnpm == 'true' && 'pnpm' || '' }}
     - run: pnpm install --frozen-lockfile
       shell: bash
