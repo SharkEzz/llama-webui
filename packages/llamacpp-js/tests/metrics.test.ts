@@ -23,7 +23,7 @@ const idle = parsePrometheus(await fixture('metrics-idle.txt'));
 describe('parsePrometheus', () => {
   test('reads plain and labelled series', () => {
     assert.equal(after.get('llamacpp:tokens_predicted_total'), 300);
-    assert.equal(after.get('llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"}'), 87);
+    assert.equal(after.get('llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"}'), 102);
     assert.equal(after.has('# HELP'), false);
   });
   test('skips garbage', () => {
@@ -102,24 +102,24 @@ describe('liveRates', () => {
 describe('lastRequestStats', () => {
   test('computes per-request rates from counter deltas', () => {
     const s = lastRequestStats(idle, after)!;
-    closeTo(s.genTps!, 300 / 56.0309, 2);
-    closeTo(s.ppTps!, 68 / 2.44401, 2);
-    closeTo(s.specAccept!, 174 / 374, 4);
+    closeTo(s.genTps!, 300 / 3.00709, 2);
+    closeTo(s.ppTps!, 48 / 0.280905, 2);
+    closeTo(s.specAccept!, 173 / 378, 4);
   });
   test('unchanged → null', () => assert.equal(lastRequestStats(after, after), null));
 });
 
 test('specStats', () => {
   const s = specStats(after);
-  closeTo(s.acceptCum!, 0.4652, 3);
-  assert.equal(s.drafts, 125);
-  assert.equal(s.draftTokens, 374);
-  assert.equal(s.accepted, 174);
-  closeTo(s.meanAcceptedPerDraft!, 1.392, 3);
+  closeTo(s.acceptCum!, 173 / 378, 3);
+  assert.equal(s.drafts, 126);
+  assert.equal(s.draftTokens, 378);
+  assert.equal(s.accepted, 173);
+  closeTo(s.meanAcceptedPerDraft!, 173 / 126, 3);
   assert.equal(s.perPos.length, 3);
-  closeTo(s.perPos[0]!, 0.696, 3);
-  closeTo(s.perPos[1]!, 0.44, 3);
-  closeTo(s.perPos[2]!, 0.256, 3);
+  closeTo(s.perPos[0]!, 102 / 126, 3);
+  closeTo(s.perPos[1]!, 52 / 126, 3);
+  closeTo(s.perPos[2]!, 19 / 126, 3);
   assert.equal(specStats(idle).acceptCum, null);
 });
 

@@ -122,7 +122,7 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
       const pid = ready.kind === 'ready' ? ready.pid : -1;
       const server = yield* snapshotOf;
       assert.deepStrictEqual([server.profileId, server.profileName, server.command], [profile.id, 'A', cmd.display]);
-      assert.strictEqual(server.props.build_info, 'b12062-29c720eaf');
+      assert.strictEqual(server.props.build_info, 'b13468-87a9305f0');
       assert.isTrue(Option.isNone(Option.fromNullishOr(server.props.chat_template)));
       // Another profile at the same address: no command of its own is known.
       const other = yield* snapshotAt({ host: '127.0.0.1', port, profileId: profile.id + 1, modelPath: '/m.gguf' });
