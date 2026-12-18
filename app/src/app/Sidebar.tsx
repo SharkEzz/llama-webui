@@ -1,5 +1,5 @@
 import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, type TransitionEvent, useLayoutEffect, useRef, useState } from 'react';
 import { matchPath, NavLink, useLocation } from 'react-router';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -94,6 +94,13 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
   // A folded group that opens for its page does so at once: its current row scrolls into view as it mounts, which
   // takes a panel at its full height, not one that starts its transition at zero.
   const revealed = folded && open;
+  // A group opened by its heading starts at zero height, so the scroll of its current row as it mounts falls short:
+  // the row is scrolled into view again once the panel has its full height. With reduced motion the panel does not
+  // start at zero, and that first scroll is enough.
+  const showCurrentRow = (event: TransitionEvent<HTMLDivElement>) => {
+    if (open && event.target === event.currentTarget && event.propertyName === 'height')
+      event.currentTarget.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  };
   const items = routes.map((route) => <Item key={route.path} route={route} collapsed={collapsed} />);
   if (collapsed)
     return (
@@ -124,10 +131,11 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
         />
       </CollapsibleTrigger>
       <CollapsibleContent
+        onTransitionEnd={showCurrentRow}
         className={cn(
           'flex h-(--collapsible-panel-height) flex-col gap-0.5 overflow-hidden',
           !revealed &&
-            'transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none',
+            'transition-[height] duration-200 ease-out data-ending-style:h-0 motion-safe:data-starting-style:h-0 motion-reduce:transition-none',
         )}
       >
         {items}

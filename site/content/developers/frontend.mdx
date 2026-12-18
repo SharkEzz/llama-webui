@@ -117,7 +117,7 @@ it without waiting for a request on each visit, and a read that failed while the
 The sidebar lists `ROUTES` in order. The `overview` links stay at the top. `navGroups()` groups consecutive entries
 in `library`, `monitor` and `tune`, each with a heading from `GROUP_LABELS`. **Settings** stays at the bottom with
 **Collapse**. The store saves folded group IDs in `llama-webui:sidebar:folded`. Navigation reveals the active
-group without overwriting that preference, and without the height transition of a fold, so the current row can be scrolled into view as it mounts; a group folded on a page stays folded until another page opens. Compact mode shows all page icons regardless of the folded groups.
+group without overwriting that preference, and without the height transition of a fold, so the current row can be scrolled into view as it mounts; a group folded on a page stays folded until another page opens. A group opened by its heading grows from zero height (at once with reduced motion), and its current row is scrolled into view when the transition ends. Compact mode shows all page icons regardless of the folded groups.
 
 The sidebar collapses to its icons. `app/src/app/sidebarPrefs.ts` holds the choice in a zustand store, saved in the
 browser's `localStorage` under `llama-webui:sidebar` (`collapsed` or `expanded`), and `useSidebarLayout()` gives what
