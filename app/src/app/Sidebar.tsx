@@ -91,6 +91,9 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
   const [closedAt, setClosedAt] = useState<string | null>(null);
   if (closedAt !== null && closedAt !== location.pathname) setClosedAt(null);
   const open = !folded || (active && closedAt !== location.pathname);
+  // A folded group that opens for its page does so at once: its current row scrolls into view as it mounts, which
+  // takes a panel at its full height, not one that starts its transition at zero.
+  const revealed = folded && open;
   const items = routes.map((route) => <Item key={route.path} route={route} collapsed={collapsed} />);
   if (collapsed)
     return (
@@ -120,7 +123,13 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
           className={cn('size-3.5 shrink-0 motion-safe:transition-transform', !open && '-rotate-90')}
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex h-(--collapsible-panel-height) flex-col gap-0.5 overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
+      <CollapsibleContent
+        className={cn(
+          'flex h-(--collapsible-panel-height) flex-col gap-0.5 overflow-hidden',
+          !revealed &&
+            'transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none',
+        )}
+      >
         {items}
       </CollapsibleContent>
     </Collapsible>

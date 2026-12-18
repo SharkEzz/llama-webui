@@ -80,16 +80,20 @@ async function scrollTo(page: Page, text: string, block: 'start' | 'center' | 'e
   );
 }
 
-/** Clicks the button whose visible text is exactly `label` (more reliable than ::-p-text, which can match icons). */
-async function clickButton(page: Page, label: string) {
+/**
+ * Clicks the button whose visible text is exactly `label` (more reliable than ::-p-text, which can match icons).
+ * `selector` narrows the search when another button has the same text: a sidebar group and a tab, for example.
+ */
+async function clickButton(page: Page, label: string, selector = 'button') {
   await page.waitForFunction(
-    (text) => {
-      const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+    (text, among) => {
+      const button = [...document.querySelectorAll<HTMLElement>(among)].find((b) => b.textContent.trim() === text);
       button?.click();
       return Boolean(button);
     },
     { timeout: 15_000 },
     label,
+    selector,
   );
 }
 
@@ -363,6 +367,6 @@ export const SHOTS: Shot[] = [
     name: 'settings-monitoring',
     path: '/settings',
     readyText: 'Run setup again',
-    prepare: (page) => clickButton(page, 'Monitoring'),
+    prepare: (page) => clickButton(page, 'Monitoring', '[role="tab"]'),
   },
 ];
