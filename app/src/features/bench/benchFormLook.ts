@@ -1,4 +1,5 @@
 import {
+  type ArgIssue,
   type BenchDevice,
   DEVICE_ROLE_BADGE,
   type DraftType,
@@ -40,17 +41,14 @@ export const KIND_HINTS: Record<
 };
 
 /** The editor already says what is wrong with these flags: they do not parse, or one is refused. */
-const editorShowsProblem = (text: string, issue: (arg: string) => Option.Option<string>) => {
+const editorShowsProblem = (text: string, issue: ArgIssue) => {
   const args = splitArgs(text);
-  return !Array.isArray(args) || args.some((arg) => Option.isSome(issue(arg)));
+  return !Array.isArray(args) || args.some((arg, index) => Option.isSome(issue({ arg, index, args })));
 };
 
 /** The error under a flags editor: none when the editor already shows the problem. */
-export const argsFieldError = (
-  text: string,
-  issue: (arg: string) => Option.Option<string>,
-  error: string | undefined,
-): string | undefined => (editorShowsProblem(text, issue) ? undefined : error);
+export const argsFieldError = (text: string, issue: ArgIssue, error: string | undefined): string | undefined =>
+  editorShowsProblem(text, issue) ? undefined : error;
 
 /** The error under the variables: none when their editor already shows one. */
 export const envFieldError = (env: string, error: string | undefined): string | undefined =>

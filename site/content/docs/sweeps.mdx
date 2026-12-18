@@ -21,6 +21,10 @@ The sweep also takes the three fields of the **Model** card (see [Pick a model](
 command, and the **Environment variables** are given to every run, over those of Settings and of the profile you
 started from.
 
+Each phase defaults to `--lazy-mode auto` independently. The plan reserves enough memory for both phases.
+On models that support lazy loading, `off` keeps the table resident, `auto` reads it on demand above 4 GiB,
+and `on` reads it on demand at any size.
+
 ### The base
 
 Every configuration starts from the **Base** flags. **Start from the recommendation** copies the recommended flags into

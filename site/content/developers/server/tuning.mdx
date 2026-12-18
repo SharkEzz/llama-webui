@@ -197,14 +197,20 @@ llama.cpp does. With `-sm none` or a single device, every GPU layer goes to the 
   </Step>
   <Step title="Place every tensor">
 
-In order, the first rule that applies wins:
+Only `per_layer_token_embd.weight` on `qwen4exp`, `gemma4`, `deepseek41` and `hy_v4_flash` can be read on demand.
+Gemma 3n's table and Qwen's scale stay resident. For a lazy weight, llama.cpp reads it from the mapped file, gives it its
+host buffer before it reads the `-ot` rules, and does not count it in the RAM a load needs. It is then in no VRAM and
+not in the RAM figure, whether it sits in the model's file, in a shard of its own or in a file given by `--ple`. The
+input's `lazy` (`LazyMode`) says when, as `--lazy-mode` does: `auto` (llama.cpp's default, and the input's) above
+4 GiB, `on` at any size, `off` never, the table then following the rules below. Then, in order, the first rule that
+applies wins:
 
 1. A matching `-ot` rule (the first matching pattern, as in llama.cpp). Its target is used when it is a listed device;
    a host buffer (`CPU`, `CPU_REPACK`, `CUDA_Host`…) means RAM. Any other target adds the issue
    `unknown device: <target> (-ot <rule>)`, which makes the verdict `no`, and is counted in RAM. An invalid pattern
    adds an issue.
 2. An expert tensor (`EXPERTS`) of a layer below `-ncmoe`: RAM.
-3. The token embeddings (`token_embd.*`): RAM.
+3. The token embeddings (`token_embd.*`) and a per-layer embedding table that is not read on demand: RAM.
 4. A layer tensor: the device of its layer.
 5. Anything else (output, output norm): the last device when the output is on a card, otherwise RAM.
 
@@ -334,7 +340,11 @@ some of them fitted in VRAM but needed more RAM than available (`tryParams()` ke
 ### Who calls it
 
 - `POST /api/tuning/estimate` computes an estimate and keeps the last one per model in memory, for the checks.
-- Sweep planning calls `fitOf()` directly for each item (see [Sweeps](/developers/server/bench/#sweeps)).
+- Sweep planning reads `--lazy-mode` (`-lzm`, `--lazy_mode`) independently from `benchArgs` and `serverArgs`, each
+  defaulting to `auto`. The two phases share one verdict, so `fitOf()` uses the more demanding mode (`off` before
+  `auto` before `on`). The estimator itself stays on `auto`: a `--lazy-mode` typed in the
+  server flags does not change a recommendation. Not modelled either: llama.cpp turns `auto` into `off` when the model
+  is not memory-mapped (a `--load-mode` without mmap) and one of its devices has no mmap support, an integrated GPU.
 
 ## System checks
 
@@ -371,6 +381,12 @@ empty value when it cannot read, it never fails.
 | `hipTargets`                       | The targets `libggml-hip.so` next to the binary was built for (`amdgcn-amd-amdhsa--gfx…` in its offload bundles), read in one pass and kept while the file's path, size and modification time do not change; `null` without the library |
 | `systemInfo`, `cudaDriverError`    | The last `system_info:` log line; a log line saying `driver version is insufficient`                                                                                                                                                    |
 | `modelDisk`                        | `queue/rotational` of the model's disk, and the file system type from `/proc/mounts`                                                                                                                                                    |
+
+`readHipTargets()` finds the targets in two forms. A build with its device code in clear has them as text. A build
+with compressed device code (`GGML_HIP_OFFLOAD_COMPRESS`, on by default since llama.cpp #35094) has none readable: the
+same pass notes where each compressed offload bundle starts (the `CCOB` magic), then each one is read on its own,
+format 2 or 3, and decompressed with zstd (`zstdDecompressSync` of `node:zlib`); the targets are in the table that
+opens the bundle. The magic by chance, another format, zlib or a bundle cut short is skipped.
 
 ### The checks
 
@@ -432,7 +448,8 @@ result for the `kernel.disk-speed` check.
 - `fakeModel(o)` returns a complete `ModelInfo` with synthetic tensors: 48 layers by default, `token_embd.weight` of
   300 MiB, one `attn_q` tensor per layer (`otherBytesPerLayer`, 100 MiB), the experts of each layer split into
   `ffn_gate_exps`, `ffn_up_exps` and `ffn_down_exps` when `experts` is above 0 (`expertBytesPerLayer`, 300 MiB),
-  `output_norm` and an `output.weight` of 300 MiB. It has 4 KV heads per layer, key and value lengths of 128, a context
+  `output_norm` and an `output.weight` of 300 MiB, and a `per_layer_token_embd.weight` when `perLayerEmbedBytes` is
+  set. It has 4 KV heads per layer, key and value lengths of 128, a context
   of 131,072 and a vocabulary of 151,936.
 - `hw3(o)` is the maintainer's machine: two 16 GiB CUDA cards (`CUDA0`, `CUDA1`), the Ryzen iGPU (`Vulkan0`), the
   Vulkan copies of the NVIDIA cards (`Vulkan1`, `Vulkan2`), an RX 9070 XT (`Vulkan3`), `BLAS`, a 6-core CPU on one NUMA

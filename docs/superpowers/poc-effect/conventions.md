@@ -38,8 +38,9 @@ The Effect language service (`tsconfig.effect.json`) is blocking, warnings inclu
 - Two directives are allowed, each with its reason on the line. A directive that suppresses nothing fails `tsc`.
   - `processEnv:off` at the one write of `.env` into the environment (not needed: `applyDotEnv(process.env, …)` in
     `config/DotEnv.ts` is not flagged).
-  - `// @effect-diagnostics-next-line nodeBuiltinImport:off <reason>`, four today (`node:ffi` is not flagged and
-    needs none): `node:http` in `app/server/http/HttpLive.ts` (`NodeHttpServer.layer` takes the server factory of
+  - `// @effect-diagnostics-next-line nodeBuiltinImport:off <reason>`, four today (`node:ffi` and `node:zlib` are
+    not flagged and need none: `zstdDecompressSync` in `app/server/tuning/sysinfo.ts`, Effect having zstd only to
+    compress HTTP replies): `node:http` in `app/server/http/HttpLive.ts` (`NodeHttpServer.layer` takes the server factory of
     `node:http`); `node:crypto` in `app/server/downloads/hash.ts` (`Digest` of effect is one-shot over one
     `Uint8Array`, and a file of several GiB is hashed as it streams); `node:fs/promises` in
     `app/server/downloads/freeSpace.ts` (`FileSystem` has no `statfs`) and in `app/server/models/usage.ts`

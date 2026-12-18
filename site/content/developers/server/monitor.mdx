@@ -344,6 +344,12 @@ ring, skips the `-fit` probes, counts compute buffers per context, and stops at 
 belongs to a draft model. `llama-server` logs the buffer sizes from `-lv 4` on, which `buildCommand()` adds to a
 profile without a verbosity of its own.
 
+Each context (the main one, then the draft's or the MTP's) logs its compute buffers, and its last reservation is the
+one that counts. A context that logs `sharing the compute buffers of the parent context` (llama.cpp #34202: a draft
+or MTP context on the same devices as its target) allocates in the main context's buffers, which grow to the larger
+graph: it adds its KV cache, and per device the larger of the two compute sizes is kept instead of their sum. Without
+that line (an older build, `LLAMA_SHARE_COMPUTE_BUFFERS=0`, a draft on other backends) the contexts are summed.
+
 With `-sm tensor`, the buffers are logged on one `Meta()` device, at the size of its largest per-device part
 (`ggml-backend-meta.cpp` reports the maximum). `spreadMeta()` replaces them with one buffer per member, read from the
 `llama_prepare_model_devices: - device N: <name>` lines: model and cache scaled by `ts[i] / max(ts)` (`-ts` from the

@@ -171,6 +171,18 @@ test('benchArgs refuses what llama-webui sets, a flag with its own field and a l
   ]);
 });
 
+test('only llama-bench refuses repeated lazy modes, including mixed aliases', () => {
+  for (const [args, index] of [
+    [['-lzm', 'off', '--lazy-mode', 'on'], '2'],
+    [['--lazy_mode=off', '-lzm=on'], '1'],
+  ] as const) {
+    expect(issuesFor({ ...base, benchArgs: args })).toEqual([
+      { path: ['benchArgs', index], message: 'set --lazy-mode only once' },
+    ]);
+    expect(issuesFor({ ...base, serverArgs: args })).toEqual([]);
+  }
+});
+
 test('a variable whose name is not a shell name is refused (#175)', () => {
   expect(issuesFor({ ...base, env: { 'A-B': '1' } })).toEqual([
     { path: ['env', 'A-B'], message: 'invalid variable name “A-B”' },

@@ -1,4 +1,4 @@
-import { catalogFrom, serverArgIssue } from '@llama-webui/shared';
+import { benchArgIssue, catalogFrom, serverArgIssue } from '@llama-webui/shared';
 import { Option } from 'effect';
 import { describe, expect, test } from 'vitest';
 import {
@@ -28,10 +28,16 @@ const catalog = catalogFrom([
 const ctx = catalog.byName.get('--ctx-size')!;
 
 describe('argsProblems', () => {
+  test('the bench editor reports a repeated lazy mode across aliases', () => {
+    expect(argsProblems(parseArgs('-lzm on --lazy_mode off'), null, benchArgIssue).refused).toEqual([
+      'set --lazy-mode only once',
+    ]);
+  });
+
   test('a refused flag is reported once, and not also as unknown, even written --x=1', () => {
     const parsed = parseArgs('--port 1 --port=2 --host=0.0.0.0 --nope --jinja');
     expect(argsProblems(parsed, catalog, serverArgIssue)).toEqual({
-      refused: [...new Set(['--port', '--host'].flatMap((f) => Option.toArray(serverArgIssue(f))))],
+      refused: [...new Set(['--port', '--host'].flatMap((f) => Option.toArray(serverArgIssue({ arg: f }))))],
       unknown: ['--nope'],
     });
   });
@@ -42,8 +48,8 @@ describe('argsProblems', () => {
   });
 
   test('the default issue refuses the reserved flags', () => {
-    expect(Option.isSome(reservedIssue('--port'))).toBe(true);
-    expect(Option.isNone(reservedIssue('-c'))).toBe(true);
+    expect(Option.isSome(reservedIssue({ arg: '--port' }))).toBe(true);
+    expect(Option.isNone(reservedIssue({ arg: '-c' }))).toBe(true);
   });
 });
 

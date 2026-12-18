@@ -5,6 +5,7 @@ const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
 
 export interface FakeModel {
+  arch?: string;
   layers?: number;
   /** 0 = dense. */
   experts?: number;
@@ -12,6 +13,8 @@ export interface FakeModel {
   expertBytesPerLayer?: number;
   otherBytesPerLayer?: number;
   embedBytes?: number;
+  /** A per-layer embedding table (`per_layer_token_embd.weight`: qwen4exp, gemma4, deepseek41…); none by default. */
+  perLayerEmbedBytes?: number;
   outputBytes?: number;
   contextLength?: number;
 }
@@ -27,6 +30,7 @@ export const fakeModel = (o: FakeModel = {}): ModelInfo => {
     offset += bytes;
   };
   add('token_embd.weight', o.embedBytes ?? 300 * MiB);
+  if (o.perLayerEmbedBytes !== undefined) add('per_layer_token_embd.weight', o.perLayerEmbedBytes);
   for (let i = 0; i < layers; i++) {
     add(`blk.${i}.attn_q.weight`, o.otherBytesPerLayer ?? 100 * MiB);
     if (experts > 0) {
@@ -44,7 +48,7 @@ export const fakeModel = (o: FakeModel = {}): ModelInfo => {
     hasChatTemplate: true,
     files: ['/m/fake.gguf'],
     fileBytes: offset,
-    arch: experts > 0 ? 'qwen3moe' : 'qwen3',
+    arch: o.arch ?? (experts > 0 ? 'qwen3moe' : 'qwen3'),
     name: 'fake',
     quant: 'Q4_K_M',
     params: 0,

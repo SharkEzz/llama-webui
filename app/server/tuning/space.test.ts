@@ -6,6 +6,7 @@ import { fitOf } from './placement.ts';
 import { planSweep } from './space.ts';
 
 const MiB = 1024 ** 2;
+const GiB = 1024 ** 3;
 const moe = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 300 * MiB, otherBytesPerLayer: 30 * MiB });
 const specOf = (input: SweepSpecInput) => Schema.decodeEffect(SweepSpec)(input).pipe(Effect.orDie);
 
@@ -33,6 +34,68 @@ describe('planSweep', () => {
       });
       assert.lengthOf(all.items, 6);
       assert.strictEqual(all.items[0]?.fit.verdict, 'no');
+    }),
+  );
+
+  it.effect(
+    'counts a per-layer embedding table in RAM when the llama-bench or the server flags turn lazy reading off',
+    () =>
+      Effect.gen(function* () {
+        const model = fakeModel({
+          arch: 'gemma4',
+          layers: 48,
+          otherBytesPerLayer: 30 * MiB,
+          perLayerEmbedBytes: 11 * GiB,
+        });
+        const base = {
+          name: 's',
+          modelPath: '/m/fake.gguf',
+          preset: 'chat',
+          base: { ngl: 'all', dev: ['CUDA0', 'CUDA1'] },
+          space: { ncmoe: [0] },
+        } as const;
+        const ramOf = (input: SweepSpecInput) =>
+          Effect.map(
+            specOf(input),
+            (spec) => planSweep({ model, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 }).items[0]?.fit.ramBytes ?? 0,
+          );
+        const lazy = yield* ramOf(base);
+        const bench = yield* ramOf({ ...base, benchArgs: ['-lzm', 'off'] });
+        const server = yield* ramOf({ ...base, serverArgs: ['--lazy-mode', 'off'] });
+        const both = yield* ramOf({ ...base, benchArgs: ['-lzm', 'on'], serverArgs: ['--lazy-mode', 'off'] });
+        assert.strictEqual(bench, lazy + 11 * GiB);
+        assert.strictEqual(server, lazy + 11 * GiB);
+        assert.strictEqual(both, lazy + 11 * GiB);
+      }),
+  );
+
+  it.effect('defaults each phase to auto for a small table unless both explicitly enable lazy loading', () =>
+    Effect.gen(function* () {
+      const model = fakeModel({ arch: 'gemma4', perLayerEmbedBytes: GiB });
+      const spec = yield* specOf({ name: 's', modelPath: model.path, preset: 'chat' });
+      const on = ['-lzm', 'on'];
+      const ram = (benchArgs: string[], serverArgs: string[]) =>
+        planSweep({ model, hw: hw3(), spec: { ...spec, benchArgs, serverArgs }, mmprojBytes: 0, draftBytes: 0 })
+          .items[0]!.fit.ramBytes;
+      assert.strictEqual(ram(on, []), ram(on, on) + GiB);
+      assert.strictEqual(ram([], on), ram(on, on) + GiB);
+    }),
+  );
+
+  it.effect('excludes a configuration when only validation needs the table on CUDA0', () =>
+    Effect.gen(function* () {
+      const model = fakeModel({ arch: 'gemma4', perLayerEmbedBytes: 11 * GiB });
+      const spec = yield* specOf({
+        name: 's',
+        modelPath: model.path,
+        preset: 'chat',
+        base: { ngl: 'all', dev: ['CUDA0'], ot: ['per_layer_token_embd=CUDA0'] },
+        benchArgs: ['-lzm', 'on'],
+        serverArgs: ['--lazy-mode', 'off'],
+      });
+      const plan = { model, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 };
+      assert.strictEqual(planSweep(plan).excluded, 1);
+      assert.strictEqual(planSweep({ ...plan, spec: { ...spec, serverArgs: [] } }).excluded, 0);
     }),
   );
 

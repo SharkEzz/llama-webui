@@ -1,0 +1,51 @@
+[llama-webui] launch: llama-server -m Qwen4-35B-A3B-Q4_K_M.gguf --spec-type draft-mtp --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --device CUDA0,CUDA1,ROCm0 -c 110000 -np 1 -fa on --no-reasoning-preserve --context-shift -lv 4 --host 127.0.0.1 --port 18181 --metrics --slots --props
+[llama-webui] GGML_CUDA_P2P is set: direct transfers between GPUs requested
+0.00.483.588 I cmn  common_fit_a: fitting params to device memory ...
+0.00.945.153 I common_fit_params: fitting params to free memory took 0.46 seconds
+0.00.972.241 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15620 MiB free
+0.00.972.260 I llama_prepare_model_devices: using device CUDA1 (NVIDIA GeForce RTX 5060 Ti) (0000:03:00.0) - 15722 MiB free
+0.00.972.271 I llama_prepare_model_devices: using device ROCm0 (AMD Radeon RX 9070 XT) (0000:0d:00.0) - 16090 MiB free
+0.01.145.720 I load_tensors: offloaded 42/42 layers to GPU
+0.01.145.723 I load_tensors:   CPU_Mapped model buffer size =   272.81 MiB
+0.01.145.724 I load_tensors:        CUDA0 model buffer size =  6524.93 MiB
+0.01.145.724 I load_tensors:        CUDA1 model buffer size =  6672.65 MiB
+0.01.145.725 I load_tensors:        ROCm0 model buffer size =  7101.12 MiB
+0.01.145.725 I load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB
+0.10.672.744 I llama_context: constructing llama_context
+0.10.672.748 I llama_context: n_ctx_seq             = 110080
+0.10.675.776 I llama_context:  ROCm_Host  output buffer size =     0.95 MiB
+0.10.677.417 I llama_kv_cache:      CUDA0 KV buffer size =   645.00 MiB
+0.10.679.665 I llama_kv_cache:      CUDA1 KV buffer size =   860.00 MiB
+0.10.691.001 I llama_kv_cache:      ROCm0 KV buffer size =   645.00 MiB
+0.10.691.155 I llama_memory_recurrent:      CUDA0 RS buffer size =    25.85 MiB
+0.10.691.259 I llama_memory_recurrent:      CUDA1 RS buffer size =    23.13 MiB
+0.10.691.723 I llama_memory_recurrent:      ROCm0 RS buffer size =    20.82 MiB
+0.10.692.301 I llama_kv_cache:      CUDA0 KV buffer size =   161.25 MiB
+0.10.692.894 I llama_kv_cache:      CUDA1 KV buffer size =   215.00 MiB
+0.10.695.245 I llama_kv_cache:      ROCm0 KV buffer size =   161.25 MiB
+0.10.695.268 I sched_reserve: reserving ...
+0.10.720.588 I sched_reserve:      CUDA0 compute buffer size =   256.79 MiB
+0.10.720.590 I sched_reserve:      CUDA1 compute buffer size =   253.25 MiB
+0.10.720.590 I sched_reserve:      ROCm0 compute buffer size =   252.79 MiB
+0.10.720.591 I sched_reserve:  CUDA_Host compute buffer size =    52.58 MiB
+0.10.898.142 I common_speculative_init_result: creating MTP draft context against the target model 'Qwen4-35B-A3B-Q4_K_M.gguf'
+0.10.898.166 I llama_context: constructing llama_context
+0.10.898.170 I llama_context: n_ctx_seq             = 110080
+0.10.898.433 I llama_context:  ROCm_Host  output buffer size =     0.95 MiB
+0.10.902.274 I llama_kv_cache:      ROCm0 KV buffer size =   215.00 MiB
+0.10.903.731 I llama_kv_cache:      ROCm0 KV buffer size =    53.75 MiB
+0.10.903.749 I sched_reserve: reserving ...
+0.10.905.619 I sched_new: sharing the compute buffers of the parent context
+0.10.910.440 I sched_reserve:      CUDA0 compute buffer size =   256.79 MiB
+0.10.910.442 I sched_reserve:      CUDA1 compute buffer size =   253.25 MiB
+0.10.910.442 I sched_reserve:      ROCm0 compute buffer size =   255.85 MiB
+0.10.910.443 I sched_reserve:  CUDA_Host compute buffer size =    52.58 MiB
+0.10.910.641 I spec common_specu: adding speculative implementation 'draft-mtp'
+0.10.910.748 I h_nextn_dev_alloc:      ROCm0 h_nextn buffer size =    64.03 MiB
+0.10.911.807 I sched_reserve: reserving ...
+0.10.912.182 I sched_reserve:      CUDA0 compute buffer size =   256.79 MiB
+0.10.912.183 I sched_reserve:      CUDA1 compute buffer size =   253.25 MiB
+0.10.912.183 I sched_reserve:      ROCm0 compute buffer size =   255.85 MiB
+0.10.912.184 I sched_reserve:  CUDA_Host compute buffer size =    52.58 MiB
+0.10.918.765 I srv    load_model: speculative decoding context initialized
+0.10.921.162 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve

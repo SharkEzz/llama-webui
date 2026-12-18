@@ -276,6 +276,46 @@ describe('sysinfo', () => {
     ),
   );
 
+  it.effect('readHipTargets reads the targets of compressed offload bundles (CCOB v2 and v3), cut by the chunks', () =>
+    fresh(
+      Effect.gen(function* () {
+        const { fs, path, at } = yield* workspace;
+        // Written by clang-offload-bundler --compress: gfx1201 and gfx11-generic (v3), gfx1036 (v2). No target in clear.
+        const bundle = (name: string) => fs.readFile(path.resolve(import.meta.dirname, '../../../testdata', name));
+        const v3 = yield* bundle('hip-bundle-v3.ccob');
+        const v2 = yield* bundle('hip-bundle-v2.ccob');
+        assert.isFalse(Str.includes('gfx')(new TextDecoder('latin1').decode(v3)));
+        const encoder = new TextEncoder();
+        const CHUNK = 65536;
+        const parts: Array<Uint8Array> = [];
+        let size = 0;
+        const add = (part: Uint8Array) => {
+          parts.push(part);
+          size += part.length;
+        };
+        const padTo = (offset: number) => add(encoder.encode(Str.repeat(offset - size)('x')));
+        // The header of the first bundle is cut by the first chunk, the magic of the second one by the next chunk.
+        padTo(CHUNK - 10);
+        add(v3);
+        // The magic by chance, then a bundle whose header names more bytes than the file has: both left out.
+        add(encoder.encode('CCOB is not a bundle here'));
+        padTo(2 * CHUNK - 2);
+        add(v2);
+        add(v3.subarray(0, 100));
+        const body = new Uint8Array(size);
+        let offset = 0;
+        for (const part of parts) {
+          body.set(part, offset);
+          offset += part.length;
+        }
+        const lib = at('libggml-hip.so');
+        yield* fs.writeFile(lib, body);
+        const targets = yield* readHipTargets(lib);
+        assert.deepStrictEqual(targets, ['gfx1036', 'gfx11-generic', 'gfx1201']);
+      }),
+    ),
+  );
+
   it.effect('a git log that never answers gives no build date after 5 s, and its process is gone (#124)', () =>
     fresh(
       Effect.gen(function* () {

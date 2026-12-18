@@ -69,7 +69,8 @@ A run is described by a `BenchSpec` (`packages/webui-shared/src/bench.ts`):
 
 `benchArgs` rejects the flags llama-webui sets on every `llama-bench` run (`BENCH_MANAGED_FLAGS`: `-m`, `-o`, `-r`,
 `-p`, `-n`, `--progress`, their long forms, the Hugging Face flags and the flags that print and exit), the flags a field
-covers (`--threads: use the -t field`), and any argument with a `,`: `llama-bench` runs one test per value of a list,
+covers (`--threads: use the -t field`), repeated `--lazy-mode` options (including aliases) and any argument with a `,`.
+For lists and repeated lazy modes, `llama-bench` runs one test per value,
 where llama-webui reads one result. A run stored before `benchArgs` and `env` existed reads them as empty.
 
 `BenchParams` holds the flags that both tools accept, in a fixed order (`FIELD_ORDER`): `ngl`, `ot`, `ncmoe`, `dev`,

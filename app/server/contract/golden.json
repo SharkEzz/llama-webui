@@ -6915,8 +6915,8 @@
         "command": "<repo>/testdata/fake/fake-llama-server -m <home>/models/m.gguf -lv 4 --host 127.0.0.1 --port <port> --metrics --slots --props",
         "modelPath": "<home>/models/m.gguf",
         "props": {
-          "model_path": "Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
-          "build_info": "b12062-29c720eaf",
+          "model_path": "unsloth/Qwen4-35B-A3B-GGUF/UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf",
+          "build_info": "b13468-87a9305f0",
           "total_slots": 1,
           "default_generation_settings": {
             "n_ctx": 40192,
@@ -6927,7 +6927,7 @@
               "dynatemp_exponent": 1,
               "top_k": 20,
               "top_p": 0.949999988079071,
-              "min_p": 0,
+              "min_p": 0.05000000074505806,
               "top_n_sigma": -1,
               "xtc_probability": 0,
               "xtc_threshold": 0.10000000149011612,
@@ -7022,8 +7022,8 @@
           "command": "<repo>/testdata/fake/fake-llama-server -m <home>/models/m.gguf -lv 4 --host 127.0.0.1 --port <port> --metrics --slots --props",
           "modelPath": "<home>/models/m.gguf",
           "props": {
-            "model_path": "Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
-            "build_info": "b12062-29c720eaf",
+            "model_path": "unsloth/Qwen4-35B-A3B-GGUF/UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf",
+            "build_info": "b13468-87a9305f0",
             "total_slots": 1,
             "default_generation_settings": {
               "n_ctx": 40192,
@@ -7034,7 +7034,7 @@
                 "dynatemp_exponent": 1,
                 "top_k": 20,
                 "top_p": 0.949999988079071,
-                "min_p": 0,
+                "min_p": 0.05000000074505806,
                 "top_n_sigma": -1,
                 "xtc_probability": 0,
                 "xtc_threshold": 0.10000000149011612,
