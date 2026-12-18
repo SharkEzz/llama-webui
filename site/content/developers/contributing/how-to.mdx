@@ -36,10 +36,9 @@ works without a server change.
   <Step title="Add it to the sidebar">
 
 Add `{ path, label, icon, group }` to `ROUTES` in `app/src/app/routes.ts`, with a [Lucide](https://lucide.dev) icon,
-next to the other entries of its group (`overview`, `run`, `monitor` or `tune`). The sidebar
-(`app/src/app/Sidebar.tsx`) lists `ROUTES` in order, draws a line between two groups (`navGroups()`), and pins
-**Settings** (group `settings`) at the bottom. `app/src/app/routes.test.ts` fails if a group's entries are not
-contiguous.
+next to the other entries of its group. Use `overview` for direct links or `library`, `monitor` or `tune` for a
+collapsible group. The sidebar lists `ROUTES` in order and pins **Settings** at the bottom. Update the expected order
+in `app/src/app/routes.test.ts` and keep each group's entries together.
 
   </Step>
   <Step title="Load its data">
