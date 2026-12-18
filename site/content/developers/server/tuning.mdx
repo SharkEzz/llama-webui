@@ -198,17 +198,19 @@ llama.cpp does. With `-sm none` or a single device, every GPU layer goes to the 
   <Step title="Place every tensor">
 
 A per-layer embedding table (`per_layer_token_embd.*`: `qwen4exp`, `gemma4`, the Engram table of `deepseek41` and
-`hy-v4-flash`) above 4 GiB is left out first: llama.cpp reads it from the mapped file on demand (`--lazy-mode auto`,
-its default and the only mode modelled), gives it its host buffer before it reads the `-ot` rules, and does not count
-it in the RAM a load needs. It is then in no VRAM and not in the RAM figure, whether it sits in the model's file, in a
-shard of its own or in a file given by `--ple`. Then, in order, the first rule that applies wins:
+`hy-v4-flash`) that llama.cpp reads on demand is left out first: llama.cpp reads it from the mapped file, gives it its
+host buffer before it reads the `-ot` rules, and does not count it in the RAM a load needs. It is then in no VRAM and
+not in the RAM figure, whether it sits in the model's file, in a shard of its own or in a file given by `--ple`. The
+input's `lazy` (`LazyMode`) says when, as `--lazy-mode` does: `auto` (llama.cpp's default, and the input's) above
+4 GiB, `on` at any size, `off` never, the table then following the rules below. Then, in order, the first rule that
+applies wins:
 
 1. A matching `-ot` rule (the first matching pattern, as in llama.cpp). Its target is used when it is a listed device;
    a host buffer (`CPU`, `CPU_REPACK`, `CUDA_Host`…) means RAM. Any other target adds the issue
    `unknown device: <target> (-ot <rule>)`, which makes the verdict `no`, and is counted in RAM. An invalid pattern
    adds an issue.
 2. An expert tensor (`EXPERTS`) of a layer below `-ncmoe`: RAM.
-3. The token embeddings (`token_embd.*`) and a per-layer embedding table of 4 GiB or less: RAM.
+3. The token embeddings (`token_embd.*`) and a per-layer embedding table that is not read on demand: RAM.
 4. A layer tensor: the device of its layer.
 5. Anything else (output, output norm): the last device when the output is on a card, otherwise RAM.
 
@@ -338,7 +340,11 @@ some of them fitted in VRAM but needed more RAM than available (`tryParams()` ke
 ### Who calls it
 
 - `POST /api/tuning/estimate` computes an estimate and keeps the last one per model in memory, for the checks.
-- Sweep planning calls `fitOf()` directly for each item (see [Sweeps](/developers/server/bench/#sweeps)).
+- Sweep planning calls `fitOf()` directly for each item (see [Sweeps](/developers/server/bench/#sweeps)), with the
+  `--lazy-mode` (`-lzm`) of the sweep's flags (`lazyModeOf()`: the last one of `benchArgs`, which load the items, else
+  of `serverArgs`, which load the validation). The estimator itself stays on `auto`: a `--lazy-mode` typed in the
+  server flags does not change a recommendation. Not modelled either: llama.cpp turns `auto` into `off` when the model
+  is not memory-mapped (a `--load-mode` without mmap) and one of its devices has no mmap support, an integrated GPU.
 
 ## System checks
 

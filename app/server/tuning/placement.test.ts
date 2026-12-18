@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest';
 import { deviceRole } from '@llama-webui/shared';
-import { Array as Arr, String as Str } from 'effect';
+import { Array as Arr, Option, String as Str } from 'effect';
 import { fakeModel, hw3 } from '../testing/tuning.ts';
-import { fitOf, measurePlacement, type PlacementInput } from './placement.ts';
+import { fitOf, lazyModeOf, measurePlacement, type PlacementInput } from './placement.ts';
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
@@ -98,6 +98,34 @@ describe('measurePlacement', () => {
     });
     assert.strictEqual(moved.ram, without.ram);
     assert.strictEqual(moved.vram.get('CUDA1'), (without.vram.get('CUDA1') ?? 0) + 4 * GiB);
+  });
+
+  it('--lazy-mode off keeps the table in RAM at any size, --lazy-mode on reads it on demand at any size', () => {
+    const plain = input({ params: { dev: ['CUDA0', 'CUDA1'], ngl: 'all' } });
+    const without = measurePlacement(plain);
+    const large = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: 11 * GiB }) };
+    const off = measurePlacement({ ...large, lazy: 'off' });
+    assert.deepStrictEqual([...off.vram], [...without.vram]);
+    assert.strictEqual(off.ram, without.ram + 11 * GiB);
+    // Not lazy: an -ot rule moves it like any other tensor.
+    const moved = measurePlacement({
+      ...large,
+      lazy: 'off',
+      params: { ...large.params, ot: ['per_layer_token_embd=CUDA1'] },
+    });
+    assert.strictEqual(moved.vram.get('CUDA1'), (without.vram.get('CUDA1') ?? 0) + 11 * GiB);
+    const small = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: GiB }) };
+    assert.strictEqual(measurePlacement({ ...small, lazy: 'on' }).ram, without.ram);
+    assert.strictEqual(measurePlacement({ ...small, lazy: 'auto' }).ram, without.ram + GiB);
+  });
+
+  it('lazyModeOf reads --lazy-mode and -lzm, the last one given, and nothing else', () => {
+    assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['-c', '4096'])), null);
+    assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['--lazy-mode', 'off'])), 'off');
+    assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['-lzm=on'])), 'on');
+    assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['-lzm', 'off', '--lazy-mode', 'auto'])), 'auto');
+    assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['--lazy-mode', 'sometimes'])), null);
+    assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['--lazy-mode'])), null);
   });
 
   it('-ot wins over -ngl and -ts splits the layers in order', () => {

@@ -36,6 +36,35 @@ describe('planSweep', () => {
     }),
   );
 
+  it.effect(
+    'counts a per-layer embedding table in RAM when the llama-bench or the server flags turn lazy reading off',
+    () =>
+      Effect.gen(function* () {
+        const GiB = 1024 ** 3;
+        const model = fakeModel({ layers: 48, otherBytesPerLayer: 30 * MiB, perLayerEmbedBytes: 11 * GiB });
+        const base = {
+          name: 's',
+          modelPath: '/m/fake.gguf',
+          preset: 'chat',
+          base: { ngl: 'all', dev: ['CUDA0', 'CUDA1'] },
+          space: { ncmoe: [0] },
+        } as const;
+        const ramOf = (input: SweepSpecInput) =>
+          Effect.map(
+            specOf(input),
+            (spec) => planSweep({ model, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 }).items[0]?.fit.ramBytes ?? 0,
+          );
+        const lazy = yield* ramOf(base);
+        const bench = yield* ramOf({ ...base, benchArgs: ['-lzm', 'off'] });
+        const server = yield* ramOf({ ...base, serverArgs: ['--lazy-mode', 'off'] });
+        // The items run with llama-bench: its flags say how they load, the server's only when they are silent.
+        const both = yield* ramOf({ ...base, benchArgs: ['-lzm', 'on'], serverArgs: ['--lazy-mode', 'off'] });
+        assert.strictEqual(bench, lazy + 11 * GiB);
+        assert.strictEqual(server, lazy + 11 * GiB);
+        assert.strictEqual(both, lazy);
+      }),
+  );
+
   it.effect('measures an item with the V cache llama.cpp gives it: f16 when only -ctk is set', () =>
     Effect.gen(function* () {
       const spec = yield* specOf({

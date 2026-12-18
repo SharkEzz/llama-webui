@@ -24,7 +24,25 @@ export interface PlacementInput {
   /** The draft model's file (`-md`); its KV cache and its own devices (`-devd`, `-ngld`) are not modelled. */
   readonly draftBytes: number;
   readonly ramAvailableBytes: number;
+  /** `--lazy-mode` of the run when its flags give one; llama.cpp's default (`auto`) without it. */
+  readonly lazy?: LazyMode;
 }
+
+/** `--lazy-mode`: how llama.cpp reads the tensors an architecture marks for on-demand reading. */
+export type LazyMode = 'on' | 'auto' | 'off';
+
+const isLazyMode = (value: string): value is LazyMode => value === 'on' || value === 'auto' || value === 'off';
+
+/** The `--lazy-mode` (`-lzm`) that `args` set, the last one as llama.cpp reads them; none without a valid one. */
+export const lazyModeOf = (args: ReadonlyArray<string>): Option.Option<LazyMode> =>
+  Arr.last(
+    Arr.flatMap(args, (arg, i) => {
+      const [flag, inline] = Str.split(arg, '=');
+      if (flag !== '--lazy-mode' && flag !== '-lzm') return [];
+      const value = inline ?? args[i + 1] ?? '';
+      return isLazyMode(value) ? [value] : [];
+    }),
+  );
 
 export interface PlacementMeasure {
   /** Selected devices, in order (the first one gets the compute buffers). */
@@ -53,11 +71,16 @@ const TOKEN_EMBD = 'token_embd.';
  */
 const PER_LAYER_EMBD = 'per_layer_token_embd.';
 /**
- * Above this size llama.cpp reads the table from the mapped file on demand (`--lazy-mode auto`, its default, the only
- * mode modelled: `BenchParams` has no `--lazy-mode`): it is then in no VRAM, is not counted in the RAM a load needs
- * (as llama.cpp's own fit does), and no `-ot` rule moves it.
+ * Above this size llama.cpp reads the table from the mapped file on demand with `--lazy-mode auto`, its default (`on`:
+ * at any size, `off`: never). A table read on demand is in no VRAM, is not counted in the RAM a load needs (as
+ * llama.cpp's own fit does), and no `-ot` rule moves it. Not modelled: `auto` falls back to `off` when the model is
+ * not memory-mapped and one of its devices cannot use a mapped file (an integrated GPU).
  */
 const LAZY_MIN_BYTES = 4 * 1024 ** 3;
+
+/** Whether llama.cpp reads the tensor `name` of `bytes` on demand under `mode`. */
+const readOnDemand = (name: string, bytes: number, mode: LazyMode): boolean =>
+  Str.startsWith(PER_LAYER_EMBD)(name) && (mode === 'on' || (mode === 'auto' && bytes > LAZY_MIN_BYTES));
 
 /** -ngl as a layer count (repeating + output): missing, `all` or `auto` = everything (llama-bench: -1, llama-server: --fit). */
 const nglOf = (p: BenchParams, layers: number): number => (Predicate.isNumber(p.ngl) ? p.ngl : layers + 1);
@@ -176,7 +199,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   let gpuWeights = 0;
   const offOutput = outputOnGpu ? lastDevice : CPU;
   for (const t of model.tensors) {
-    if (Str.startsWith(PER_LAYER_EMBD)(t.name) && t.bytes > LAZY_MIN_BYTES) continue;
+    if (readOnDemand(t.name, t.bytes, input.lazy ?? 'auto')) continue;
     const layer = Option.map(Option.fromNullishOr(LAYER.exec(t.name)), (m) => Number(m[1]));
     const rule = Arr.findFirst(rules, (r) => r.re.test(t.name));
     const target = Option.isSome(rule)
