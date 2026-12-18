@@ -23,7 +23,7 @@ jobs:
       # No `cache: pnpm` here: the published package is built from a fresh install, not from a restored store.
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.13
+          node-version: "26.14.0"
       - run: pnpm install --frozen-lockfile
       - run: node scripts/release.ts --check "$GITHUB_REF_NAME"
       - run: pnpm build

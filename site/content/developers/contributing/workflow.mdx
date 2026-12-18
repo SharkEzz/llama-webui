@@ -252,7 +252,7 @@ When the change touches `site/`, including its pages, also run `pnpm site:build`
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `master` (or by hand, `workflow_dispatch`, when
-a push did not start it), on Ubuntu with Node.js 26.13 and pnpm. Its jobs run in parallel, each on its own runner: the
+a push did not start it), on Ubuntu with Node.js 26.14.0 and pnpm. Its jobs run in parallel, each on its own runner: the
 run lasts as long as the longest one (a half of the tests, then the coverage merge), and a lint or type error shows within a minute.
 
 | Job                      | Commands                                                                                                                                                                                                                                                                        |
