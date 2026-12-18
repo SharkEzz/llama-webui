@@ -23,20 +23,22 @@ export function StatusBar() {
       {server && status === 'open' && (
         <Link
           to="/server"
-          className="mr-auto flex min-w-0 items-center gap-2 rounded-full px-2.5 py-1 transition-colors hover:bg-accent"
+          className="mr-auto flex min-w-0 items-center gap-2 overflow-hidden rounded-full px-2.5 py-1 transition-colors hover:bg-accent"
           title="View server"
         >
-          <span className="text-muted-foreground">llama-server</span>
+          <span className="text-muted-foreground max-sm:sr-only">llama-server</span>
           <ServerStateBadge state={server} />
           {'profile' in server && <span className="truncate text-muted-foreground">{server.profile}</span>}
         </Link>
       )}
       <div className="flex items-center gap-2" role="status" aria-live="polite">
         <span className={cn('size-2 rounded-full', DOT[ui.tone])} aria-hidden="true" />
-        <span className={cn(ui.tone === 'down' ? 'text-destructive' : 'text-muted-foreground')}>{ui.label}</span>
+        <span className={cn('max-[25rem]:sr-only', ui.tone === 'down' ? 'text-destructive' : 'text-muted-foreground')}>
+          {ui.label}
+        </span>
       </div>
       {version && (
-        <span className="text-muted-foreground">
+        <span className="text-muted-foreground max-sm:sr-only">
           API <span className="num text-foreground/80">{version}</span>
         </span>
       )}

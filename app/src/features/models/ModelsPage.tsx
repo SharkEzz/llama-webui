@@ -2,6 +2,7 @@ import type { ModelEntry } from '@llama-webui/shared';
 import { Boxes, Download, RefreshCw, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { MODEL_TABS, usePageTab } from '@/app/sections';
 import { GLASS } from '@/components/glass/glass';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -13,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { queueProgress, useDownloads } from '@/lib/downloads';
 import { formatBytes, formatInt, formatParams, formatPct } from '@/lib/format';
-import { inTab, type ModelsTab, useModels } from '@/lib/models';
+import { inTab, useModels } from '@/lib/models';
 import { cn } from '@/lib/utils';
 import { DownloadSheet } from './hf/DownloadSheet';
 import { ModelDetailDialog } from './ModelDetailDialog';
@@ -25,11 +26,17 @@ const matches = (m: ModelEntry, q: string) =>
 export function ModelsPage() {
   const { list, error, loading, refresh } = useModels();
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<ModelsTab>('model');
+  const tab = usePageTab(MODEL_TABS);
+  const kind = tab.value;
   // Detail dialog in the URL (`?open=<path>`): the “Details” action of a finished download opens it.
   const [params, setParams] = useSearchParams();
   const open = params.get('open');
-  const setOpen = (path: string | null) => setParams(path ? { open: path } : {}, { replace: true });
+  const setOpen = (path: string | null) => {
+    const next = new URLSearchParams(params);
+    if (path) next.set('open', path);
+    else next.delete('open');
+    setParams(next, { replace: true });
+  };
   const [sheet, setSheet] = useState(false);
   const progress = useDownloads((s) => queueProgress(s.items, s.live));
   useEffect(() => void refresh(), [refresh]);
@@ -95,12 +102,13 @@ export function ModelsPage() {
                   placeholder="File, name, architecture, quantization"
                 />
               </InputGroup>
-              <Tabs value={kind} onValueChange={(v: ModelsTab) => setKind(v)}>
-                <TabsList className="h-9 p-1 *:px-3">
-                  <TabsTrigger value="model">Models</TabsTrigger>
-                  <TabsTrigger value="mmproj">Projectors</TabsTrigger>
-                  <TabsTrigger value="draft">Drafts</TabsTrigger>
-                  <TabsTrigger value="all">All</TabsTrigger>
+              <Tabs {...tab} className="max-sm:w-full">
+                <TabsList className="h-9 p-1 *:px-3 max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2 max-sm:*:h-8 max-sm:*:px-1.5">
+                  {MODEL_TABS.map(({ value, label }) => (
+                    <TabsTrigger key={value} value={value}>
+                      {label}
+                    </TabsTrigger>
+                  ))}
                 </TabsList>
               </Tabs>
             </div>

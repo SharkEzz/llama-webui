@@ -55,10 +55,16 @@ export function TuningPage() {
         <ModelCard />
         <PresetPicker />
       </div>
-      <RecommendationCard />
-      <SweepCard />
-      <SpaceEditor />
-      <SweepHistory />
+      <div id="recommendations" className="scroll-mt-4">
+        <RecommendationCard />
+      </div>
+      <div id="sweeps" className="flex scroll-mt-4 flex-col gap-4">
+        <SweepCard />
+        <SpaceEditor />
+      </div>
+      <div id="history" className="scroll-mt-4">
+        <SweepHistory />
+      </div>
     </div>
   );
 }

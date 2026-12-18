@@ -13,16 +13,20 @@ import {
   Wand2,
 } from 'lucide-react';
 
-/**
- * Sidebar entries, in order. The sidebar draws a line between two groups, so a group's entries must follow each
- * other; `settings` is pinned at the bottom.
- */
+/** The first three links stay visible. The remaining groups can be folded independently. */
+export const GROUP_LABELS = {
+  library: 'Library',
+  monitor: 'Monitoring',
+  tune: 'Evaluation & Tuning',
+} as const;
+export type FoldableGroup = keyof typeof GROUP_LABELS;
+
 export const ROUTES = [
   { path: '/', label: 'Dashboard', icon: Activity, group: 'overview' },
-  { path: '/models', label: 'Models', icon: Boxes, group: 'run' },
-  { path: '/profiles', label: 'Profiles', icon: SlidersHorizontal, group: 'run' },
-  { path: '/server', label: 'Server', icon: Server, group: 'run' },
-  { path: '/chat', label: 'Chat', icon: MessageSquare, group: 'run' },
+  { path: '/chat', label: 'Chat', icon: MessageSquare, group: 'overview' },
+  { path: '/server', label: 'Server', icon: Server, group: 'overview' },
+  { path: '/models', label: 'Models', icon: Boxes, group: 'library' },
+  { path: '/profiles', label: 'Profiles', icon: SlidersHorizontal, group: 'library' },
   { path: '/system', label: 'System', icon: Cpu, group: 'monitor' },
   { path: '/topology', label: 'Topology', icon: Network, group: 'monitor' },
   { path: '/logs', label: 'Logs', icon: ScrollText, group: 'monitor' },

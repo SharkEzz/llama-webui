@@ -1,5 +1,5 @@
-import { Profiler, useEffect } from 'react';
-import { Outlet } from 'react-router';
+import { Profiler, useEffect, useLayoutEffect, useRef } from 'react';
+import { Outlet, useLocation } from 'react-router';
 import { AuroraBackground } from '@/components/glass/AuroraBackground';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Toaster } from '@/components/ui/sonner';
@@ -23,6 +23,22 @@ export function AppLayout({ loading = false }: { loading?: boolean }) {
   const refreshHealth = useHealth((s) => s.refresh);
   const { collapsed } = useSidebarLayout();
   const debug = useDebugMode((s) => s.on);
+
+  // The page scrolls inside the shell. Follow section links after the lazy page has mounted, including on reload.
+  const content = useRef<HTMLDivElement>(null);
+  const location = useLocation();
+  const previous = useRef(location);
+  useLayoutEffect(() => {
+    if (loading) return;
+    const { pathname, hash } = location;
+    if (hash) {
+      const target = document.getElementById(hash.slice(1));
+      if (target && content.current?.contains(target)) target.scrollIntoView({ block: 'start' });
+    } else if (previous.current.pathname !== pathname || previous.current.hash) {
+      content.current?.scrollIntoView({ block: 'start' });
+    }
+    previous.current = location;
+  }, [loading, location]);
 
   // On every (re)connect, reread the server state. A failed read of the settings is the page's to report.
   useEffect(() => {
@@ -53,7 +69,7 @@ export function AppLayout({ loading = false }: { loading?: boolean }) {
         <ScrollArea className="h-dvh">
           {/* Full width; p-4 = the Sidebar margin (m-4), same gutter everywhere. Chat and logs compute their
               height from p-4 + status bar (h-10) + gap-4: 5.5rem. */}
-          <div className="flex flex-col gap-4 p-4">
+          <div ref={content} className="flex flex-col gap-4 p-4">
             <Profiler id="status bar" onRender={onRender}>
               <StatusBar />
             </Profiler>

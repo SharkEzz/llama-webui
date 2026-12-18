@@ -29,7 +29,8 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `AppLayout.tsx` layout: sidebar, status bar, page outlet, toasts
       - `Sidebar.tsx`, `StatusBar.tsx`, `ThemeToggle.tsx`, `PageSkeleton.tsx`
       - `RouteError.tsx` the root route's error element
-      - `sidebarPrefs.ts` collapsed sidebar, kept by the browser
+      - `sections.ts` page tabs and section links
+      - `sidebarPrefs.ts` sidebar width and folded groups, kept by the browser
     - `features/` one folder per page
       - `home/` `/` entry: the first-run `setup/` checklist until finished, then the Dashboard
       - `dashboard/`, `server/`, `profiles/`, `logs/`, `system/`, `topology/`, `models/` (with `hf/` for downloads), `chat/`, `bench/`, `quality/`, `tuning/`, `settings/`
@@ -113,9 +114,14 @@ its former address, redirects to `/`; `/setup` always renders the checklist.
 settings store (`useSettings` in `lib/settings.ts`): `HomePage` chooses between the checklist and the Dashboard from
 it without waiting for a request on each visit, and a read that failed while the server was away is done again.
 
-The sidebar lists `ROUTES` in order and draws a thin line between two groups of entries (`navGroups()` in
-`routes.ts`: `overview`, `run`, `monitor`, `tune`); **Settings** (group `settings`) is pinned at the bottom with the
-**Collapse** button. The line is centered under the icons, so it looks the same collapsed and expanded.
+The sidebar lists `ROUTES` in order. The `overview` links stay at the top. `navGroups()` groups consecutive entries
+in `library`, `monitor` and `tune`, each with a heading from `GROUP_LABELS`. **Settings** stays at the bottom with
+**Collapse**. The store saves folded group IDs in `llama-webui:sidebar:folded`. Navigation reveals the active
+group without overwriting that preference. Compact mode shows all page icons regardless of the folded groups.
+
+`sections.ts` defines the current page's shortcuts. Models and Settings share their tab definitions and
+`?tab=` selection with the sidebar. The first tab is the default. Benchmark, Quality and Tuning use URL fragments
+that target elements in the page. `AppLayout` scrolls to the target after the page mounts.
 
 The sidebar collapses to its icons. `app/src/app/sidebarPrefs.ts` holds the choice in a zustand store, saved in the
 browser's `localStorage` under `llama-webui:sidebar` (`collapsed` or `expanded`), and `useSidebarLayout()` gives what

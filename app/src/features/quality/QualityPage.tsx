@@ -18,11 +18,13 @@ export function QualityPage() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-3xl font-semibold tracking-tight">Quality</h1>
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div id="new" className="grid scroll-mt-4 items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <QualityForm />
         <QualityLiveCard />
       </div>
-      <QualityHistory />
+      <div id="history" className="scroll-mt-4">
+        <QualityHistory />
+      </div>
     </div>
   );
 }

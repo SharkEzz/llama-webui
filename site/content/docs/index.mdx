@@ -67,15 +67,26 @@ New here? Read [Requirements](/docs/getting-started/requirements/), then follow
 | Configuration    | [Launch options](/docs/configuration/) (flags, environment variables, data directory), [Settings](/docs/settings/), [Security](/docs/security/)                                                                                                                                                                                     |
 | Run models       | [Models](/docs/models/), [Hugging Face downloads](/docs/hugging-face/), [Profiles](/docs/profiles/), [Server](/docs/server/), [Chat](/docs/chat/)                                                                                                                                                                                   |
 | Monitor          | [Dashboard](/docs/dashboard/), [System](/docs/system/), [Topology](/docs/topology/), [Logs](/docs/logs/)                                                                                                                                                                                                                            |
-| Measure and tune | [Benchmark](/docs/benchmark/), [Tuning](/docs/tuning/), [Sweeps](/docs/sweeps/)                                                                                                                                                                                                                                                     |
+| Measure and tune | [Benchmark](/docs/benchmark/), [Quality](/docs/quality/), [Tuning](/docs/tuning/), [Sweeps](/docs/sweeps/)                                                                                                                                                                                                                          |
 | Guides           | [Run a 100 GB MoE model on consumer GPUs](/docs/guides/big-moe-models/), [Split a model across mixed GPUs](/docs/guides/mixed-gpus/), [Find the best flags with a sweep](/docs/guides/find-best-flags/), [Speculative decoding and MTP](/docs/guides/speculative-decoding/), [Monitor DRAM bandwidth](/docs/guides/dram-bandwidth/) |
 | Help             | [Troubleshooting](/docs/troubleshooting/), [FAQ](/docs/faq/)                                                                                                                                                                                                                                                                        |
 
-The pages under **Run models**, **Monitor** and **Measure and tune** follow the app's sidebar, which groups its pages
-the same way, with a thin line between two groups: **Home** and **Dashboard** at the top, then the pages that run
-models, those that monitor the machine, and those that measure and tune. Each page explains a screen area by area,
-then the common tasks. The guides are procedures that combine several pages to reach one result.
+## Navigate the app
 
-To give a page more room, click **Collapse** at the bottom of the sidebar: it shrinks to its icons, and pointing at an
-icon shows the name of its page. Click the same button, now **Expand sidebar**, to bring the names back. Your browser
-remembers the choice. On a narrow window the sidebar always shows icons only.
+**Dashboard**, **Chat** and **Server** are at the top of the sidebar. **Settings** stays at the bottom.
+Click a heading to open or close its group.
+
+- **Library** contains Models and Profiles.
+- **Monitoring** contains System, Topology and Logs.
+- **Evaluation & Tuning** contains Benchmark, Quality and Tuning.
+
+All three groups start open. Your browser remembers which groups you close. Following a link to a page in a closed
+group reveals that group for the visit.
+
+On **Models** and **Settings**, the links below the current page select its tabs. On **Benchmark** and **Quality**,
+jump to the form or the history. On **Tuning**, jump to the recommendation, sweeps or history. You can bookmark
+these links or use the browser's Back button to return to the previous section.
+
+To give a page more room, click **Collapse** at the bottom of the sidebar. Every page keeps its icon, even in a closed
+group. Point to an icon to see its name. Click **Expand sidebar** to bring back the names, groups and section links.
+Your browser remembers the choice. Narrow windows always show icons only.

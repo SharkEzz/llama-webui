@@ -1,12 +1,15 @@
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { type ComponentProps, Fragment } from 'react';
-import { NavLink } from 'react-router';
+import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
+import { Link, matchPath, NavLink, useLocation } from 'react-router';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { type AppRoute, navGroups, ROUTES } from './routes';
+import { type AppRoute, type FoldableGroup, GROUP_LABELS, navGroups, ROUTES } from './routes';
+import { pageSections } from './sections';
 import { useSidebar, useSidebarLayout } from './sidebarPrefs';
 
-const main = navGroups(ROUTES.filter((r) => r.group !== 'settings'));
+const overview = ROUTES.filter((r) => r.group === 'overview');
+const main = navGroups(ROUTES.filter((r) => r.group !== 'settings' && r.group !== 'overview'));
 const settings = ROUTES.find((r) => r.group === 'settings')!;
 
 /**
@@ -15,7 +18,7 @@ const settings = ROUTES.find((r) => r.group === 'settings')!;
  * rather than removed. It stays the row's accessible name and is revealed as the sidebar widens.
  */
 const ROW =
-  'group relative flex h-9 w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-sm transition-colors text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground';
+  'group relative flex h-9 md:h-[clamp(2rem,4.15dvh,2.25rem)] w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-sm transition-colors text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring';
 const LABEL = 'overflow-hidden whitespace-nowrap';
 
 /** The row's name beside the sidebar, only while its label is clipped. */
@@ -40,34 +43,103 @@ function RowTooltip({
 
 function Item({ route, collapsed }: { route: AppRoute; collapsed: boolean }) {
   const Icon = route.icon;
+  const { pathname, search, hash } = useLocation();
+  const row = useRef<HTMLDivElement>(null);
+  const current = matchPath({ path: route.path, end: route.path === '/' }, pathname) !== null;
+  useLayoutEffect(() => {
+    if (current) row.current?.scrollIntoView({ block: 'nearest' });
+  }, [current]);
+  const sections = !collapsed && pathname === route.path ? pageSections(pathname, search, hash) : [];
   return (
-    <RowTooltip label={route.label} show={collapsed}>
-      <NavLink
-        to={route.path}
-        end={route.path === '/'}
-        className={({ isActive }) =>
-          cn(
-            ROW,
-            isActive &&
-              'bg-sidebar-primary/14 text-sidebar-accent-foreground shadow-[0_0_20px_-8px] inset-shadow-highlight shadow-sidebar-primary/50 hover:bg-sidebar-primary/18',
-          )
-        }
-      >
-        {({ isActive }) => (
-          <>
-            <span
-              aria-hidden="true"
-              className={cn(
-                'absolute inset-y-2.5 left-1 w-0.5 rounded-full bg-sidebar-primary shadow-[0_0_8px] shadow-sidebar-primary/80 transition-opacity',
-                isActive ? 'opacity-100' : 'opacity-0',
-              )}
-            />
-            <Icon className={cn('size-4 shrink-0', isActive && 'text-sidebar-primary')} aria-hidden="true" />
-            <span className={LABEL}>{route.label}</span>
-          </>
+    <div ref={row}>
+      <RowTooltip label={route.label} show={collapsed}>
+        <NavLink
+          to={route.path}
+          end={route.path === '/'}
+          className={({ isActive }) =>
+            cn(
+              ROW,
+              isActive &&
+                'bg-sidebar-primary/14 text-sidebar-accent-foreground shadow-[0_0_20px_-8px] inset-shadow-highlight shadow-sidebar-primary/50 hover:bg-sidebar-primary/18',
+            )
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute inset-y-2.5 left-1 w-0.5 rounded-full bg-sidebar-primary shadow-[0_0_8px] shadow-sidebar-primary/80 transition-opacity',
+                  isActive ? 'opacity-100' : 'opacity-0',
+                )}
+              />
+              <Icon className={cn('size-4 shrink-0', isActive && 'text-sidebar-primary')} aria-hidden="true" />
+              <span className={LABEL}>{route.label}</span>
+            </>
+          )}
+        </NavLink>
+      </RowTooltip>
+      {sections.length > 0 && (
+        <ul aria-label={`${route.label} sections`} className="my-0.5 ml-5 border-l border-sidebar-border pl-2">
+          {sections.map(({ label, to, active }) => (
+            <li key={label}>
+              <Link
+                to={to}
+                aria-current={active ? 'location' : undefined}
+                className={cn(
+                  'flex h-6.5 items-center overflow-hidden rounded-md px-2.5 text-[0.8125rem] whitespace-nowrap text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset',
+                  active && 'font-medium text-sidebar-primary',
+                )}
+              >
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[]; collapsed: boolean }) {
+  const location = useLocation();
+  const active = routes.some((route) => matchPath({ path: route.path, end: false }, location.pathname));
+  const folded = useSidebar((s) => s.folded.includes(id));
+  const setOpen = useSidebar((s) => s.setOpen);
+  // Reveal a deep link without losing the saved preference. The user can still fold it on this visit.
+  const [closedAt, setClosedAt] = useState<typeof location | null>(null);
+  const open = !folded || (active && closedAt !== location);
+  const items = routes.map((route) => <Item key={route.path} route={route} collapsed={collapsed} />);
+  if (collapsed)
+    return (
+      <div className="flex flex-col gap-1">
+        <div aria-hidden="true" className="mx-2 my-1 h-px bg-sidebar-border" />
+        {items}
+      </div>
+    );
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={(next) => {
+        setClosedAt(next ? null : location);
+        setOpen(id, next);
+      }}
+    >
+      <CollapsibleTrigger
+        className={cn(
+          'flex h-7 w-full items-center justify-between gap-1 overflow-hidden rounded-md px-2.5 text-[0.6875rem] font-semibold tracking-wider whitespace-nowrap text-sidebar-foreground/60 uppercase hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset',
+          active && !open && 'text-sidebar-primary',
         )}
-      </NavLink>
-    </RowTooltip>
+      >
+        {GROUP_LABELS[id]}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn('size-3.5 shrink-0 motion-safe:transition-transform', !open && '-rotate-90')}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-0.5">{items}</CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -79,22 +151,27 @@ export function Sidebar() {
 
   return (
     <aside className="sticky top-4 m-4 mr-0 flex h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-xl border border-surface-border-bright/70 bg-sidebar p-3 text-sidebar-foreground shadow-surface inset-shadow-highlight backdrop-blur-(--surface-blur) backdrop-saturate-150">
-      <div className="flex h-10 items-center gap-2.5 overflow-hidden px-2.5">
+      <div className="flex h-10 shrink-0 items-center gap-2.5 overflow-hidden px-2.5">
         <LlamaMark />
         <span className={cn(LABEL, 'text-[0.9375rem] font-semibold tracking-tight')}>llama-webui</span>
       </div>
-      <nav id="main-navigation" aria-label="Main navigation" className="mt-4 flex flex-1 flex-col gap-1.5">
-        {main.map((group, i) => (
-          <Fragment key={group[0]!.group}>
-            {/* Centered under the icons, so it reads the same collapsed and expanded. */}
-            {i > 0 && <div aria-hidden="true" className="mx-2 my-1.5 h-px shrink-0 bg-sidebar-border" />}
-            {group.map((r) => (
-              <Item key={r.path} route={r} collapsed={collapsed} />
-            ))}
-          </Fragment>
-        ))}
+      <nav
+        id="main-navigation"
+        aria-label="Main navigation"
+        className="mt-2 flex min-h-0 flex-1 flex-col gap-1.5 pb-1.5 [@media(max-height:30rem)]:overflow-y-auto"
+      >
+        <div className="flex shrink-0 flex-col gap-0.5">
+          {overview.map((route) => (
+            <Item key={route.path} route={route} collapsed={collapsed} />
+          ))}
+        </div>
+        <div className="flex min-h-0 flex-1 scrollbar-thin flex-col gap-1.5 overflow-x-hidden overflow-y-auto *:shrink-0 [@media(max-height:30rem)]:flex-none">
+          {main.map((group) => (
+            <Group key={group[0]!.group} id={group[0]!.group} routes={group} collapsed={collapsed} />
+          ))}
+        </div>
       </nav>
-      <div className="flex flex-col gap-1.5 border-t border-sidebar-border pt-3">
+      <div className="flex max-h-[40dvh] shrink-0 scrollbar-thin flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-t border-sidebar-border pt-1.5 *:shrink-0">
         {/* A narrow window has no room for the labels: nothing to expand to. */}
         {!narrow && (
           <RowTooltip label={toggleLabel} show={collapsed}>
