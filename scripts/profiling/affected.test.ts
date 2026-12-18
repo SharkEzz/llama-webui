@@ -64,7 +64,10 @@ test('tests, docs, the site and the tools move nothing (#108)', () => {
   expect(affectedScenarios(files)).toEqual({ scenarios: [], why: {}, unknown: [] });
 });
 
-test('the build, the lockfile and a file no entry covers move every scenario (#108)', () => {
+test('the Node.js version, the lockfile and a file no entry covers move every scenario (#108)', () => {
+  const runtime = affectedScenarios(['.node-version']);
+  expect(runtime.unknown).toEqual([]);
+  expect(runtime.scenarios).toEqual([...SCENARIO_NAMES]);
   expect(affectedScenarios(['pnpm-lock.yaml']).scenarios).toEqual([...SCENARIO_NAMES]);
   const unknown = affectedScenarios(['new-top-level.ts']);
   expect(unknown.scenarios).toEqual([...SCENARIO_NAMES]);

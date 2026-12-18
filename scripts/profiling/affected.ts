@@ -75,7 +75,8 @@ export const AFFECTED: readonly Entry[] = [
   { path: 'packages/llamacpp-js/', moves: ['launch', 'dashboard', 'tps', 'collectors'] },
   { path: 'packages/webui-shared/', moves: ['load', 'wire', 'dashboard', 'chat', 'pages', 'api'] },
   { path: 'packages/webui-theme/', moves: ['load', 'wire', 'dashboard', 'aurora', 'pages'] },
-  // The build and the dependencies: anything may move
+  // The runtime, build and dependencies can move every scenario.
+  { path: '.node-version', moves: 'all' },
   { path: 'app/build/', moves: 'all' },
   { path: 'app/bin/', moves: ['startup'] },
   { path: 'app/index.html', moves: 'all' },
