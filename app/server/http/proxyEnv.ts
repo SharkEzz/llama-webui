@@ -1,4 +1,4 @@
-import type * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
+import type { NodeHttpClient } from '@effect/platform-node';
 import { Array as Arr, Config, Effect, Option, Record as Rec } from 'effect';
 import { HttpClient, HttpClientError } from 'effect/http';
 

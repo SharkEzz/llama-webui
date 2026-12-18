@@ -188,10 +188,11 @@ pnpm profiling chat pages --affected --base v0.4.3  # chat and pages, if the dif
 When the diff moves nothing (tests, docs, the site, `scripts/`), the command prints the files it read and ends with
 exit 0, without a run.
 
-The table of paths is `AFFECTED` in `scripts/profiling/affected.ts`; the longest path that covers a file decides.
-`affected.test.ts` fails when a folder of `app/server/`, `app/src/`, `app/src/features/` or `packages/` has no entry of
-its own: the change that adds a folder places it in the table. A file no entry covers counts as moving every scenario,
-and is printed. Tests, test data, Markdown and the configs of the tools never move anything, wherever they are.
+The table of paths is `AFFECTED` in `scripts/profiling/affected.ts`. The longest path that covers a file decides.
+Changes to `.node-version` or `pnpm-lock.yaml` select every scenario. The profiler also selects every scenario for
+an unknown path and prints the path. `affected.test.ts` checks that the table covers every tracked file outside the
+exclusions and that each folder of `app/server/`, `app/src/`, `app/src/features/` or `packages/` has its own entry.
+Tests, test data, Markdown and the configs of the tools never move anything, wherever they are.
 `scripts/profiling/` moves nothing either: the working tree's copy of the tool measures both sides.
 
 ## Read a comparison

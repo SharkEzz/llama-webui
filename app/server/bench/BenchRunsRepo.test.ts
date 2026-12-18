@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { SqliteClient } from '@effect/sql-sqlite-node';
 import { assert, describe, it, layer } from '@effect/vitest';
 import { BenchHardware, StoredBenchSpec } from '@llama-webui/shared';

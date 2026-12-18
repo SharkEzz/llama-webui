@@ -252,7 +252,7 @@ When the change touches `site/`, including its pages, also run `pnpm site:build`
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `master` (or by hand, `workflow_dispatch`, when
-a push did not start it), on Ubuntu with Node.js 26.13 and pnpm. Its jobs run in parallel, each on its own runner: the
+a push did not start it), on Ubuntu with Node.js and pnpm. Its jobs run in parallel, each on its own runner: the
 run lasts as long as the longest one (a half of the tests, then the coverage merge), and a lint or type error shows within a minute.
 
 | Job                      | Commands                                                                                                                                                                                                                                                                        |
@@ -264,15 +264,18 @@ run lasts as long as the longest one (a half of the tests, then the coverage mer
 | Website                  | `pnpm site:build`, `pnpm --dir site check-links`                                                                                                                                                                                                                                |
 | llamacpp-js on Node 24   | The tests of `packages/llamacpp-js/` on Node.js 24, the lowest version it supports, without any install                                                                                                                                                                         |
 
-Every job but the last installs through `.github/actions/setup` (pnpm, Node.js with the pnpm store cached,
-`pnpm install --frozen-lockfile`, site included). `--frozen-lockfile` fails when the lockfile is out of date: commit
-`pnpm-lock.yaml` with any dependency change.
+Every job except the Node 24 check uses `.github/actions/setup`. The action reads the Node.js version from
+`.node-version` and the pnpm version from `packageManager` in the root `package.json`. It caches the pnpm store
+by default and runs `pnpm install --frozen-lockfile` for the whole workspace. Commit `pnpm-lock.yaml` with any
+dependency change. The release and self-hosted profiling workflows disable the cache with `cache-pnpm: "false"`.
+
 Only the build job fetches the whole history, for the version `git describe` gives the build. A new push to a pull
 request cancels its run still going; the runs on `master` all go to their end.
 
 `.github/workflows/site-deploy.yml` publishes `site/dist/` to GitHub Pages: on every push to `master` that changes
 `site/`, the shared theme it imports (`packages/webui-theme/`), the shared OpenAPI contract
-(`packages/webui-shared/`, `app/build/siteOpenApi.ts`, `app/server/http/OpenApiDocs.ts`) or the workflow itself, and
+(`packages/webui-shared/`, `app/build/siteOpenApi.ts`, `app/server/http/OpenApiDocs.ts`), the workflow, its shared
+setup action, `.node-version`, `pnpm-lock.yaml` or `pnpm-workspace.yaml`, and
 when started by hand from the Actions tab (`workflow_dispatch`). A pull request never deploys: the site changes it
 brings go live when it is merged.
 

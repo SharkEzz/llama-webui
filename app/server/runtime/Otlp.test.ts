@@ -1,4 +1,4 @@
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
+import { NodeHttpClient } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import {
   Array as Arr,

@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import { Array as Arr, Effect, FileSystem, Path } from 'effect';
 import { readCpuInfo } from './cpu.ts';

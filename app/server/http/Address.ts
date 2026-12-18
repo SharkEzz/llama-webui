@@ -1,4 +1,4 @@
-import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer';
+import { NodeSocketServer } from '@effect/platform-node';
 import { Effect, Predicate, Schema } from 'effect';
 import type { SocketServer } from 'effect/socket';
 import { AppConfig } from '../config/AppConfig.ts';

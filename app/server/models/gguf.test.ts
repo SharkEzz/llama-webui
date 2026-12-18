@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, describe, it, layer } from '@effect/vitest';
 import { Array as Arr, Effect, FileSystem, Layer, Path } from 'effect';
 import { type FakeTensor, type KvValue, writeGguf } from '../testing/gguf.ts';

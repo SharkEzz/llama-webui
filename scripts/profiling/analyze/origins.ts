@@ -181,7 +181,7 @@ export function clientOrigins(sourcemapsDir: string | null): ClientResolver {
       if (payload)
         mapped = {
           map: new SourceMap(payload),
-          sources: payload.sources,
+          sources: payload.sources.filter((s) => s != null),
           contents: payload.sourcesContent,
         };
     }

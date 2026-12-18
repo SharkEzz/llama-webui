@@ -1,4 +1,4 @@
-import * as NodeServices from '@effect/platform-node/NodeServices';
+import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import { Array as Arr, ConfigProvider, Console, Context, Effect, Exit, Layer, Option, Ref } from 'effect';
 import { CliOutput } from 'effect/cli';
