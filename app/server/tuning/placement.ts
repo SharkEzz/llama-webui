@@ -5,6 +5,7 @@ import {
   type Fit,
   fmtBytes,
   gpuDevices,
+  isLazyModeFlag,
   MiB,
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
@@ -33,12 +34,12 @@ export type LazyMode = 'on' | 'auto' | 'off';
 
 const isLazyMode = (value: string): value is LazyMode => value === 'on' || value === 'auto' || value === 'off';
 
-/** The `--lazy-mode` (`-lzm`) that `args` set, the last one as llama.cpp reads them; none without a valid one. */
+/** The `--lazy-mode` (`-lzm`) that `args` set, the last one for llama-server, the only one for llama-bench; none without a valid one. */
 export const lazyModeOf = (args: ReadonlyArray<string>): Option.Option<LazyMode> =>
   Arr.last(
     Arr.flatMap(args, (arg, i) => {
       const [flag, inline] = Str.split(arg, '=');
-      if (flag !== '--lazy-mode' && flag !== '-lzm') return [];
+      if (!isLazyModeFlag(flag)) return [];
       const value = inline ?? args[i + 1] ?? '';
       return isLazyMode(value) ? [value] : [];
     }),
@@ -78,9 +79,12 @@ const PER_LAYER_EMBD = 'per_layer_token_embd.';
  */
 const LAZY_MIN_BYTES = 4 * 1024 ** 3;
 
-/** Whether llama.cpp reads the tensor `name` of `bytes` on demand under `mode`. */
-const readOnDemand = (name: string, bytes: number, mode: LazyMode): boolean =>
-  Str.startsWith(PER_LAYER_EMBD)(name) && (mode === 'on' || (mode === 'auto' && bytes > LAZY_MIN_BYTES));
+/** Only these architectures mark the table weight with TENSOR_READ_LAZY. */
+const LAZY_ARCHS = new Set(['qwen4exp', 'gemma4', 'deepseek41', 'hy_v4_flash']);
+const readOnDemand = (arch: string, name: string, bytes: number, mode: LazyMode): boolean =>
+  name === 'per_layer_token_embd.weight' &&
+  LAZY_ARCHS.has(arch) &&
+  (mode === 'on' || (mode === 'auto' && bytes > LAZY_MIN_BYTES));
 
 /** -ngl as a layer count (repeating + output): missing, `all` or `auto` = everything (llama-bench: -1, llama-server: --fit). */
 const nglOf = (p: BenchParams, layers: number): number => (Predicate.isNumber(p.ngl) ? p.ngl : layers + 1);
@@ -199,7 +203,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   let gpuWeights = 0;
   const offOutput = outputOnGpu ? lastDevice : CPU;
   for (const t of model.tensors) {
-    if (readOnDemand(t.name, t.bytes, input.lazy ?? 'auto')) continue;
+    if (readOnDemand(model.arch, t.name, t.bytes, input.lazy ?? 'auto')) continue;
     const layer = Option.map(Option.fromNullishOr(LAYER.exec(t.name)), (m) => Number(m[1]));
     const rule = Arr.findFirst(rules, (r) => r.re.test(t.name));
     const target = Option.isSome(rule)

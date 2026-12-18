@@ -1,4 +1,5 @@
 import {
+  type ArgIssue,
   describeFlag,
   type Flag,
   type FlagCatalog,
@@ -15,19 +16,26 @@ import { Option } from 'effect';
  */
 
 /** A reserved flag: what a profile may not set. */
-export const reservedIssue = (arg: string): Option.Option<string> =>
+export const reservedIssue: ArgIssue = ({ arg }) =>
   Option.map(Option.fromUndefinedOr(reservedFlag(arg)), reservedFlagMessage);
 
 /** The refused arguments' messages, once each, and the flags the catalog does not know that are not refused. */
 export function argsProblems(
   parsed: string[] | { error: string },
   catalog: FlagCatalog | null,
-  issue: (arg: string) => Option.Option<string>,
+  issue: ArgIssue,
 ): { refused: string[]; unknown: string[] } {
   if (!Array.isArray(parsed)) return { refused: [], unknown: [] };
-  const refusedArgs = parsed.filter((arg) => Option.isSome(issue(arg)));
-  const refused = [...new Set(refusedArgs.flatMap((arg) => Option.toArray(issue(arg))))];
-  const refusedFlags = new Set(refusedArgs.map((arg) => arg.split('=')[0]));
+  const messages = new Set<string>();
+  const refusedFlags = new Set<string>();
+  parsed.forEach((arg, index) => {
+    const problem = issue({ arg, index, args: parsed });
+    if (Option.isSome(problem)) {
+      messages.add(problem.value);
+      refusedFlags.add(arg.split('=')[0]!);
+    }
+  });
+  const refused = [...messages];
   const unknown = catalog ? [...new Set(unknownFlags(catalog, parsed))].filter((f) => !refusedFlags.has(f)) : [];
   return { refused, unknown };
 }

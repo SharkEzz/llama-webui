@@ -190,7 +190,7 @@ function fromText(field: TextField, text: string): Partial<Pick<TuningState, Tex
   }
   const args = parseArgs(text);
   const issue = field === 'serverArgs' ? serverArgIssue : benchArgIssue;
-  if (!Array.isArray(args) || args.some((arg) => Option.isSome(issue(arg)))) return undefined;
+  if (!Array.isArray(args) || args.some((arg, index) => Option.isSome(issue({ arg, index, args })))) return undefined;
   return field === 'serverArgs' ? { serverArgs: args } : { benchArgs: args };
 }
 

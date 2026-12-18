@@ -68,7 +68,7 @@ describe('measurePlacement', () => {
 
   it('a per-layer embedding table over 4 GiB is read from disk on demand: in no VRAM, not in RAM, -ot or not', () => {
     const plain = input({ params: { dev: ['CUDA0', 'CUDA1'], ngl: 'all' } });
-    const table = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: 11 * GiB }) };
+    const table = { ...plain, model: fakeModel({ ...MOE, arch: 'qwen4exp', perLayerEmbedBytes: 11 * GiB }) };
     const without = measurePlacement(plain);
     const lazy = measurePlacement(table);
     assert.deepStrictEqual([...lazy.vram], [...without.vram]);
@@ -86,7 +86,7 @@ describe('measurePlacement', () => {
 
   it('a per-layer embedding table of 4 GiB or less stays in RAM with token_embd, unless -ot moves it', () => {
     const plain = input({ params: { dev: ['CUDA0', 'CUDA1'], ngl: 'all' } });
-    const table = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: 4 * GiB }) };
+    const table = { ...plain, model: fakeModel({ ...MOE, arch: 'qwen4exp', perLayerEmbedBytes: 4 * GiB }) };
     const without = measurePlacement(plain);
     const resident = measurePlacement(table);
     assert.deepStrictEqual([...resident.vram], [...without.vram]);
@@ -103,7 +103,7 @@ describe('measurePlacement', () => {
   it('--lazy-mode off keeps the table in RAM at any size, --lazy-mode on reads it on demand at any size', () => {
     const plain = input({ params: { dev: ['CUDA0', 'CUDA1'], ngl: 'all' } });
     const without = measurePlacement(plain);
-    const large = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: 11 * GiB }) };
+    const large = { ...plain, model: fakeModel({ ...MOE, arch: 'qwen4exp', perLayerEmbedBytes: 11 * GiB }) };
     const off = measurePlacement({ ...large, lazy: 'off' });
     assert.deepStrictEqual([...off.vram], [...without.vram]);
     assert.strictEqual(off.ram, without.ram + 11 * GiB);
@@ -114,14 +114,32 @@ describe('measurePlacement', () => {
       params: { ...large.params, ot: ['per_layer_token_embd=CUDA1'] },
     });
     assert.strictEqual(moved.vram.get('CUDA1'), (without.vram.get('CUDA1') ?? 0) + 11 * GiB);
-    const small = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: GiB }) };
+    const small = { ...plain, model: fakeModel({ ...MOE, arch: 'qwen4exp', perLayerEmbedBytes: GiB }) };
     assert.strictEqual(measurePlacement({ ...small, lazy: 'on' }).ram, without.ram);
     assert.strictEqual(measurePlacement({ ...small, lazy: 'auto' }).ram, without.ram + GiB);
+  });
+
+  it('keeps the scale of a lazy Qwen table resident', () => {
+    const model = fakeModel({ arch: 'qwen4exp', perLayerEmbedBytes: GiB });
+    const scale = { name: 'per_layer_token_embd.scale', shape: [1], dtype: 0, offset: model.fileBytes, bytes: 4 };
+    const plain = input({ model, lazy: 'on' });
+    const scaled = { ...plain, model: { ...model, tensors: [...model.tensors, scale] } };
+    assert.strictEqual(measurePlacement(scaled).ram, measurePlacement(plain).ram + 4);
+  });
+
+  it('keeps Gemma 3n embeddings resident and applies -ot even with lazy mode on', () => {
+    const model = fakeModel({ arch: 'gemma3n', perLayerEmbedBytes: 11 * GiB });
+    const plain = input({ params: { dev: ['CUDA0'] }, lazy: 'on', model });
+    const without = measurePlacement({ ...plain, model: fakeModel({ arch: 'gemma3n' }) });
+    assert.strictEqual(measurePlacement(plain).ram, without.ram + 11 * GiB);
+    const moved = measurePlacement({ ...plain, params: { ...plain.params, ot: ['per_layer_token_embd=CUDA0'] } });
+    assert.strictEqual(moved.vram.get('CUDA0'), (without.vram.get('CUDA0') ?? 0) + 11 * GiB);
   });
 
   it('lazyModeOf reads --lazy-mode and -lzm, the last one given, and nothing else', () => {
     assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['-c', '4096'])), null);
     assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['--lazy-mode', 'off'])), 'off');
+    assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['--lazy_mode', 'off'])), 'off');
     assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['-lzm=on'])), 'on');
     assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['-lzm', 'off', '--lazy-mode', 'auto'])), 'auto');
     assert.deepStrictEqual(Option.getOrNull(lazyModeOf(['--lazy-mode', 'sometimes'])), null);

@@ -87,6 +87,7 @@ the field instead.
   their long forms, the Hugging Face flags (`-hf`, `-hfr`, `-hff`, `-hft`), and the flags that print something and
   exit (`-h`, `--list-devices`, `--version`): the form says `<flag> is set by llama-webui for every llama-bench run`;
 - a flag that has its own field (`--threads: use the -t field`);
+- more than one `--lazy-mode` option, including aliases (`-lzm`, `--lazy_mode`), because each starts a separate test;
 - a list of values (`--poll 0,50`): llama-bench would run one test per value, where llama-webui reads one result. The
   form says `one value only: a list would run several tests`.
 

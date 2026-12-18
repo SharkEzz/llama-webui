@@ -5,6 +5,7 @@ const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
 
 export interface FakeModel {
+  arch?: string;
   layers?: number;
   /** 0 = dense. */
   experts?: number;
@@ -47,7 +48,7 @@ export const fakeModel = (o: FakeModel = {}): ModelInfo => {
     hasChatTemplate: true,
     files: ['/m/fake.gguf'],
     fileBytes: offset,
-    arch: experts > 0 ? 'qwen3moe' : 'qwen3',
+    arch: o.arch ?? (experts > 0 ? 'qwen3moe' : 'qwen3'),
     name: 'fake',
     quant: 'Q4_K_M',
     params: 0,

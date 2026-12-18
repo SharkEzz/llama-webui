@@ -1,4 +1,4 @@
-import { flagSuggestions } from '@llama-webui/shared';
+import { type ArgIssue, flagSuggestions } from '@llama-webui/shared';
 import { Option } from 'effect';
 import { useMemo, useRef, useState } from 'react';
 import { CodeTextarea } from '@/components/CodeTextarea';
@@ -30,7 +30,7 @@ interface ArgsEditorProps {
   /** Default: the profile's three-line example. */
   placeholder?: string;
   /** Why an argument is refused. Default: a reserved flag (`reservedFlagMessage`). */
-  issue?: (arg: string) => Option.Option<string>;
+  issue?: ArgIssue;
   /** `false`: no completion, no help, no unknown-flag warning (llama-bench has no catalog). Default `true`. */
   catalog?: boolean;
 }
@@ -87,7 +87,7 @@ export function ArgsEditor({
           id={id}
           ref={ref}
           value={value}
-          highlight={(t) => highlightArgs(t, { catalog, refused: (arg) => Option.isSome(issue(arg)) })}
+          highlight={(t) => highlightArgs(t, { catalog, refused: (arg) => Option.isSome(issue({ arg })) })}
           rows={rows}
           fixed={fixed}
           placeholder={placeholder}

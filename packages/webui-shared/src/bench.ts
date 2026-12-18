@@ -152,8 +152,11 @@ const fieldIssue = (arg: string): Option.Option<string> => {
   return Option.map(Option.fromUndefinedOr(BY_FLAG.get(flag)), (field) => `${flag}: use the ${field.short} field`);
 };
 
+/** An argument check can also inspect the argument list when the editor or schema has parsed it. */
+export type ArgIssue = (input: { arg: string; index?: number; args?: ReadonlyArray<string> }) => Option.Option<string>;
+
 /** Why an argument of “Other server flags” is refused: a reserved flag, or a flag one of the fields covers. */
-export const serverArgIssue = (arg: string): Option.Option<string> => {
+export const serverArgIssue: ArgIssue = ({ arg }) => {
   const reserved = reservedFlag(arg);
   if (reserved !== undefined) return Option.some(reservedFlagMessage(reserved));
   return fieldIssue(arg);
@@ -189,12 +192,21 @@ export const BENCH_MANAGED_FLAGS: ReadonlyArray<string> = [
 ];
 const BENCH_MANAGED = new Set(BENCH_MANAGED_FLAGS);
 
+/** Both tools normalize underscores in long option names. */
+export const isLazyModeFlag = (flag: string): boolean =>
+  flag === '-lzm' || (Str.startsWith('--')(flag) && Str.replaceAll('_', '-')(flag) === '--lazy-mode');
+
 /**
  * Why an argument of “llama-bench flags” is refused: a flag llama-webui sets, a flag one of the fields covers, or a
- * list of values (llama-bench would run one test per value where the app reads one result).
+ * list or repeated lazy mode (llama-bench runs one test per value where the app reads one result).
  */
-export const benchArgIssue = (arg: string): Option.Option<string> => {
+export const benchArgIssue: ArgIssue = ({ arg, index = 0, args = [] }) => {
   const flag = Arr.headNonEmpty(Str.split(arg, '='));
+  if (
+    isLazyModeFlag(flag) &&
+    Arr.some(Arr.take(args, index), (a) => isLazyModeFlag(Arr.headNonEmpty(Str.split(a, '='))))
+  )
+    return Option.some('set --lazy-mode only once');
   if (BENCH_MANAGED.has(flag)) return Option.some(`${flag} is set by llama-webui for every llama-bench run`);
   const field = fieldIssue(arg);
   if (Option.isSome(field)) return field;
@@ -202,12 +214,15 @@ export const benchArgIssue = (arg: string): Option.Option<string> => {
 };
 
 /** An array of arguments refused at the index of each argument `issue` names. */
-const argsField = (issue: (arg: string) => Option.Option<string>) =>
+const argsField = (issue: ArgIssue) =>
   Schema.Array(Schema.String)
     .check(
       Schema.makeFilter((args) =>
         Arr.flatMap(args, (arg, index) =>
-          Option.match(issue(arg), { onNone: () => [], onSome: (message) => [{ path: [index], issue: message }] }),
+          Option.match(issue({ arg, index, args }), {
+            onNone: () => [],
+            onSome: (message) => [{ path: [index], issue: message }],
+          }),
         ),
       ),
     )

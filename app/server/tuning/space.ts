@@ -29,8 +29,10 @@ export interface PlanInput {
 export const planSweep = ({ model, hw, spec, mmprojBytes, draftBytes }: PlanInput): PlanResult => {
   const ctx = sweepCtx(spec);
   const { items: all, droppedTs } = expandSpace(spec.base, spec.space);
-  // The items run with llama-bench: its flags say how they load, the validation's server flags when they are silent.
-  const lazy = Option.orElse(lazyModeOf(spec.benchArgs), () => lazyModeOf(spec.serverArgs));
+  // Both phases share the verdict. Count the table if either phase keeps it resident.
+  const bench = Option.getOrUndefined(lazyModeOf(spec.benchArgs)) ?? 'auto';
+  const server = Option.getOrUndefined(lazyModeOf(spec.serverArgs)) ?? 'auto';
+  const lazy = bench === 'off' || server === 'off' ? 'off' : bench === 'on' && server === 'on' ? 'on' : 'auto';
   const items: Array<PlanItem> = [];
   let excluded = 0;
   for (const params of all) {
@@ -44,7 +46,7 @@ export const planSweep = ({ model, hw, spec, mmprojBytes, draftBytes }: PlanInpu
       mmprojBytes,
       draftBytes,
       ramAvailableBytes: hw.ramAvailableBytes,
-      ...Option.match(lazy, { onNone: () => ({}), onSome: (mode) => ({ lazy: mode }) }),
+      lazy,
     });
     if (fit.verdict === 'no' && !spec.includeUnfit) {
       excluded++;
