@@ -29,6 +29,11 @@ const BUFFER = /(\S+) (model|KV|RS|compute) buffer size =\s*([\d.]+) MiB/;
 const CONTEXT = 'llama_context: constructing llama_context';
 /** New reservation of the current context: its compute buffers replace those of the previous one. */
 const RESERVE = 'sched_reserve: reserving';
+/**
+ * A draft or MTP context that allocates its graphs in the compute buffers of the main context (llama.cpp #34202):
+ * one set of buffers, grown to the larger graph. Logged once per context, after its first `reserving` line.
+ */
+const SHARED = 'sharing the compute buffers of the parent context';
 /** Multimodal projector buffers (mmproj, clip.cpp): not the model, and estimated before it is even loaded. */
 const MMPROJ = /^(?:clip\w*|(?:reserve|alloc)_compute_meta):/;
 /**
@@ -114,8 +119,10 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
   const buffers = new Map<string, Tally>();
   let layers: ModelPlacement['layers'] = null;
   // Compute per context then per device; an implicit first context for logs without “constructing”.
-  let context = new Map<string, number>();
+  const main = new Map<string, number>();
+  let context = main;
   const contexts = [context];
+  const shared = new Set<ReadonlyMap<string, number>>();
   let constructed = false;
   let fitting = false;
   const metaMembers: Array<string> = [];
@@ -134,6 +141,10 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
     }
     if (Str.includes(RESERVE)(body)) {
       context.clear();
+      continue;
+    }
+    if (Str.includes(SHARED)(body)) {
+      if (context !== main) shared.add(context);
       continue;
     }
     const member = META_MEMBER.exec(body);
@@ -170,7 +181,13 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
     else if (kind === 'KV' || kind === 'RS') tally.kvBytes += bytes;
     else context.set(device, (context.get(device) ?? 0) + bytes);
   }
+  // A context that shares the main one's buffers adds nothing of its own: the buffers are as large as the larger graph.
   for (const ctx of contexts) {
+    if (!shared.has(ctx)) continue;
+    for (const [device, bytes] of ctx) main.set(device, Math.max(main.get(device) ?? 0, bytes));
+  }
+  for (const ctx of contexts) {
+    if (shared.has(ctx)) continue;
     for (const [device, bytes] of ctx) {
       const tally = buffers.get(device);
       if (tally !== undefined) tally.computeBytes += bytes;

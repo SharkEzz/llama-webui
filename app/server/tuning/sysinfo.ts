@@ -1,3 +1,4 @@
+import { zstdDecompressSync } from 'node:zlib';
 import {
   Array as Arr,
   Effect,
@@ -162,24 +163,107 @@ const HIP_TARGET = /amdgcn-amd-amdhsa--(gfx[0-9a-f]+(?:-[0-9]+)*(?:-generic)?)/g
 const TARGET_OVERLAP = 64;
 
 /**
+ * Magic of a compressed offload bundle (`clang-offload-bundler --compress`, the default of llama.cpp's HIP build
+ * since #35094): the targets are then in no readable form in the file.
+ */
+const COMPRESSED_BUNDLE = /CCOB/g;
+/** The method of a compressed bundle LLVM built with zstd writes; zlib (0) is not read. */
+const ZSTD = 1;
+/** The longest header: magic, version and method (u16), then v2 `total u32, raw u32, hash u64`, v3 both sizes u64. */
+const BUNDLE_HEADER_MAX = 32;
+/** The compressed bundle of one source file is under 1 MiB, its code under 10 MiB: more is the magic by chance. */
+const BUNDLE_MAX = 256 * 1024 ** 2;
+/** A bundle starts with the table of its code objects, each with its target: the code after it is not read. */
+const BUNDLE_TABLE = 64 * 1024;
+
+/** The header's size and the bundle's whole size, from its first bytes; none when they are not a bundle this reads. */
+const compressedBundle = (bytes: Uint8Array): Option.Option<{ readonly header: number; readonly total: number }> => {
+  if (bytes.length < BUNDLE_HEADER_MAX) return Option.none();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint16(6, true) !== ZSTD) return Option.none();
+  const version = view.getUint16(4, true);
+  const sized =
+    version === 2
+      ? Option.some({ header: 24, total: view.getUint32(8, true) })
+      : version === 3
+        ? Option.some({ header: 32, total: Number(view.getBigUint64(8, true)) })
+        : Option.none();
+  return Option.filter(sized, (b) => b.total > b.header && b.total <= BUNDLE_MAX);
+};
+
+/** The bytes a zstd frame holds; none when `compressed` is not one, or holds more than a bundle does. */
+const unzstd = Option.liftThrowable((compressed: Uint8Array) =>
+  zstdDecompressSync(compressed, { maxOutputLength: BUNDLE_MAX }),
+);
+
+/** The targets of the compressed bundle at `offset` and where it ends; none when it is not one, or is cut short. */
+const readCompressedBundle = Effect.fn('tuning.readCompressedBundle')(function* (
+  file: FileSystem.File,
+  offset: number,
+) {
+  const header = yield* file.readAlloc(BUNDLE_HEADER_MAX, { position: BigInt(offset) });
+  const bundle = Option.flatMap(header, compressedBundle);
+  if (Option.isNone(bundle)) return Option.none();
+  const size = bundle.value.total - bundle.value.header;
+  const data = yield* file.readAlloc(size, { position: BigInt(offset + bundle.value.header) });
+  if (Option.isNone(data) || data.value.length < size) return Option.none();
+  const raw = unzstd(data.value);
+  if (Option.isNone(raw)) return Option.none();
+  const table = new TextDecoder('latin1').decode(raw.value.subarray(0, BUNDLE_TABLE));
+  const targets = Arr.flatMap(Arr.fromIterable(Str.matchAll(HIP_TARGET)(table)), (match) =>
+    match[1] === undefined ? [] : [match[1]],
+  );
+  return Option.some({ targets, end: offset + bundle.value.total });
+});
+
+/** The targets of the compressed bundles that start at `offsets`, in the order of the file. */
+const readCompressedTargets = Effect.fn('tuning.readCompressedTargets')(
+  function* (path: string, offsets: ReadonlyArray<number>) {
+    const fs = yield* FileSystem.FileSystem;
+    const file = yield* fs.open(path);
+    const targets: Array<string> = [];
+    let end = 0;
+    for (const offset of offsets) {
+      // Inside the bundle just read: the magic by chance in its compressed bytes.
+      if (offset < end) continue;
+      const read = yield* Effect.orElseSucceed(readCompressedBundle(file, offset), () => Option.none());
+      if (Option.isNone(read)) continue;
+      targets.push(...read.value.targets);
+      end = read.value.end;
+    }
+    return targets;
+  },
+  Effect.scoped,
+  Effect.orElseSucceed((): Array<string> => []),
+);
+
+/**
  * The gfx targets a HIP library was built for, sorted: the names of its offload bundles, read in one pass over the
- * file (a build for several cards is hundreds of MB). Empty when none is readable.
+ * file (a build for several cards is hundreds of MB), then from each compressed bundle that pass found. Empty when
+ * none is readable.
  */
 export const readHipTargets = Effect.fn('tuning.readHipTargets')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const decoder = new TextDecoder('latin1');
   const found = yield* fs.stream(file).pipe(
     Stream.runFold(
-      () => ({ tail: '', targets: new Set<string>() }),
+      () => ({ tail: '', read: 0, targets: new Set<string>(), bundles: new Set<number>() }),
       (acc, chunk) => {
+        // One character per byte: an index in the text is an offset in the file.
         const text = acc.tail + decoder.decode(chunk);
+        const start = acc.read - acc.tail.length;
         for (const match of Str.matchAll(HIP_TARGET)(text)) if (match[1] !== undefined) acc.targets.add(match[1]);
-        return { tail: Str.slice(-TARGET_OVERLAP)(text), targets: acc.targets };
+        for (const match of Str.matchAll(COMPRESSED_BUNDLE)(text)) {
+          if (match.index !== undefined) acc.bundles.add(start + match.index);
+        }
+        return { ...acc, tail: Str.slice(-TARGET_OVERLAP)(text), read: acc.read + chunk.length };
       },
     ),
-    Effect.orElseSucceed(() => ({ tail: '', targets: new Set<string>() })),
+    Effect.orElseSucceed(() => ({ targets: new Set<string>(), bundles: new Set<number>() })),
   );
-  return Arr.sort(Arr.fromIterable(found.targets), Order.String);
+  const offsets = Arr.sort(Arr.fromIterable(found.bundles), Order.Number);
+  const compressed = Arr.isReadonlyArrayNonEmpty(offsets) ? yield* readCompressedTargets(file, offsets) : [];
+  return Arr.sort(Arr.dedupe([...found.targets, ...compressed]), Order.String);
 });
 
 /** The number of a `cpuN` folder name. */

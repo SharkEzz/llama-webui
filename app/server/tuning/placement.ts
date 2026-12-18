@@ -45,6 +45,19 @@ export interface PlacementMeasure {
 
 const LAYER = /^blk\.(\d+)\./;
 const CPU = 'CPU';
+/** The embedding of the tokens: an input tensor, which llama.cpp keeps on the host whatever -ngl says. */
+const TOKEN_EMBD = 'token_embd.';
+/**
+ * The per-layer embedding table (qwen4exp, gemma4; the Engram table of deepseek41 and hy-v4-flash): an input tensor
+ * too, in the model's file, in a shard of its own or in another file given by `--ple`.
+ */
+const PER_LAYER_EMBD = 'per_layer_token_embd.';
+/**
+ * Above this size llama.cpp reads the table from the mapped file on demand (`--lazy-mode auto`, its default, the only
+ * mode modelled: `BenchParams` has no `--lazy-mode`): it is then in no VRAM, is not counted in the RAM a load needs
+ * (as llama.cpp's own fit does), and no `-ot` rule moves it.
+ */
+const LAZY_MIN_BYTES = 4 * 1024 ** 3;
 
 /** -ngl as a layer count (repeating + output): missing, `all` or `auto` = everything (llama-bench: -1, llama-server: --fit). */
 const nglOf = (p: BenchParams, layers: number): number => (Predicate.isNumber(p.ngl) ? p.ngl : layers + 1);
@@ -163,13 +176,14 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   let gpuWeights = 0;
   const offOutput = outputOnGpu ? lastDevice : CPU;
   for (const t of model.tensors) {
+    if (Str.startsWith(PER_LAYER_EMBD)(t.name) && t.bytes > LAZY_MIN_BYTES) continue;
     const layer = Option.map(Option.fromNullishOr(LAYER.exec(t.name)), (m) => Number(m[1]));
     const rule = Arr.findFirst(rules, (r) => r.re.test(t.name));
     const target = Option.isSome(rule)
       ? rule.value.target
       : Option.isSome(layer) && layer.value < ncmoe && EXPERTS.test(t.name)
         ? CPU
-        : Str.startsWith('token_embd.')(t.name)
+        : Str.startsWith(TOKEN_EMBD)(t.name) || Str.startsWith(PER_LAYER_EMBD)(t.name)
           ? CPU
           : Option.isSome(layer)
             ? (layerDevice[layer.value] ?? offOutput)

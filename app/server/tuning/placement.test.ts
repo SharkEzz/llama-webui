@@ -6,7 +6,8 @@ import { fitOf, measurePlacement, type PlacementInput } from './placement.ts';
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
-const moe = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 300 * MiB, otherBytesPerLayer: 30 * MiB });
+const MOE = { layers: 48, experts: 128, expertBytesPerLayer: 300 * MiB, otherBytesPerLayer: 30 * MiB };
+const moe = fakeModel(MOE);
 const input = (o: Partial<PlacementInput>): PlacementInput => ({
   model: moe,
   devices: hw3().devices,
@@ -63,6 +64,40 @@ describe('measurePlacement', () => {
     const weightsOnGpu = 40 * 300 * MiB + 48 * 30 * MiB + 301 * MiB;
     assert.strictEqual(m.gpuWeights, weightsOnGpu);
     assert.isAbove(m.vram.get('CUDA0') ?? 0, weightsOnGpu);
+  });
+
+  it('a per-layer embedding table over 4 GiB is read from disk on demand: in no VRAM, not in RAM, -ot or not', () => {
+    const plain = input({ params: { dev: ['CUDA0', 'CUDA1'], ngl: 'all' } });
+    const table = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: 11 * GiB }) };
+    const without = measurePlacement(plain);
+    const lazy = measurePlacement(table);
+    assert.deepStrictEqual([...lazy.vram], [...without.vram]);
+    assert.strictEqual(lazy.ram, without.ram);
+    assert.strictEqual(lazy.cpuWeights, without.cpuWeights);
+    assert.strictEqual(lazy.gpuWeights, without.gpuWeights);
+    // llama.cpp gives a lazy tensor its host buffer before it reads the -ot rules.
+    const moved = measurePlacement({
+      ...table,
+      params: { ...table.params, ot: ['per_layer_token_embd=CUDA1'] },
+    });
+    assert.deepStrictEqual([...moved.vram], [...without.vram]);
+    assert.strictEqual(fitOf(table).verdict, fitOf(plain).verdict);
+  });
+
+  it('a per-layer embedding table of 4 GiB or less stays in RAM with token_embd, unless -ot moves it', () => {
+    const plain = input({ params: { dev: ['CUDA0', 'CUDA1'], ngl: 'all' } });
+    const table = { ...plain, model: fakeModel({ ...MOE, perLayerEmbedBytes: 4 * GiB }) };
+    const without = measurePlacement(plain);
+    const resident = measurePlacement(table);
+    assert.deepStrictEqual([...resident.vram], [...without.vram]);
+    assert.strictEqual(resident.ram, without.ram + 4 * GiB);
+    assert.strictEqual(resident.cpuWeights, without.cpuWeights + 4 * GiB);
+    const moved = measurePlacement({
+      ...table,
+      params: { ...table.params, ot: ['per_layer_token_embd=CUDA1'] },
+    });
+    assert.strictEqual(moved.ram, without.ram);
+    assert.strictEqual(moved.vram.get('CUDA1'), (without.vram.get('CUDA1') ?? 0) + 4 * GiB);
   });
 
   it('-ot wins over -ngl and -ts splits the layers in order', () => {

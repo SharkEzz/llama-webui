@@ -12,6 +12,8 @@ export interface FakeModel {
   expertBytesPerLayer?: number;
   otherBytesPerLayer?: number;
   embedBytes?: number;
+  /** A per-layer embedding table (`per_layer_token_embd.weight`: qwen4exp, gemma4, deepseek41…); none by default. */
+  perLayerEmbedBytes?: number;
   outputBytes?: number;
   contextLength?: number;
 }
@@ -27,6 +29,7 @@ export const fakeModel = (o: FakeModel = {}): ModelInfo => {
     offset += bytes;
   };
   add('token_embd.weight', o.embedBytes ?? 300 * MiB);
+  if (o.perLayerEmbedBytes !== undefined) add('per_layer_token_embd.weight', o.perLayerEmbedBytes);
   for (let i = 0; i < layers; i++) {
     add(`blk.${i}.attn_q.weight`, o.otherBytesPerLayer ?? 100 * MiB);
     if (experts > 0) {

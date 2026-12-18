@@ -147,7 +147,8 @@ of these fit.
 ### What the estimate counts
 
 - **Weights.** Every tensor of the GGUF, placed on a card or in RAM according to the flags: `-ot` rules first (the first
-  matching rule wins, as in llama.cpp), then the experts moved by `-ncmoe`. The token embeddings stay in RAM. Layers
+  matching rule wins, as in llama.cpp), then the experts moved by `-ncmoe`. The token embeddings stay in RAM. A per-layer embedding table larger than 4 GiB (Qwen4, Gemma 4) is counted nowhere:
+  llama.cpp reads it from disk on demand, so it takes neither VRAM nor RAM that must be free. Layers
   are split in order across the cards, in proportion to `-ts`, and the output layer goes on the last card when every
   layer is on a GPU.
 - **KV cache.** For each layer, at the chosen context and cache types, on the device that holds the layer. Sliding-window

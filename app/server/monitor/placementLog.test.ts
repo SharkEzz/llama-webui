@@ -74,6 +74,33 @@ layer(NodeServices.layer)((it) => {
       }),
   );
 
+  it.effect(
+    'parsePlacement: an MTP context that shares the compute buffers of its parent adds its KV, not its compute',
+    () =>
+      Effect.gen(function* () {
+        // llama.cpp b13468: the MTP context allocates its graphs in the compute buffers of the main context.
+        const text = yield* readTestdata('llama-server-load-mtp-shared.txt');
+        const p = parsePlacement(lines(text))!;
+        expect(p.layers).toEqual({ offloaded: 42, total: 42 });
+        const by = byDevice(p.buffers);
+        // One set of buffers for both contexts, as large as the larger graph: the MTP's on ROCm0 (255.85 > 252.79).
+        expect(by.get('CUDA0')!.computeBytes).toBeCloseTo(256.79 * MiB, 0);
+        expect(by.get('CUDA1')!.computeBytes).toBeCloseTo(253.25 * MiB, 0);
+        expect(by.get('ROCm0')!.computeBytes).toBeCloseTo(255.85 * MiB, 0);
+        expect(by.get('CUDA_Host')!.computeBytes).toBeCloseTo(52.58 * MiB, 0);
+        // The MTP context still has its own KV cache.
+        expect(by.get('ROCm0')!.kvBytes).toBeCloseTo((645 + 20.82 + 161.25 + 215 + 53.75) * MiB, 0);
+        expect(by.get('CUDA0')!.kvBytes).toBeCloseTo((645 + 25.85 + 161.25) * MiB, 0);
+
+        // Without the line (LLAMA_SHARE_COMPUTE_BUFFERS=0, a parent on other backends, an older build), each
+        // context has its own buffers.
+        const own = join(Arr.filter(Str.split(text, '\n'), (l) => !Str.includes('sharing the compute buffers')(l)));
+        const q = byDevice(parsePlacement(lines(own))!.buffers);
+        expect(q.get('ROCm0')!.computeBytes).toBeCloseTo((252.79 + 255.85) * MiB, 0);
+        expect(q.get('CUDA_Host')!.computeBytes).toBeCloseTo((52.58 + 52.58) * MiB, 0);
+      }),
+  );
+
   it.effect('parsePlacement: at -lv 5 the -fit probes (no-alloc loads, 0 MiB buffers, own contexts) are left out', () =>
     Effect.gen(function* () {
       const text = yield* readTestdata('llama-server-load-mtp-lv5.txt');
