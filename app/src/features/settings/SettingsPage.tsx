@@ -2,7 +2,6 @@ import { isLoopback, type Settings, type SystemInfo, type ThemeMode } from '@lla
 import { ListChecks } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { SETTINGS_TABS, usePageTab } from '@/app/sections';
 import { GLASS } from '@/components/glass/glass';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
@@ -31,7 +30,6 @@ const THEMES: { value: ThemeMode; label: string }[] = [
 /** Settings saved field by field (PATCH /api/settings); validation error shown under the field. */
 export function SettingsPage() {
   const { settings, errors, save } = useSettingsEditor();
-  const tab = usePageTab(SETTINGS_TABS);
 
   return (
     <div className="flex flex-col gap-4">
@@ -44,18 +42,12 @@ export function SettingsPage() {
       {!settings ? (
         <Skeleton className="h-72" />
       ) : (
-        <Tabs {...tab}>
-          <TabsList
-            className={cn(
-              GLASS,
-              'h-9 p-1 *:px-3 max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2 max-sm:*:h-8 max-sm:*:px-1.5',
-            )}
-          >
-            {SETTINGS_TABS.map(({ value, label }) => (
-              <TabsTrigger key={value} value={value}>
-                {label}
-              </TabsTrigger>
-            ))}
+        <Tabs defaultValue="general">
+          <TabsList className={cn(GLASS, 'h-9 p-1 *:px-3')}>
+            <TabsTrigger value="general">General</TabsTrigger>
+            <TabsTrigger value="monitoring">Monitoring</TabsTrigger>
+            <TabsTrigger value="appearance">Appearance</TabsTrigger>
+            <TabsTrigger value="developer">Developer</TabsTrigger>
           </TabsList>
           <TabsContent value="general">
             <General settings={settings} errors={errors} save={save} />

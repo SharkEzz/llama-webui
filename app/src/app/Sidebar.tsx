@@ -1,11 +1,10 @@
 import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
-import { Link, matchPath, NavLink, useLocation } from 'react-router';
+import { matchPath, NavLink, useLocation } from 'react-router';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { type AppRoute, type FoldableGroup, GROUP_LABELS, navGroups, ROUTES } from './routes';
-import { pageSections } from './sections';
 import { useSidebar, useSidebarLayout } from './sidebarPrefs';
 
 const overview = ROUTES.filter((r) => r.group === 'overview');
@@ -43,13 +42,12 @@ function RowTooltip({
 
 function Item({ route, collapsed }: { route: AppRoute; collapsed: boolean }) {
   const Icon = route.icon;
-  const { pathname, search, hash } = useLocation();
+  const { pathname } = useLocation();
   const row = useRef<HTMLDivElement>(null);
   const current = matchPath({ path: route.path, end: route.path === '/' }, pathname) !== null;
   useLayoutEffect(() => {
     if (current) row.current?.scrollIntoView({ block: 'nearest' });
   }, [current]);
-  const sections = !collapsed && pathname === route.path ? pageSections(pathname, search, hash) : [];
   return (
     <div ref={row}>
       <RowTooltip label={route.label} show={collapsed}>
@@ -79,24 +77,6 @@ function Item({ route, collapsed }: { route: AppRoute; collapsed: boolean }) {
           )}
         </NavLink>
       </RowTooltip>
-      {sections.length > 0 && (
-        <ul aria-label={`${route.label} sections`} className="my-0.5 ml-5 border-l border-sidebar-border pl-2">
-          {sections.map(({ label, to, active }) => (
-            <li key={label}>
-              <Link
-                to={to}
-                aria-current={active ? 'location' : undefined}
-                className={cn(
-                  'flex h-6.5 items-center overflow-hidden rounded-md px-2.5 text-[0.8125rem] whitespace-nowrap text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset',
-                  active && 'font-medium text-sidebar-primary',
-                )}
-              >
-                {label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
@@ -106,9 +86,11 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
   const active = routes.some((route) => matchPath({ path: route.path, end: false }, location.pathname));
   const folded = useSidebar((s) => s.folded.includes(id));
   const setOpen = useSidebar((s) => s.setOpen);
-  // Reveal a deep link without losing the saved preference. The user can still fold it on this visit.
-  const [closedAt, setClosedAt] = useState<typeof location | null>(null);
-  const open = !folded || (active && closedAt !== location);
+  // Reveal a deep link without losing the saved preference. The user can still fold it on this page: a change of its
+  // query or fragment (a tab, a dialog, a section) keeps it folded, going to another page forgets that.
+  const [closedAt, setClosedAt] = useState<string | null>(null);
+  if (closedAt !== null && closedAt !== location.pathname) setClosedAt(null);
+  const open = !folded || (active && closedAt !== location.pathname);
   const items = routes.map((route) => <Item key={route.path} route={route} collapsed={collapsed} />);
   if (collapsed)
     return (
@@ -122,7 +104,7 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
     <Collapsible
       open={open}
       onOpenChange={(next) => {
-        setClosedAt(next ? null : location);
+        setClosedAt(next ? null : location.pathname);
         setOpen(id, next);
       }}
     >
@@ -138,7 +120,9 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
           className={cn('size-3.5 shrink-0 motion-safe:transition-transform', !open && '-rotate-90')}
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-0.5">{items}</CollapsibleContent>
+      <CollapsibleContent className="flex h-(--collapsible-panel-height) flex-col gap-0.5 overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
+        {items}
+      </CollapsibleContent>
     </Collapsible>
   );
 }
