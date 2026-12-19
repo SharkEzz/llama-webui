@@ -225,7 +225,7 @@ describe('ConversationsRepo', () => {
         const created = yield* repo.create(none);
         yield* repo.addMessage(created.id, { role: 'user', content: 'x', status: 'done' });
         yield* repo.remove(created.id);
-        const rows = yield* sql<{ readonly n: number }>`SELECT COUNT(*) AS n FROM messages`;
+        const rows = yield* sql`SELECT COUNT(*) AS n FROM messages`;
         assert.deepStrictEqual(rows, [{ n: 0 }]);
         const again = yield* Effect.flip(repo.remove(created.id));
         assert.strictEqual(again._tag, 'ConversationNotFound');

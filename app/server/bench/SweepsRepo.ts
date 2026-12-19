@@ -1,6 +1,7 @@
 import { BenchKind, StoredSweepSpec, type Sweep, type SweepSpec, SweepStatus } from '@llama-webui/shared';
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/sql';
+import { IdRow } from '../db/rows.ts';
 
 const SpecJson = Schema.fromJsonString(StoredSweepSpec);
 const encodeSpec = Schema.encodeEffect(SpecJson);
@@ -83,6 +84,25 @@ export class SweepsRepo extends Context.Service<
         Result: CountRow,
         execute: (id) => sql`SELECT status, count(*) AS n FROM bench_runs WHERE sweep_id = ${id} GROUP BY status`,
       });
+      const insertRow = SqlSchema.findOne({
+        Request: Schema.Struct({
+          name: Schema.String,
+          modelPath: Schema.String,
+          profileId: Schema.NullOr(Schema.Int),
+          json: Schema.String,
+          now: Schema.Int,
+        }),
+        Result: IdRow,
+        execute: (row) => sql`INSERT INTO sweeps(name, status, model_path, profile_id, spec_json, created_at)
+          VALUES (${row.name}, 'running', ${row.modelPath},
+            (SELECT id FROM profiles WHERE id = CAST(${row.profileId} AS INTEGER)), ${row.json}, ${row.now})
+          RETURNING id`,
+      });
+      const findRunIds = SqlSchema.findAll({
+        Request: Schema.Int,
+        Result: IdRow,
+        execute: (id) => sql`SELECT id FROM bench_runs WHERE sweep_id = ${id} ORDER BY id`,
+      });
       const findBest = SqlSchema.findOneOption({
         Request: Schema.Int,
         Result: BestRow,
@@ -147,15 +167,16 @@ export class SweepsRepo extends Context.Service<
         function* (spec: SweepSpec) {
           const json = yield* encodeSpec(spec);
           const now = yield* Clock.currentTimeMillis;
-          const rows = yield* sql<{ readonly id: number }>`INSERT INTO sweeps(name, status, model_path, profile_id,
-              spec_json, created_at)
-            VALUES (${spec.name}, 'running', ${spec.modelPath},
-              (SELECT id FROM profiles WHERE id = CAST(${spec.profileId} AS INTEGER)), ${json}, ${now})
-            RETURNING id`;
-          const [row] = rows;
-          return row === undefined ? yield* Effect.die('INSERT … RETURNING gave no row') : yield* byId(row.id);
+          const row = yield* insertRow({
+            name: spec.name,
+            modelPath: spec.modelPath,
+            profileId: spec.profileId,
+            json,
+            now,
+          });
+          return yield* byId(row.id);
         },
-        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die, NoSuchElementError: Effect.die }),
       );
 
       const get = Effect.fn('SweepsRepo.get')(
@@ -190,9 +211,7 @@ export class SweepsRepo extends Context.Service<
 
       const remove = Effect.fn('SweepsRepo.delete')(
         function* (id: number) {
-          const runs = yield* sql<{
-            readonly id: number;
-          }>`SELECT id FROM bench_runs WHERE sweep_id = ${id} ORDER BY id`;
+          const runs = yield* findRunIds(id);
           const gone = yield* sql`DELETE FROM sweeps WHERE id = ${id} RETURNING id`;
           return Arr.isReadonlyArrayNonEmpty(gone)
             ? Option.some({ runIds: Arr.map(runs, (run) => run.id) })

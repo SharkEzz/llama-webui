@@ -1,6 +1,6 @@
 import { issuesOf, Settings, SettingsInvalid } from '@llama-webui/shared';
 import { Array as Arr, Context, Effect, Layer, Predicate, Record as Rec, Schema } from 'effect';
-import { SqlClient } from 'effect/sql';
+import { SqlClient, SqlSchema } from 'effect/sql';
 
 type Key = keyof Settings;
 
@@ -14,7 +14,7 @@ const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown
 
 const decode = Schema.decodeUnknownEffect(Settings);
 const Json = Schema.fromJsonString(Schema.Unknown);
-const parseJson = Schema.decodeEffect(Json);
+const parseJson = Schema.decodeUnknownEffect(Json);
 const toJson = Schema.encodeEffect(Json);
 
 /** `merged` as settings, or `SettingsInvalid` with the message of each field it fails on. */
@@ -49,7 +49,7 @@ export class SettingsRepo extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       /** The stored value of `key`, if it is readable and valid on its own. */
-      const storedValue = Effect.fn('SettingsRepo.storedValue')(function* (key: Key, json: string) {
+      const storedValue = Effect.fn('SettingsRepo.storedValue')(function* (key: Key, json: unknown) {
         const value = yield* parseJson(json).pipe(
           Effect.tapError(() => Effect.logWarning(`setting “${key}” unreadable, using the default value`)),
         );
@@ -59,9 +59,15 @@ export class SettingsRepo extends Context.Service<
         return [key, value] as const;
       });
 
+      const findAll = SqlSchema.findAll({
+        Request: Schema.Void,
+        // Unknown: a value that is not JSON text is unreadable, so its key falls back to its default.
+        Result: Schema.Struct({ key: Schema.String, value_json: Schema.Unknown }),
+        execute: () => sql`SELECT key, value_json FROM settings`,
+      });
+
       const get = Effect.gen(function* () {
-        const rows = yield* sql<{ readonly key: string; readonly value_json: string }>`
-          SELECT key, value_json FROM settings`;
+        const rows = yield* findAll();
         const stored = yield* Effect.forEach(rows, (row) =>
           isKey(row.key) ? Effect.option(storedValue(row.key, row.value_json)) : Effect.succeedNone,
         );

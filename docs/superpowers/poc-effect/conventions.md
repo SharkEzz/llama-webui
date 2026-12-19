@@ -319,6 +319,12 @@ The model is the NVML sampler, `app/server/collectors/nvml/`.
   `app/server/db/migrations.ts`, one record entry each, a table rebuild through `rebuild({ version, sqls })`.
 - `node:sqlite` binds a JS number as REAL unless it is integral and the column is INTEGER: a number fed to a JSON
   function or an untyped column is written `CAST(? AS INTEGER)` in the SQL. The client is not wrapped to change this.
+- A query that reads rows decodes them through `SqlSchema` (`findAll`, `findOne`, `findOneOption`) and a `Schema` of
+  the row (`IdRow`, `CountRow` of `app/server/db/rows.ts` for `RETURNING id` and `COUNT(*) AS n`), never
+  `` sql<Row>`…` ``, which only asserts the type (`sqlTaggedRowTypeToSqlSchema`, an error). A row that does not decode
+  is a defect (`SchemaError: Effect.die`). A value the code already tolerated unreadable keeps its fallback: the column
+  is decoded as `Schema.Unknown` and parsed after (`value_json` of `SettingsRepo`, falling back to the default;
+  `args_json` in migration 18, left as it is). A test that compares whole rows may run an untyped `` sql`…` ``.
 - A failed statement is a `SqlError` whose `reason` says what failed: `reason._tag === 'ConstraintError'` for a
   constraint, the SQLite text in `reason.cause` (`db/Db.test.ts`, `http/Address.ts` reads `reason.cause` the same way).
 

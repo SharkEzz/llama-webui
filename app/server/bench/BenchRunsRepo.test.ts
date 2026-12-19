@@ -15,7 +15,7 @@ import {
   Record,
   Schema,
 } from 'effect';
-import { SqlClient } from 'effect/sql';
+import { SqlClient, SqlSchema } from 'effect/sql';
 import { TestClock } from 'effect/testing';
 import * as Db from '../db/Db.ts';
 import { MIGRATIONS } from '../db/migrations.ts';
@@ -75,10 +75,12 @@ describe('BenchRunsRepo', () => {
         const runs = yield* BenchRunsRepo;
         const sweeps = yield* SweepsRepo;
         const sql = yield* SqlClient.SqlClient;
-        const excerpt = (id: number) =>
-          sql<{ readonly log_excerpt: string }>`SELECT log_excerpt FROM bench_runs WHERE id = ${id}`.pipe(
-            Effect.map((rows) => rows[0]?.log_excerpt),
-          );
+        const excerptRow = SqlSchema.findOne({
+          Request: Schema.Int,
+          Result: Schema.Struct({ log_excerpt: Schema.String }),
+          execute: (id) => sql`SELECT log_excerpt FROM bench_runs WHERE id = ${id}`,
+        });
+        const excerpt = (id: number) => excerptRow(id).pipe(Effect.map((row) => row.log_excerpt));
         const s = yield* sweeps.create(sweepSpec());
         const [item] = yield* runs.enqueue(s.id, [{ spec: benchSpec(), label: '-ncmoe 0', fit: 'fits' }]);
         assert(item !== undefined);

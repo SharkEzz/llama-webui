@@ -11,6 +11,7 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Predicate, Schema } from 'effect';
 import { SqlClient, SqlSchema, type Statement } from 'effect/sql';
+import { IdRow } from '../db/rows.ts';
 
 /** Most runs one list returns: the default for a sweep (all its items), and the cap of an explicit `limit`. */
 export const MAX_RUNS = 10_000;
@@ -393,8 +394,14 @@ export class BenchRunsRepo extends Context.Service<
         return Arr.isReadonlyArrayNonEmpty(rows);
       });
 
-      const deleteFailed = sql<{ readonly id: number }>`DELETE FROM bench_runs
-        WHERE sweep_id IS NULL AND status IN ('failed', 'cancelled', 'interrupted') RETURNING id`.pipe(
+      const deleteFailedRows = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: IdRow,
+        execute: () => sql`DELETE FROM bench_runs
+          WHERE sweep_id IS NULL AND status IN ('failed', 'cancelled', 'interrupted') RETURNING id`,
+      });
+
+      const deleteFailed = deleteFailedRows().pipe(
         Effect.map(Arr.map((row) => row.id)),
         Effect.orDie,
         Effect.withSpan('BenchRunsRepo.deleteFailed'),

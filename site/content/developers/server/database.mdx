@@ -68,6 +68,10 @@ export const layerAt = (filename: string) =>
 - Queries are tagged templates (`` sql`SELECT … WHERE id = ${id}` ``): every value is bound, never spliced into the
   SQL text. `sql.withTransaction(effect)` runs an effect in a transaction (nested, in a savepoint), rolled back when
   it fails.
+- A query that reads rows decodes them: `SqlSchema` (`findAll`, `findOne`, `findOneOption`) with a `Schema` of the
+  row, never `` sql<Row>`…` ``, which only asserts the type (`pnpm check` refuses it: `sqlTaggedRowTypeToSqlSchema`).
+  A row that does not decode is a defect, logged and answered with a 500: the database or a migration is wrong.
+  `IdRow` and `CountRow` (`app/server/db/rows.ts`) are the rows of `RETURNING id` and `COUNT(*) AS n`.
 
 Tests open a migrated database in memory with `Db.layerAt(':memory:')`, which `ServicesTest`
 (`app/server/testing/services.ts`) provides.

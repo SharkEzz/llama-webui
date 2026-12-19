@@ -11,6 +11,7 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, Struct } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/sql';
+import { IdRow } from '../db/rows.ts';
 
 /** The error of a run left `preparing` or `running` when llama-webui stopped. */
 const INTERRUPTED = { tag: 'Interrupted', message: 'interrupted (llama-webui stopped)' } as const;
@@ -271,18 +272,20 @@ export class QualityRunsRepo extends Context.Service<
           const sampling = yield* encodeSampling(input.sampling);
           const server = yield* encodeServer(input.server);
           const now = yield* Clock.currentTimeMillis;
-          const rows = yield* sql<{ readonly id: number }>`INSERT INTO quality_runs(benchmark, size, samples,
-              concurrency, sampling_json, status, server_json, model_path, profile_id, dataset_version, prompt_version,
-              total_items, created_at)
-            VALUES (${input.benchmark}, ${input.size}, ${input.samples}, ${input.concurrency}, ${sampling},
-              'preparing', ${server}, ${input.modelPath},
-              (SELECT id FROM profiles WHERE id = CAST(${input.profileId} AS INTEGER)), ${input.datasetVersion},
-              ${input.promptVersion}, ${input.totalItems}, ${now})
-            RETURNING id`;
-          const [row] = rows;
-          return row === undefined ? yield* Effect.die('INSERT … RETURNING gave no row') : yield* byId(row.id);
+          const row = yield* SqlSchema.findOne({
+            Request: Schema.Void,
+            Result: IdRow,
+            execute: () => sql`INSERT INTO quality_runs(benchmark, size, samples, concurrency, sampling_json, status,
+                server_json, model_path, profile_id, dataset_version, prompt_version, total_items, created_at)
+              VALUES (${input.benchmark}, ${input.size}, ${input.samples}, ${input.concurrency}, ${sampling},
+                'preparing', ${server}, ${input.modelPath},
+                (SELECT id FROM profiles WHERE id = CAST(${input.profileId} AS INTEGER)), ${input.datasetVersion},
+                ${input.promptVersion}, ${input.totalItems}, ${now})
+              RETURNING id`,
+          })();
+          return yield* byId(row.id);
         },
-        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die, NoSuchElementError: Effect.die }),
       );
 
       const get = Effect.fn('QualityRunsRepo.get')(

@@ -280,7 +280,7 @@ describe('scan', () => {
         // The row as a build without draft types wrote it: the same stamp, a summary without `draftType`.
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE model_cache SET summary_json = json_remove(summary_json, '$.draftType') WHERE path = ${file}`;
-        const before = yield* sql<{ has: number }>`SELECT json_type(summary_json, '$.draftType') IS NOT NULL AS has
+        const before = yield* sql`SELECT json_type(summary_json, '$.draftType') IS NOT NULL AS has
           FROM model_cache WHERE path = ${file}`;
         assert.deepStrictEqual(before, [{ has: 0 }]);
 

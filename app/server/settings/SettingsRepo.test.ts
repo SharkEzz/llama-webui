@@ -47,6 +47,18 @@ describe('SettingsRepo', () => {
     ),
   );
 
+  it.effect('settings: a stored value that is not JSON text falls back to the default (#205)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO settings(key, value_json) VALUES ('port', X'39303031')`;
+        const repo = yield* SettingsRepo;
+        const read = yield* repo.get;
+        assert.strictEqual(read.port, DEFAULT_SETTINGS.port);
+      }),
+    ),
+  );
+
   it.effect('settings: llama-server listens on loopback by default, like llama-webui (#27)', () =>
     fresh(
       Effect.gen(function* () {
@@ -94,11 +106,8 @@ describe('SettingsRepo', () => {
         const next = yield* repo.patch({ nope: 3, port: 9002 });
         assert.strictEqual(next.port, 9002);
         assert.isFalse('nope' in next);
-        const keys = yield* sql<{ readonly key: string }>`SELECT key FROM settings ORDER BY key`;
-        assert.deepStrictEqual(
-          Arr.map(keys, (r) => r.key),
-          ['port'],
-        );
+        const keys = yield* sql`SELECT key FROM settings ORDER BY key`;
+        assert.deepStrictEqual(keys, [{ key: 'port' }]);
       }),
     ),
   );
