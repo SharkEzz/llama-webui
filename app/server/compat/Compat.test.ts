@@ -60,8 +60,8 @@ const llama = Effect.fnUntraced(function* (routes: Readonly<Record<string, Handl
     const path = req.url ?? '';
     asked.push(path);
     const handler = all.get(path);
-    if (handler === undefined) res.writeHead(404).end();
-    else handler(req, res);
+    if (typeof handler === 'function') handler(req, res);
+    else res.writeHead(404).end();
   });
   return { url: stub.url, asked };
 });
