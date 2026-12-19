@@ -39,6 +39,7 @@ import { useProfiles } from '@/lib/profiles';
 import { getServerProps, isExternalLoaded, propsRetry, type ServerProps } from '@/lib/props';
 import { isRunning, restartServer, startProfile, stopServer, switchProfile, useServer } from '@/lib/server';
 import { useNow } from '@/lib/useNow';
+import { CompatCard } from './CompatCard';
 import { ServerStateBadge } from './ServerStateBadge';
 
 export function ServerPage() {
@@ -165,6 +166,7 @@ export function ServerPage() {
       </div>
 
       <CommandCard command={view?.command ?? null} host={view ? stateHost(view.state) : null} />
+      <CompatCard />
       <RecentLogs />
     </div>
   );

@@ -25,6 +25,7 @@ import {
 import { HttpApiBuilder } from 'effect/http-api';
 import { BenchHandlers, SweepsHandlers } from '../bench/http.ts';
 import { ChatHandlers } from '../chat/http.ts';
+import { CompatHandlers } from '../compat/http.ts';
 import { AppConfig } from '../config/AppConfig.ts';
 import { AppInfo } from '../config/AppInfo.ts';
 import { DownloadsHandlers } from '../downloads/http.ts';
@@ -81,6 +82,7 @@ export const ApiRoutes = Layer.mergeAll(
         TuningHandlers,
         QualityHandlers,
         SetupHandlers,
+        CompatHandlers,
       ).pipe(Layer.provideMerge(RequestErrorsLive)),
     ),
   ),

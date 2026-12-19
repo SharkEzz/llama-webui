@@ -2,6 +2,7 @@ import { Array as Arr } from 'effect';
 import { HttpApi, OpenApi } from 'effect/http-api';
 import { BenchApi } from './BenchApi.ts';
 import { ChatApi } from './ChatApi.ts';
+import { CompatApi } from './CompatApi.ts';
 import { DownloadsApi } from './DownloadsApi.ts';
 import { FlagsApi } from './FlagsApi.ts';
 import { HealthApi } from './HealthApi.ts';
@@ -55,6 +56,7 @@ export class Api extends HttpApi.make('llama-webui')
   .add(TuningApi)
   .add(QualityApi)
   .add(SetupApi)
+  .add(CompatApi)
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: 'error', errors: 'all' })
   .annotateMerge(OpenApi.annotations({ title: 'llama-webui API', description: API_DESCRIPTION }))
   .middleware(RequestErrors) {}

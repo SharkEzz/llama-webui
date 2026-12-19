@@ -49,6 +49,7 @@ export const AFFECTED: readonly Entry[] = [
   { path: 'app/server/bench/', moves: ['wire', 'api'] },
   { path: 'app/server/chat/', moves: ['generation', 'chat'] },
   { path: 'app/server/collectors/', moves: ['idle', 'wire', 'dashboard', 'soak', 'collectors'] },
+  { path: 'app/server/compat/', moves: ['wire', 'api'] },
   { path: 'app/server/config/', moves: ['startup'] },
   { path: 'app/server/contract/', moves: NONE },
   { path: 'app/server/db/', moves: ['startup', 'wire', 'api'] },
