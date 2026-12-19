@@ -90,6 +90,17 @@ test('each page is a chunk of its own', () => {
   expect(code).not.toContain('of the Effect server rewrite');
 });
 
+test('shiki ships in the highlighting worker only, each grammar a chunk of its own (#104)', () => {
+  const chunks = Arr.filter(readdirSync(assets), Str.endsWith('.js'));
+  // In a chunk the page loads, shiki would convert its regexes on the main thread again.
+  const holders = Arr.filter(chunks, (c) => Str.includes('shiki')(readFileSync(join(assets, c), 'utf8')));
+  expect(holders).toHaveLength(1);
+  expect(holders[0]).toMatch(/^highlight\.worker-/);
+  for (const grammar of ['typescript', 'python', 'cpp']) {
+    expect({ grammar, chunk: Arr.some(chunks, Str.startsWith(`${grammar}-`)) }).toEqual({ grammar, chunk: true });
+  }
+});
+
 test('a deep URL gets the shell', async ({ signal }) => {
   const data = join(dir.path, 'deep');
   mkdirSync(data);
