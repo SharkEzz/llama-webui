@@ -52,7 +52,7 @@ function load(h: HighlighterCore, id: string, grammar: () => LanguageInput): Pro
  */
 export async function render(code: string, id: string): Promise<string | null> {
   const grammar = GRAMMARS.get(id);
-  if (grammar === undefined) return null;
+  if (typeof grammar !== 'function') return null;
   const h = await highlighter();
   await load(h, id, grammar);
   return h.codeToHtml(code, { lang: id, themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false });
