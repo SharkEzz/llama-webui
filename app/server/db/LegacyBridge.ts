@@ -1,5 +1,5 @@
-import { Array as Arr, Effect, Option, Record, String as Str } from 'effect';
-import { SqlClient } from 'effect/sql';
+import { Array as Arr, Effect, Option, Record, Schema, String as Str } from 'effect';
+import { SqlClient, SqlSchema } from 'effect/sql';
 import { MIGRATIONS } from './migrations.ts';
 
 /** The table of `SqliteMigrator`, created as the migrator creates it (Effect 4.1.4, SQLite dialect). */
@@ -28,8 +28,12 @@ const tableExists = Effect.fnUntraced(function* (name: string) {
 export const recognise = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   if (!(yield* tableExists('schema_version')) || (yield* tableExists('effect_sql_migrations'))) return;
-  const rows = yield* sql<{ readonly version: number }>`SELECT version FROM schema_version LIMIT 1`;
-  const version = Option.match(Arr.head(rows), { onNone: () => 0, onSome: (row) => row.version });
+  const row = yield* SqlSchema.findOneOption({
+    Request: Schema.Void,
+    Result: Schema.Struct({ version: Schema.Int }),
+    execute: () => sql`SELECT version FROM schema_version LIMIT 1`,
+  })().pipe(Effect.catchTag('SchemaError', Effect.die));
+  const version = Option.match(row, { onNone: () => 0, onSome: (found) => found.version });
   const done = Arr.filter(recorded, (m) => m.migration_id <= version);
   // Both or neither: a table without its rows would make the migrator replay migration 1 on every start.
   yield* sql.withTransaction(
@@ -47,8 +51,12 @@ export const recognise = Effect.gen(function* () {
  */
 export const keepSchemaVersion = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const last = yield* sql<{ readonly id: number | null }>`SELECT max(migration_id) AS id FROM effect_sql_migrations`;
-  const version = Option.match(Arr.head(last), { onNone: () => 0, onSome: (row) => row.id ?? 0 });
+  const last = yield* SqlSchema.findOneOption({
+    Request: Schema.Void,
+    Result: Schema.Struct({ id: Schema.NullOr(Schema.Int) }),
+    execute: () => sql`SELECT max(migration_id) AS id FROM effect_sql_migrations`,
+  })().pipe(Effect.catchTag('SchemaError', Effect.die));
+  const version = Option.match(last, { onNone: () => 0, onSome: (row) => row.id ?? 0 });
   yield* sql`CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)`;
   const rows = yield* sql`SELECT 1 AS found FROM schema_version LIMIT 1`;
   yield* Arr.isReadonlyArrayNonEmpty(rows)

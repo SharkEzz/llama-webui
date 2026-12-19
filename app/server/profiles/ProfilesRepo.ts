@@ -1,6 +1,7 @@
 import { type Profile, type ProfileInput, ProfileNameTaken, ProfileNotFound, ProfileSource } from '@llama-webui/shared';
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from 'effect';
 import { SqlClient, type SqlError, SqlSchema } from 'effect/sql';
+import { CountRow, IdRow } from '../db/rows.ts';
 
 /** A row of `profiles`, its JSON columns decoded. */
 const Row = Schema.Struct({
@@ -93,7 +94,7 @@ export class ProfilesRepo extends Context.Service<
       /** The id of the profile named exactly `name` (the comparison is case-sensitive, as the UNIQUE index). */
       const idOfName = SqlSchema.findOneOption({
         Request: Schema.String,
-        Result: Schema.Struct({ id: Schema.Int }),
+        Result: IdRow,
         execute: (name) => sql`SELECT id FROM profiles WHERE name = ${name}`,
       });
 
@@ -137,8 +138,14 @@ export class ProfilesRepo extends Context.Service<
 
       const list = findAll().pipe(Effect.map(Arr.map(fromRow)), Effect.orDie, Effect.withSpan('ProfilesRepo.list'));
 
-      const count = sql<{ readonly n: number }>`SELECT COUNT(*) AS n FROM profiles`.pipe(
-        Effect.map((rows) => Option.match(Arr.head(rows), { onNone: () => 0, onSome: (row) => row.n })),
+      const countRow = SqlSchema.findOne({
+        Request: Schema.Void,
+        Result: CountRow,
+        execute: () => sql`SELECT COUNT(*) AS n FROM profiles`,
+      });
+
+      const count = countRow().pipe(
+        Effect.map((row) => row.n),
         Effect.orDie,
         Effect.withSpan('ProfilesRepo.count'),
       );

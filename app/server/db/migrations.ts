@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Option, Schema, String as Str } from 'effect';
-import { SqlClient, type SqlError } from 'effect/sql';
+import { SqlClient, type SqlError, SqlSchema } from 'effect/sql';
 
 /** A table rebuild left a link pointing to no row: the migration is rolled back. */
 export class BrokenForeignKeys extends Schema.TaggedError<
@@ -19,11 +19,12 @@ const statements = (...sqls: ReadonlyArray<string>): Migration =>
 /** The links that point to no row, as `<table>:<rowid>:<foreign key>`. */
 const violations = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    readonly table: string;
-    readonly rowid: number;
-    readonly fkid: number;
-  }>`PRAGMA foreign_key_check`;
+  const rows = yield* SqlSchema.findAll({
+    Request: Schema.Void,
+    // `rowid` is NULL for a table WITHOUT ROWID.
+    Result: Schema.Struct({ table: Schema.String, rowid: Schema.NullOr(Schema.Int), fkid: Schema.Int }),
+    execute: () => sql`PRAGMA foreign_key_check`,
+  })().pipe(Effect.catchTag('SchemaError', Effect.die));
   return Arr.map(rows, (v) => `${v.table}:${v.rowid}:${v.fkid}`);
 });
 
@@ -90,7 +91,7 @@ const liftDraft = (
 };
 
 const ArgsJson = Schema.String.pipe(Schema.Array, Schema.fromJsonString);
-const decodeArgs = Schema.decodeEffect(ArgsJson);
+const decodeArgs = Schema.decodeUnknownEffect(ArgsJson);
 const encodeArgs = Schema.encodeEffect(ArgsJson);
 
 /**
@@ -103,7 +104,12 @@ const profilesDraft: Migration = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql.unsafe(`ALTER TABLE profiles ADD COLUMN draft_path TEXT;`);
   yield* sql.unsafe(`ALTER TABLE profiles ADD COLUMN spec_type TEXT;`);
-  const rows = yield* sql<{ readonly id: number; readonly args_json: string }>`SELECT id, args_json FROM profiles`;
+  const rows = yield* SqlSchema.findAll({
+    Request: Schema.Void,
+    // Unknown: arguments that are not JSON text are left as they are, like arguments that do not decode.
+    Result: Schema.Struct({ id: Schema.Int, args_json: Schema.Unknown }),
+    execute: () => sql`SELECT id, args_json FROM profiles`,
+  })().pipe(Effect.catchTag('SchemaError', Effect.die));
   for (const row of rows) {
     const args = yield* decodeArgs(row.args_json).pipe(Effect.option);
     if (Option.isNone(args)) continue;

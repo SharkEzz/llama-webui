@@ -189,7 +189,7 @@ describe('ProfilesRepo', () => {
         yield* sql`INSERT INTO sweeps(name, status, model_path, profile_id, spec_json, created_at)
           VALUES ('s', 'done', 'm', ${id}, '{}', 0)`;
         yield* repo.remove(id);
-        const rows = yield* sql<{ readonly profile_id: number | null }>`
+        const rows = yield* sql`
           SELECT profile_id FROM conversations UNION ALL SELECT profile_id FROM bench_runs
           UNION ALL SELECT profile_id FROM sweeps`;
         assert.deepStrictEqual(rows, [{ profile_id: null }, { profile_id: null }, { profile_id: null }]);

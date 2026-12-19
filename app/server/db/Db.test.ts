@@ -1,11 +1,12 @@
 import { NodeServices } from '@effect/platform-node';
 import { SqliteClient } from '@effect/sql-sqlite-node';
 import { assert, layer } from '@effect/vitest';
-import { Array as Arr, Context, Effect, FileSystem, Layer, Path } from 'effect';
-import { SqlClient } from 'effect/sql';
+import { Array as Arr, Context, Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect';
+import { SqlClient, SqlSchema } from 'effect/sql';
 import { AppConfig } from '../config/AppConfig.ts';
 import * as Db from './Db.ts';
 import { rebuild } from './migrations.ts';
+import { IdRow } from './rows.ts';
 
 /** A copy of a fixture of `fixtures/` in a temporary folder (never the fixture itself), or a new file's path. */
 const tempFile = Effect.fn('tempFile')(function* (fixture?: string) {
@@ -48,13 +49,14 @@ const countsOf = (sql: SqlClient.SqlClient) =>
     schema: sql`SELECT count(*) AS n FROM sqlite_schema`,
   });
 
-const insertProfile = (sql: SqlClient.SqlClient, name: string) =>
-  sql<{
-    readonly id: number;
-  }>`INSERT INTO profiles(name, model_path, args_json, env_json, source, created_at, updated_at)
-    VALUES (${name}, ${`/m/${name}.gguf`}, '[]', '{}', 'ui', 1, 1) RETURNING id`.pipe(
-    Effect.map((rows) => rows[0]?.id ?? 0),
-  );
+/** Inserts a profile with `args` (JSON) and gives its id. */
+const insertProfile = (sql: SqlClient.SqlClient, name: string, args = '[]') =>
+  SqlSchema.findOne({
+    Request: Schema.Void,
+    Result: IdRow,
+    execute: () => sql`INSERT INTO profiles(name, model_path, args_json, env_json, source, created_at, updated_at)
+      VALUES (${name}, ${`/m/${name}.gguf`}, ${args}, '{}', 'ui', 1, 1) RETURNING id`,
+  })().pipe(Effect.map((row) => row.id));
 
 layer(NodeServices.layer)('Db', (it) => {
   it.effect('a new database and a database of the Nitro server brought up to date have the same schema', () =>
@@ -183,14 +185,7 @@ layer(NodeServices.layer)('Db', (it) => {
         '["--jinja"]',
       ];
       const ids = yield* withRaw(file, (sql) =>
-        Effect.forEach(before, (args, i) =>
-          sql<{
-            readonly id: number;
-          }>`INSERT INTO profiles(name, model_path, args_json, env_json, source, created_at, updated_at)
-            VALUES (${`draft ${i}`}, '/m/a.gguf', ${args}, '{}', 'ui', 1, 1) RETURNING id`.pipe(
-            Effect.map((rows) => rows[0]?.id ?? 0),
-          ),
-        ),
+        Effect.forEach(before, (args, i) => insertProfile(sql, `draft ${i}`, args)),
       );
       const after = yield* withDb(file, (sql) =>
         Effect.forEach(ids, (id) =>
@@ -203,6 +198,37 @@ layer(NodeServices.layer)('Db', (it) => {
         { args_json: '["-c","8192","-md"]', draft_path: null, spec_type: null },
         { args_json: '["--jinja"]', draft_path: null, spec_type: null },
       ]);
+    }),
+  );
+
+  it.effect('migration 18 leaves a profile whose arguments are not JSON text as it is (#205)', () =>
+    Effect.gen(function* () {
+      const file = yield* tempFile('legacy-v17.sqlite');
+      yield* withRaw(
+        file,
+        (sql) => sql`INSERT INTO profiles(name, model_path, args_json, env_json, source, created_at, updated_at)
+          VALUES ('blob', '/m/blob.gguf', X'5b5d', '{}', 'ui', 1, 1)`,
+      );
+      const after = yield* withDb(
+        file,
+        (sql) => sql`SELECT typeof(args_json) AS type, draft_path FROM profiles WHERE name = 'blob'`,
+      );
+      assert.deepStrictEqual(after, [{ type: 'blob', draft_path: null }]);
+    }),
+  );
+
+  it.effect('a database of the Nitro server whose schema version is not a number does not open (#205)', () =>
+    Effect.gen(function* () {
+      const file = yield* tempFile('legacy-v17.sqlite');
+      yield* withRaw(file, (sql) => sql`UPDATE schema_version SET version = 'seventeen'`);
+      const opened = yield* Effect.exit(withDb(file, (sql) => sql`SELECT 1`));
+      assert.isTrue(Exit.isFailure(opened));
+      // Nothing was recorded: the migrator would have replayed every migration over the Nitro server's tables.
+      const migrations = yield* withRaw(
+        file,
+        (sql) => sql`SELECT count(*) AS n FROM sqlite_schema WHERE name = 'effect_sql_migrations'`,
+      );
+      assert.deepStrictEqual(migrations, [{ n: 0 }]);
     }),
   );
 

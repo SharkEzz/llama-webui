@@ -1,6 +1,7 @@
 import { DownloadFile, type DownloadItem, DownloadStatus, ModelKind } from '@llama-webui/shared';
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/sql';
+import { IdRow } from '../db/rows.ts';
 import type { NewDownload } from '../hf/repo.ts';
 
 /**
@@ -287,8 +288,13 @@ export class DownloadsRepo extends Context.Service<
         yield* Effect.orDie(sql`DELETE FROM downloads WHERE id = ${id}`);
       });
 
-      const clearFinished = sql<{ readonly id: number }>`
-        DELETE FROM downloads WHERE status IN ('done', 'error', 'canceled') RETURNING id`.pipe(
+      const clearFinishedRows = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: IdRow,
+        execute: () => sql`DELETE FROM downloads WHERE status IN ('done', 'error', 'canceled') RETURNING id`,
+      });
+
+      const clearFinished = clearFinishedRows().pipe(
         Effect.map((rows) =>
           Arr.sort(
             Arr.map(rows, (row) => row.id),

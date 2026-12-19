@@ -387,7 +387,7 @@ describe('ChatApi', () => {
         assert.deepStrictEqual([message.status, message.content], ['stopped', 'Hel']);
         const gone = yield* send('GET', `/api/chat/${id}`);
         assert.strictEqual(gone.status, 404);
-        const rows = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ${id}`;
+        const rows = yield* sql`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ${id}`;
         assert.deepStrictEqual(rows, [{ n: 0 }]);
         yield* until(() => llama.aborted() === 1);
         const again = yield* send('DELETE', `/api/chat/${id}`);

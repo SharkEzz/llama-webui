@@ -139,8 +139,7 @@
           "schemaUnionOfLiterals": "warning",
           "scopeInLayerEffect": "error",
           "serviceNotAsClass": "warning",
-          // Off until the repositories decode their rows with SqlSchema (#205)
-          "sqlTaggedRowTypeToSqlSchema": "off",
+          "sqlTaggedRowTypeToSqlSchema": "error",
           "strictBooleanExpressions": "warning",
           "strictEffectProvide": "warning",
           "suspendFailToFailSync": "error",
