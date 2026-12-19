@@ -60,7 +60,7 @@ const helpOf = (flags: ReadonlyArray<string>) =>
   );
 
 /** A llama-server at `~/bin/llama-server`: its `--version`, and a `--help` that lists `flags`. */
-const writeServer = Effect.fnUntraced(function* (flags: ReadonlyArray<string>) {
+const writeServer = Effect.fnUntraced(function* (flags: ReadonlyArray<string>, build: number = 4242) {
   const home = yield* Home;
   const fs = yield* FileSystem.FileSystem;
   yield* fs.makeDirectory(`${home}/bin`, { recursive: true });
@@ -69,12 +69,13 @@ const writeServer = Effect.fnUntraced(function* (flags: ReadonlyArray<string>) {
     `${home}/bin/llama-server`,
     Arr.join(
       [
-        'if [ "$1" = "--version" ]; then echo "built with cc for x86_64 (build 4242, commit abc1234)" >&2; exit 0; fi',
+        `if [ "$1" = "--version" ]; then echo "built with cc for x86_64 (build ${build}, commit abc1234)" >&2; exit 0; fi`,
         `if [ "$1" = "--help" ]; then cat "${home}/bin/server-help.txt"; fi`,
       ],
       '\n',
     ),
   );
+  yield* fs.utimes(`${home}/bin/llama-server`, build, build);
 });
 
 /** A llama-bench at `~/bin/llama-bench`: one device, and the `--help` of a real llama-bench (`testdata/`). */
@@ -120,7 +121,7 @@ const detailOf = (report: CompatReport, id: string) =>
     Option.getOrUndefined,
   );
 
-const ALL_FLAGS = [...SERVER_FLAGS, ...PARAM_FLAGS];
+const ALL_FLAGS = [...SERVER_FLAGS, ...PARAM_FLAGS, '-c', '--fit', '--load-mode', '--numa'];
 const NO_SERVER = 'no llama-server is running';
 
 layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/compat/run', (it) => {
@@ -163,6 +164,49 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
         ),
         Arr.makeBy(7, () => ['skipped', NO_SERVER]),
       );
+    }),
+  );
+
+  it.effect('running again after a rebuild checks the new flags at the same path', () =>
+    Effect.gen(function* () {
+      yield* useBinary('~/bin/llama-server');
+      yield* writeServer(ALL_FLAGS, 11);
+      const first = yield* run;
+      assert.strictEqual(first.build, 'b11 (abc1234)');
+      assert.strictEqual(statuses(first.checks)['binary.flags.managed'], 'pass');
+      yield* writeServer(
+        Arr.filter(ALL_FLAGS, (flag) => flag !== '--props'),
+        12,
+      );
+      const second = yield* run;
+      assert.strictEqual(second.build, 'b12 (abc1234)');
+      assert.strictEqual(detailOf(second, 'binary.flags.managed'), 'missing: --props');
+    }),
+  );
+
+  it.effect('only the server needs the extra flags emitted by Tuning', () =>
+    Effect.gen(function* () {
+      yield* writeServer([...SERVER_FLAGS, ...PARAM_FLAGS]);
+      yield* writeBench;
+      yield* useBinary('~/bin/llama-server');
+      const report = yield* run;
+      assert.strictEqual(detailOf(report, 'binary.flags.params'), 'missing: -c, --fit, --load-mode, --numa');
+      assert.strictEqual(statuses(report.checks)['bench.flags.params'], 'pass');
+    }),
+  );
+
+  it.effect('an explicit empty device list passes and unrecognized output fails', () =>
+    Effect.gen(function* () {
+      const home = yield* Home;
+      const bench = `${home}/bin/llama-bench`;
+      yield* useBinary('~/bin/llama-server');
+      yield* writeScript(bench, "echo 'Available devices: (none)'");
+      const empty = yield* run;
+      assert.strictEqual(statuses(empty.checks)['bench.devices'], 'pass');
+      assert.strictEqual(detailOf(empty, 'bench.devices'), '0 devices');
+      yield* writeScript(bench, "echo 'Available devices: GPU 0 (16 GiB)'");
+      const changed = yield* run;
+      assert.strictEqual(statuses(changed.checks)['bench.devices'], 'fail');
     }),
   );
 

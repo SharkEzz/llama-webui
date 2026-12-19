@@ -19,10 +19,14 @@ const qualityRunning = () => QualityRunning.make({ message: 'A quality benchmark
 export class ServerLock extends Context.Service<
   ServerLock,
   {
-    /** The bench runner's `busy`, read by `takeForQuality`. */
+    /** The bench runner's `busy`, read by `whileIdle`. */
     readonly registerBench: (busy: Effect.Effect<boolean>) => Effect.Effect<void>;
     /** `claim` run under the permit, or `QualityRunning` without running it while a quality run holds the lock. */
     readonly forBench: <A, E, R>(claim: Effect.Effect<A, E, R>) => Effect.Effect<A, E | QualityRunning, R>;
+    /** Run a bounded operation under the permit only if neither benchmark holds the server. */
+    readonly whileIdle: <A, E, R>(
+      operation: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | QualityRunning | BenchRunning, R>;
     /** The lock taken for a quality run, or `QualityRunning` (one already holds it) or `BenchRunning` (the bench busy). */
     readonly takeForQuality: Effect.Effect<void, QualityRunning | BenchRunning>;
     readonly releaseQuality: Effect.Effect<void>;
@@ -44,14 +48,19 @@ export class ServerLock extends Context.Service<
           serial,
         );
 
-      const takeForQuality = serial(
-        Effect.gen(function* () {
-          const s = yield* Ref.get(state);
-          if (s.quality) return yield* qualityRunning();
-          if (yield* s.bench) return yield* BenchRunning.make({ message: 'A benchmark is running' });
-          yield* Ref.update(state, (now) => ({ ...now, quality: true }));
-        }),
-      ).pipe(Effect.withSpan('ServerLock.takeForQuality'));
+      const checkIdle = Effect.gen(function* () {
+        const s = yield* Ref.get(state);
+        if (s.quality) return yield* qualityRunning();
+        if (yield* s.bench) return yield* BenchRunning.make({ message: 'A benchmark is running' });
+      });
+
+      const whileIdle = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+        checkIdle.pipe(Effect.andThen(operation), serial);
+
+      const takeForQuality = Ref.update(state, (now) => ({ ...now, quality: true })).pipe(
+        whileIdle,
+        Effect.withSpan('ServerLock.takeForQuality'),
+      );
 
       const releaseQuality = Ref.update(state, (s) => ({ ...s, quality: false }));
 
@@ -60,6 +69,7 @@ export class ServerLock extends Context.Service<
       return ServerLock.of({
         registerBench,
         forBench,
+        whileIdle,
         takeForQuality,
         releaseQuality,
         qualityRunning: isQualityRunning,

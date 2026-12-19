@@ -13,7 +13,7 @@ import type { HttpClientResponse } from 'effect/http';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { parseBenchHelp } from 'llamacpp-js/bench';
 import { probeUrl } from 'llamacpp-js/client';
-import { parsePrometheus, parseSlots } from 'llamacpp-js/metrics';
+import { parsePrometheus } from 'llamacpp-js/metrics';
 import { benchBinary } from 'llamacpp-js/node';
 import { BenchHardware } from '../bench/BenchHardware.ts';
 import { BenchRunner } from '../bench/BenchRunner.ts';
@@ -47,6 +47,9 @@ export const SERVER_FLAGS: ReadonlyArray<string> = [
 
 /** The flags of a llama-bench run (`runCommand` of `bench/execute.ts`) and of its device listing (`BenchHardware`). */
 export const BENCH_FLAGS: ReadonlyArray<string> = ['-m', '-o', '--progress', '-r', '-p', '-n', '--list-devices'];
+
+/** Tuning adds these server-only flags to the shared parameters in `tuning/estimate.ts`. */
+const SERVER_PARAM_FLAGS = [...PARAM_FLAGS, '-c', '--fit', '--load-mode', '--numa'];
 
 /** The fields of `/props` the app reads, by their path. */
 const PROPS_FIELDS: ReadonlyArray<readonly [string, (props: ServerProps) => unknown]> = [
@@ -143,7 +146,7 @@ const binaryChecks = Effect.gen(function* () {
     return { checks, binary, build: null };
   }
   const build = yield* hardware.build(binary);
-  const catalog = yield* Effect.option(flags.catalog);
+  const catalog = yield* Effect.option(flags.refresh(binary));
   const known = (flag: string) => Option.exists(catalog, (c) => c.byName.has(flag));
   const unread = 'llama-server --help is not read';
   const checks = [
@@ -155,7 +158,7 @@ const binaryChecks = Effect.gen(function* () {
     }),
     ...(Option.isNone(catalog)
       ? allSkipped([BINARY.managed, BINARY.params], unread)
-      : [hasFlags(BINARY.managed, SERVER_FLAGS, known), hasFlags(BINARY.params, PARAM_FLAGS, known)]),
+      : [hasFlags(BINARY.managed, SERVER_FLAGS, known), hasFlags(BINARY.params, SERVER_PARAM_FLAGS, known)]),
   ];
   return { checks, binary, build };
 }).pipe(Effect.withSpan('Compat.binaryChecks'));
@@ -209,6 +212,18 @@ const benchChecks = Effect.fn('Compat.benchChecks')(function* (binary: string) {
 });
 
 const decodeProps = Schema.decodeUnknownEffect(ServerProps);
+const SLEEPING = 'llama-server sleeps: the check would wake it';
+
+// The monitor's parseSlots defaults a missing is_processing to false. Only a valid slot can be known idle.
+const decodeSlots = Schema.decodeUnknownEffect(
+  Schema.NonEmptyArray(
+    Schema.Struct({
+      id: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      n_ctx: Schema.Int.check(Schema.isGreaterThan(0)),
+      is_processing: Schema.Boolean,
+    }),
+  ),
+);
 
 /** What a `GET` of llama-server gave when it answered 200, read by `body`; else why there is nothing to read. */
 const get = Effect.fnUntraced(function* <A, E>(
@@ -279,7 +294,7 @@ export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
   );
   if (options.asleep) {
     const rest = [SERVER.props, SERVER.fields, SERVER.slots, SERVER.chat, SERVER.timings];
-    return [health, metrics, ...allSkipped(rest, 'llama-server sleeps: the check would wake it')];
+    return [health, metrics, ...allSkipped(rest, SLEEPING)];
   }
 
   const props = yield* readProps(baseUrl).pipe(
@@ -308,28 +323,42 @@ export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
     },
   });
 
-  const slots = yield* get(`${baseUrl}/slots`, (res) => res.json).pipe(Effect.map(parseSlots), Effect.result);
-  const slotsCheck = Result.match(slots, {
-    onFailure: (why) => fail(SERVER.slots, withoutFlag(why, '--slots')),
-    onSuccess: (list) =>
-      Arr.isArrayNonEmpty(list)
-        ? pass(SERVER.slots, plural(list.length, 'slot'))
-        : fail(SERVER.slots, 'no slot in the reply'),
-  });
-  if (!options.chat) {
-    const unasked = 'not asked: it replaces the cached context of a slot';
-    return [health, metrics, ...propsChecks, slotsCheck, ...allSkipped([SERVER.chat, SERVER.timings], unasked)];
-  }
-  const busy =
-    Result.isSuccess(slots) && Arr.isArrayNonEmpty(slots.success) && Arr.every(slots.success, (s) => s.processing);
-  if (busy) {
-    const waits = 'every slot is busy: the reply would wait for one';
-    return [health, metrics, ...propsChecks, slotsCheck, ...allSkipped([SERVER.chat, SERVER.timings], waits)];
+  if (Result.isSuccess(props) && props.success.is_sleeping === true) {
+    return [health, metrics, ...propsChecks, ...allSkipped([SERVER.slots, SERVER.chat, SERVER.timings], SLEEPING)];
   }
 
-  const reply = yield* Effect.result(chatReply(baseUrl));
+  const slots = yield* get(`${baseUrl}/slots`, (res) => res.json).pipe(
+    Effect.flatMap((json) =>
+      Effect.mapError(decodeSlots(json), () => 'expected slots with id, n_ctx and is_processing'),
+    ),
+    Effect.result,
+  );
+  const slotsCheck = Result.match(slots, {
+    onFailure: (why) => fail(SERVER.slots, withoutFlag(why, '--slots')),
+    onSuccess: (list) => pass(SERVER.slots, plural(list.length, 'slot')),
+  });
+  const checks = [health, metrics, ...propsChecks, slotsCheck];
+  const skipChat = (why: string) => [...checks, ...allSkipped([SERVER.chat, SERVER.timings], why)];
+  if (!options.chat) {
+    return skipChat('not asked: it replaces the cached context of a slot');
+  }
+  // An external server may deliberately disable /slots while still serving chat.
+  if (Result.isFailure(slots) && slots.failure !== 'HTTP 501') {
+    return skipChat('cannot determine slot availability');
+  }
+  if (Result.isSuccess(slots) && Arr.every(slots.success, (s) => s.is_processing)) {
+    return skipChat('every slot is busy: the reply would wait for one');
+  }
+
+  // Either benchmark may have started during the probes. Keep the permit until the stream ends.
+  const lock = yield* ServerLock;
+  const reply = yield* chatReply(baseUrl).pipe(lock.whileIdle, Effect.result);
   const chatChecks = Result.match(reply, {
-    onFailure: (why) => [fail(SERVER.chat, why), skipped(SERVER.timings, 'no chat reply')],
+    onFailure: (why) => {
+      if (typeof why === 'string') return [fail(SERVER.chat, why), skipped(SERVER.timings, 'no chat reply')];
+      const reason = why._tag === 'QualityRunning' ? 'a quality benchmark is running' : 'a benchmark is running';
+      return allSkipped([SERVER.chat, SERVER.timings], reason);
+    },
     onSuccess: (chunks) => {
       const text = Arr.filter(chunks, hasText).length;
       const timings = Arr.findLast(chunks, (chunk) => chunk.timings !== undefined);
@@ -342,7 +371,7 @@ export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
       ];
     },
   });
-  return [health, metrics, ...propsChecks, slotsCheck, ...chatChecks];
+  return [...checks, ...chatChecks];
 });
 
 /** Why the checks of the running llama-server cannot run in `state`, or where it answers. */

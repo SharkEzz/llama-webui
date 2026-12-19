@@ -1,9 +1,10 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import { type CompatCheck, PARAM_FLAGS, type Profile } from '@llama-webui/shared';
-import { Array as Arr, Effect, FileSystem, Path, Record as Rec, String as Str } from 'effect';
+import { Array as Arr, Deferred, Effect, Fiber, FileSystem, Layer, Path, Record as Rec, String as Str } from 'effect';
 import { parseBenchHelp } from 'llamacpp-js/bench';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { commandOf } from '../supervisor/command.ts';
 import { httpStub } from '../testing/llama.ts';
 import { BENCH_FLAGS, SERVER_FLAGS, serverChecks } from './Compat.ts';
@@ -73,7 +74,7 @@ const outcome = (checks: ReadonlyArray<CompatCheck>) =>
 /** The outcome of the checks of the llama-server at `url`, awake. */
 const checked = (url: string) => Effect.map(serverChecks(url, awake), outcome);
 
-layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it) => {
+layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: true })('Compat.serverChecks', (it) => {
   it.effect('every check passes on a llama-server that gives what llama-webui reads (#219)', () =>
     Effect.gen(function* () {
       const server = yield* llama();
@@ -118,6 +119,95 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it
       );
       assert.strictEqual(checks[2]?.detail, 'llama-server sleeps: the check would wake it');
       assert.deepStrictEqual(server.asked, ['/health', '/metrics']);
+    }),
+  );
+
+  it.effect('sleep reported by /props stops the check before /slots and chat', () =>
+    Effect.gen(function* () {
+      const server = yield* llama({ '/props': json('{"is_sleeping":true}') });
+      const got = yield* checked(server.url);
+      assert.deepStrictEqual(server.asked, ['/health', '/metrics', '/props']);
+      for (const id of ['server.slots', 'server.chat', 'server.chat.timings'])
+        assert.deepStrictEqual(got[id], ['skipped', 'llama-server sleeps: the check would wake it']);
+    }),
+  );
+
+  it.effect('a malformed slot fails the whole list and cannot be treated as idle', () =>
+    Effect.gen(function* () {
+      for (const body of [
+        '[]',
+        '[{}]',
+        '[{"n_ctx":4096,"is_processing":false}]',
+        '[{"id":0,"n_ctx":4096,"is_processing":"false"}]',
+        '[{"id":0,"is_processing":false}]',
+        '[{"id":0,"n_ctx":4096,"is_processing":true},{"id":1,"n_ctx":4096,"busy":true}]',
+      ]) {
+        const server = yield* llama({ '/slots': json(body) });
+        const got = yield* checked(server.url);
+        assert.strictEqual(got['server.slots']?.[0], 'fail', body);
+        assert.strictEqual(got['server.chat']?.[0], 'skipped', body);
+        assert.isFalse(Arr.contains(server.asked, '/v1/chat/completions'));
+      }
+    }),
+  );
+
+  it.effect('a quality run starting during /slots prevents the optional chat', () =>
+    Effect.gen(function* () {
+      const lock = yield* ServerLock;
+      const pending = yield* Deferred.make<() => void>();
+      const server = yield* llama({
+        '/slots': (req, res) => {
+          Deferred.doneUnsafe(
+            pending,
+            Effect.succeed(() => json(slot(false))(req, res)),
+          );
+        },
+      });
+      const checking = yield* Effect.forkChild(checked(server.url));
+      const respond = yield* Deferred.await(pending);
+      yield* lock.takeForQuality;
+      respond();
+      const got = yield* Fiber.join(checking).pipe(Effect.ensuring(lock.releaseQuality));
+      assert.deepStrictEqual(got['server.chat'], ['skipped', 'a quality benchmark is running']);
+      assert.isFalse(Arr.contains(server.asked, '/v1/chat/completions'));
+    }),
+  );
+
+  it.effect('a busy speed benchmark also prevents the optional chat', () =>
+    Effect.gen(function* () {
+      const lock = yield* ServerLock;
+      const server = yield* llama();
+      yield* lock.registerBench(Effect.succeed(true));
+      const got = yield* checked(server.url).pipe(Effect.ensuring(lock.registerBench(Effect.succeed(false))));
+      assert.deepStrictEqual(got['server.chat'], ['skipped', 'a benchmark is running']);
+      assert.deepStrictEqual(got['server.chat.timings'], got['server.chat']);
+      assert.isFalse(Arr.contains(server.asked, '/v1/chat/completions'));
+    }),
+  );
+
+  it.effect('a benchmark cannot acquire the server until the chat stream ends', () =>
+    Effect.gen(function* () {
+      const lock = yield* ServerLock;
+      const pending = yield* Deferred.make<() => void>();
+      const server = yield* llama({
+        '/v1/chat/completions': (req, res) => {
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.write(`data: ${delta('content', 'Hi')}\n\n`);
+          Deferred.doneUnsafe(
+            pending,
+            Effect.succeed(() => res.end('data: [DONE]\n\n')),
+          );
+        },
+      });
+      const checking = yield* Effect.forkChild(checked(server.url));
+      const finish = yield* Deferred.await(pending);
+      const claim = yield* Effect.forkChild(lock.forBench(Effect.void), { startImmediately: true });
+      const early = claim.pollUnsafe();
+      finish();
+      const got = yield* Fiber.join(checking);
+      yield* Fiber.join(claim);
+      assert.isUndefined(early);
+      assert.deepStrictEqual(got['server.chat'], ['pass', '1 chunk']);
     }),
   );
 
