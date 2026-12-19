@@ -259,7 +259,7 @@ To add an endpoint, see [How-to guides](/developers/contributing/how-to/).
 
 ## Endpoint groups
 
-67 endpoints across 15 OpenAPI groups (declared in `packages/webui-shared/src/api/`), all browsable in the
+79 endpoints across 17 OpenAPI groups (declared in `packages/webui-shared/src/api/`), all browsable in the
 [HTTP reference](/developers/api/reference/) and at `GET /api/docs`, plus `/ws`:
 
 | Group (`OpenAPI` tag)                   | Module                   | Endpoints | Paths                                                  |
@@ -278,7 +278,9 @@ To add an endpoint, see [How-to guides](/developers/contributing/how-to/).
 | Benchmarks                              | `BenchApi.ts`            | 8         | `/api/bench/*`                                         |
 | Sweeps                                  | `SweepsApi.ts`           | 7         | `/api/sweeps/*`                                        |
 | Tuning                                  | `TuningApi.ts`           | 5         | `/api/tuning/*`                                        |
+| Quality benchmarks                      | `QualityApi.ts`          | 11        | `/api/quality/*`                                       |
 | Setup                                   | `SetupApi.ts`            | 1         | `/api/setup`                                           |
+| Compatibility                           | `CompatApi.ts`           | 1         | `/api/compat/run`                                      |
 | [WebSocket](/developers/api/websocket/) | `app/server/ws/WsHub.ts` | 1         | `/ws`, 16 message types                                |
 
 ## Conventions

@@ -1698,6 +1698,141 @@
       "telemetry"
     ]
   },
+  "POST /api/compat/run": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "score": 0,
+      "passed": 0,
+      "failed": 2,
+      "skipped": 15,
+      "version": "<version>",
+      "build": null,
+      "checks": [
+        {
+          "id": "binary.found",
+          "group": "binary",
+          "label": "llama-server is found",
+          "status": "fail",
+          "detail": "not found: <tmp>/no-such-llama-server (the binary setting)"
+        },
+        {
+          "id": "binary.version",
+          "group": "binary",
+          "label": "llama-server --version is read",
+          "status": "skipped",
+          "detail": "llama-server is not found"
+        },
+        {
+          "id": "binary.help",
+          "group": "binary",
+          "label": "llama-server --help lists its flags",
+          "status": "skipped",
+          "detail": "llama-server is not found"
+        },
+        {
+          "id": "binary.flags.managed",
+          "group": "binary",
+          "label": "llama-server has the flags llama-webui passes",
+          "status": "skipped",
+          "detail": "llama-server is not found"
+        },
+        {
+          "id": "binary.flags.params",
+          "group": "binary",
+          "label": "llama-server has the flags of Benchmark and Tuning",
+          "status": "skipped",
+          "detail": "llama-server is not found"
+        },
+        {
+          "id": "bench.found",
+          "group": "bench",
+          "label": "llama-bench is found next to llama-server",
+          "status": "fail",
+          "detail": "not found: <tmp>/no-such-llama-bench"
+        },
+        {
+          "id": "bench.devices",
+          "group": "bench",
+          "label": "llama-bench lists its devices",
+          "status": "skipped",
+          "detail": "llama-bench is not found"
+        },
+        {
+          "id": "bench.help",
+          "group": "bench",
+          "label": "llama-bench --help lists its flags",
+          "status": "skipped",
+          "detail": "llama-bench is not found"
+        },
+        {
+          "id": "bench.flags.run",
+          "group": "bench",
+          "label": "llama-bench has the flags of a run",
+          "status": "skipped",
+          "detail": "llama-bench is not found"
+        },
+        {
+          "id": "bench.flags.params",
+          "group": "bench",
+          "label": "llama-bench has the flags of Benchmark and Tuning",
+          "status": "skipped",
+          "detail": "llama-bench is not found"
+        },
+        {
+          "id": "server.health",
+          "group": "server",
+          "label": "/health answers",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        },
+        {
+          "id": "server.metrics",
+          "group": "server",
+          "label": "/metrics gives llama.cpp metrics",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        },
+        {
+          "id": "server.props",
+          "group": "server",
+          "label": "/props is read",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        },
+        {
+          "id": "server.props.fields",
+          "group": "server",
+          "label": "/props has the fields llama-webui reads",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        },
+        {
+          "id": "server.slots",
+          "group": "server",
+          "label": "/slots lists the slots",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        },
+        {
+          "id": "server.chat",
+          "group": "server",
+          "label": "a chat reply streams",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        },
+        {
+          "id": "server.chat.timings",
+          "group": "server",
+          "label": "the chat reply ends with its timings",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        }
+      ]
+    }
+  },
   "GET /api/hf/status": {
     "status": 200,
     "headers": {
@@ -4732,6 +4867,52 @@
       "message": "Unknown route"
     }
   },
+  "GET /api/compat/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/compat/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/compat/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/compat/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/compat/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
   "GET /api/profiles/:id (bad id)": {
     "status": 404,
     "headers": {
@@ -6730,6 +6911,80 @@
     }
   },
   "POST /api/quality/runs (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/compat/run (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/compat/run (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected CompatRequest",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected CompatRequest"
+        }
+      ]
+    }
+  },
+  "POST /api/compat/run (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected CompatRequest",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected CompatRequest"
+        }
+      ]
+    }
+  },
+  "POST /api/compat/run (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected CompatRequest",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected CompatRequest"
+        }
+      ]
+    }
+  },
+  "POST /api/compat/run (text/plain)": {
     "status": 415,
     "headers": {
       "content-type": "application/json"

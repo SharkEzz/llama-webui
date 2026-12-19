@@ -53,6 +53,7 @@ const EXPECTED_MODELS = [
   'EstimateRequest',
   'PlanResult',
   'SetupReport',
+  'CompatReport',
   'QualityBenchmarkEntry',
   'QualityRunRequest',
   'QualityRun',
@@ -72,7 +73,7 @@ describe('OpenAPI specification completeness', () => {
 
   test('every API group tag has a description', () => {
     const tags = spec.tags;
-    expect(tags).toHaveLength(16);
+    expect(tags).toHaveLength(17);
     const missing = Arr.map(
       Arr.filter(tags, (tag) => !isNonEmptyText(tag.description)),
       (tag) => tag.name,
@@ -94,7 +95,7 @@ describe('OpenAPI specification completeness', () => {
         if (!isNonEmptyText(op.description)) missingDescription.push(label);
       }
     }
-    expect(count).toBe(78);
+    expect(count).toBe(79);
     expect(missingSummary).toEqual([]);
     expect(missingDescription).toEqual([]);
   });

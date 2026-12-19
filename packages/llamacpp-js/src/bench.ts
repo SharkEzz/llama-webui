@@ -116,6 +116,26 @@ export function parseDeviceList(text: string): BenchDevice[] {
   return out;
 }
 
+const HELP_NAME = /^(-{1,2}[A-Za-z][\w-]*),?(?:\s+|$)/;
+
+/**
+ * The flags `llama-bench --help` lists, every name of each (`-ngl` and `--n-gpu-layers`). llama-bench prints its own
+ * usage, not llama-server's: a flag at the start of an indented line, its names separated by a comma or a space
+ * (`-ot --override-tensor`), then its value.
+ */
+export function parseBenchHelp(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    if (!/^\s+-/.test(line)) continue;
+    let rest = line.trimStart();
+    for (let m = HELP_NAME.exec(rest); m; m = HELP_NAME.exec(rest)) {
+      out.push(m[1]!);
+      rest = rest.slice(m[0].length);
+    }
+  }
+  return out;
+}
+
 /**
  * A line of llama.cpp's output (llama-bench, llama-server) that says why it stopped: an allocation failure, a CUDA
  * error, an `error:` or a C++ exception.

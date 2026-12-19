@@ -121,6 +121,8 @@ const FIELDS: ReadonlyArray<Field> = [
   { key: 'b', short: '-b', long: ['--batch-size'] },
   { key: 'ub', short: '-ub', long: ['--ubatch-size'] },
 ];
+/** The flag of each field, as llama-webui passes it to llama-server and to llama-bench (`-ngl`, `-ot`…). */
+export const PARAM_FLAGS: ReadonlyArray<string> = Arr.map(FIELDS, (f) => f.short);
 /** Fixed field order (translation, cartesian product of a sweep, labels). */
 export const FIELD_ORDER: ReadonlyArray<Key> = Arr.map(FIELDS, (f) => f.key);
 const BY_FLAG = new Map(Arr.flatMap(FIELDS, (f) => Arr.map([f.short, ...f.long], (flag) => [flag, f] as const)));

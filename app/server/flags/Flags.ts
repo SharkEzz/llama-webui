@@ -15,8 +15,10 @@ const MAX_OUTPUT = 16 * 1024 * 1024;
 export class Flags extends Context.Service<
   Flags,
   {
-    /** The flags of the `binary` setting's `--help` (`~` expanded), read once per binary path for the life of the app. */
+    /** The flags of the `binary` setting's `--help` (`~` expanded), cached per binary path. */
     readonly catalog: Effect.Effect<FlagCatalog, FlagsUnavailable>;
+    /** Re-read the expanded binary path and update its catalog after a possible rebuild. */
+    readonly refresh: (binary: string) => Effect.Effect<FlagCatalog, FlagsUnavailable>;
   }
 >()('@llama-webui/app/server/flags/Flags') {
   static readonly layer: Layer.Layer<Flags, never, SettingsRepo | ChildProcessSpawner.ChildProcessSpawner | Path.Path> =
@@ -48,7 +50,7 @@ export class Flags extends Context.Service<
             Effect.mapError(effect, () => FlagsUnavailable.make({ message: `llama-server --help failed (${binary})` })),
         );
 
-        // A success stays for the life of the app; a failure is not kept, so the next call runs `--help` again.
+        // A success stays until refreshed; a failure is not kept, so the next call runs `--help` again.
         const cache = yield* Cache.makeWith(readHelp, {
           capacity: Number.MAX_SAFE_INTEGER,
           timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
@@ -61,7 +63,9 @@ export class Flags extends Context.Service<
           return yield* Cache.get(cache, path);
         }).pipe(Effect.withSpan('Flags.catalog'));
 
-        return Flags.of({ catalog });
+        const refresh = (binary: string) => Effect.andThen(cacheLookup('flags'), Cache.refresh(cache, binary));
+
+        return Flags.of({ catalog, refresh });
       }),
     );
 }

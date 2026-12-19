@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ERROR_LINE, OOM_LINE, parseBenchJson, parseBenchProgress, parseDeviceList } from '../src/bench.ts';
+import {
+  ERROR_LINE,
+  OOM_LINE,
+  parseBenchHelp,
+  parseBenchJson,
+  parseBenchProgress,
+  parseDeviceList,
+} from '../src/bench.ts';
 import { closeTo, fixture } from './helpers.ts';
 
 const bench = (name: string) => fixture(`llama-bench/${name}`);
@@ -71,4 +78,38 @@ test('ERROR_LINE and OOM_LINE pick the lines that say why a tool stopped', async
   assert.equal(ERROR_LINE.test('llama_model_load: error loading model: tensor data is not within bounds'), true);
   assert.equal(ERROR_LINE.test("terminate called after throwing an instance of 'std::runtime_error' what(): x"), true);
   assert.equal(ERROR_LINE.test('load_tensors: offloaded 49/49 layers to GPU'), false);
+});
+
+test('parseBenchHelp lists every name of every flag of llama-bench --help', async () => {
+  const flags = parseBenchHelp(await bench('help.txt'));
+  // Short and long names, a flag without a short name, and the one whose names have no comma between them.
+  for (const flag of ['-m', '--model', '-o', '--output', '--progress', '--list-devices', '-ot', '--override-tensor'])
+    assert.ok(flags.includes(flag), flag);
+  for (const flag of [
+    '-ngl',
+    '-ncmoe',
+    '-dev',
+    '-ts',
+    '-sm',
+    '-fa',
+    '-ctk',
+    '-ctv',
+    '-t',
+    '-b',
+    '-ub',
+    '-r',
+    '-p',
+    '-n',
+  ])
+    assert.ok(flags.includes(flag), flag);
+  // Neither a value nor a word of the text around the flags.
+  assert.deepEqual(
+    flags.filter((flag) => !/^-{1,2}[A-Za-z][\w-]*$/.test(flag)),
+    [],
+  );
+  assert.ok(!flags.includes('-last'));
+});
+
+test('parseBenchHelp gives nothing for a text that lists no flag', () => {
+  assert.deepEqual(parseBenchHelp('error: unknown\nusage: llama-bench [options]\n'), []);
 });
