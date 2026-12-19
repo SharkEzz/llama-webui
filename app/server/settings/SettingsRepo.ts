@@ -7,7 +7,7 @@ type Key = keyof Settings;
 /** The keys of the settings, in their order. */
 const KEYS: ReadonlyArray<Key> = Rec.keys(Settings.fields);
 
-const isKey = (key: string): key is Key => Arr.some(KEYS, (k) => k === key);
+const isKey = (key: unknown): key is Key => Arr.some(KEYS, (k) => k === key);
 
 const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   Predicate.isObject(value) && !Arr.isArray(value);
@@ -61,8 +61,8 @@ export class SettingsRepo extends Context.Service<
 
       const findAll = SqlSchema.findAll({
         Request: Schema.Void,
-        // Unknown: a value that is not JSON text is unreadable, so its key falls back to its default.
-        Result: Schema.Struct({ key: Schema.String, value_json: Schema.Unknown }),
+        // Check each row separately so unknown keys are ignored and unreadable values fall back to defaults.
+        Result: Schema.Struct({ key: Schema.Unknown, value_json: Schema.Unknown }),
         execute: () => sql`SELECT key, value_json FROM settings`,
       });
 

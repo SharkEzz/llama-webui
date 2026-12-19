@@ -126,6 +126,22 @@ describe('SettingsRepo', () => {
     ),
   );
 
+  it.effect('non-text stored keys are ignored when reading and patching settings', () =>
+    fresh(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO settings(key, value_json)
+                   VALUES ('port', '9000'), (NULL, '9001'), (CAST('port' AS BLOB), '9002')`;
+        const repo = yield* SettingsRepo;
+        const initial = yield* repo.get;
+        assert.strictEqual(initial.port, 9000);
+        yield* repo.patch({ port: 9003 });
+        const read = yield* repo.get;
+        assert.strictEqual(read.port, 9003);
+      }),
+    ),
+  );
+
   it.effect('a patch that is invalid writes nothing and names the field', () =>
     fresh(
       Effect.gen(function* () {
