@@ -5,7 +5,6 @@ import { GlassCard } from '@/components/glass/GlassCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
 import { call, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import {
@@ -63,26 +62,24 @@ export function CompatCard() {
           Checks that this llama.cpp build still gives what llama-webui relies on: the flags of llama-server and
           llama-bench, and the API of the running llama-server.
         </p>
-        <div className="flex items-start gap-3">
-          <Checkbox
-            id="compat-chat"
-            className="mt-0.5"
-            checked={chat}
-            disabled={running}
-            onCheckedChange={(checked) => setChat(checked)}
-            aria-describedby="compat-chat-hint"
-          />
-          <div className="flex min-w-0 flex-col gap-1">
-            <Label htmlFor="compat-chat" className="font-normal">
-              Also ask a short reply
-            </Label>
-            <p id="compat-chat-hint" className="text-xs text-muted-foreground">
-              Checks the streamed chat reply and its timings. The request takes a slot and replaces the context cached
-              there. llama-server restores it from its prompt cache (
-              <code className="whitespace-nowrap">--cache-ram</code>, on by default); with that cache off or full, the
-              next message of a conversation in progress reprocesses its whole history.
-            </p>
-          </div>
+        <div className="flex flex-col gap-1">
+          {/* A native label around the checkbox: the Label component would split the chunk every page loads. */}
+          <label htmlFor="compat-chat" className="flex w-fit cursor-pointer items-center gap-3 text-sm">
+            <Checkbox
+              id="compat-chat"
+              checked={chat}
+              disabled={running}
+              onCheckedChange={(checked) => setChat(checked)}
+              aria-describedby="compat-chat-hint"
+            />
+            Also ask a short reply
+          </label>
+          <p id="compat-chat-hint" className="pl-7 text-xs text-muted-foreground">
+            Checks the streamed chat reply and its timings. The request takes a slot and replaces the context cached
+            there. llama-server restores it from its prompt cache (
+            <code className="whitespace-nowrap">--cache-ram</code>, on by default); with that cache off or full, the
+            next message of a conversation in progress reprocesses its whole history.
+          </p>
         </div>
         {error !== null && (
           <Alert variant="destructive">

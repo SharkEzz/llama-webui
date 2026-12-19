@@ -54,11 +54,12 @@ const GOOD: Readonly<Record<string, Handler>> = {
 /** A stub llama-server answering `routes` over `GOOD`, and the paths it was asked, in order. */
 const llama = Effect.fnUntraced(function* (routes: Readonly<Record<string, Handler>> = {}) {
   const asked: Array<string> = [];
-  const all = { ...GOOD, ...routes };
+  // A Map: a path is looked up among the routes only, never among the properties every object has.
+  const all = new Map(Rec.toEntries({ ...GOOD, ...routes }));
   const stub = yield* httpStub((req, res) => {
     const path = req.url ?? '';
     asked.push(path);
-    const handler = all[path];
+    const handler = all.get(path);
     if (handler === undefined) res.writeHead(404).end();
     else handler(req, res);
   });
