@@ -66,6 +66,12 @@ describe('grammarOf', () => {
     expect(grammarOf('')).toBeUndefined();
     expect(grammarOf(undefined)).toBeUndefined();
   });
+
+  test('has no grammar for a language named like a property every object has (#104)', () => {
+    for (const lang of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+      expect(grammarOf(lang)).toBeUndefined();
+    }
+  });
 });
 
 describe('render', () => {
@@ -88,6 +94,11 @@ describe('render', () => {
 
   test('gives null for a grammar it does not have', async () => {
     await expect(render('x', 'brainfuck')).resolves.toBeNull();
+  });
+
+  test('gives null for a grammar named like a property every object has (#104)', async () => {
+    await expect(render('x', 'constructor')).resolves.toBeNull();
+    await expect(render('x', '__proto__')).resolves.toBeNull();
   });
 });
 

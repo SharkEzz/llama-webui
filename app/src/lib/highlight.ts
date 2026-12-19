@@ -1,43 +1,43 @@
 /** Markdown block language → shiki grammar; a missing language stays plain text. */
-const ALIASES: Readonly<Record<string, string>> = {
-  ts: 'typescript',
-  typescript: 'typescript',
-  tsx: 'tsx',
-  js: 'javascript',
-  javascript: 'javascript',
-  jsx: 'jsx',
-  json: 'json',
-  bash: 'bash',
-  sh: 'bash',
-  shell: 'bash',
-  zsh: 'bash',
-  console: 'bash',
-  python: 'python',
-  py: 'python',
-  rust: 'rust',
-  rs: 'rust',
-  go: 'go',
-  c: 'c',
-  h: 'c',
-  cpp: 'cpp',
-  'c++': 'cpp',
-  html: 'html',
-  css: 'css',
-  sql: 'sql',
-  yaml: 'yaml',
-  yml: 'yaml',
-  toml: 'toml',
-  markdown: 'markdown',
-  md: 'markdown',
-  diff: 'diff',
-};
+const ALIASES: ReadonlyMap<string, string> = new Map([
+  ['ts', 'typescript'],
+  ['typescript', 'typescript'],
+  ['tsx', 'tsx'],
+  ['js', 'javascript'],
+  ['javascript', 'javascript'],
+  ['jsx', 'jsx'],
+  ['json', 'json'],
+  ['bash', 'bash'],
+  ['sh', 'bash'],
+  ['shell', 'bash'],
+  ['zsh', 'bash'],
+  ['console', 'bash'],
+  ['python', 'python'],
+  ['py', 'python'],
+  ['rust', 'rust'],
+  ['rs', 'rust'],
+  ['go', 'go'],
+  ['c', 'c'],
+  ['h', 'c'],
+  ['cpp', 'cpp'],
+  ['c++', 'cpp'],
+  ['html', 'html'],
+  ['css', 'css'],
+  ['sql', 'sql'],
+  ['yaml', 'yaml'],
+  ['yml', 'yaml'],
+  ['toml', 'toml'],
+  ['markdown', 'markdown'],
+  ['md', 'markdown'],
+  ['diff', 'diff'],
+]);
 
 /** Every Markdown block language that is highlighted. */
-export const LANGUAGES: ReadonlyArray<string> = Object.keys(ALIASES);
+export const LANGUAGES: ReadonlyArray<string> = [...ALIASES.keys()];
 
 /** The grammar of a Markdown block language, undefined when it has none. */
 export function grammarOf(lang: string | undefined): string | undefined {
-  return lang ? ALIASES[lang.toLowerCase()] : undefined;
+  return lang ? ALIASES.get(lang.toLowerCase()) : undefined;
 }
 
 /** A block to highlight, sent to the worker. */

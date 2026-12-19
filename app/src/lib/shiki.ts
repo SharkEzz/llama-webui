@@ -2,26 +2,26 @@ import { createHighlighterCore, type HighlighterCore, type LanguageInput } from 
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 
 /** The grammars shiki can load, by id: each one is a chunk of its own, loaded the first time a block needs it. */
-const GRAMMARS: Readonly<Record<string, () => LanguageInput>> = {
-  typescript: () => import('shiki/langs/typescript.mjs'),
-  tsx: () => import('shiki/langs/tsx.mjs'),
-  javascript: () => import('shiki/langs/javascript.mjs'),
-  jsx: () => import('shiki/langs/jsx.mjs'),
-  json: () => import('shiki/langs/json.mjs'),
-  bash: () => import('shiki/langs/bash.mjs'),
-  python: () => import('shiki/langs/python.mjs'),
-  rust: () => import('shiki/langs/rust.mjs'),
-  go: () => import('shiki/langs/go.mjs'),
-  c: () => import('shiki/langs/c.mjs'),
-  cpp: () => import('shiki/langs/cpp.mjs'),
-  html: () => import('shiki/langs/html.mjs'),
-  css: () => import('shiki/langs/css.mjs'),
-  sql: () => import('shiki/langs/sql.mjs'),
-  yaml: () => import('shiki/langs/yaml.mjs'),
-  toml: () => import('shiki/langs/toml.mjs'),
-  markdown: () => import('shiki/langs/markdown.mjs'),
-  diff: () => import('shiki/langs/diff.mjs'),
-};
+const GRAMMARS: ReadonlyMap<string, () => LanguageInput> = new Map([
+  ['typescript', () => import('shiki/langs/typescript.mjs')],
+  ['tsx', () => import('shiki/langs/tsx.mjs')],
+  ['javascript', () => import('shiki/langs/javascript.mjs')],
+  ['jsx', () => import('shiki/langs/jsx.mjs')],
+  ['json', () => import('shiki/langs/json.mjs')],
+  ['bash', () => import('shiki/langs/bash.mjs')],
+  ['python', () => import('shiki/langs/python.mjs')],
+  ['rust', () => import('shiki/langs/rust.mjs')],
+  ['go', () => import('shiki/langs/go.mjs')],
+  ['c', () => import('shiki/langs/c.mjs')],
+  ['cpp', () => import('shiki/langs/cpp.mjs')],
+  ['html', () => import('shiki/langs/html.mjs')],
+  ['css', () => import('shiki/langs/css.mjs')],
+  ['sql', () => import('shiki/langs/sql.mjs')],
+  ['yaml', () => import('shiki/langs/yaml.mjs')],
+  ['toml', () => import('shiki/langs/toml.mjs')],
+  ['markdown', () => import('shiki/langs/markdown.mjs')],
+  ['diff', () => import('shiki/langs/diff.mjs')],
+]);
 
 let instance: Promise<HighlighterCore> | null = null;
 const loading = new Map<string, Promise<void>>();
@@ -51,7 +51,7 @@ function load(h: HighlighterCore, id: string, grammar: () => LanguageInput): Pro
  * the .dark class), or null for a grammar shiki does not have here.
  */
 export async function render(code: string, id: string): Promise<string | null> {
-  const grammar = GRAMMARS[id];
+  const grammar = GRAMMARS.get(id);
   if (grammar === undefined) return null;
   const h = await highlighter();
   await load(h, id, grammar);
