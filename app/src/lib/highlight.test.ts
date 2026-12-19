@@ -75,6 +75,16 @@ describe('grammarOf', () => {
 });
 
 describe('render', () => {
+  test('highlights fenced code when Markdown is the first grammar rendered', async () => {
+    vi.resetModules();
+    const { render: coldRender } = await import('./shiki');
+    const html = await coldRender('```python\nprint(12)\n```\n~~~bash\necho "$HOME"\n~~~', 'markdown');
+    expect(html).toContain('>print</span>');
+    expect(html).toContain('>12</span>');
+    expect(html).toContain('>echo</span>');
+    expect(html).toContain('>$HOME</span>');
+  });
+
   test('every highlighted language has a grammar that renders (#104)', async () => {
     for (const lang of LANGUAGES) {
       const grammar = grammarOf(lang);
@@ -114,6 +124,20 @@ describe('highlight', () => {
     vi.stubGlobal('Worker', undefined);
     const { highlight } = await import('./highlight');
     await expect(highlight('x', 'ts')).resolves.toBeNull();
+  });
+
+  test('a blocked worker constructor leaves blocks as plain text without retrying', async () => {
+    vi.resetModules();
+    let attempts = 0;
+    function BlockedWorker(): never {
+      attempts++;
+      throw new DOMException('Worker blocked', 'SecurityError');
+    }
+    vi.stubGlobal('Worker', BlockedWorker);
+    const { highlight } = await import('./highlight');
+    await expect(highlight('a', 'ts')).resolves.toBeNull();
+    await expect(highlight('b', 'py')).resolves.toBeNull();
+    expect(attempts).toBe(1);
   });
 
   test('asks one module worker and gives each block its own answer, in any order (#104)', async () => {

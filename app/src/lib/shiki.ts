@@ -1,8 +1,8 @@
-import { createHighlighterCore, type HighlighterCore, type LanguageInput } from 'shiki/core';
+import { createHighlighterCore, type DynamicImportLanguageRegistration, type HighlighterCore } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 
 /** The grammars shiki can load, by id: each one is a chunk of its own, loaded the first time a block needs it. */
-const GRAMMARS: ReadonlyMap<string, () => LanguageInput> = new Map([
+const GRAMMARS: ReadonlyMap<string, DynamicImportLanguageRegistration> = new Map([
   ['typescript', () => import('shiki/langs/typescript.mjs')],
   ['tsx', () => import('shiki/langs/tsx.mjs')],
   ['javascript', () => import('shiki/langs/javascript.mjs')],
@@ -36,11 +36,22 @@ function highlighter(): Promise<HighlighterCore> {
   return instance;
 }
 
-/** Loads the grammar `id` once (an embedded grammar, as css in html, comes with it). */
-function load(h: HighlighterCore, id: string, grammar: () => LanguageInput): Promise<void> {
+/** Shiki leaves Markdown's fenced languages unloaded unless we register them explicitly. */
+async function register(h: HighlighterCore, grammar: DynamicImportLanguageRegistration): Promise<void> {
+  const { default: languages } = await grammar();
+  const embedded = languages.flatMap((language) => language.embeddedLangsLazy ?? []);
+  const loaders = embedded.flatMap((name) => {
+    const loader = GRAMMARS.get(name === 'shellscript' ? 'bash' : name);
+    return typeof loader === 'function' ? [loader] : [];
+  });
+  await h.loadLanguage(...loaders, languages);
+}
+
+/** Shares the first load of a grammar across concurrent blocks. */
+function load(h: HighlighterCore, id: string, grammar: DynamicImportLanguageRegistration): Promise<void> {
   let pending = loading.get(id);
   if (pending === undefined) {
-    pending = h.loadLanguage(grammar());
+    pending = register(h, grammar);
     loading.set(id, pending);
   }
   return pending;

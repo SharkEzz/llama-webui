@@ -88,7 +88,12 @@ function start(): Worker {
 export function highlight(code: string, lang: string | undefined): Promise<string | null> {
   const grammar = grammarOf(lang);
   if (grammar === undefined || broken || typeof Worker === 'undefined') return Promise.resolve(null);
-  worker ??= start();
+  try {
+    worker ??= start();
+  } catch {
+    broken = true;
+    return Promise.resolve(null);
+  }
   const id = next++;
   const target = worker;
   return new Promise((resolve) => {
