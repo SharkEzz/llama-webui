@@ -27,6 +27,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), devServer()],
   resolve: { alias: { '@': r('src') } },
   build: { outDir: '.output/public', emptyOutDir: true },
+  // ES modules: the highlighting worker (`src/lib/highlight.worker.ts`) loads each grammar on demand, in chunks.
+  worker: { format: 'es' },
   // Same defaults as the server: local only, port 7860.
   server: {
     host: process.env.LLAMA_WEBUI_HOST ?? '127.0.0.1',

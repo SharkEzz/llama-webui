@@ -475,11 +475,16 @@ holds it for the components.
 Chat replies render as Markdown with react-markdown and remark-gfm (`features/chat/Markdown.tsx`); raw HTML in a reply
 is shown as text. Code blocks go through `highlight()` in `app/src/lib/highlight.ts`:
 
-- The Shiki highlighter is created on first use with `createHighlighterCore` and the JavaScript regex engine, with only
-  the grammars it needs (TypeScript, TSX, JavaScript, JSX, JSON, Bash, Python, Rust, Go, C, C++, HTML, CSS, SQL, YAML,
-  TOML, Markdown, diff) and the `github-light` and `github-dark` themes.
+- Shiki runs in a module Web Worker (`app/src/lib/highlight.worker.ts`), started with the first block to highlight:
+  Shiki converts a grammar's regexes the first time it uses it, which froze the page for about half a second on the
+  first code block of a reply. `highlight()` posts the block and resolves with the worker's HTML; no chunk the page
+  loads holds Shiki (`app/server/build.test.ts`). A worker that fails is stopped, and every block stays plain text.
+- `app/src/lib/shiki.ts`, the worker's side, creates the highlighter on first use with `createHighlighterCore` and the
+  JavaScript regex engine, with the `github-light` and `github-dark` themes and no grammar. A grammar (TypeScript,
+  TSX, JavaScript, JSX, JSON, Bash, Python, Rust, Go, C, C++, HTML, CSS, SQL, YAML, TOML, Markdown, diff) is a chunk
+  of its own, loaded the first time a block needs it (`worker: { format: 'es' }` in `app/vite.config.ts`).
 - `ALIASES` maps a fence's language to a grammar (`ts`, `sh`, `zsh`, `console`, `yml`…). An unknown language returns
-  `null` and the block stays plain text.
+  `null` without starting the worker, and the block stays plain text.
 - The output carries both themes as CSS variables (`defaultColor: false`); `index.css` picks `--shiki-light` or
   `--shiki-dark` from the `dark` class, so switching theme does not highlight again.
 
