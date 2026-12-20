@@ -139,6 +139,30 @@ describe('BenchHardware', () => {
     ),
   );
 
+  it.effect('a listing with no device keeps the last good list, unless it says none explicitly', () =>
+    fresh(
+      Effect.gen(function* () {
+        const hw = yield* BenchHardware;
+        const { script } = yield* workspace;
+        const bin = yield* script('llama-bench', `printf '${LIST}'`, 1);
+        yield* hw.devices(bin);
+        // A format this parser does not know: no device read, so the listing is not trusted.
+        yield* script('llama-bench', `printf 'Available devices: GPU 0 (16 GiB)\\n'`, 2);
+        const unrecognized = yield* hw.devices(bin);
+        assert.strictEqual(unrecognized.error, 'unrecognized output from llama-bench --list-devices');
+        assert.deepStrictEqual(
+          Arr.map(unrecognized.devices, (d) => d.id),
+          ['CUDA0'],
+        );
+        // A build without any device says so, alongside backend diagnostics.
+        yield* script('llama-bench', `printf 'ggml_vulkan: no devices\\nAvailable devices: (none)\\n'`, 3);
+        const none = yield* hw.devices(bin);
+        assert.isNull(none.error);
+        assert.deepStrictEqual(none.devices, []);
+      }),
+    ),
+  );
+
   it.effect('a listing that prints more than 1 MiB fails at once and its program is killed', () =>
     fresh(
       Effect.gen(function* () {
