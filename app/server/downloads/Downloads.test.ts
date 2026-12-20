@@ -1181,4 +1181,184 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Downloads', (it)
       );
     }),
   );
+
+  it.effect('a start under a lower limit queues again the items left downloading that it does not resume (#223)', () =>
+    Effect.gen(function* () {
+      const settings = yield* SettingsRepo;
+      const repo = yield* DownloadsRepo;
+      const transfers = yield* Transfers;
+      // Left downloading by a run that allowed three at a time.
+      const a = yield* stored('a.gguf');
+      const b = yield* stored('b.gguf');
+      const c = yield* stored('c.gguf');
+      yield* Effect.forEach([a.id, b.id, c.id], (id) => repo.setStatus(id, 'downloading'), { discard: true });
+      yield* settings.patch({ maxConcurrentDownloads: 1 });
+      yield* withQueue(
+        Effect.gen(function* () {
+          const downloads = yield* Downloads;
+          yield* startedTimes(a.id);
+          yield* expectEqual(statusOf(b.id), Option.some('queued' as const));
+          yield* expectEqual(statusOf(c.id), Option.some('queued' as const));
+          yield* expectEqual(statuses(b.id), ['queued']);
+          assert.deepStrictEqual(
+            Arr.map((yield* downloads.list).live, (entry) => entry.id),
+            [a.id],
+          );
+          yield* Effect.forEach([a.id, b.id, c.id], (id) => transfers.release(id), { discard: true });
+          yield* Effect.all([reaches(a.id, 'done'), reaches(b.id, 'done'), reaches(c.id, 'done')]);
+          yield* expectEqual(transfers.started, [a.id, b.id, c.id]);
+        }),
+      );
+    }),
+  );
+
+  it.effect(
+    'an item whose worker fails is saved error, its slot filled, and not taken again until retried (#223)',
+    () =>
+      withQueue(
+        Effect.gen(function* () {
+          const downloads = yield* Downloads;
+          const transfers = yield* Transfers;
+          const repo = yield* DownloadsRepo;
+          const sql = yield* SqlClient.SqlClient;
+          errors.length = 0;
+          const [a, b] = yield* downloads.enqueue([yield* input('a.gguf'), yield* input('b.gguf')]);
+          if (a === undefined || b === undefined) return assert.fail('missing items');
+          // A status the row's schema refuses: the worker's read of the row dies, the error the queue saves replaces it.
+          yield* transfers.release(a.id, () =>
+            Effect.orDie(sql`UPDATE downloads SET status = 'lost' WHERE id = ${a.id}`),
+          );
+          yield* eventually(Effect.sync(() => Arr.some(errors, Str.includes('[llama-webui] download queue stopped:'))));
+          const failed = yield* repo.get(a.id).pipe(Effect.map(Option.getOrThrow));
+          assert.strictEqual(failed.status, 'error');
+          assert.strictEqual(failed.code, 'download-failed');
+          // b takes the freed slot at once; a is not taken again.
+          yield* startedTimes(b.id);
+          yield* transfers.release(b.id);
+          yield* reaches(b.id, 'done');
+          yield* expectEqual(transfers.started, [a.id, b.id]);
+          // Retry puts it back.
+          yield* downloads.retry(a.id);
+          yield* transfers.release(a.id);
+          yield* reaches(a.id, 'done');
+          yield* expectEqual(transfers.started, [a.id, b.id, a.id]);
+        }),
+      ),
+  );
+
+  it.effect('steady progress of several downloads goes out at most once per liveEvery for the whole queue (#223)', () =>
+    Effect.gen(function* () {
+      const settings = yield* SettingsRepo;
+      const published = yield* Published;
+      yield* settings.patch({ maxConcurrentDownloads: 2 });
+      const gate = yield* Queue.unbounded<void>();
+      const end = yield* Queue.unbounded<void>();
+      const scripted: Transfer = Effect.fnUntraced(function* (item, report) {
+        yield* report({ phase: 'downloading', file: item.key, bytesDone: 0, retryAt: null, throttled: false });
+        yield* Queue.take(gate);
+        yield* report({ phase: 'downloading', file: item.key, bytesDone: 1000, retryAt: null, throttled: true });
+        yield* Queue.take(end);
+      });
+      const progressMessages = Ref.get(published).pipe(
+        Effect.map((all) => Arr.filter(all, (message) => message.type === 'download-progress').length),
+      );
+      yield* Layer.build(
+        Downloads.layerWith({
+          freeBytes: () => Effect.succeed(null),
+          marginBytes: 0,
+          liveEvery: '200 millis',
+          transfer: scripted,
+        }).pipe(Layer.provide(RecordingHub)),
+      ).pipe(
+        Effect.flatMap((context) =>
+          Effect.gen(function* () {
+            const downloads = yield* Downloads;
+            const [a, b] = yield* downloads.enqueue([yield* input('a.gguf'), yield* input('b.gguf')]);
+            if (a === undefined || b === undefined) return assert.fail('missing items');
+            // The start of both (one message), then the first answer of each, at once.
+            yield* eventually(progressMessages.pipe(Effect.map((n) => n === 3)));
+            yield* Effect.sleep('250 millis');
+            yield* Queue.offerAll(gate, [undefined, undefined]);
+            // Both measures are kept, one message carries them.
+            yield* downloads.list.pipe(
+              Effect.map((q) => q.live.length === 2 && Arr.every(q.live, (entry) => entry.bytesDone === 1000)),
+              eventually,
+            );
+            yield* expectEqual(progressMessages, 4);
+            yield* Queue.offerAll(end, [undefined, undefined]);
+            yield* Effect.all([reaches(a.id, 'done'), reaches(b.id, 'done')]);
+          }).pipe(Effect.provideContext(context)),
+        ),
+        Effect.scoped,
+      );
+    }),
+  );
+
+  it.effect('a worker that fails while the queue cannot be read still frees its slot (#223)', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const downloads = yield* Downloads;
+        const transfers = yield* Transfers;
+        const published = yield* Published;
+        const sql = yield* SqlClient.SqlClient;
+        errors.length = 0;
+        const [a] = yield* downloads.enqueue([yield* input('a.gguf')]);
+        if (a === undefined) return assert.fail('no item');
+        const c = yield* stored('c.gguf');
+        // Rows the schema refuses: a's status (its worker dies) and c's files (the next read of the queue dies).
+        yield* transfers.release(a.id, () =>
+          Effect.orDie(
+            Effect.all([
+              sql`UPDATE downloads SET status = 'lost' WHERE id = ${a.id}`,
+              sql`UPDATE downloads SET files_json = 'not json' WHERE id = ${c.id}`,
+            ]),
+          ),
+        );
+        yield* eventually(Effect.sync(() => Arr.some(errors, Str.includes('[llama-webui] download queue stopped:'))));
+        yield* expectTrue(
+          Effect.sync(() =>
+            Arr.some(errors, Str.includes('[llama-webui] download queue could not start what is pending:')),
+          ),
+        );
+        // a left the running set: the last progress message is empty.
+        const all = yield* Ref.get(published);
+        const last = Arr.findLast(all, (message) => message.type === 'download-progress');
+        assert.deepStrictEqual(
+          Option.map(last, (message) => message.payload),
+          Option.some([]),
+        );
+        // Once the queue reads again, the free slot takes the next item.
+        yield* Effect.orDie(sql`DELETE FROM downloads WHERE id = ${c.id}`);
+        const [d] = yield* downloads.enqueue([yield* input('d.gguf')]);
+        if (d === undefined) return assert.fail('no item');
+        yield* startedTimes(d.id);
+        yield* transfers.release(d.id);
+        yield* reaches(d.id, 'done');
+        yield* expectEqual(statusOf(a.id), Option.some('error' as const));
+      }),
+    ),
+  );
+
+  it.effect('a canceled item whose worker fails is saved canceled, not error (#223)', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const downloads = yield* Downloads;
+        const transfers = yield* Transfers;
+        const sql = yield* SqlClient.SqlClient;
+        errors.length = 0;
+        const [a] = yield* downloads.enqueue([yield* input('a.gguf')]);
+        if (a === undefined) return assert.fail('no item');
+        // The cancel interrupts the transfer, which breaks the row on its way out: the worker's read of it dies.
+        yield* transfers.release(a.id, () =>
+          Effect.never.pipe(
+            Effect.onInterrupt(() => Effect.orDie(sql`UPDATE downloads SET status = 'lost' WHERE id = ${a.id}`)),
+          ),
+        );
+        yield* startedTimes(a.id);
+        yield* downloads.remove(a.id);
+        yield* eventually(Effect.sync(() => Arr.some(errors, Str.includes('[llama-webui] download queue stopped:'))));
+        yield* expectEqual(statusOf(a.id), Option.some('canceled' as const));
+      }),
+    ),
+  );
 });

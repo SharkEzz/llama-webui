@@ -98,41 +98,36 @@ describe('DownloadsRepo', () => {
     ),
   );
 
-  it.effect('next takes an item left downloading first, then the oldest queued', () =>
+  it.effect('pending lists the items left downloading first, then the queued ones, oldest first', () =>
     fresh(
       Effect.gen(function* () {
         const repo = yield* DownloadsRepo;
-        const nextId = Effect.map(
-          repo.next,
-          Option.map((item) => item.id),
-        );
-        const empty = yield* repo.next;
-        assert.deepStrictEqual(empty, Option.none());
+        const expectPending = (ids: ReadonlyArray<number>) =>
+          repo.pending.pipe(
+            Effect.map((items) =>
+              assert.deepStrictEqual(
+                Arr.map(items, (item) => item.id),
+                ids,
+              ),
+            ),
+          );
+        yield* expectPending([]);
         const a = yield* repo.create(input('a.gguf'));
         const b = yield* repo.create(input('b.gguf'));
         const c = yield* repo.create(input('c.gguf'));
-        const nextA = yield* nextId;
-        assert.deepStrictEqual(nextA, Option.some(a.id));
+        yield* expectPending([a.id, b.id, c.id]);
         yield* repo.setStatus(c.id, 'downloading');
-        const nextC = yield* nextId;
-        assert.deepStrictEqual(nextC, Option.some(c.id));
-        const pending = yield* repo.pending;
-        assert.deepStrictEqual(
-          Arr.map(pending, (item) => item.id),
-          [c.id, a.id, b.id],
-        );
+        yield* expectPending([c.id, a.id, b.id]);
         yield* repo.setStatus(c.id, 'done');
         yield* repo.setStatus(a.id, 'error', { error: 'boom', code: 'download-failed' });
-        const nextB = yield* nextId;
-        assert.deepStrictEqual(nextB, Option.some(b.id));
+        yield* expectPending([b.id]);
         const active = yield* repo.active;
         assert.deepStrictEqual(
           Arr.map(active, (item) => item.id),
           [b.id],
         );
         yield* repo.setStatus(b.id, 'canceled');
-        const none = yield* repo.next;
-        assert.deepStrictEqual(none, Option.none());
+        yield* expectPending([]);
       }),
     ),
   );

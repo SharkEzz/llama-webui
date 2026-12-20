@@ -224,15 +224,18 @@ The model is `app/server/supervisor/Supervisor.ts`.
     (`HfClient`: the same origin only, 5 at most; `downloads/transfer.ts`: 6, the token only to the endpoint's origin).
   - `HttpClient.withScope`: each request belongs to its caller's scope, a client that leaves aborts it.
 - **A queue in a layer's scope** (`app/server/downloads/Downloads.ts`):
-  - one fiber works the queue, forked in the layer's scope, its state (the loop, the running item) in one
-    `SynchronizedRef`; a call that adds work starts it when it is not running, else sets a `dirty` flag the loop reads
-    before it stops, and the layer's build starts it once (the work left by the last run);
+  - one worker fiber per running item (up to the `maxConcurrentDownloads` setting), forked in the layer's scope, the
+    running items (their fiber, their cancel, their live progress) in one `SynchronizedRef`; `fill` starts what the
+    free slots allow under its lock, from the layer's build (the work left by the last run), a call that adds work or
+    capacity (`enqueue`, `retry`, `configure`) and the end of each worker. `fill` writes the statuses first and forks
+    and records the workers after, in a step that cannot fail: a worker never runs outside the state. A worker that
+    dies outside its transfer saves its item `error`, so that no other worker takes it again in a loop;
   - a check and the rows it guards (already queued, the disk space) are one step under a `Semaphore.make(1)`
     (`withPermits(1)`), so two requests at once see each other's rows;
   - a decision on an item (cancel the running one, mark a queued one, remove a finished one) is made under the lock of
     the state, so a request never sees an item between two states;
-  - its shutdown step (`Shutdown.before`) sets a `closing` flag under that lock and interrupts the loop: the running
-    item keeps its row and its files as they are, and the next start takes it first.
+  - its shutdown step (`Shutdown.before`) sets a `closing` flag under that lock and interrupts every worker: the
+    running items keep their rows and their files as they are, and the next start takes them first.
 - **The tiers of `Services`** (`app/server/App.ts`): each `Layer.provideMerge` is a tier, built after the ones below
   it and undone before them.
   - From the bottom: the database, `AppInfo`, the hub and the repositories (`ConversationsRepo` with them), the ring,

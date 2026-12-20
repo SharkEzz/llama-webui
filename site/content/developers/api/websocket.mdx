@@ -99,7 +99,7 @@ clients reconnect once llama-webui is back, to a new `bootId`. A development res
 | [`quality-run`](#quality-run)             | server to all    | `QualityRun` (`quality.ts`)              | When a quality run is created or resumed, starts running, and ends.                   |
 | [`quality-deleted`](#quality-deleted)     | server to all    | `{ id: number }`                         | When a quality run is deleted.                                                        |
 | [`placement`](#placement)                 | server to all    | `ModelPlacement \| null` (`topology.ts`) | When the loaded model's placement changes.                                            |
-| [`download-progress`](#download-progress) | server to all    | `DownloadLive[]` (`hf.ts`)               | While downloads run, at most every 250 ms per item; `[]` when idle.                   |
+| [`download-progress`](#download-progress) | server to all    | `DownloadLive[]` (`hf.ts`)               | While downloads run, at most every 250 ms for the queue; `[]` when idle.              |
 | [`download`](#download)                   | server to all    | `DownloadItem` (`hf.ts`)                 | On every status change of a download.                                                 |
 | [`download-deleted`](#download-deleted)   | server to all    | `{ ids: number[] }`                      | When downloads are removed from the list.                                             |
 
@@ -266,7 +266,8 @@ See the `ModelPlacement` schema in the [HTTP reference](/developers/api/referenc
 
 The array of `DownloadLive` entries for all currently running downloads (`packages/webui-shared/src/hf.ts`), ordered by
 item `id`. While bytes arrive it is emitted at most once every `liveEvery` (250 ms, `Downloads.layer` in
-`app/server/downloads/Downloads.ts`) per item; it is `[]` when no download runs.
+`app/server/downloads/Downloads.ts`) for the whole queue: a measure taken sooner waits for the next message, which
+carries every running download; a phase change goes out at once. It is `[]` when no download runs.
 
 | Field        | Type                                         | Description                                              |
 | ------------ | -------------------------------------------- | -------------------------------------------------------- |
