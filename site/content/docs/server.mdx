@@ -123,7 +123,9 @@ They are skipped when none runs or while it loads its model, while a [benchmark]
 wake it.
 
 A check that fails names what is missing. After an update of llama.cpp, it usually means llama-webui has to follow
-that change: [report it](https://github.com/SharkEzz/llama-webui/issues) with the percentage and the failing lines.
+that change: [report it](https://github.com/SharkEzz/llama-webui/issues). **Copy report** puts the whole report on
+the clipboard in Markdown (the percentage, the versions, then the failing, passing and skipped checks), ready to paste
+in the issue; it holds the path of your binaries.
 On an external server, `HTTP 501` on `/metrics` or `/slots` only means it was started without `--metrics` or
 `--slots`. A server that runs another build than the binary of Settings fails its build check: an external server
 started from another llama.cpp, or a server started before you rebuilt llama.cpp (restart it to run the new build).

@@ -1,6 +1,16 @@
 import { type CompatCheck, type CompatReport, compatReport } from '@llama-webui/shared';
 import { describe, expect, test } from 'vitest';
-import { byGroup, columns, GROUP_LABEL, scoreText, scoreTone, skippedByReason, summary, versions } from './compatLook';
+import {
+  byGroup,
+  columns,
+  GROUP_LABEL,
+  reportMarkdown,
+  scoreText,
+  scoreTone,
+  skippedByReason,
+  summary,
+  versions,
+} from './compatLook';
 
 const check = (id: string, status: CompatCheck['status'], detail: string | null = null): CompatCheck => ({
   id,
@@ -83,6 +93,36 @@ describe('compatibility report look', () => {
       'llama-webui v0.6.0 · llama.cpp b4242 (abc1234) · running b4200-0123456',
     );
     expect(versions(report([], null, 'b4200-0123456'))).toBe('llama-webui v0.6.0 · running b4200-0123456');
+  });
+
+  test('the report in Markdown lists the failures first, then the passes, then what was skipped (#219)', () => {
+    expect(reportMarkdown(MIXED)).toBe(
+      [
+        '### llama-webui compatibility: 66%',
+        '',
+        'llama-webui v0.6.0 · llama.cpp b4242 (abc1234)',
+        '2 of 3 checks pass, 1 fails, 3 skipped',
+        '',
+        '**Incompatible**',
+        '',
+        '- llama-server binary: label of binary.flags.managed (missing: --props)',
+        '',
+        '**Compatible**',
+        '',
+        '- llama-server binary: label of binary.found (/usr/bin/llama-server)',
+        '- llama-bench: label of bench.found',
+        '',
+        '**Skipped**',
+        '',
+        '- llama-bench is not found: label of bench.devices',
+        `- ${NO_SERVER}: label of server.health, label of server.metrics`,
+        '',
+      ].join('\n'),
+    );
+    const none = reportMarkdown(report([]));
+    expect(none).toBe(
+      '### llama-webui compatibility: —\n\nllama-webui v0.6.0 · llama.cpp b4242 (abc1234)\nNo check ran\n',
+    );
   });
 
   test('every group has a name (#219)', () => {

@@ -1,15 +1,18 @@
 import type { CompatCheck, CompatReport } from '@llama-webui/shared';
-import { CircleAlert, CircleCheck, CircleDashed, CircleX, ListChecks, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, ListChecks, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { call, errorMessage } from '@/lib/api';
+import { copyText } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import {
   byGroup,
   columns,
   GROUP_LABEL,
+  reportMarkdown,
   type ScoreTone,
   scoreText,
   scoreTone,
@@ -50,9 +53,25 @@ export function CompatCard() {
       title="Compatibility"
       icon={ListChecks}
       actions={
-        <Button variant="secondary" size="sm" disabled={running} onClick={() => void run()}>
-          <ListChecks /> {running ? 'Checking…' : report ? 'Run again' : 'Run checks'}
-        </Button>
+        <div className="flex items-center gap-2">
+          {report && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                void copyText(reportMarkdown(report)).then(
+                  () => toast.success('Report copied'),
+                  (e: unknown) => toast.error(errorMessage(e)),
+                )
+              }
+            >
+              <Copy /> Copy report
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" disabled={running} onClick={() => void run()}>
+            <ListChecks /> {running ? 'Checking…' : report ? 'Run again' : 'Run checks'}
+          </Button>
+        </div>
       }
     >
       <div className="flex flex-col gap-4">

@@ -70,3 +70,32 @@ export function versions(report: CompatReport): string {
     ...(other ? [`running ${serverBuild}`] : []),
   ].join(' · ');
 }
+
+/** A check as a Markdown list item: what it is about, what it checks, and its detail in parentheses. */
+const item = (check: CompatCheck) =>
+  `- ${GROUP_LABEL[check.group]}: ${check.label}${check.detail !== null ? ` (${check.detail})` : ''}`;
+
+/**
+ * The report in Markdown, to paste in an issue: the score, the versions and the counts, then the checks that fail,
+ * those that pass, and what was skipped by reason.
+ */
+export function reportMarkdown(report: CompatReport): string {
+  const { pass, fail, skipped } = columns(report);
+  const section = (title: string, lines: string[]) => (lines.length > 0 ? [`**${title}**`, '', ...lines, ''] : []);
+  return [
+    `### llama-webui compatibility: ${scoreText(report)}`,
+    '',
+    versions(report),
+    summary(report),
+    '',
+    ...section('Incompatible', fail.map(item)),
+    ...section('Compatible', pass.map(item)),
+    ...section(
+      'Skipped',
+      skippedByReason(skipped).map((group) => `- ${group.reason}: ${group.checks.map((c) => c.label).join(', ')}`),
+    ),
+  ]
+    .join('\n')
+    .trimEnd()
+    .concat('\n');
+}
