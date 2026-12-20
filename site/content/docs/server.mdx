@@ -103,30 +103,24 @@ machines can reach (`--host 0.0.0.0`, a LAN address), a warning below the comman
 
 llama.cpp changes often: a flag is renamed, an endpoint moves. The **Compatibility** card checks, on demand, that the
 llama.cpp build you use still gives what llama-webui relies on. **Run checks** takes a few seconds, starts and stops
-nothing, and stores no report. **Run again** reads the flags again even if you rebuilt llama.cpp at the same path.
+nothing, stores no report, and sends the running server nothing that takes a slot: a conversation in progress keeps
+its cached context. **Run again** repeats it, for example after you rebuilt llama.cpp.
 
 The result is a percentage, the share of the checks that pass among those that ran, with the version of llama-webui
 and the build of llama.cpp it was measured on. Below it, two columns: **Compatible** on the left lists the checks that
 pass, **Incompatible** on the right those that fail, each with what was found (`missing: --props`, `HTTP 501`…).
 **Skipped** lists what could not run, with the reason; a skipped check does not count in the percentage.
 
-| Checked                  | What must hold                                                                                                                                                                                                           |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **llama-server binary**  | The binary of [Settings](/docs/settings/) is found, `--version` gives its build, `--help` lists its flags, among them the flags llama-webui passes itself and the flags Benchmark and Tuning translate.                  |
-| **llama-bench**          | `llama-bench` sits next to `llama-server`, lists its devices, and its `--help` has the flags of a benchmark run and the flags Benchmark and Tuning translate.                                                            |
-| **Running llama-server** | `/health` answers, `/metrics` gives llama.cpp metrics, `/props` is read and has the fields llama-webui shows, `/slots` lists the slots. With **Also ask a short reply**: a chat reply streams and ends with its timings. |
+| Checked                  | What must hold                                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **llama-server binary**  | The binary of [Settings](/docs/settings/) is found, `--version` gives its build, `--help` lists its flags, among them the flags llama-webui passes itself and the flags Benchmark and Tuning translate. |
+| **llama-bench**          | `llama-bench` sits next to `llama-server`, lists its devices, and its `--help` has the flags of a benchmark run and the flags Benchmark and Tuning translate.                                           |
+| **Running llama-server** | `/health` answers, `/metrics` gives llama.cpp metrics, `/props` is read and has the fields llama-webui shows, `/slots` lists the slots.                                                                 |
 
 The checks of the running server need one that is ready, started by llama-webui or [external](#an-external-server).
 They are skipped when none runs or while it loads its model, while a [benchmark](/docs/benchmark/) or a
 [quality benchmark](/docs/quality/) uses it, and, except `/health` and `/metrics`, while it sleeps: the others would
 wake it.
-
-**Also ask a short reply** is off by default. It sends the running server one message and asks 4 tokens back, to check
-the streamed reply the [Chat](/docs/chat/) page relies on. That request takes a slot and replaces the context
-`llama-server` keeps cached there. `llama-server` restores it from its prompt cache (`--cache-ram`, on by default);
-with that cache off or full, the next message of a conversation in progress reprocesses its whole history. The check
-skips the reply if all slots are busy, the slot list is malformed or a benchmark has started in the meantime.
-A benchmark started during the reply waits for it to finish or time out (15 seconds).
 
 A check that fails names what is missing. After an update of llama.cpp, it usually means llama-webui has to follow
 that change: [report it](https://github.com/SharkEzz/llama-webui/issues) with the percentage and the failing lines.

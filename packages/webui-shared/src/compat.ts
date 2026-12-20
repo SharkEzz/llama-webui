@@ -31,21 +31,6 @@ export const CompatCheck = Schema.Struct({
 });
 export type CompatCheck = typeof CompatCheck.Type;
 
-/** What a run is asked. */
-export const CompatRequest = Schema.Struct({
-  /**
-   * Also ask the running llama-server a reply of a few tokens. Off by default: the request takes a slot and replaces
-   * the context cached there. llama-server restores it from its prompt cache (`--cache-ram`); with that cache off or
-   * full, the next message of the conversation in progress reprocesses its whole history.
-   */
-  chat: Schema.Boolean,
-}).annotate({
-  identifier: 'CompatRequest',
-  description:
-    'Options of a compatibility run: `chat` also asks the running llama-server a reply of a few tokens, which replaces the cached context of the slot it takes (restored from the prompt cache of llama-server, unless `--cache-ram` is off or full).',
-});
-export type CompatRequest = typeof CompatRequest.Type;
-
 /** The checks of one run and their score. */
 export const CompatReport = Schema.Struct({
   /** Checks passed over checks run (skipped ones left out), in percent; null when none ran. */

@@ -1711,7 +1711,7 @@
       "score": 0,
       "passed": 0,
       "failed": 2,
-      "skipped": 15,
+      "skipped": 13,
       "version": "<version>",
       "build": null,
       "checks": [
@@ -1817,20 +1817,6 @@
           "id": "server.slots",
           "group": "server",
           "label": "/slots lists the slots",
-          "status": "skipped",
-          "detail": "no llama-server is running"
-        },
-        {
-          "id": "server.chat",
-          "group": "server",
-          "label": "a chat reply streams",
-          "status": "skipped",
-          "detail": "no llama-server is running"
-        },
-        {
-          "id": "server.chat.timings",
-          "group": "server",
-          "label": "the chat reply ends with its timings",
           "status": "skipped",
           "detail": "no llama-server is running"
         }
@@ -6915,80 +6901,6 @@
     }
   },
   "POST /api/quality/runs (text/plain)": {
-    "status": 415,
-    "headers": {
-      "content-type": "application/json"
-    },
-    "body": {
-      "_tag": "RequestRefused",
-      "message": "JSON body expected (content-type: application/json)"
-    }
-  },
-  "POST /api/compat/run (malformed JSON)": {
-    "status": 400,
-    "headers": {
-      "content-type": "application/json"
-    },
-    "body": {
-      "_tag": "RequestInvalid",
-      "message": "Invalid data: Expected a valid JSON body",
-      "issues": [
-        {
-          "path": [],
-          "message": "Expected a valid JSON body"
-        }
-      ]
-    }
-  },
-  "POST /api/compat/run (JSON that is not an object)": {
-    "status": 400,
-    "headers": {
-      "content-type": "application/json"
-    },
-    "body": {
-      "_tag": "RequestInvalid",
-      "message": "Invalid data: Expected CompatRequest",
-      "issues": [
-        {
-          "path": [],
-          "message": "Expected CompatRequest"
-        }
-      ]
-    }
-  },
-  "POST /api/compat/run (no body, no content type)": {
-    "status": 400,
-    "headers": {
-      "content-type": "application/json"
-    },
-    "body": {
-      "_tag": "RequestInvalid",
-      "message": "Invalid data: Expected CompatRequest",
-      "issues": [
-        {
-          "path": [],
-          "message": "Expected CompatRequest"
-        }
-      ]
-    }
-  },
-  "POST /api/compat/run (no body, JSON content type)": {
-    "status": 400,
-    "headers": {
-      "content-type": "application/json"
-    },
-    "body": {
-      "_tag": "RequestInvalid",
-      "message": "Invalid data: Expected CompatRequest",
-      "issues": [
-        {
-          "path": [],
-          "message": "Expected CompatRequest"
-        }
-      ]
-    }
-  },
-  "POST /api/compat/run (text/plain)": {
     "status": 415,
     "headers": {
       "content-type": "application/json"

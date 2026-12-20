@@ -44,7 +44,7 @@ export const scoreTone = (report: CompatReport): ScoreTone =>
 /** The score as the page shows it: “94%”, or a dash when no check ran. */
 export const scoreText = (report: CompatReport) => (report.score === null ? '—' : `${fmt(report.score, 0)}%`);
 
-/** “15 of 17 checks pass, 2 fail, 3 skipped”: the counts behind the score. */
+/** “13 of 15 checks pass, 2 fail, 3 skipped”: the counts behind the score. */
 export function summary(report: CompatReport): string {
   const ran = report.passed + report.failed;
   const parts = [

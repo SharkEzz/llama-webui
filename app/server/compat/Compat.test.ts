@@ -1,17 +1,16 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import { type CompatCheck, PARAM_FLAGS, type Profile } from '@llama-webui/shared';
-import { Array as Arr, Deferred, Effect, Fiber, FileSystem, Layer, Path, Record as Rec, String as Str } from 'effect';
+import { Array as Arr, Effect, FileSystem, Path, Record as Rec, String as Str } from 'effect';
 import { parseBenchHelp } from 'llamacpp-js/bench';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
-import { ServerLock } from '../runtime/ServerLock.ts';
 import { commandOf } from '../supervisor/command.ts';
 import { httpStub } from '../testing/llama.ts';
 import { BENCH_FLAGS, SERVER_FLAGS, serverChecks } from './Compat.ts';
 
 type Handler = Parameters<typeof httpStub>[0];
 
-const awake = { asleep: false, chat: true };
+const awake = { asleep: false };
 
 const json =
   (body: string, status = 200): Handler =>
@@ -23,33 +22,18 @@ const text =
   (_req, res) => {
     res.writeHead(status, { 'content-type': 'text/plain' }).end(body);
   };
-/** A streamed chat reply of these chunks (JSON), ended by `[DONE]`. */
-const sse =
-  (chunks: ReadonlyArray<string>): Handler =>
-  (_req, res) => {
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    for (const chunk of chunks) res.write(`data: ${chunk}\n\n`);
-    res.end('data: [DONE]\n\n');
-  };
-
-const TIMINGS = '"timings":{"prompt_n":1,"prompt_per_second":100,"predicted_n":4,"predicted_per_second":50}';
 const PROPS =
   '{"build_info":"b4242-abc1234","model_path":"/models/m.gguf","total_slots":1,' +
   '"default_generation_settings":{"n_ctx":4096}}';
-/** One slot, as `/slots` answers it. */
-const slot = (processing: boolean) => `[{"id":0,"n_ctx":4096,"is_processing":${processing}}]`;
-/** A chunk of a reply with text in `field`. */
-const delta = (field: string, value: string) => `{"choices":[{"delta":{"${field}":"${value}"}}]}`;
-/** The last chunk of a reply: no text, the reason it ended, and `extra` (its timings). */
-const last = (extra = '') => `{"choices":[{"delta":{},"finish_reason":"length"}]${extra === '' ? '' : `,${extra}`}}`;
+/** One idle slot, as `/slots` answers it. */
+const SLOT = '[{"id":0,"n_ctx":4096,"is_processing":false}]';
 
 /** A llama-server that gives everything llama-webui asks of it. */
 const GOOD: Readonly<Record<string, Handler>> = {
   '/health': json('{"status":"ok"}'),
   '/metrics': text('llamacpp:prompt_tokens_total 12\nllamacpp:requests_processing 0\n'),
   '/props': json(PROPS),
-  '/slots': json(slot(false)),
-  '/v1/chat/completions': sse([delta('content', 'Hi'), delta('content', ' there'), last(TIMINGS)]),
+  '/slots': json(SLOT),
 };
 
 /** A stub llama-server answering `routes` over `GOOD`, and the paths it was asked, in order. */
@@ -74,7 +58,7 @@ const outcome = (checks: ReadonlyArray<CompatCheck>) =>
 /** The outcome of the checks of the llama-server at `url`, awake. */
 const checked = (url: string) => Effect.map(serverChecks(url, awake), outcome);
 
-layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: true })('Compat.serverChecks', (it) => {
+layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it) => {
   it.effect('every check passes on a llama-server that gives what llama-webui reads (#219)', () =>
     Effect.gen(function* () {
       const server = yield* llama();
@@ -85,13 +69,13 @@ layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: tru
         'server.props': ['pass', 'b4242-abc1234'],
         'server.props.fields': ['pass', '4 fields'],
         'server.slots': ['pass', '1 slot'],
-        'server.chat': ['pass', '2 chunks'],
-        'server.chat.timings': ['pass', '4 tokens'],
       });
       assert.deepStrictEqual(
         Arr.map(checks, (check) => check.group),
-        Arr.makeBy(7, () => 'server' as const),
+        Arr.makeBy(5, () => 'server' as const),
       );
+      // Nothing that takes a slot: no chat completion is asked.
+      assert.deepStrictEqual(server.asked, ['/health', '/metrics', '/props', '/slots']);
     }),
   );
 
@@ -103,7 +87,7 @@ layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: tru
       assert.deepStrictEqual(checks[0]?.detail, 'HTTP 503');
       assert.deepStrictEqual(
         Arr.map(Arr.drop(checks, 1), (check) => [check.status, check.detail]),
-        Arr.makeBy(6, () => ['skipped', 'llama-server does not answer /health']),
+        Arr.makeBy(4, () => ['skipped', 'llama-server does not answer /health']),
       );
       assert.deepStrictEqual(server.asked, ['/health']);
     }),
@@ -112,27 +96,26 @@ layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: tru
   it.effect('a sleeping llama-server is asked /health and /metrics only, which do not wake it (#219)', () =>
     Effect.gen(function* () {
       const server = yield* llama();
-      const checks = yield* serverChecks(server.url, { asleep: true, chat: true });
+      const checks = yield* serverChecks(server.url, { asleep: true });
       assert.deepStrictEqual(
         Arr.map(checks, (check) => check.status),
-        ['pass', 'pass', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped'],
+        ['pass', 'pass', 'skipped', 'skipped', 'skipped'],
       );
       assert.strictEqual(checks[2]?.detail, 'llama-server sleeps: the check would wake it');
       assert.deepStrictEqual(server.asked, ['/health', '/metrics']);
     }),
   );
 
-  it.effect('sleep reported by /props stops the check before /slots and chat', () =>
+  it.effect('sleep reported by /props stops the check before /slots', () =>
     Effect.gen(function* () {
       const server = yield* llama({ '/props': json('{"is_sleeping":true}') });
       const got = yield* checked(server.url);
       assert.deepStrictEqual(server.asked, ['/health', '/metrics', '/props']);
-      for (const id of ['server.slots', 'server.chat', 'server.chat.timings'])
-        assert.deepStrictEqual(got[id], ['skipped', 'llama-server sleeps: the check would wake it']);
+      assert.deepStrictEqual(got['server.slots'], ['skipped', 'llama-server sleeps: the check would wake it']);
     }),
   );
 
-  it.effect('a malformed slot fails the whole list and cannot be treated as idle', () =>
+  it.effect('a malformed slot fails the whole list', () =>
     Effect.gen(function* () {
       for (const body of [
         '[]',
@@ -145,69 +128,7 @@ layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: tru
         const server = yield* llama({ '/slots': json(body) });
         const got = yield* checked(server.url);
         assert.strictEqual(got['server.slots']?.[0], 'fail', body);
-        assert.strictEqual(got['server.chat']?.[0], 'skipped', body);
-        assert.isFalse(Arr.contains(server.asked, '/v1/chat/completions'));
       }
-    }),
-  );
-
-  it.effect('a quality run starting during /slots prevents the optional chat', () =>
-    Effect.gen(function* () {
-      const lock = yield* ServerLock;
-      const pending = yield* Deferred.make<() => void>();
-      const server = yield* llama({
-        '/slots': (req, res) => {
-          Deferred.doneUnsafe(
-            pending,
-            Effect.succeed(() => json(slot(false))(req, res)),
-          );
-        },
-      });
-      const checking = yield* Effect.forkChild(checked(server.url));
-      const respond = yield* Deferred.await(pending);
-      yield* lock.takeForQuality;
-      respond();
-      const got = yield* Fiber.join(checking).pipe(Effect.ensuring(lock.releaseQuality));
-      assert.deepStrictEqual(got['server.chat'], ['skipped', 'a quality benchmark is running']);
-      assert.isFalse(Arr.contains(server.asked, '/v1/chat/completions'));
-    }),
-  );
-
-  it.effect('a busy speed benchmark also prevents the optional chat', () =>
-    Effect.gen(function* () {
-      const lock = yield* ServerLock;
-      const server = yield* llama();
-      yield* lock.registerBench(Effect.succeed(true));
-      const got = yield* checked(server.url).pipe(Effect.ensuring(lock.registerBench(Effect.succeed(false))));
-      assert.deepStrictEqual(got['server.chat'], ['skipped', 'a benchmark is running']);
-      assert.deepStrictEqual(got['server.chat.timings'], got['server.chat']);
-      assert.isFalse(Arr.contains(server.asked, '/v1/chat/completions'));
-    }),
-  );
-
-  it.effect('a benchmark cannot acquire the server until the chat stream ends', () =>
-    Effect.gen(function* () {
-      const lock = yield* ServerLock;
-      const pending = yield* Deferred.make<() => void>();
-      const server = yield* llama({
-        '/v1/chat/completions': (req, res) => {
-          res.writeHead(200, { 'content-type': 'text/event-stream' });
-          res.write(`data: ${delta('content', 'Hi')}\n\n`);
-          Deferred.doneUnsafe(
-            pending,
-            Effect.succeed(() => res.end('data: [DONE]\n\n')),
-          );
-        },
-      });
-      const checking = yield* Effect.forkChild(checked(server.url));
-      const finish = yield* Deferred.await(pending);
-      const claim = yield* Effect.forkChild(lock.forBench(Effect.void), { startImmediately: true });
-      const early = claim.pollUnsafe();
-      finish();
-      const got = yield* Fiber.join(checking);
-      yield* Fiber.join(claim);
-      assert.isUndefined(early);
-      assert.deepStrictEqual(got['server.chat'], ['pass', '1 chunk']);
     }),
   );
 
@@ -218,8 +139,6 @@ layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: tru
       const got = yield* checked(server.url);
       assert.deepStrictEqual(got['server.metrics'], ['fail', 'HTTP 501 (llama-server runs without --metrics)']);
       assert.deepStrictEqual(got['server.slots'], ['fail', 'HTTP 501 (llama-server runs without --slots)']);
-      // The slots are not known busy: the reply is still asked.
-      assert.deepStrictEqual(got['server.chat'], ['pass', '2 chunks']);
     }),
   );
 
@@ -254,64 +173,6 @@ layer(Layer.merge(LlamaHttp.layer, ServerLock.layer), { excludeTestServices: tru
       const got = yield* checked(server.url);
       assert.deepStrictEqual(got['server.props'], ['fail', 'a reply that is not JSON']);
       assert.deepStrictEqual(got['server.props.fields'], ['skipped', '/props is not read']);
-    }),
-  );
-
-  it.effect('unless asked, no reply is asked: it would replace the cached context of a slot (#219)', () =>
-    Effect.gen(function* () {
-      const server = yield* llama();
-      const checks = yield* serverChecks(server.url, { asleep: false, chat: false });
-      const got = outcome(checks);
-      const unasked = 'not asked: it replaces the cached context of a slot';
-      assert.deepStrictEqual(got['server.slots'], ['pass', '1 slot']);
-      assert.deepStrictEqual(got['server.chat'], ['skipped', unasked]);
-      assert.deepStrictEqual(got['server.chat.timings'], ['skipped', unasked]);
-      assert.deepStrictEqual(server.asked, ['/health', '/metrics', '/props', '/slots']);
-    }),
-  );
-
-  it.effect('with every slot busy, no reply is asked: it would wait for a slot (#219)', () =>
-    Effect.gen(function* () {
-      const server = yield* llama({ '/slots': json(slot(true)) });
-      const got = yield* checked(server.url);
-      assert.deepStrictEqual(got['server.slots'], ['pass', '1 slot']);
-      const waits = 'every slot is busy: the reply would wait for one';
-      assert.deepStrictEqual(got['server.chat'], ['skipped', waits]);
-      assert.deepStrictEqual(got['server.chat.timings'], ['skipped', waits]);
-      assert.isFalse(Arr.contains(server.asked, '/v1/chat/completions'));
-    }),
-  );
-
-  it.effect('a chat reply llama-server refuses fails with its message, and skips the timings (#219)', () =>
-    Effect.gen(function* () {
-      const server = yield* llama({
-        '/v1/chat/completions': json('{"error":{"code":500,"message":"no chat template","type":"server_error"}}', 500),
-      });
-      const got = yield* checked(server.url);
-      assert.deepStrictEqual(got['server.chat'], ['fail', 'llama-server: no chat template']);
-      assert.deepStrictEqual(got['server.chat.timings'], ['skipped', 'no chat reply']);
-    }),
-  );
-
-  it.effect('a reply of reasoning only streams; one without timings fails that check alone (#219)', () =>
-    Effect.gen(function* () {
-      const server = yield* llama({
-        '/v1/chat/completions': sse([delta('reasoning_content', 'Hmm'), last()]),
-      });
-      const got = yield* checked(server.url);
-      assert.deepStrictEqual(got['server.chat'], ['pass', '1 chunk']);
-      assert.deepStrictEqual(got['server.chat.timings'], ['fail', 'no timings in the reply']);
-    }),
-  );
-
-  it.effect('a reply without any text fails (#219)', () =>
-    Effect.gen(function* () {
-      const server = yield* llama({
-        '/v1/chat/completions': sse([last(TIMINGS)]),
-      });
-      const got = yield* checked(server.url);
-      assert.deepStrictEqual(got['server.chat'], ['fail', 'the reply has no text']);
-      assert.deepStrictEqual(got['server.chat.timings'], ['pass', '4 tokens']);
     }),
   );
 });

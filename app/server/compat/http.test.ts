@@ -96,16 +96,14 @@ const writeBench = Effect.gen(function* () {
   );
 });
 
-/** A run, with the chat reply asked or not. */
-const runWith = Effect.fnUntraced(function* (chat: boolean) {
+/** A run: `POST /api/compat/run`, without a body. */
+const run = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
-  const request = yield* HttpClientRequest.bodyJson(HttpClientRequest.post('/api/compat/run'), { chat });
-  const res = yield* client.execute(request);
+  const res = yield* client.execute(HttpClientRequest.post('/api/compat/run'));
   assert.strictEqual(res.status, 200);
   const json = yield* res.json;
   return yield* Schema.decodeUnknownEffect(CompatReport)(json);
 });
-const run = runWith(false);
 
 const useBinary = Effect.fnUntraced(function* (binary: string) {
   const settings = yield* SettingsRepo;
@@ -130,7 +128,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       const home = yield* Home;
       yield* useBinary(`${home}/bin/llama-server`);
       const report = yield* run;
-      assert.deepInclude(report, { score: 0, passed: 0, failed: 2, skipped: 15, build: null });
+      assert.deepInclude(report, { score: 0, passed: 0, failed: 2, skipped: 13, build: null });
       assert.strictEqual(detailOf(report, 'binary.found'), `not found: ${home}/bin/llama-server (the binary setting)`);
       assert.strictEqual(detailOf(report, 'bench.found'), `not found: ${home}/bin/llama-bench`);
       assert.strictEqual(detailOf(report, 'binary.help'), 'llama-server is not found');
@@ -147,7 +145,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* writeBench;
       yield* useBinary('~/bin/llama-server');
       const report = yield* run;
-      assert.deepInclude(report, { score: 100, passed: 10, failed: 0, skipped: 7, build: 'b4242 (abc1234)' });
+      assert.deepInclude(report, { score: 100, passed: 10, failed: 0, skipped: 5, build: 'b4242 (abc1234)' });
       assert.strictEqual(report.version, 'dev');
       const real = yield* fs.realPath(`${home}/bin/llama-server`);
       assert.strictEqual(detailOf(report, 'binary.found'), real);
@@ -162,7 +160,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
           Arr.filter(report.checks, (check) => check.group === 'server'),
           (check) => [check.status, check.detail],
         ),
-        Arr.makeBy(7, () => ['skipped', NO_SERVER]),
+        Arr.makeBy(5, () => ['skipped', NO_SERVER]),
       );
     }),
   );
@@ -216,7 +214,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* writeBench;
       yield* useBinary('~/bin/llama-server');
       const report = yield* run;
-      assert.deepInclude(report, { score: 80, passed: 8, failed: 2, skipped: 7 });
+      assert.deepInclude(report, { score: 80, passed: 8, failed: 2, skipped: 5 });
       assert.strictEqual(detailOf(report, 'binary.flags.managed'), 'missing: --props');
       assert.strictEqual(detailOf(report, 'binary.flags.params'), 'missing: -ncmoe');
       assert.strictEqual(statuses(report.checks)['bench.flags.params'], 'pass');
@@ -246,26 +244,16 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       const port = yield* freePort;
       const pid = yield* Effect.scoped(
         Effect.gen(function* () {
-          const outside = yield* fakeOutside({ port, env: { FAKE_CHAT_DELAY_MS: '0', FAKE_SLOTS_IDLE: '1' } });
+          const outside = yield* fakeOutside({ port });
           const supervisor = yield* Supervisor;
           const detected = yield* supervisor.detectExternal(port);
           assert.isTrue(detected);
-          // Without the reply: the two checks of the chat are skipped, and the fake got no chat request.
-          const quiet = yield* run;
-          assert.deepInclude(quiet, { score: 100, passed: 15, failed: 0, skipped: 2 });
-          assert.deepStrictEqual(
-            Arr.map(
-              Arr.filter(quiet.checks, (check) => check.status === 'skipped'),
-              (check) => check.id,
-            ),
-            ['server.chat', 'server.chat.timings'],
-          );
-          const report = yield* runWith(true);
+          const report = yield* run;
           assert.deepStrictEqual(
             Arr.filter(report.checks, (check) => check.status !== 'pass'),
             [],
           );
-          assert.deepInclude(report, { score: 100, passed: 17, failed: 0, skipped: 0 });
+          assert.deepInclude(report, { score: 100, passed: 15, failed: 0, skipped: 0 });
           return outside.pid;
         }),
       );

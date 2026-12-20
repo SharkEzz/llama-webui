@@ -10,6 +10,6 @@ export const CompatHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     // Taken when the routes are built: a handler then needs nothing from the request.
     const services = yield* Effect.context<Effect.Services<ReturnType<typeof runCompat>>>();
-    return handlers.handle('run', ({ payload }) => Effect.provideContext(runCompat(payload), services));
+    return handlers.handle('run', () => Effect.provideContext(runCompat(), services));
   }),
 );

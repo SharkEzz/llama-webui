@@ -459,7 +459,7 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   add('refusal', 'POST /api/sweeps (outside the models folder)', json('POST', '/api/sweeps', sweep(ctx.outside)));
   add('read', 'GET /api/setup', bare('GET', '/api/setup'), { machine: true });
   // The compatibility check, on the binary that is not there: both programs missing, no llama-server to ask.
-  add('read', 'POST /api/compat/run', json('POST', '/api/compat/run', '{"chat":false}'));
+  add('read', 'POST /api/compat/run', bare('POST', '/api/compat/run'));
 
   // The Hub: no token, offline (every call to the Hub fails before it leaves: `fetch failed`).
   add('read', 'GET /api/hf/status', bare('GET', '/api/hf/status'));

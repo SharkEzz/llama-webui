@@ -278,10 +278,6 @@ bench runner's `busy` check, which `BenchRunner` registers when it is built:
 - a speed benchmark claims the runner through `forBench` (the claim runs under the same permit): `QualityRunning`
   without claiming while the flag is set.
 
-The [compatibility check](/developers/server/supervisor/#the-compatibility-check) uses `whileIdle` for its optional
-chat reply. It checks both runners under the same permit and skips the reply if either is busy. A benchmark that
-starts during the reply waits for the stream to finish or time out (15 seconds).
-
 Because both checks and the take are under one permit, a start of each at the same moment cannot both succeed. The lock
 sits in the bottom tier of `Services`, with the repositories, under both runners (so no cycle: the quality runner is at
 `ChatRuns`' level, below `BenchRunner`). It is **not** wired into `BenchRunner.busy`, whose readers (the external
