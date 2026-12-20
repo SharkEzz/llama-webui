@@ -353,7 +353,9 @@ ran, rounded down, and `null` when none ran.
 device listing, and `PARAM_FLAGS` (`packages/webui-shared/src/bench.ts`) the short flags of the parameters Benchmark
 and Tuning translate. `SERVER_PARAM_FLAGS` adds the flags Tuning can pass only to the server (`-c`, `--fit`,
 `--load-mode`, `--numa`). A test builds the command of a profile that sets everything and fails when it passes a flag
-`SERVER_FLAGS` does not have: a flag added to `commandOf()` is added there too.
+`SERVER_FLAGS` does not have: a flag added to `commandOf()` is added there too. Another builds a Tuning recommendation
+that adds every server-only flag (a partial offload with RAM to spare, two NUMA nodes) and compares its flags with
+`SERVER_PARAM_FLAGS`.
 
 A check that cannot run is `skipped` with its reason, and a failure skips the checks that depend on it: a binary that
 is not found skips its four other checks, a `--help` that is not read skips the flags. The `server` group is skipped

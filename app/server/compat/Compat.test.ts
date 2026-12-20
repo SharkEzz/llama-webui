@@ -6,7 +6,9 @@ import { parseBenchHelp } from 'llamacpp-js/bench';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { commandOf } from '../supervisor/command.ts';
 import { httpStub } from '../testing/llama.ts';
-import { BENCH_FLAGS, SERVER_FLAGS, serverChecks } from './Compat.ts';
+import { fakeModel, hw3 } from '../testing/tuning.ts';
+import { estimate } from '../tuning/estimate.ts';
+import { BENCH_FLAGS, SERVER_FLAGS, SERVER_PARAM_FLAGS, serverChecks } from './Compat.ts';
 
 type Handler = Parameters<typeof httpStub>[0];
 
@@ -241,6 +243,32 @@ layer(NodeServices.layer)('Compat flags', (it) => {
       );
       const passed = Arr.filter(own, Str.startsWith('-'));
       assert.deepStrictEqual(Arr.sort(passed, Str.Order), Arr.sort(SERVER_FLAGS, Str.Order));
+    }),
+  );
+
+  it.effect('the flags checked for Tuning are the ones its recommended command passes (#219)', () =>
+    Effect.sync(() => {
+      // A partial offload with RAM to spare (`--load-mode`) on two NUMA nodes (`--numa`): every flag Tuning adds.
+      const recommended = estimate({
+        model: fakeModel({ layers: 60, otherBytesPerLayer: 500 * 1024 ** 2 }),
+        hw: { ...hw3(), cpu: { ...hw3().cpu, numaNodes: 2 } },
+        preset: 'chat',
+        mmprojBytes: 0,
+        draftBytes: 0,
+        pinned: { dev: ['CUDA0'] },
+      });
+      assert.isTrue(recommended.ok);
+      const passed = Arr.dedupe(Arr.filter(recommended.serverArgs, Str.startsWith('-')));
+      const own = (flags: ReadonlyArray<string>) =>
+        Arr.sort(
+          Arr.filter(flags, (flag) => !Arr.contains(PARAM_FLAGS, flag)),
+          Str.Order,
+        );
+      assert.deepStrictEqual(own(passed), own(SERVER_PARAM_FLAGS));
+      assert.deepStrictEqual(
+        Arr.filter(passed, (flag) => !Arr.contains(SERVER_PARAM_FLAGS, flag)),
+        [],
+      );
     }),
   );
 

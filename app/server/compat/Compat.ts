@@ -46,8 +46,8 @@ export const SERVER_FLAGS: ReadonlyArray<string> = [
 /** The flags of a llama-bench run (`runCommand` of `bench/execute.ts`) and of its device listing (`BenchHardware`). */
 export const BENCH_FLAGS: ReadonlyArray<string> = ['-m', '-o', '--progress', '-r', '-p', '-n', '--list-devices'];
 
-/** Tuning adds these server-only flags to the shared parameters in `tuning/estimate.ts`. */
-const SERVER_PARAM_FLAGS = [...PARAM_FLAGS, '-c', '--fit', '--load-mode', '--numa'];
+/** The shared parameters and the server-only flags Tuning adds to them (`serverArgs` of `tuning/estimate.ts`). */
+export const SERVER_PARAM_FLAGS: ReadonlyArray<string> = [...PARAM_FLAGS, '-c', '--fit', '--load-mode', '--numa'];
 
 /** The fields of `/props` the app reads, by their path. */
 const PROPS_FIELDS: ReadonlyArray<readonly [string, (props: ServerProps) => unknown]> = [
