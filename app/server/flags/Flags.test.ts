@@ -123,6 +123,27 @@ describe('Flags', () => {
     ),
   );
 
+  it.live('a binary rebuilt at the same path is read again (#219)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { script, runs } = yield* workspace;
+        const binary = yield* script('rebuilt', counting('rebuilt.count'));
+        yield* fs.utimes(binary, 1000, 1000);
+        yield* catalogOf(binary);
+        yield* catalogOf(binary);
+        const once = yield* runs('rebuilt.count');
+        assert.strictEqual(once, 1);
+        // Rebuilt: another modification time, the next lookup runs --help again, once.
+        yield* fs.utimes(binary, 2000, 2000);
+        yield* catalogOf(binary);
+        yield* catalogOf(binary);
+        const twice = yield* runs('rebuilt.count');
+        assert.strictEqual(twice, 2);
+      }),
+    ),
+  );
+
   it.live('a failure is FlagsUnavailable naming the binary, and is tried again', () =>
     fresh(
       Effect.gen(function* () {

@@ -32,6 +32,9 @@ const VERSION = /build (\d+), commit (\w+)/;
 /** Backends whose devices own memory: one listed with 0 MiB means the listing went wrong (BLAS, CPU… have none). */
 const GPU_BACKEND = /^(CUDA|ROCm|HIP|Vulkan|MUSA|SYCL|Metal|OpenCL|CANN)$/;
 
+/** A build without devices says so explicitly, possibly alongside backend diagnostics. */
+const NO_DEVICES = /^Available devices:[ \t]*\(none\)[ \t]*$/m;
+
 /** The devices of `llama-bench --list-devices`, and why the listing is not trusted (they are then the last good list). */
 export interface DeviceList {
   readonly devices: ReadonlyArray<BenchDevice>;
@@ -198,10 +201,13 @@ export class BenchHardware extends Context.Service<
           }
           const devices = parseDeviceList(listed.success);
           const empty = Arr.findFirst(devices, (d) => GPU_BACKEND.test(d.backend) && d.totalMib <= 0);
-          if (Option.isSome(empty)) {
+          const unrecognized = Arr.isArrayEmpty(devices) && !NO_DEVICES.test(listed.success);
+          if (Option.isSome(empty) || unrecognized) {
             const list: DeviceList = {
               devices: Option.getOrElse(previous, () => devices),
-              error: `${empty.value.id} listed without memory`,
+              error: Option.isSome(empty)
+                ? `${empty.value.id} listed without memory`
+                : 'unrecognized output from llama-bench --list-devices',
             };
             yield* fallback;
             return list;

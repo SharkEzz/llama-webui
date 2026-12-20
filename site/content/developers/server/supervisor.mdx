@@ -328,11 +328,55 @@ completion and warnings:
 - `catalog` runs `<binary> --help` (the `binary` setting, `~` expanded) within 5 seconds, at most 16 MiB of output,
   and parses its standard output with `parseHelp()` (`llamacpp-js/flags`). It fails with `FlagsUnavailable`
   `llama-server --help failed (<binary>)` when the binary cannot run, exits with a non-zero code, or lists no flag.
-- The result is kept in a `Cache` per binary path for the life of the app; a failure is not kept, so the next call
-  runs `--help` again.
+- The cache keeps each successful result by binary path, with the stamp of the file it names (`<mtime ms>:<size>`,
+  found in the `PATH` for a bare name). Each lookup reads the stamp first and drops an entry whose stamp changed, so a
+  llama.cpp rebuilt at the same path is read again. A failure is retried on the next call.
 
 `GET /api/flags` returns `{ flags }`, or `503` `FlagsUnavailable`. The catalog never blocks anything: an argument it
 does not know is only flagged in the editor.
+
+## The compatibility check
+
+`runCompat` (`app/server/compat/Compat.ts`) answers `POST /api/compat/run` for the **Compatibility** card of the
+Server page: what llama-webui needs of the llama.cpp build in use, as a list of checks that each `pass`, `fail` or are
+`skipped`, with a detail. It starts and stops nothing and stores nothing. `compatReport()`
+(`packages/webui-shared/src/compat.ts`) counts them: `score` is the share of the checks that pass among those that
+ran, rounded down, and `null` when none ran.
+
+| Group    | Checks                                                                                                                                                                                                                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`.                                       |
+| `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()` of `llamacpp-js/bench`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`.                               |
+| `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; its `build_info` is the build of the binary setting (`sameBuild()`); `/slots` lists a slot. |
+
+`SERVER_FLAGS` are the flags `commandOf()` adds to a command, `BENCH_FLAGS` those of a `llama-bench` run and of its
+device listing, and `PARAM_FLAGS` (`packages/webui-shared/src/bench.ts`) the short flags of the parameters Benchmark
+and Tuning translate. `SERVER_PARAM_FLAGS` adds the flags Tuning can pass only to the server (`-c`, `--fit`,
+`--load-mode`, `--numa`). A test builds the command of a profile that sets everything and fails when it passes a flag
+`SERVER_FLAGS` does not have: a flag added to `commandOf()` is added there too. Another builds a Tuning recommendation
+that adds every server-only flag (a partial offload with RAM to spare, two NUMA nodes) and compares its flags with
+`SERVER_PARAM_FLAGS`.
+
+A check that cannot run is `skipped` with its reason, and a failure skips the checks that depend on it: a binary that
+is not found skips its four other checks, a `--help` that is not read skips the flags. The `server` group is skipped
+as a whole when no `llama-server` can be asked (`reach(state)`: none runs, it loads its model, it stops), and while a
+benchmark (`BenchRunner.busy`) or a quality benchmark (`ServerLock.qualityRunning`) holds it. Then, in order:
+
+- `/health` that does not answer 200 within 2 seconds fails, and nothing else is asked.
+- When the supervisor reports sleep, the checks stop after `/metrics`. If `/props` reports `is_sleeping: true`, the
+  checks stop before `/slots` to avoid waking the model.
+- A successful `/slots` response must contain at least one slot. Every slot needs a nonnegative integer `id`, a
+  positive integer `n_ctx` and a boolean `is_processing`. An invalid response fails the check.
+- A `501` on `/metrics` or `/slots` names the flag the server was started without (an external server).
+- `build_info` of `/props` is compared with the build `--version` of the binary setting gave: `sameBuild()`
+  (`packages/webui-shared/src/compat.ts`) compares their words (`b4242 (abc1234)` and `b4242-abc1234` are one build).
+  Another build fails (an external server of another llama.cpp, a server started before a rebuild); the check is
+  skipped when `/props` is not read, gives no `build_info`, or the binary's build is not known. The report carries
+  that `build_info` as `serverBuild`, which the card shows next to the binary's build when they differ.
+- Every detail is written with the home directory as `~` (`withoutHome`, from `homeDir` of `config/Home.ts`): the
+  report is meant to be pasted in a public issue.
+- Nothing that takes a slot is asked: a chat completion would replace the context cached in the slot it takes (the
+  conversation in progress), and a broken chat already shows on the Chat page.
 
 ## Following the state
 
@@ -390,5 +434,10 @@ port). The gate (`app/server/bench/gate.ts`), made by the `BenchRunner`, coordin
 - `ExternalWatch.test.ts`: detection on both ports, the recheck, the pause during a benchmark, a look that dies.
 - `app/server/process/followed.test.ts`: the drain of the output, the exit handled once, the bounded close.
 - `app/server/supervisor/http.test.ts`: the endpoints and their errors.
+- `app/server/compat/Compat.test.ts`: the checks of a running server against stub servers (one that gives
+  everything and is asked no chat completion, no `/health`, asleep, a `501`, a `/props` without a field, malformed
+  slots), and the flag lists against `commandOf()` and the `--help` of a real `llama-bench`
+  (`testdata/llama-bench/help.txt`). `http.test.ts` beside it: the endpoint with no binary, with script binaries,
+  with a binary that lost a flag, and on an external fake server.
 - `app/server/lifecycle.test.ts`, against the production build: `SIGTERM` with a `llama-server` running stops it in
   under 2 s, and an exit without the finalizers leaves no `llama-server`.

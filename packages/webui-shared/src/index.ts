@@ -27,6 +27,7 @@ export {
   NothingToRegenerate,
   ReplyInProgress,
 } from './api/ChatApi.ts';
+export { CompatApi } from './api/CompatApi.ts';
 export {
   AlreadyQueued,
   DiskFull,
@@ -123,6 +124,7 @@ export {
 export * from './args.ts';
 export * from './bench.ts';
 export * from './chat.ts';
+export * from './compat.ts';
 export * from './dispose.ts';
 export * from './format.ts';
 export * from './hf.ts';
