@@ -10,7 +10,7 @@ that must be known before llama-webui starts (its own address, port and data fol
 
 <Screenshot
   name="settings"
-  alt="The Settings page on its General tab: a llama-server card with the Binary, Models folder, Default host and Default port fields, and a Run setup again button at the top right."
+  alt="The Settings page on its General tab: a llama-server card with the Binary, Models folder, Default host and Default port fields, a Downloads card with the Max concurrent downloads menu, an Environment variables card, and a Run setup again button at the top right."
 />
 
 ## How settings are saved
@@ -50,6 +50,14 @@ send prompts to the model. Earlier versions defaulted to `0.0.0.0`: if you relie
 See [Security](/docs/security/#how-llama-server-is-exposed).
 
 </Callout>
+
+### Downloads
+
+The **Downloads** card controls how many [Hugging Face downloads](/docs/hugging-face/) run in parallel.
+
+| Option                       | Default | Effect                                                                                                                                                                     |
+| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Max concurrent downloads** | `1`     | How many models can download at the same time, from `1` to `5`. Takes effect immediately: increasing it starts queued items right away, lowering it lets running ones end. |
 
 ### Environment variables
 

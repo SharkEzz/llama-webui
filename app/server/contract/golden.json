@@ -21,6 +21,7 @@
       "host": "127.0.0.1",
       "port": "<port>",
       "modelsDir": "~/models",
+      "maxConcurrentDownloads": 1,
       "pollIntervalMs": 1000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -542,6 +543,7 @@
       "host": "127.0.0.1",
       "port": "<port>",
       "modelsDir": "~/models",
+      "maxConcurrentDownloads": 1,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -798,6 +800,7 @@
       "host": "127.0.0.1",
       "port": "<port>",
       "modelsDir": "~/models",
+      "maxConcurrentDownloads": 1,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -841,6 +844,7 @@
       "host": "127.0.0.1",
       "port": "<port>",
       "modelsDir": "~/models",
+      "maxConcurrentDownloads": 1,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -1773,7 +1777,7 @@
     },
     "body": {
       "items": [],
-      "live": null
+      "live": []
     }
   },
   "POST /api/downloads (offline)": {
@@ -1832,7 +1836,7 @@
     },
     "body": {
       "items": [],
-      "live": null
+      "live": []
     }
   },
   "GET /api/quality/benchmarks": {
@@ -6767,6 +6771,7 @@
       "host": "127.0.0.1",
       "port": "<port>",
       "modelsDir": "~/models",
+      "maxConcurrentDownloads": 1,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],

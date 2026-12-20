@@ -88,7 +88,7 @@ const parseJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknow
 const toJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /** The status and (when it is JSON) the value of a raw request; `body` is sent as JSON. */
-const send = Effect.fnUntraced(function* (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) {
+const send = Effect.fnUntraced(function* (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) {
   const client = yield* HttpClient.HttpClient;
   const base = HttpClientRequest.make(method)(path);
   const text = body === undefined ? undefined : yield* toJson(body);
@@ -280,7 +280,7 @@ layer(served(), { excludeTestServices: true, buildPerTest: true })('over HTTP', 
       const left = yield* fs.exists(part);
       assert.isFalse(left);
       yield* hub.abandoned(1);
-      assert.isNull((yield* list).live);
+      assert.deepStrictEqual((yield* list).live, []);
     }),
   );
 
@@ -355,14 +355,32 @@ layer(served(), { excludeTestServices: true, buildPerTest: true })('over HTTP', 
       const id = item?.id ?? 0;
       const idIs = (payload: unknown) =>
         typeof payload === 'object' && payload !== null && 'id' in payload && payload.id === id;
+      const hasLiveId = (payload: unknown) => Arr.isArray(payload) && Arr.some(payload, idIs);
+      const isEmpty = (payload: unknown) => Arr.isArray(payload) && payload.length === 0;
       yield* next(client, 'download', (payload) => idIs(payload) && statusIs('queued')(payload));
       yield* next(client, 'download', (payload) => idIs(payload) && statusIs('downloading')(payload));
-      yield* next(client, 'download-progress', idIs);
+      yield* next(client, 'download-progress', hasLiveId);
       yield* next(client, 'download', (payload) => idIs(payload) && statusIs('done')(payload));
-      yield* next(client, 'download-progress', (payload) => payload === null);
+      yield* next(client, 'download-progress', isEmpty);
       yield* equals(send('DELETE', `/api/downloads/${id}`), { status: 204, json: undefined });
       const deleted = yield* next(client, 'download-deleted');
       assert.deepStrictEqual(deleted, { type: 'download-deleted', payload: { ids: [id] } });
+    }),
+  );
+
+  it.effect('PATCH /api/settings maxConcurrentDownloads lets multiple downloads finish concurrently', () =>
+    Effect.gen(function* () {
+      const patched = yield* send('PATCH', '/api/settings', { maxConcurrentDownloads: 2 });
+      assert.strictEqual(patched.status, 200);
+      const items = yield* download(['Model-Q4_K_M.gguf', 'Model-Q2_K.gguf']);
+      const [first, second] = Arr.map(items, (item) => item.id);
+      yield* Effect.all([settled(first ?? 0, 'done'), settled(second ?? 0, 'done')]);
+      const queue = yield* list;
+      assert.deepStrictEqual(queue.live, []);
+      assert.deepStrictEqual(
+        Arr.map(queue.items, (item) => item.status),
+        ['done', 'done'],
+      );
     }),
   );
 });

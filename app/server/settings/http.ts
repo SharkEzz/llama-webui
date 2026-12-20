@@ -1,12 +1,13 @@
 import { Api, type SettingsPatched } from '@llama-webui/shared';
 import { Effect, Equal } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
+import { Downloads } from '../downloads/Downloads.ts';
 import { Monitor, monitorSettingsOf } from '../monitor/Monitor.ts';
 import { SettingsRepo } from './SettingsRepo.ts';
 
 /**
- * `GET /api/settings` and `PATCH /api/settings`, on the repository; a patch that changes what the monitor follows is
- * then handed to it.
+ * `GET /api/settings` and `PATCH /api/settings`, on the repository; a patch that changes what the monitor or the
+ * download queue follows is then handed to them.
  */
 export const SettingsHandlers = HttpApiBuilder.group(
   Api,
@@ -14,14 +15,18 @@ export const SettingsHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const repo = yield* SettingsRepo;
     const monitor = yield* Monitor;
+    const downloads = yield* Downloads;
 
     /**
-     * The patch saved, then applied by the monitor when it changed what the monitor follows (the monitor reads what is
-     * stored); one it could not apply is saved all the same, with a warning.
+     * The patch saved, then applied to the download queue and the monitor when their settings changed (both read what
+     * is stored); a monitor change that could not be applied is saved all the same, with a warning.
      */
     const patch = Effect.fn('SettingsHandlers.patch')(function* (payload: Readonly<Record<string, unknown>>) {
       const before = yield* repo.get;
       const next = yield* repo.patch(payload);
+      if (before.maxConcurrentDownloads !== next.maxConcurrentDownloads) {
+        yield* downloads.configure;
+      }
       if (Equal.equals(monitorSettingsOf(before), monitorSettingsOf(next))) return next;
       return yield* monitor.configure.pipe(
         Effect.as<SettingsPatched>(next),

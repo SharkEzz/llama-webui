@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { EnvField, GpuSwitches, SwitchRow, TextField } from './fields';
 
 const INTERVALS = [250, 500, 1000, 2000].map((ms) => ({ value: String(ms), label: `${ms} ms` }));
+const CONCURRENT_DOWNLOADS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }));
 const THEMES: { value: ThemeMode; label: string }[] = [
   { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
@@ -76,6 +77,7 @@ function General({ settings, errors, save }: SectionProps & { errors: SettingsEr
   return (
     <div className="flex flex-col gap-4">
       <Server settings={settings} errors={errors} save={save} />
+      <DownloadsCard settings={settings} errors={errors} save={save} />
       <GlassCard title="Environment variables">
         <EnvField
           id="env"
@@ -134,6 +136,46 @@ function Server({ settings, errors, save }: SectionProps & { errors: SettingsErr
           inputMode="numeric"
           onCommit={(v) => void save({ port: Number(v) })}
         />
+      </div>
+    </GlassCard>
+  );
+}
+
+function DownloadsCard({ settings, errors, save }: SectionProps & { errors: SettingsErrors }) {
+  return (
+    <GlassCard title="Downloads">
+      <div className="flex flex-col gap-1.5">
+        <Label>Max concurrent downloads</Label>
+        <Select
+          items={CONCURRENT_DOWNLOADS}
+          value={String(settings.maxConcurrentDownloads)}
+          onValueChange={(v) => {
+            if (v) void save({ maxConcurrentDownloads: Number(v) });
+          }}
+        >
+          <SelectTrigger
+            className="w-40"
+            aria-label="Max concurrent downloads"
+            aria-invalid={Boolean(errors.maxConcurrentDownloads)}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {CONCURRENT_DOWNLOADS.map((n) => (
+              <SelectItem key={n.value} value={n.value}>
+                {n.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {errors.maxConcurrentDownloads ? (
+          <p className="text-xs text-destructive">{errors.maxConcurrentDownloads}</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            How many models can download at the same time (1–5). Takes effect immediately; lowering the limit lets
+            running downloads finish.
+          </p>
+        )}
       </div>
     </GlassCard>
   );

@@ -182,8 +182,8 @@ export function DownloadSheet({
               <SearchResults key={parsed.q} q={parsed.q} onPick={setPicked} />
             ) : (
               <p className="text-sm text-muted-foreground">
-                Files go to <code>&lt;models folder&gt;/&lt;org&gt;/&lt;repo&gt;/</code>, one download at a time; an
-                interrupted download resumes where it stopped.
+                Files go to <code>&lt;models folder&gt;/&lt;org&gt;/&lt;repo&gt;/</code>; interrupted downloads resume
+                where they stopped.
               </p>
             )}
             <QueueList endpoint={endpoint} onShow={onShow} />

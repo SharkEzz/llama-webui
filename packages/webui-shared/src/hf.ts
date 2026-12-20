@@ -187,7 +187,7 @@ export const DownloadItem = Schema.Struct({
 });
 export type DownloadItem = typeof DownloadItem.Type;
 
-/** Live progress of the running download. */
+/** Live progress of a running download. */
 export const DownloadLive = Schema.Struct({
   id: Schema.Int,
   phase: Schema.Literals(['downloading', 'verifying', 'retrying']),
@@ -201,14 +201,14 @@ export const DownloadLive = Schema.Struct({
   retryAt: Schema.NullOr(Schema.Int),
 }).annotate({
   identifier: 'DownloadLive',
-  description: 'Live transfer progress for the currently active download.',
+  description: 'Live transfer progress for an active download.',
 });
 export type DownloadLive = typeof DownloadLive.Type;
 
-/** The queue (`GET /api/downloads`): every item, and the live progress of the running one. */
+/** The queue (`GET /api/downloads`): every item, and the live progress of each running one. */
 export const DownloadList = Schema.Struct({
   items: Schema.Array(DownloadItem),
-  live: Schema.NullOr(DownloadLive),
+  live: Schema.Array(DownloadLive),
 }).annotate({
   identifier: 'DownloadList',
   description: 'Current Hugging Face download queue and active transfer progress.',

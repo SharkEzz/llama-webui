@@ -80,7 +80,10 @@ export const LlamaMetrics = {
 /** The download queue. */
 export const DownloadMetrics = {
   bytes: counter('download_bytes', 'Bytes received from Hugging Face and written to the .part files'),
-  bps: gauge('download_bps', 'Speed of the running download, smoothed, in bytes per second (0 when none runs)'),
+  bps: gauge(
+    'download_bps',
+    'Combined speed of the running downloads, smoothed, in bytes per second (0 when none runs)',
+  ),
   resumed: counter('download_resumed', 'Files resumed from their .part (a 206 answer to a Range request)'),
   retries: counter('download_retries', 'Attempts at a file retried after a transient failure'),
   /** Attribute `status`: `done`, `canceled`, `error`. */

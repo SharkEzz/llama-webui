@@ -21,6 +21,7 @@ test('the defaults are those of the Nitro server', async () => {
     host: '127.0.0.1',
     port: 8080,
     modelsDir: '~/models',
+    maxConcurrentDownloads: 1,
     pollIntervalMs: 1000,
     historySeconds: 300,
     hiddenGpus: [],
@@ -42,6 +43,10 @@ test('each bound keeps its message', async () => {
     [{ port: 'a' }, 'port', 'Expected a number'],
     [{ binary: '' }, 'binary', 'Required'],
     [{ pollIntervalMs: 10 }, 'pollIntervalMs', 'Between 250 and 60000 ms'],
+    [{ maxConcurrentDownloads: 0 }, 'maxConcurrentDownloads', 'Between 1 and 5'],
+    [{ maxConcurrentDownloads: 6 }, 'maxConcurrentDownloads', 'Between 1 and 5'],
+    [{ maxConcurrentDownloads: 1.5 }, 'maxConcurrentDownloads', 'Expected an integer'],
+    [{ maxConcurrentDownloads: 'a' }, 'maxConcurrentDownloads', 'Expected a number'],
     [{ historySeconds: 5 }, 'historySeconds', 'Between 30 and 1800 s'],
     [{ env: { '1A': 'x' } }, 'env', 'invalid variable name “1A”'],
   ];
@@ -65,5 +70,7 @@ test('every other field refuses a value of the wrong kind', async () => {
     const issues = await messagesOf(input);
     expect(issues.map((i) => i.path[0])).toStrictEqual([field]);
   }
-  expect(await messagesOf({ defaultProfileId: 3, theme: 'dark', collectors: { disk: false } })).toStrictEqual([]);
+  expect(
+    await messagesOf({ defaultProfileId: 3, theme: 'dark', collectors: { disk: false }, maxConcurrentDownloads: 5 }),
+  ).toStrictEqual([]);
 });

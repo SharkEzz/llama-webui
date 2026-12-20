@@ -1,10 +1,11 @@
 import { assert, layer } from '@effect/vitest';
-import { Api, DEFAULT_SETTINGS } from '@llama-webui/shared';
-import { Effect, Layer } from 'effect';
+import { Api, DEFAULT_SETTINGS, DownloadNotFound } from '@llama-webui/shared';
+import { Context, Effect, Layer, Number as Num, Ref } from 'effect';
 import { HttpServer } from 'effect/http';
 import { HttpApiTest } from 'effect/http-api';
 import { CollectorsNotApplied } from '../collectors/Collectors.ts';
 import * as Db from '../db/Db.ts';
+import { Downloads } from '../downloads/Downloads.ts';
 import { RequestErrorsLive } from '../http/RequestErrors.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { SettingsHandlers } from './http.ts';
@@ -12,11 +13,31 @@ import { SettingsRepo } from './SettingsRepo.ts';
 
 const makeClient = HttpApiTest.groups(Api, ['settings']);
 
-/** The handlers on a new in-memory database and `monitor`; the repository kept for what a test checks behind them. */
+/** How many times `Downloads.configure` was called by the settings handler. */
+class DownloadsConfigured extends Context.Service<DownloadsConfigured, Ref.Ref<number>>()(
+  '@llama-webui/app/server/settings/http.test/DownloadsConfigured',
+) {}
+
+const RecordingDownloads = Layer.effect(
+  Downloads,
+  Effect.gen(function* () {
+    const count = yield* DownloadsConfigured;
+    return Downloads.of({
+      list: Effect.succeed({ items: [], live: [] }),
+      enqueue: () => Effect.succeed([]),
+      retry: () => Effect.fail(DownloadNotFound.make({ message: 'Download not found' })),
+      remove: () => Effect.fail(DownloadNotFound.make({ message: 'Download not found' })),
+      clear: Effect.succeed(0),
+      configure: Ref.update(count, Num.increment),
+    });
+  }),
+).pipe(Layer.provideMerge(Layer.effect(DownloadsConfigured, Ref.make(0))));
+
+/** The handlers on a new in-memory database, `monitor` and a recording `Downloads`; repositories kept for tests. */
 const handlersOn = (monitor: Layer.Layer<Monitor>) =>
   Layer.mergeAll(
     SettingsHandlers.pipe(
-      Layer.provideMerge(Layer.merge(SettingsRepo.layer, monitor)),
+      Layer.provideMerge(Layer.mergeAll(SettingsRepo.layer, monitor, RecordingDownloads)),
       Layer.provide(Db.layerAt(':memory:')),
       Layer.provideMerge(RequestErrorsLive),
     ),
@@ -69,6 +90,34 @@ layer(handlersOn(Monitor.layerStub))('SettingsApi', (it) => {
       assert(refused._tag === 'SettingsInvalid');
       assert.strictEqual((yield* client.settings.get()).pollIntervalMs, 60_000);
       assert.strictEqual(DEFAULT_SETTINGS.pollIntervalMs, 1000);
+    }),
+  );
+
+  it.effect('maxConcurrentDownloads is bounded to 1–5 and reconfigures downloads only when it changes (#223)', () =>
+    Effect.gen(function* () {
+      const client = yield* makeClient;
+      const configured = yield* DownloadsConfigured;
+      const before = yield* Ref.get(configured);
+
+      const unchanged = yield* client.settings.patch({ payload: { theme: 'light' } });
+      assert.strictEqual(unchanged.theme, 'light');
+      const afterTheme = yield* Ref.get(configured);
+      assert.strictEqual(afterTheme, before);
+
+      const updated = yield* client.settings.patch({ payload: { maxConcurrentDownloads: 3 } });
+      assert.strictEqual(updated.maxConcurrentDownloads, 3);
+      const afterUpdate = yield* Ref.get(configured);
+      assert.strictEqual(afterUpdate, before + 1);
+
+      // Same value again: not handed to downloads.
+      yield* client.settings.patch({ payload: { maxConcurrentDownloads: 3 } });
+      const afterSame = yield* Ref.get(configured);
+      assert.strictEqual(afterSame, before + 1);
+
+      const refused = yield* Effect.flip(client.settings.patch({ payload: { maxConcurrentDownloads: 6 } }));
+      assert(refused._tag === 'SettingsInvalid');
+      assert.deepStrictEqual(refused.issues, [{ path: ['maxConcurrentDownloads'], message: 'Between 1 and 5' }]);
+      assert.strictEqual((yield* client.settings.get()).maxConcurrentDownloads, 3);
     }),
   );
 });

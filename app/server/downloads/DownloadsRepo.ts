@@ -86,8 +86,8 @@ export class DownloadsRepo extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<DownloadItem>>;
     /** The queued and running items, in queue order. */
     readonly active: Effect.Effect<ReadonlyArray<DownloadItem>>;
-    /** The next item to run: one left `downloading` (stopped by a restart) first, else the oldest queued. */
-    readonly next: Effect.Effect<Option.Option<DownloadItem>>;
+    /** Active items in pick order: those left `downloading` (stopped by a restart) first, then the oldest queued. */
+    readonly pending: Effect.Effect<ReadonlyArray<DownloadItem>>;
     /** Sets the status, its error and code (none when not given); a final status sets `finishedAt`, another clears it. */
     readonly setStatus: (
       id: number,
@@ -131,12 +131,12 @@ export class DownloadsRepo extends Context.Service<
         Result: Row,
         execute: () => sql`SELECT * FROM downloads WHERE status IN ('queued', 'downloading') ORDER BY id`,
       });
-      const findNext = SqlSchema.findOneOption({
+      const findPending = SqlSchema.findAll({
         Request: Schema.Void,
         Result: Row,
         execute: () =>
           sql`SELECT * FROM downloads WHERE status IN ('queued', 'downloading')
-              ORDER BY status = 'downloading' DESC, id LIMIT 1`,
+              ORDER BY status = 'downloading' DESC, id`,
       });
 
       /** The row of `id`: one the queue holds the id of (one missing is a defect). */
@@ -210,10 +210,10 @@ export class DownloadsRepo extends Context.Service<
         Effect.withSpan('DownloadsRepo.active'),
       );
 
-      const next = findNext().pipe(
-        Effect.map(Option.map(fromRow)),
+      const pending = findPending().pipe(
+        Effect.map(Arr.map(fromRow)),
         Effect.orDie,
-        Effect.withSpan('DownloadsRepo.next'),
+        Effect.withSpan('DownloadsRepo.pending'),
       );
 
       const setStatus = Effect.fn('DownloadsRepo.setStatus')(
@@ -311,7 +311,7 @@ export class DownloadsRepo extends Context.Service<
         get,
         list,
         active,
-        next,
+        pending,
         setStatus,
         fileDone,
         filePlaced,

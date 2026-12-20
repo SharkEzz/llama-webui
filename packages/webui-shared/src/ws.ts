@@ -35,10 +35,10 @@ export const WsPlacement = Schema.Struct({ type: Schema.Literal('placement'), pa
 /** A download of the queue, sent when it is created or changes (status, files done, error). */
 export const WsDownload = Schema.Struct({ type: Schema.Literal('download'), payload: DownloadItem });
 
-/** The live progress of the running download, at most every 250 ms; null when none runs. */
+/** The live progress of the running downloads, at most every 250 ms for the whole queue; empty when none runs. */
 export const WsDownloadProgress = Schema.Struct({
   type: Schema.Literal('download-progress'),
-  payload: Schema.NullOr(DownloadLive),
+  payload: Schema.Array(DownloadLive),
 });
 
 /** Downloads removed from the list (one removed, or the finished ones cleared). */

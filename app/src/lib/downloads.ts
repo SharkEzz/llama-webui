@@ -25,7 +25,7 @@ type DownloadMessage = Extract<WsMessage, { type: 'download' | 'download-progres
 
 interface DownloadsState {
   items: ReadonlyArray<DownloadItem>;
-  live: DownloadLive | null;
+  live: ReadonlyArray<DownloadLive>;
   load: () => Promise<void>;
   /** Queues variants of a repo (pinned to `revision`) and adds those not listed yet; false if refused (message shown). */
   enqueue: (repo: string, revision: string, keys: ReadonlyArray<string>) => Promise<boolean>;
@@ -61,8 +61,30 @@ export interface DownloadsCalls {
  */
 interface Touched {
   readonly items: Map<number, DownloadItem | null>;
-  live?: { readonly value: DownloadLive | null };
+  live?: { readonly value: ReadonlyArray<DownloadLive> };
 }
+
+const sameLive = (a: DownloadLive, b: DownloadLive) =>
+  a.id === b.id &&
+  a.phase === b.phase &&
+  a.file === b.file &&
+  a.bytesDone === b.bytesDone &&
+  a.totalBytes === b.totalBytes &&
+  a.bps === b.bps &&
+  a.retryAt === b.retryAt;
+
+/** Keeps previous object references for unchanged entries so untouched running rows do not re-render. */
+const mergeLive = (
+  prev: ReadonlyArray<DownloadLive>,
+  next: ReadonlyArray<DownloadLive>,
+): ReadonlyArray<DownloadLive> => {
+  if (prev.length === 0 || next.length === 0) return next;
+  const byId = new Map(prev.map((entry) => [entry.id, entry]));
+  return next.map((entry) => {
+    const existing = byId.get(entry.id);
+    return existing !== undefined && sameLive(existing, entry) ? existing : entry;
+  });
+};
 
 /** The list read by `load`, with what the messages changed during the request in place of what it says. */
 const merged = (items: ReadonlyArray<DownloadItem>, touched: Touched): ReadonlyArray<DownloadItem> => {
@@ -111,12 +133,13 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
 
   return create<DownloadsState>((set, get) => ({
     items: [],
-    live: null,
+    live: [],
 
     async load() {
       try {
         const { reply, touched } = await during(() => call((api) => api.downloads.list()));
-        set({ items: merged(reply.items, touched), live: touched.live ? touched.live.value : reply.live });
+        const nextLive = touched.live ? touched.live.value : reply.live;
+        set({ items: merged(reply.items, touched), live: mergeLive(get().live, nextLive) });
       } catch {
         // Offline: the WS reconnection reloads.
       }
@@ -159,7 +182,7 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
       switch (m.type) {
         case 'download-progress':
           for (const touched of inFlight) touched.live = { value: m.payload };
-          set({ live: m.payload });
+          set({ live: mergeLive(get().live, m.payload) });
           return;
         case 'download-deleted': {
           const gone = new Set(m.payload.ids);
@@ -221,12 +244,13 @@ export function startDownloadsSync(options: { readonly navigate: (to: string) =>
   });
 }
 
-/** Overall progress of the queue (0–1), null when idle: finished bytes of the active items plus the live file. */
-export function queueProgress(items: ReadonlyArray<DownloadItem>, live: DownloadLive | null): number | null {
+/** Overall progress of the queue (0–1), null when idle: finished bytes of the active items plus the live files. */
+export function queueProgress(items: ReadonlyArray<DownloadItem>, live: ReadonlyArray<DownloadLive>): number | null {
   const active = items.filter((i) => isDownloadActive(i.status));
   if (active.length === 0) return null;
+  const liveById = new Map(live.map((entry) => [entry.id, entry]));
   const total = active.reduce((a, i) => a + i.totalBytes, 0);
-  const done = active.reduce((a, i) => a + (live?.id === i.id ? live.bytesDone : i.bytesDone), 0);
+  const done = active.reduce((a, i) => a + (liveById.get(i.id)?.bytesDone ?? i.bytesDone), 0);
   return total > 0 ? done / total : 0;
 }
 

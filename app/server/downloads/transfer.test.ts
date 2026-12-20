@@ -266,16 +266,18 @@ const statuses = Effect.fnUntraced(function* (id: number) {
   );
 });
 
-/** The live progress published, in order (null once an item ended). */
+/** The live progress published, in order (each message holds every running item; empty once none runs). */
 const lives = Effect.gen(function* () {
   const published = yield* Published;
   const all = yield* Ref.get(published);
-  return Arr.flatMap(all, (message): ReadonlyArray<DownloadLive | null> =>
+  return Arr.flatMap(all, (message): ReadonlyArray<ReadonlyArray<DownloadLive>> =>
     message.type === 'download-progress' ? [message.payload] : [],
   );
 });
 
-const retrying = Effect.map(lives, (all) => Arr.flatMap(all, (live) => (live?.phase === 'retrying' ? [live] : [])));
+const retrying = Effect.map(lives, (all) =>
+  Arr.flatMap(all, (entries) => Arr.filter(entries, (live) => live.phase === 'retrying')),
+);
 
 /** The requests of `route` the fake Hub saw. */
 const requestsOf = (route: 'resolve' | 'cdn') =>
@@ -365,8 +367,8 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
         assert.strictEqual(cdn.length, 2);
         for (const request of cdn) assert.isUndefined(request.headers.authorization);
         const all = yield* lives;
-        assert.isNull(Arr.last(all).pipe(Option.getOrThrow));
-        assert.isTrue(Arr.some(all, (live) => live?.bytesDone === 5000));
+        assert.deepStrictEqual(Arr.last(all).pipe(Option.getOrThrow), []);
+        assert.isTrue(Arr.some(all, (entries) => Arr.some(entries, (live) => live.bytesDone === 5000)));
       }),
     ),
   );
@@ -451,7 +453,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
         yield* expectPlaced('m.gguf', body);
         yield* expectEqual(ranges, [undefined, 'bytes=2000-']);
         const all = yield* lives;
-        assert.isFalse(Arr.some(all, (live) => live?.phase === 'verifying'));
+        assert.isFalse(Arr.some(all, (entries) => Arr.some(entries, (live) => live.phase === 'verifying')));
       }),
     ),
   );
@@ -610,7 +612,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
       );
       yield* expectEqual(statuses(item.id), ['queued', 'downloading']);
       const stopped = yield* lives;
-      assert.isNotNull(Arr.last(stopped).pipe(Option.getOrThrow));
+      assert.isTrue(Arr.isReadonlyArrayNonEmpty(Arr.last(stopped).pipe(Option.getOrThrow)));
       yield* expectEqual(partSize('m.gguf'), 2500);
       // The next run, on the same database and folder.
       yield* withQueue(reaches(item.id, 'done'));
@@ -803,7 +805,9 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
       yield* expectPlaced('m.gguf', body);
       yield* expectEqual(ranges, [`bytes=${left}-`]);
       const all = yield* lives;
-      assert.isTrue(Arr.some(all, (live) => live?.phase === 'verifying' && live.bytesDone === left));
+      assert.isTrue(
+        Arr.some(all, (entries) => Arr.some(entries, (live) => live.phase === 'verifying' && live.bytesDone === left)),
+      );
     }),
   );
 });
@@ -942,15 +946,15 @@ layer(Base, { buildPerTest: true })('transfer on the TestClock', (it) => {
         yield* eventuallyLive(isFinished(item.id));
         const all = yield* lives;
         assert.deepStrictEqual(
-          Arr.map(all, (live) => (live === null ? null : [live.phase, live.bytesDone, Math.round(live.bps)])),
+          Arr.map(all, (entries) => Arr.map(entries, (live) => [live.phase, live.bytesDone, Math.round(live.bps)])),
           [
             // The item's start, then the transfer's.
-            ['downloading', 0, 0],
-            ['downloading', 0, 0],
-            ['downloading', 2500, 10000],
-            ['downloading', 10000, 11500],
-            ['verifying', 10000, 0],
-            null,
+            [['downloading', 0, 0]],
+            [['downloading', 0, 0]],
+            [['downloading', 2500, 10000]],
+            [['downloading', 10000, 11500]],
+            [['verifying', 10000, 0]],
+            [],
           ],
         );
       }),

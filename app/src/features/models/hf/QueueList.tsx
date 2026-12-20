@@ -11,10 +11,12 @@ const MAX_FINISHED = 20;
 
 /** The download queue: running and queued items first, then the last finished ones. */
 export function QueueList({ endpoint, onShow }: { endpoint: string; onShow: (path: string) => void }) {
-  // No `live` here: only the running row follows the progress messages (4 per second).
+  // No `live` here: only the running rows follow the progress messages.
   const items = useDownloads((s) => s.items);
   const clearFinished = useDownloads((s) => s.clearFinished);
-  const active = items.filter((i) => isDownloadActive(i.status));
+  const active = items
+    .filter((i) => isDownloadActive(i.status))
+    .toSorted((a, b) => Number(b.status === 'downloading') - Number(a.status === 'downloading') || a.id - b.id);
   const finished = items
     .filter((i) => !isDownloadActive(i.status))
     .toSorted((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
@@ -133,7 +135,7 @@ function RowStatus({ item, endpoint }: { item: DownloadItem; endpoint: string })
 }
 
 function Running({ item }: { item: DownloadItem }) {
-  const live = useDownloads((s) => (s.live?.id === item.id ? s.live : null));
+  const live = useDownloads((s) => s.live.find((l) => l.id === item.id) ?? null);
   const now = useNow(1000);
   const done = live?.bytesDone ?? item.bytesDone;
   const pct = item.totalBytes > 0 ? (done / item.totalBytes) * 100 : 0;
