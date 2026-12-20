@@ -10,7 +10,11 @@ import { BENCH_FLAGS, SERVER_FLAGS, serverChecks } from './Compat.ts';
 
 type Handler = Parameters<typeof httpStub>[0];
 
-const awake = { asleep: false };
+/** Awake, and the binary setting is the build `PROPS` reports. */
+const awake: { readonly asleep: boolean; readonly binaryBuild: string | null } = {
+  asleep: false,
+  binaryBuild: 'b4242 (abc1234)',
+};
 
 const json =
   (body: string, status = 200): Handler =>
@@ -56,23 +60,25 @@ const outcome = (checks: ReadonlyArray<CompatCheck>) =>
   Rec.fromEntries(Arr.map(checks, (check) => [check.id, [check.status, check.detail]] as const));
 
 /** The outcome of the checks of the llama-server at `url`, awake. */
-const checked = (url: string) => Effect.map(serverChecks(url, awake), outcome);
+const checked = (url: string, options = awake) => Effect.map(serverChecks(url, options), (r) => outcome(r.checks));
 
 layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it) => {
   it.effect('every check passes on a llama-server that gives what llama-webui reads (#219)', () =>
     Effect.gen(function* () {
       const server = yield* llama();
-      const checks = yield* serverChecks(server.url, awake);
+      const { checks, build } = yield* serverChecks(server.url, awake);
       assert.deepStrictEqual(outcome(checks), {
         'server.health': ['pass', null],
         'server.metrics': ['pass', '2 metrics'],
         'server.props': ['pass', 'b4242-abc1234'],
         'server.props.fields': ['pass', '4 fields'],
+        'server.build': ['pass', 'b4242-abc1234'],
         'server.slots': ['pass', '1 slot'],
       });
+      assert.strictEqual(build, 'b4242-abc1234');
       assert.deepStrictEqual(
         Arr.map(checks, (check) => check.group),
-        Arr.makeBy(5, () => 'server' as const),
+        Arr.makeBy(6, () => 'server' as const),
       );
       // Nothing that takes a slot: no chat completion is asked.
       assert.deepStrictEqual(server.asked, ['/health', '/metrics', '/props', '/slots']);
@@ -82,12 +88,12 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it
   it.effect('a llama-server that does not answer /health is asked nothing else (#219)', () =>
     Effect.gen(function* () {
       const server = yield* llama({ '/health': json('{"error":{"message":"Loading model"}}', 503) });
-      const checks = yield* serverChecks(server.url, awake);
+      const { checks } = yield* serverChecks(server.url, awake);
       assert.deepStrictEqual(checks[0]?.status, 'fail');
       assert.deepStrictEqual(checks[0]?.detail, 'HTTP 503');
       assert.deepStrictEqual(
         Arr.map(Arr.drop(checks, 1), (check) => [check.status, check.detail]),
-        Arr.makeBy(4, () => ['skipped', 'llama-server does not answer /health']),
+        Arr.makeBy(5, () => ['skipped', 'llama-server does not answer /health']),
       );
       assert.deepStrictEqual(server.asked, ['/health']);
     }),
@@ -96,10 +102,10 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it
   it.effect('a sleeping llama-server is asked /health and /metrics only, which do not wake it (#219)', () =>
     Effect.gen(function* () {
       const server = yield* llama();
-      const checks = yield* serverChecks(server.url, { asleep: true });
+      const { checks } = yield* serverChecks(server.url, { ...awake, asleep: true });
       assert.deepStrictEqual(
         Arr.map(checks, (check) => check.status),
-        ['pass', 'pass', 'skipped', 'skipped', 'skipped'],
+        ['pass', 'pass', 'skipped', 'skipped', 'skipped', 'skipped'],
       );
       assert.strictEqual(checks[2]?.detail, 'llama-server sleeps: the check would wake it');
       assert.deepStrictEqual(server.asked, ['/health', '/metrics']);
@@ -160,6 +166,7 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it
       });
       const got = yield* checked(server.url);
       assert.deepStrictEqual(got['server.props'], ['pass', 'b1']);
+      assert.deepStrictEqual(got['server.build'], ['fail', 'b1 runs, the binary setting is b4242 (abc1234)']);
       assert.deepStrictEqual(got['server.props.fields'], [
         'fail',
         'missing: total_slots, default_generation_settings.n_ctx',
@@ -173,6 +180,23 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('Compat.serverChecks', (it
       const got = yield* checked(server.url);
       assert.deepStrictEqual(got['server.props'], ['fail', 'a reply that is not JSON']);
       assert.deepStrictEqual(got['server.props.fields'], ['skipped', '/props is not read']);
+      assert.deepStrictEqual(got['server.build'], ['skipped', '/props is not read']);
+    }),
+  );
+
+  it.effect('a llama-server of another build than the binary setting fails the build check (#219)', () =>
+    Effect.gen(function* () {
+      const server = yield* llama();
+      const other = yield* checked(server.url, { asleep: false, binaryBuild: 'b4300 (def5678)' });
+      assert.deepStrictEqual(other['server.build'], [
+        'fail',
+        'b4242-abc1234 runs, the binary setting is b4300 (def5678)',
+      ]);
+      const unknown = yield* checked(server.url, { asleep: false, binaryBuild: null });
+      assert.deepStrictEqual(unknown['server.build'], ['skipped', 'the build of the binary setting is not known']);
+      const silent = yield* llama({ '/props': json('{"model_path":"/m.gguf"}') });
+      const none = yield* checked(silent.url);
+      assert.deepStrictEqual(none['server.build'], ['skipped', 'llama-server gives no build_info']);
     }),
   );
 });

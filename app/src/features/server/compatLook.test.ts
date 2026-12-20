@@ -10,8 +10,11 @@ const check = (id: string, status: CompatCheck['status'], detail: string | null 
   detail,
 });
 
-const report = (checks: CompatCheck[], build: string | null = 'b4242 (abc1234)'): CompatReport =>
-  compatReport(checks, { version: 'v0.6.0', build });
+const report = (
+  checks: CompatCheck[],
+  build: string | null = 'b4242 (abc1234)',
+  serverBuild: string | null = null,
+): CompatReport => compatReport(checks, { version: 'v0.6.0', build, serverBuild });
 
 const NO_SERVER = 'no llama-server is running';
 const MIXED = report([
@@ -46,7 +49,7 @@ describe('compatibility report look', () => {
       ['llama-bench is not found', ['bench.devices']],
       [NO_SERVER, ['server.health', 'server.metrics']],
     ]);
-    expect(skippedByReason([check('server.chat', 'skipped')])[0]?.reason).toBe('not run');
+    expect(skippedByReason([check('server.slots', 'skipped')])[0]?.reason).toBe('not run');
     expect(skippedByReason([])).toEqual([]);
   });
 
@@ -70,6 +73,16 @@ describe('compatibility report look', () => {
   test('the versions name the llama.cpp build only when it is known (#219)', () => {
     expect(versions(MIXED)).toBe('llama-webui v0.6.0 · llama.cpp b4242 (abc1234)');
     expect(versions(report([], null))).toBe('llama-webui v0.6.0');
+  });
+
+  test('the build the running server reports is named only when it is another one (#219)', () => {
+    expect(versions(report([], 'b4242 (abc1234)', 'b4242-abc1234'))).toBe(
+      'llama-webui v0.6.0 · llama.cpp b4242 (abc1234)',
+    );
+    expect(versions(report([], 'b4242 (abc1234)', 'b4200-0123456'))).toBe(
+      'llama-webui v0.6.0 · llama.cpp b4242 (abc1234) · running b4200-0123456',
+    );
+    expect(versions(report([], null, 'b4200-0123456'))).toBe('llama-webui v0.6.0 · running b4200-0123456');
   });
 
   test('every group has a name (#219)', () => {

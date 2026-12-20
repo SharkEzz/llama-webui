@@ -107,7 +107,7 @@ nothing, stores no report, and sends the running server nothing that takes a slo
 its cached context. **Run again** repeats it, for example after you rebuilt llama.cpp.
 
 The result is a percentage, the share of the checks that pass among those that ran, with the version of llama-webui
-and the build of llama.cpp it was measured on. Below it, two columns: **Compatible** on the left lists the checks that
+and the build of llama.cpp it was measured on (and the build the running server reports, when it is another one). Below it, two columns: **Compatible** on the left lists the checks that
 pass, **Incompatible** on the right those that fail, each with what was found (`missing: --props`, `HTTP 501`…).
 **Skipped** lists what could not run, with the reason; a skipped check does not count in the percentage.
 
@@ -115,7 +115,7 @@ pass, **Incompatible** on the right those that fail, each with what was found (`
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **llama-server binary**  | The binary of [Settings](/docs/settings/) is found, `--version` gives its build, `--help` lists its flags, among them the flags llama-webui passes itself and the flags Benchmark and Tuning translate. |
 | **llama-bench**          | `llama-bench` sits next to `llama-server`, lists its devices, and its `--help` has the flags of a benchmark run and the flags Benchmark and Tuning translate.                                           |
-| **Running llama-server** | `/health` answers, `/metrics` gives llama.cpp metrics, `/props` is read and has the fields llama-webui shows, `/slots` lists the slots.                                                                 |
+| **Running llama-server** | `/health` answers, `/metrics` gives llama.cpp metrics, `/props` is read and has the fields llama-webui shows, the server runs the build of the binary of Settings, `/slots` lists the slots.            |
 
 The checks of the running server need one that is ready, started by llama-webui or [external](#an-external-server).
 They are skipped when none runs or while it loads its model, while a [benchmark](/docs/benchmark/) or a
@@ -125,7 +125,8 @@ wake it.
 A check that fails names what is missing. After an update of llama.cpp, it usually means llama-webui has to follow
 that change: [report it](https://github.com/SharkEzz/llama-webui/issues) with the percentage and the failing lines.
 On an external server, `HTTP 501` on `/metrics` or `/slots` only means it was started without `--metrics` or
-`--slots`.
+`--slots`. A server that runs another build than the binary of Settings fails its build check: an external server
+started from another llama.cpp, or a server started before you rebuilt llama.cpp (restart it to run the new build).
 
 ### Latest logs
 

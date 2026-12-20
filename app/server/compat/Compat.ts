@@ -4,6 +4,7 @@ import {
   type CompatReport,
   compatReport,
   PARAM_FLAGS,
+  sameBuild,
   ServerProps,
   type ServerState,
 } from '@llama-webui/shared';
@@ -90,10 +91,18 @@ const SERVER = {
   metrics: define('server', 'metrics', '/metrics gives llama.cpp metrics'),
   props: define('server', 'props', '/props is read'),
   fields: define('server', 'props.fields', '/props has the fields llama-webui reads'),
+  build: define('server', 'build', 'llama-server runs the build of the binary setting'),
   slots: define('server', 'slots', '/slots lists the slots'),
 };
 /** Every check of the running llama-server, in the order they run. */
-const SERVER_CHECKS: ReadonlyArray<Check> = [SERVER.health, SERVER.metrics, SERVER.props, SERVER.fields, SERVER.slots];
+const SERVER_CHECKS: ReadonlyArray<Check> = [
+  SERVER.health,
+  SERVER.metrics,
+  SERVER.props,
+  SERVER.fields,
+  SERVER.build,
+  SERVER.slots,
+];
 
 const pass = (check: Check, detail: string | null = null): CompatCheck => ({ ...check, status: 'pass', detail });
 const fail = (check: Check, detail: string): CompatCheck => ({ ...check, status: 'fail', detail });
@@ -230,6 +239,21 @@ const get = Effect.fnUntraced(function* <A, E>(
 const withoutFlag = (why: string, flag: string) =>
   why === 'HTTP 501' ? `${why} (llama-server runs without ${flag})` : why;
 
+/** The build check: the running server's `build_info` against the binary setting's build. */
+const buildCheck = (binary: string | null, running: string | undefined): CompatCheck => {
+  if (running === undefined) return skipped(SERVER.build, 'llama-server gives no build_info');
+  if (binary === null) return skipped(SERVER.build, 'the build of the binary setting is not known');
+  return sameBuild(binary, running)
+    ? pass(SERVER.build, running)
+    : fail(SERVER.build, `${running} runs, the binary setting is ${binary}`);
+};
+
+/** The checks of the running llama-server, and the build it reports (`build_info` of `/props`) when it is read. */
+interface ServerResult {
+  readonly checks: ReadonlyArray<CompatCheck>;
+  readonly build: string | null;
+}
+
 /**
  * The checks of the llama-server at `baseUrl`, in order. One that does not answer `/health` skips the others. A
  * sleeping one (`asleep`) is asked `/health` and `/metrics` only: any other request wakes it, or waits for its model.
@@ -237,13 +261,14 @@ const withoutFlag = (why: string, flag: string) =>
  */
 export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
   baseUrl: string,
-  options: { readonly asleep: boolean },
-) {
+  options: { readonly asleep: boolean; readonly binaryBuild: string | null },
+): Effect.fn.Return<ServerResult, never, LlamaHttp> {
   const health = yield* get(`${baseUrl}/health`, () => Effect.void).pipe(
     Effect.match({ onFailure: (why) => fail(SERVER.health, why), onSuccess: () => pass(SERVER.health) }),
   );
   if (health.status === 'fail') {
-    return [health, ...allSkipped(Arr.drop(SERVER_CHECKS, 1), 'llama-server does not answer /health')];
+    const rest = allSkipped(Arr.drop(SERVER_CHECKS, 1), 'llama-server does not answer /health');
+    return { checks: [health, ...rest], build: null };
   }
   const metrics = yield* get(`${baseUrl}/metrics`, (res) => res.text).pipe(
     Effect.match({
@@ -257,8 +282,8 @@ export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
     }),
   );
   if (options.asleep) {
-    const rest = [SERVER.props, SERVER.fields, SERVER.slots];
-    return [health, metrics, ...allSkipped(rest, SLEEPING)];
+    const rest = [SERVER.props, SERVER.fields, SERVER.build, SERVER.slots];
+    return { checks: [health, metrics, ...allSkipped(rest, SLEEPING)], build: null };
   }
 
   const props = yield* readProps(baseUrl).pipe(
@@ -273,7 +298,7 @@ export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
     Effect.result,
   );
   const propsChecks = Result.match(props, {
-    onFailure: (why) => [fail(SERVER.props, why), skipped(SERVER.fields, '/props is not read')],
+    onFailure: (why) => [fail(SERVER.props, why), ...allSkipped([SERVER.fields, SERVER.build], '/props is not read')],
     onSuccess: (read) => {
       const missing = Arr.filterMap(PROPS_FIELDS, ([name, field]) =>
         field(read) === undefined ? Result.succeed(name) : Result.failVoid,
@@ -283,12 +308,14 @@ export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
         Arr.isArrayNonEmpty(missing)
           ? fail(SERVER.fields, `missing: ${Arr.join(missing, ', ')}`)
           : pass(SERVER.fields, plural(PROPS_FIELDS.length, 'field')),
+        buildCheck(options.binaryBuild, read.build_info),
       ];
     },
   });
 
+  const build = Result.isSuccess(props) ? (props.success.build_info ?? null) : null;
   if (Result.isSuccess(props) && props.success.is_sleeping === true) {
-    return [health, metrics, ...propsChecks, skipped(SERVER.slots, SLEEPING)];
+    return { checks: [health, metrics, ...propsChecks, skipped(SERVER.slots, SLEEPING)], build };
   }
 
   const slots = yield* get(`${baseUrl}/slots`, (res) => res.json).pipe(
@@ -300,7 +327,7 @@ export const serverChecks = Effect.fn('Compat.serverChecks')(function* (
       onSuccess: (list) => pass(SERVER.slots, plural(list.length, 'slot')),
     }),
   );
-  return [health, metrics, ...propsChecks, slots];
+  return { checks: [health, metrics, ...propsChecks, slots], build };
 });
 
 /** Why the checks of the running llama-server cannot run in `state`, or where it answers. */
@@ -329,16 +356,17 @@ const reach = (
  * The checks of the llama-server that runs (managed or external), all `skipped` with their reason when none can be
  * asked: a quality benchmark or a benchmark holds it, or it is not up.
  */
-const runningChecks = Effect.fn('Compat.runningChecks')(function* () {
+const runningChecks = Effect.fn('Compat.runningChecks')(function* (binaryBuild: string | null) {
   const lock = yield* ServerLock;
   const runner = yield* BenchRunner;
   const supervisor = yield* Supervisor;
-  if (yield* lock.qualityRunning) return allSkipped(SERVER_CHECKS, 'a quality benchmark is running');
-  if (yield* runner.busy) return allSkipped(SERVER_CHECKS, 'a benchmark is running');
+  const none = (why: string): ServerResult => ({ checks: allSkipped(SERVER_CHECKS, why), build: null });
+  if (yield* lock.qualityRunning) return none('a quality benchmark is running');
+  if (yield* runner.busy) return none('a benchmark is running');
   const state = yield* supervisor.state;
   const where = reach(state);
-  if ('skip' in where) return allSkipped(SERVER_CHECKS, where.skip);
-  return yield* serverChecks(where.baseUrl, { asleep: where.asleep });
+  if ('skip' in where) return none(where.skip);
+  return yield* serverChecks(where.baseUrl, { asleep: where.asleep, binaryBuild });
 });
 
 /**
@@ -348,12 +376,13 @@ const runningChecks = Effect.fn('Compat.runningChecks')(function* () {
 export const runCompat = Effect.fn('Compat.run')(function* () {
   const info = yield* AppInfo;
   const binary = yield* binaryChecks;
-  const [bench, server] = yield* Effect.all([benchChecks(binary.binary), runningChecks()], {
+  const [bench, server] = yield* Effect.all([benchChecks(binary.binary), runningChecks(binary.build)], {
     concurrency: 2,
   });
-  const report: CompatReport = compatReport([...binary.checks, ...bench, ...server], {
+  const report: CompatReport = compatReport([...binary.checks, ...bench, ...server.checks], {
     version: info.version,
     build: binary.build,
+    serverBuild: server.build,
   });
   return report;
 });

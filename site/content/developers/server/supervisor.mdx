@@ -343,11 +343,11 @@ Server page: what llama-webui needs of the llama.cpp build in use, as a list of 
 (`packages/webui-shared/src/compat.ts`) counts them: `score` is the share of the checks that pass among those that
 ran, rounded down, and `null` when none ran.
 
-| Group    | Checks                                                                                                                                                                                                               |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`.         |
-| `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()` of `llamacpp-js/bench`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`. |
-| `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; `/slots` lists a slot.                                        |
+| Group    | Checks                                                                                                                                                                                                                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`.                                       |
+| `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()` of `llamacpp-js/bench`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`.                               |
+| `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; its `build_info` is the build of the binary setting (`sameBuild()`); `/slots` lists a slot. |
 
 `SERVER_FLAGS` are the flags `commandOf()` adds to a command, `BENCH_FLAGS` those of a `llama-bench` run and of its
 device listing, and `PARAM_FLAGS` (`packages/webui-shared/src/bench.ts`) the short flags of the parameters Benchmark
@@ -366,6 +366,11 @@ benchmark (`BenchRunner.busy`) or a quality benchmark (`ServerLock.qualityRunnin
 - A successful `/slots` response must contain at least one slot. Every slot needs a nonnegative integer `id`, a
   positive integer `n_ctx` and a boolean `is_processing`. An invalid response fails the check.
 - A `501` on `/metrics` or `/slots` names the flag the server was started without (an external server).
+- `build_info` of `/props` is compared with the build `--version` of the binary setting gave: `sameBuild()`
+  (`packages/webui-shared/src/compat.ts`) compares their words (`b4242 (abc1234)` and `b4242-abc1234` are one build).
+  Another build fails (an external server of another llama.cpp, a server started before a rebuild); the check is
+  skipped when `/props` is not read, gives no `build_info`, or the binary's build is not known. The report carries
+  that `build_info` as `serverBuild`, which the card shows next to the binary's build when they differ.
 - Nothing that takes a slot is asked: a chat completion would replace the context cached in the slot it takes (the
   conversation in progress), and a broken chat already shows on the Chat page.
 

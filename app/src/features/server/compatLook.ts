@@ -1,4 +1,4 @@
-import type { CompatCheck, CompatGroup, CompatReport } from '@llama-webui/shared';
+import { type CompatCheck, type CompatGroup, type CompatReport, sameBuild } from '@llama-webui/shared';
 import { fmt, plural } from '@/lib/format';
 
 /** What each group of checks is about, as the page names it. */
@@ -57,6 +57,16 @@ export function summary(report: CompatReport): string {
   return parts.join(', ');
 }
 
-/** What the checks ran on: llama-webui's version and, when `--version` gave it, the llama.cpp build. */
-export const versions = (report: CompatReport) =>
-  [`llama-webui ${report.version}`, ...(report.build !== null ? [`llama.cpp ${report.build}`] : [])].join(' · ');
+/**
+ * What the checks ran on: llama-webui's version, the llama.cpp build of the binary setting when `--version` gave it,
+ * and the build the running llama-server reports when it is another one.
+ */
+export function versions(report: CompatReport): string {
+  const { build, serverBuild } = report;
+  const other = serverBuild !== null && (build === null || !sameBuild(build, serverBuild));
+  return [
+    `llama-webui ${report.version}`,
+    ...(build !== null ? [`llama.cpp ${build}`] : []),
+    ...(other ? [`running ${serverBuild}`] : []),
+  ].join(' · ');
+}

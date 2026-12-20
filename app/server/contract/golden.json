@@ -1711,9 +1711,10 @@
       "score": 0,
       "passed": 0,
       "failed": 2,
-      "skipped": 13,
+      "skipped": 14,
       "version": "<version>",
       "build": null,
+      "serverBuild": null,
       "checks": [
         {
           "id": "binary.found",
@@ -1810,6 +1811,13 @@
           "id": "server.props.fields",
           "group": "server",
           "label": "/props has the fields llama-webui reads",
+          "status": "skipped",
+          "detail": "no llama-server is running"
+        },
+        {
+          "id": "server.build",
+          "group": "server",
+          "label": "llama-server runs the build of the binary setting",
           "status": "skipped",
           "detail": "no llama-server is running"
         },
