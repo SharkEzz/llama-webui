@@ -284,7 +284,7 @@ Add a `Schema.Struct` with its `type` literal and its `payload` to `packages/web
 ```ts title="packages/webui-shared/src/ws.ts"
 export const WsDownloadProgress = Schema.Struct({
   type: Schema.Literal('download-progress'),
-  payload: Schema.NullOr(DownloadLive),
+  payload: Schema.Array(DownloadLive),
 });
 ```
 
@@ -294,7 +294,7 @@ export const WsDownloadProgress = Schema.Struct({
 The service that changes the state publishes the message on the hub, `WsHub.publish`, which sends it to every client:
 
 ```ts title="app/server/downloads/Downloads.ts"
-            yield* hub.publish({ type: 'download-progress', payload: live });
+            yield* hub.publish({ type: 'download-progress', payload: liveOf(next) });
 ```
 
 The hub encodes it once for every client. A message that does not encode is not sent (nor kept as the snapshot a

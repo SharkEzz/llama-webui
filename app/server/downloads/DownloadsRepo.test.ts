@@ -116,6 +116,11 @@ describe('DownloadsRepo', () => {
         yield* repo.setStatus(c.id, 'downloading');
         const nextC = yield* nextId;
         assert.deepStrictEqual(nextC, Option.some(c.id));
+        const pending = yield* repo.pending;
+        assert.deepStrictEqual(
+          Arr.map(pending, (item) => item.id),
+          [c.id, a.id, b.id],
+        );
         yield* repo.setStatus(c.id, 'done');
         yield* repo.setStatus(a.id, 'error', { error: 'boom', code: 'download-failed' });
         const nextB = yield* nextId;

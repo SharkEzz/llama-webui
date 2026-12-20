@@ -64,7 +64,7 @@ export class DownloadsApi extends HttpApiGroup.make('downloads')
       OpenApi.annotations({
         summary: 'Queue Hugging Face downloads',
         description:
-          'Resolves 1–16 variants at the pinned commit `revision`, checks disk space (+1 GiB margin), enqueues them (`202 Accepted`), and downloads files sequentially into `<modelsDir>/<org>/<name>/` with `.part` resume and SHA-256 verification.',
+          'Resolves 1–16 variants at the pinned commit `revision`, checks disk space (+1 GiB margin), enqueues them (`202 Accepted`), and downloads files into `<modelsDir>/<org>/<name>/` (up to `maxConcurrentDownloads` items at once) with `.part` resume and SHA-256 verification.',
       }),
     ),
     // The finished items (done, error, canceled) leave the list, their files stay; the ids removed are counted.
@@ -100,6 +100,6 @@ export class DownloadsApi extends HttpApiGroup.make('downloads')
     OpenApi.annotations({
       title: 'Downloads',
       description:
-        'Resumable sequential download queue from Hugging Face into `modelsDir`. Progress and state changes broadcast over `/ws` (`download`, `download-progress`, `download-deleted`).',
+        'Resumable concurrent download queue from Hugging Face into `modelsDir` (up to `maxConcurrentDownloads` items at once). Progress and state changes broadcast over `/ws` (`download`, `download-progress`, `download-deleted`).',
     }),
   ) {}

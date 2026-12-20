@@ -122,8 +122,11 @@ it.
 
 ## The download queue
 
-`Downloads` (`app/server/downloads/Downloads.ts`) downloads one item at a time, one file after another, in a fiber of
-the layer's scope that the build starts (for the items left by the last run), and `enqueue` and `retry` too.
+`Downloads` (`app/server/downloads/Downloads.ts`) downloads up to `maxConcurrentDownloads` (1–5, default 1) items at a
+time — each item's own shards sequentially — in worker fibers forked into the layer's scope. Building the layer starts
+items left by the last run; `enqueue`, `retry`, `configure` (called when `maxConcurrentDownloads` changes in Settings)
+and each worker's completion fill any free slots. Two items that still have to write the same destination path on disk
+never run at the same time, keeping a single writer per `.part` file.
 
 ### Enqueue
 
@@ -145,8 +148,9 @@ listed twice in the request (`400` `ListedTwice` `… is listed twice`) and a ke
 
 ### Processing a file
 
-The loop takes `DownloadsRepo.next`: an item left `downloading` first (interrupted by a restart), then
-the oldest queued one. For each file not yet done, an attempt:
+When filling free slots, the queue reads `DownloadsRepo.pending`: items left `downloading` first (interrupted by a
+restart), then the oldest queued ones, skipping any candidate whose remaining destination paths overlap with a
+currently running item. For each file not yet done, an attempt:
 
 <Steps>
   <Step title="Look at the disk">
@@ -248,15 +252,15 @@ the live state.
 
 ## Shutdown and restarts
 
-| Event                          | What happens                                                                                                                                                                                        |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shutdown (`SIGINT`, `SIGTERM`) | The shutdown step of `Downloads` (`shutdown.before`) interrupts the transfer under the queue's lock: nothing is written or started after it, the `.part` and the row, still `downloading`, are kept |
-| llama-webui killed             | Same state on disk: the `.part` and a `downloading` row                                                                                                                                             |
-| Next start                     | Building `Downloads` starts the loop, which takes the `downloading` item first and resumes it from its `.part`                                                                                      |
+| Event                          | What happens                                                                                                                                                                                                |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shutdown (`SIGINT`, `SIGTERM`) | The shutdown step of `Downloads` (`shutdown.before`) interrupts every active transfer under the queue's lock: nothing is written or started after it, the `.part` files and the `downloading` rows are kept |
+| llama-webui killed             | Same state on disk: the `.part` files and `downloading` rows                                                                                                                                                |
+| Next start                     | Building `Downloads` fills free slots with the `downloading` items first (up to `maxConcurrentDownloads`) and resumes them from their `.part` files                                                         |
 
-There is no orphan cleanup for downloads: an interrupted item carries on where it stopped. In development, a save of a
-file the server imports restarts it: a shutdown, then a next start. One queue runs one attempt at a time, so a
-`.part` has a single writer.
+There is no orphan cleanup for downloads: interrupted items carry on where they stopped. In development, a save of a
+file the server imports restarts it: a shutdown, then a next start. Workers never run two items that write to the same
+destination path at once, so a `.part` always has a single writer.
 
 ## Token and endpoint
 
@@ -286,11 +290,11 @@ no proxy. With `LLAMA_WEBUI_TEST_OFFLINE=1` (the exact value), nothing leaves th
 
 `Downloads` publishes these on the hub; see [WebSocket](/developers/api/websocket/).
 
-| Message             | Payload                | When                                                                                                                           |
-| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `download`          | `DownloadItem`         | An item is queued, starts downloading, is done, fails, is canceled, or is retried                                              |
-| `download-progress` | `DownloadLive \| null` | A phase change (`downloading`, `verifying`, `retrying`), progress at most every `liveEvery` (250 ms); `null` when an item ends |
-| `download-deleted`  | `{ ids }`              | Finished items are removed or cleared                                                                                          |
+| Message             | Payload          | When                                                                                                                                      |
+| ------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `download`          | `DownloadItem`   | An item is queued, starts downloading, is done, fails, is canceled, or is retried                                                         |
+| `download-progress` | `DownloadLive[]` | A phase change (`downloading`, `verifying`, `retrying`), progress at most every `liveEvery` (250 ms) per item; empty array `[]` when idle |
+| `download-deleted`  | `{ ids }`        | Finished items are removed or cleared                                                                                                     |
 
 `DownloadLive` gives the item, the phase, the file in progress, the bytes done over the total, and `bps`, an
 exponential average of the throughput (70% of the previous value, 30% of the latest measure). A client that connects

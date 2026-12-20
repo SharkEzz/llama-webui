@@ -51,6 +51,14 @@ See [Security](/docs/security/#how-llama-server-is-exposed).
 
 </Callout>
 
+### Downloads
+
+The **Downloads** card controls how many [Hugging Face downloads](/docs/hugging-face/) run in parallel.
+
+| Option                       | Default | Effect                                                                                                                                                                     |
+| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Max concurrent downloads** | `1`     | How many models can download at the same time, from `1` to `5`. Takes effect immediately: increasing it starts queued items right away, lowering it lets running ones end. |
+
 ### Environment variables
 
 The **Environment variables** card, under the llama-server card, takes one `KEY=value` per line, for example `CUDA_VISIBLE_DEVICES=0,1` or

@@ -116,15 +116,15 @@ test('a download, download-progress or download-deleted message updates the stor
   expect(store.getState().items.map((i) => i.id)).toEqual([1, 2]);
 
   store.getState().receive({ type: 'download', payload: item({ id: 1, status: 'downloading' }) });
-  store.getState().receive({ type: 'download-progress', payload: live({ id: 1, bytesDone: 400 }) });
+  store.getState().receive({ type: 'download-progress', payload: [live({ id: 1, bytesDone: 400 })] });
   expect(store.getState().items[0]?.status).toBe('downloading');
-  expect(store.getState().live).toEqual(live({ id: 1, bytesDone: 400 }));
+  expect(store.getState().live).toEqual([live({ id: 1, bytesDone: 400 })]);
 
   const done = item({ id: 1, status: 'done', bytesDone: 1000, finishedAt: 2 });
   store.getState().receive({ type: 'download', payload: done });
-  store.getState().receive({ type: 'download-progress', payload: null });
+  store.getState().receive({ type: 'download-progress', payload: [] });
   expect(store.getState().items).toEqual([done, item({ id: 2 })]);
-  expect(store.getState().live).toBeNull();
+  expect(store.getState().live).toEqual([]);
   // A finished download is told once: the models folder changed.
   expect(downloaded).toHaveBeenCalledExactlyOnceWith(done);
   expect(success).toHaveBeenCalledTimes(1);
@@ -166,7 +166,7 @@ test('a Hub error is told by its tag: HfGated, HfNotFound', async () => {
 });
 
 test('load reads the queue and its live progress', async () => {
-  const list = { items: [item({ id: 1, status: 'downloading' })], live: live({ id: 1, bytesDone: 10 }) };
+  const list = { items: [item({ id: 1, status: 'downloading' })], live: [live({ id: 1, bytesDone: 10 })] };
   const { store } = server({ 'GET /api/downloads': () => json(200, list) });
   await store.getState().load();
   expect(store.getState()).toMatchObject(list);
@@ -179,15 +179,15 @@ test('a message that arrives while the queue is read is kept: the list read befo
       store.getState().receive({ type: 'download', payload: item({ id: 1, status: 'downloading' }) });
       store.getState().receive({ type: 'download-deleted', payload: { ids: [2] } });
       store.getState().receive({ type: 'download', payload: item({ id: 3 }) });
-      store.getState().receive({ type: 'download-progress', payload: live({ id: 1, bytesDone: 10 }) });
-      return json(200, { items: [item({ id: 1 }), item({ id: 2, status: 'done' }), item({ id: 4 })], live: null });
+      store.getState().receive({ type: 'download-progress', payload: [live({ id: 1, bytesDone: 10 })] });
+      return json(200, { items: [item({ id: 1 }), item({ id: 2, status: 'done' }), item({ id: 4 })], live: [] });
     },
   });
   await store.getState().load();
   expect(store.getState().items).toEqual([item({ id: 1, status: 'downloading' }), item({ id: 4 }), item({ id: 3 })]);
-  expect(store.getState().live).toEqual(live({ id: 1, bytesDone: 10 }));
+  expect(store.getState().live).toEqual([live({ id: 1, bytesDone: 10 })]);
   // Once read, the list is the queue again: a later load replaces what the messages had set.
-  const { store: next } = server({ 'GET /api/downloads': () => json(200, { items: [item({ id: 5 })], live: null }) });
+  const { store: next } = server({ 'GET /api/downloads': () => json(200, { items: [item({ id: 5 })], live: [] }) });
   next.getState().receive({ type: 'download', payload: item({ id: 1 }) });
   await next.getState().load();
   expect(next.getState().items).toEqual([item({ id: 5 })]);
@@ -231,15 +231,39 @@ test('cancel, retry and clear call their endpoint; a refusal shows its message',
   expect(shown).toHaveBeenCalledExactlyOnceWith('Only a failed or canceled download can be retried');
 });
 
-test('queueProgress sums the finished files and the live bytes', () => {
-  const running = item({ id: 1, status: 'downloading', bytesDone: 200, totalBytes: 1000 });
-  const queued = item({ id: 2, totalBytes: 1000 });
-  const done = item({ id: 3, status: 'done', bytesDone: 5000, totalBytes: 5000 });
+test('download-progress preserves object references for unchanged concurrent entries', () => {
+  const { store } = server({});
+  const a = live({ id: 1, bytesDone: 100, bps: 50 });
+  const b = live({ id: 2, bytesDone: 200, bps: 80 });
+  store.getState().receive({ type: 'download-progress', payload: [a, b] });
+  const before = store.getState().live;
+  // Only item 1 changes; item 2 keeps its exact reference so its row does not re-render.
+  store.getState().receive({
+    type: 'download-progress',
+    payload: [live({ id: 1, bytesDone: 250, bps: 60 }), live({ id: 2, bytesDone: 200, bps: 80 })],
+  });
+  const after = store.getState().live;
+  expect(after[0]).not.toBe(before[0]);
+  expect(after[0]?.bytesDone).toBe(250);
+  expect(after[1]).toBe(before[1]);
+});
 
-  expect(queueProgress([done], null)).toBeNull();
+test('queueProgress sums the finished files and the live bytes across concurrent downloads', () => {
+  const running1 = item({ id: 1, status: 'downloading', bytesDone: 200, totalBytes: 1000 });
+  const running2 = item({ id: 2, status: 'downloading', bytesDone: 0, totalBytes: 1000 });
+  const queued = item({ id: 3, totalBytes: 1000 });
+  const done = item({ id: 4, status: 'done', bytesDone: 5000, totalBytes: 5000 });
+
+  expect(queueProgress([done], [])).toBeNull();
   // Without live progress: the finished files of the active items.
-  expect(queueProgress([running, queued, done], null)).toBe(0.1);
-  // The live bytes of the running item replace its finished files.
-  expect(queueProgress([running, queued, done], live({ id: 1, bytesDone: 600 }))).toBe(0.3);
-  expect(queueProgress([item({ id: 4, totalBytes: 0 })], null)).toBe(0);
+  expect(queueProgress([running1, queued, done], [])).toBe(0.1);
+  // The live bytes of every running item replace their finished files.
+  expect(queueProgress([running1, queued, done], [live({ id: 1, bytesDone: 600 })])).toBe(0.3);
+  expect(
+    queueProgress(
+      [running1, running2, queued, done],
+      [live({ id: 1, bytesDone: 600 }), live({ id: 2, bytesDone: 300 })],
+    ),
+  ).toBe(0.3);
+  expect(queueProgress([item({ id: 5, totalBytes: 0 })], [])).toBe(0);
 });

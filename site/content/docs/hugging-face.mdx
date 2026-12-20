@@ -65,12 +65,13 @@ model can run well with its experts in RAM. Without a GPU there is no badge. Onc
 
 ## The download queue
 
-Downloads run one at a time, in the order you queued them. The **Downloads** section at the bottom of the panel lists
-the running and queued items first, then the last 20 finished ones. You can close the panel: downloads continue on the
-server, even with no browser open, and the **Download** button on the Models page shows the progress of the whole
-queue.
+Downloads run up to **Max concurrent downloads** at a time (1 by default, configurable up to 5 in
+[Settings](/docs/settings/#downloads)), in the order you queued them. The **Downloads** section at the bottom of the
+panel lists the running and queued items first, then the last 20 finished ones. You can close the panel: downloads
+continue on the server, even with no browser open, and the **Download** button on the Models page shows the progress of
+the whole queue.
 
-Each item shows its quantization, an `mmproj` badge for a projector and a `draft` badge for a draft model. The running
+Each item shows its quantization, an `mmproj` badge for a projector and a `draft` badge for a draft model. Each running
 item shows a progress bar, the bytes received out of the total, the speed and the time left, and
 `part 2/3` for a split model. Two other messages can appear:
 

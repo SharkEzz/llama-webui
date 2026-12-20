@@ -41,7 +41,7 @@ export class SettingsApi extends HttpApiGroup.make('settings')
       OpenApi.annotations({
         summary: 'Update settings',
         description:
-          'Merges a partial settings patch into the stored configuration, validates the result, persists it to SQLite, and reconfigures the monitor (`collectors.nvml` requires a restart).',
+          'Merges a partial settings patch into the stored configuration, validates the result, persists it to SQLite, and applies live changes to the monitor and download queue (`collectors.nvml` requires a restart).',
       }),
     ),
   )

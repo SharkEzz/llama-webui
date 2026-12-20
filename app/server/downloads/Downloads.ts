@@ -24,6 +24,7 @@ import {
   Layer,
   Metric,
   Option,
+  Order,
   Path,
   Ref,
   Semaphore,
@@ -35,6 +36,7 @@ import type { NewDownload } from '../hf/repo.ts';
 import { removeEmptyFolders } from '../models/usage.ts';
 import { DownloadMetrics } from '../runtime/Metrics.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
+import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { DownloadsRepo, doneBytes } from './DownloadsRepo.ts';
 import { freeBytesOf } from './freeSpace.ts';
@@ -47,22 +49,25 @@ import {
   transferWith,
 } from './transfer.ts';
 
-/** The item the queue runs now. */
+/** An item the queue runs now. */
 interface Running {
   readonly id: number;
-  /** Completed by `remove`: the loop interrupts the transfer, then deletes what it wrote. */
+  /** Destination paths this item still has to write (checked so no two workers write the same `.part`). */
+  readonly dests: ReadonlySet<string>;
+  /** Worker fiber running this item in the layer's scope. */
+  readonly fiber: Fiber.Fiber<void>;
+  /** Completed by `remove`: the worker interrupts the transfer, then deletes what it wrote. */
   readonly canceled: Deferred.Deferred<void>;
-  /** What `download-progress` last published. */
+  /** What `download-progress` last published for this item. */
   readonly live: DownloadLive;
   /** When the bytes per second were last measured, and the bytes written then. */
   readonly lastEmit: number;
   readonly lastBytes: number;
 }
 
-/** What the queue's lock guards: the loop's fiber while one runs, the item it runs. */
+/** What the queue's lock guards: the items running now, keyed by id. */
 interface State {
-  readonly loop: Option.Option<Fiber.Fiber<void>>;
-  readonly running: Option.Option<Running>;
+  readonly running: ReadonlyMap<number, Running>;
 }
 
 /** How a transfer ended, for the item's status. */
@@ -76,6 +81,8 @@ type Outcome =
       /** The cause of a defect, logged with the failure. */
       readonly defect: Option.Option<Cause.Cause<unknown>>;
     };
+
+const byLiveId = Order.mapInput(Order.Number, (live: DownloadLive) => live.id);
 
 const outcomeOf = (exit: Exit.Exit<void, TransferFailed>): Outcome => {
   if (Exit.isSuccess(exit)) return { _tag: 'done' };
@@ -91,14 +98,15 @@ const outcomeOf = (exit: Exit.Exit<void, TransferFailed>): Outcome => {
 const alreadyQueued = (name: string) => AlreadyQueued.make({ message: `${name} is already in the download queue` });
 
 /**
- * The Hugging Face download queue, in the `downloads` table: one item at a time, the next one an item left
- * `downloading` (a stop, a restart) first, then the oldest queued. Each status change is published `download`, the
- * live progress of the running item `download-progress` (null once it ends), a removal `download-deleted`.
+ * The Hugging Face download queue, in the `downloads` table: up to `maxConcurrentDownloads` (1–5) items at a time,
+ * items left `downloading` (a stop, a restart) first, then the oldest queued, never two items sharing a destination
+ * file at once. Each status change is published `download`, the live progress of all running items `download-progress`
+ * (empty when none runs), a removal `download-deleted`.
  */
 export class Downloads extends Context.Service<
   Downloads,
   {
-    /** Every item, oldest first, and the live progress of the one running. */
+    /** Every item, oldest first, and the live progress of those running. */
     readonly list: Effect.Effect<DownloadList>;
     /**
      * Queues variants. Files already in place (same size) are left out, a variant with nothing left is skipped (no
@@ -120,16 +128,21 @@ export class Downloads extends Context.Service<
     readonly remove: (id: number) => Effect.Effect<void, DownloadNotFound>;
     /** Takes the finished items (done, error, canceled) out of the list, their files kept; how many. */
     readonly clear: Effect.Effect<number>;
+    /**
+     * Re-reads `maxConcurrentDownloads` from settings and starts waiting items if slots opened up. Lowering the limit
+     * lets already-running transfers finish without interrupting them.
+     */
+    readonly configure: Effect.Effect<void>;
   }
 >()('@llama-webui/app/server/downloads/Downloads') {
   /**
    * The queue: `freeBytes` tells the free space of a folder's disk (null: unknown, not checked), `marginBytes` is
    * left free on top of the downloads; `retryDelays` and `stall` are the transfer's (the pauses between attempts after
    * a network error, the time without data after which an attempt starts again), `liveEvery` the interval of the
-   * progress messages; `transfer` replaces the real one (`transferWith`, on `retryDelays` and `stall`). The loop runs
-   * in the layer's scope, started by the build (the items left from the last run), `enqueue` and `retry`. Its shutdown
-   * step stops the transfer and writes nothing: the item stays `downloading`, its `.part` kept, and the next start
-   * resumes it.
+   * progress messages; `transfer` replaces the real one (`transferWith`, on `retryDelays` and `stall`). Workers run in
+   * the layer's scope, started by the build (the items left from the last run), `enqueue`, `retry` and `configure`.
+   * Its shutdown step interrupts every active transfer and writes nothing: the items stay `downloading`, their `.part`
+   * kept, and the next start resumes them.
    */
   static readonly layerWith = (options: {
     readonly freeBytes?: (dir: string) => Effect.Effect<number | null>;
@@ -138,11 +151,16 @@ export class Downloads extends Context.Service<
     readonly stall?: Duration.Input;
     readonly liveEvery?: Duration.Input;
     readonly transfer?: Transfer;
-  }): Layer.Layer<Downloads, never, DownloadsRepo | HfHttp | WsHub | FileSystem.FileSystem | Path.Path | Shutdown> =>
+  }): Layer.Layer<
+    Downloads,
+    never,
+    DownloadsRepo | SettingsRepo | HfHttp | WsHub | FileSystem.FileSystem | Path.Path | Shutdown
+  > =>
     Layer.effect(
       Downloads,
       Effect.gen(function* () {
         const repo = yield* DownloadsRepo;
+        const settings = yield* SettingsRepo;
         const hub = yield* WsHub;
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -157,8 +175,8 @@ export class Downloads extends Context.Service<
           options.transfer ??
           transferWith({ retryDelays: options.retryDelays ?? RETRY_DELAYS, stall: options.stall ?? STALL });
 
-        const state = yield* SynchronizedRef.make<State>({ loop: Option.none(), running: Option.none() });
-        /** Work was added since the loop last looked at the queue: a loop that stops on a failure starts again. */
+        const state = yield* SynchronizedRef.make<State>({ running: new Map() });
+        /** Work or capacity was added since `fill` last looked at the queue: a failing worker still triggers a recheck. */
         const dirty = yield* Ref.make(false);
         /** Set by the shutdown step under the lock: nothing is written or started after it. */
         const closing = yield* Ref.make(false);
@@ -169,20 +187,33 @@ export class Downloads extends Context.Service<
         const sizeAt = (file: string) => sizeOf(file).pipe(Effect.provideService(FileSystem.FileSystem, fs));
 
         const published = (item: DownloadItem) => hub.publish({ type: 'download', payload: item });
-        const liveOf = (s: State) =>
-          s.running.pipe(
-            Option.map((run) => run.live),
-            Option.getOrNull,
+
+        const liveOf = (s: State): ReadonlyArray<DownloadLive> =>
+          Arr.sort(
+            Arr.map(Arr.fromIterable(s.running.values()), (run) => run.live),
+            byLiveId,
           );
 
-        /** Under the lock: the loop is due to look again, and starts unless it runs (or the app stops). */
-        const kicked = (s: State): Effect.Effect<State> =>
-          Effect.gen(function* () {
-            yield* Ref.set(dirty, true);
-            if (Option.isSome(s.loop) || (yield* Ref.get(closing))) return s;
-            const fiber = yield* Effect.forkIn(loop, scope);
-            return { ...s, loop: Option.some(fiber) };
-          });
+        const totalBps = (s: State): number =>
+          Arr.reduce(Arr.fromIterable(s.running.values()), 0, (sum, run) => sum + run.live.bps);
+
+        /** Destination paths an item still has to write. */
+        const destsOf = Effect.fnUntraced(function* (item: DownloadItem) {
+          const dests = new Set<string>();
+          for (const file of item.files) {
+            if (file.done) continue;
+            const dest = yield* Effect.orDie(fileDest(item.dir, file.path));
+            dests.add(dest);
+          }
+          return dests;
+        });
+
+        const overlaps = (dests: ReadonlySet<string>, active: ReadonlySet<string>): boolean => {
+          for (const dest of dests) {
+            if (active.has(dest)) return true;
+          }
+          return false;
+        };
 
         /** The files of `files` not in place yet (same size), and the bytes they still need (a `.part` counts). */
         const remaining = Effect.fnUntraced(function* <F extends { readonly path: string; readonly size: number }>(
@@ -266,48 +297,17 @@ export class Downloads extends Context.Service<
           );
         });
 
-        /** Under the lock: the next item, saved `downloading` and published, registered as running. */
-        const pick = SynchronizedRef.modifyEffect(state, (s) =>
-          Effect.gen(function* () {
-            if (yield* Ref.get(closing)) return [Option.none(), s] as const;
-            yield* Ref.set(dirty, false);
-            const next = yield* repo.next;
-            if (Option.isNone(next)) return [Option.none(), { loop: Option.none(), running: Option.none() }] as const;
-            const start = next.value;
-            const item = start.status === 'downloading' ? start : yield* repo.setStatus(start.id, 'downloading');
-            const done = doneBytes(item.files);
-            const live: DownloadLive = {
-              id: item.id,
-              phase: 'downloading',
-              file: Arr.findFirst(item.files, (file) => !file.done).pipe(
-                Option.map((file) => file.path),
-                Option.getOrElse(() => ''),
-              ),
-              bytesDone: done,
-              totalBytes: item.totalBytes,
-              bps: 0,
-              retryAt: null,
-            };
-            const canceled = yield* Deferred.make<void>();
-            const now = yield* Clock.currentTimeMillis;
-            yield* published(item);
-            yield* hub.publish({ type: 'download-progress', payload: live });
-            const running: Running = { id: item.id, canceled, live, lastEmit: now, lastBytes: done };
-            return [Option.some({ item, canceled }), { ...s, running: Option.some(running) }] as const;
-          }),
-        );
-
         /**
          * Under the lock, from the transfer of item `id`: the progress is published at once when the phase or the file
-         * changes, else at most every `liveEvery`, with the bytes per second smoothed.
+         * changes, else at most every `liveEvery`, with the bytes per second smoothed per item.
          */
         const report =
           (id: number) =>
           (progress: TransferProgress): Effect.Effect<void> =>
             SynchronizedRef.updateEffect(state, (s) =>
               Effect.gen(function* () {
-                if (Option.isNone(s.running) || s.running.value.id !== id || (yield* Ref.get(closing))) return s;
-                const run = s.running.value;
+                const run = s.running.get(id);
+                if (run === undefined || (yield* Ref.get(closing))) return s;
                 const now = yield* Clock.currentTimeMillis;
                 // A chunk's progress; an attempt or an answer that starts, `verifying` and `retrying` go out at once.
                 const steady = progress.throttled;
@@ -329,10 +329,12 @@ export class Downloads extends Context.Service<
                   retryAt: progress.retryAt,
                   bps,
                 };
-                yield* hub.publish({ type: 'download-progress', payload: live });
-                yield* Metric.update(DownloadMetrics.bps, bps);
-                const next: Running = { ...run, live, lastEmit: now, lastBytes: progress.bytesDone };
-                return { ...s, running: Option.some(next) };
+                const updated = new Map(s.running);
+                updated.set(id, { ...run, live, lastEmit: now, lastBytes: progress.bytesDone });
+                const next: State = { running: updated };
+                yield* hub.publish({ type: 'download-progress', payload: liveOf(next) });
+                yield* Metric.update(DownloadMetrics.bps, totalBps(next));
+                return next;
               }),
             );
 
@@ -361,7 +363,7 @@ export class Downloads extends Context.Service<
           return yield* repo.setStatus(item.id, 'error', { error: outcome.message, code: outcome.code });
         });
 
-        /** Under the lock: the item saved and published with how it ended, nothing running any more. */
+        /** Under the lock: the item saved and published with how it ended, removed from the running set. */
         const finish = (id: number, canceled: Deferred.Deferred<void>, outcome: Outcome) =>
           SynchronizedRef.updateEffect(state, (s) =>
             Effect.gen(function* () {
@@ -390,43 +392,104 @@ export class Downloads extends Context.Service<
                 : outcome._tag === 'error'
                   ? failed(item, outcome)
                   : repo.setStatus(id, 'done');
+              const remainingRunning = new Map(s.running);
+              remainingRunning.delete(id);
+              const next: State = { running: remainingRunning };
               yield* published(saved);
-              yield* hub.publish({ type: 'download-progress', payload: null });
-              yield* Metric.update(DownloadMetrics.bps, 0);
-              return { ...s, running: Option.none() };
+              yield* hub.publish({ type: 'download-progress', payload: liveOf(next) });
+              yield* Metric.update(DownloadMetrics.bps, totalBps(next));
+              return next;
             }),
           );
 
         /**
-         * A failure that gets out (the database failing…) is logged, and nothing runs any more: the item stays as it
-         * was (`downloading`), taken first by the next start, at once when work was added since the loop last looked.
+         * A failure that gets out of a worker (the database failing…) is logged, and that worker leaves the running
+         * set without disturbing other running workers: its item stays as it was (`downloading`), taken first by the
+         * next start, at once when work was added since `fill` last looked.
          */
-        const stopped = Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
+        const stopped = Effect.fnUntraced(function* (id: number, cause: Cause.Cause<unknown>) {
           yield* Effect.logError('[llama-webui] download queue stopped:', cause);
           yield* SynchronizedRef.updateEffect(state, (s) =>
             Effect.gen(function* () {
-              if (Option.isSome(s.running)) yield* hub.publish({ type: 'download-progress', payload: null });
-              const idle: State = { loop: Option.none(), running: Option.none() };
-              return (yield* Ref.get(dirty)) ? yield* kicked(idle) : idle;
+              const had = s.running.has(id);
+              const nextRunning = new Map(s.running);
+              nextRunning.delete(id);
+              const next: State = { running: nextRunning };
+              if (had) {
+                yield* hub.publish({ type: 'download-progress', payload: liveOf(next) });
+                yield* Metric.update(DownloadMetrics.bps, totalBps(next));
+              }
+              return (yield* Ref.get(dirty)) ? yield* fill(next) : next;
             }),
           );
         });
 
-        /** One item after the other, until none is left. */
-        const loop: Effect.Effect<void> = Effect.gen(function* () {
-          while (true) {
-            const picked = yield* pick;
-            if (Option.isNone(picked)) return;
-            const { item, canceled } = picked.value;
+        /** One worker fiber: transfers `item`, saves its outcome, then fills any newly freed slot. */
+        const runItem = (item: DownloadItem, canceled: Deferred.Deferred<void>): Effect.Effect<void> =>
+          Effect.gen(function* () {
             const outcome = yield* process(item, canceled).pipe(Effect.trackDuration(DownloadMetrics.duration));
             yield* finish(item.id, canceled, outcome);
-          }
-        }).pipe(
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause) ? stopped(exit.cause) : Effect.void,
-          ),
-          Effect.withSpan('Downloads.loop', { root: true }),
-        );
+            if (!(yield* Ref.get(closing))) yield* SynchronizedRef.updateEffect(state, fill);
+          }).pipe(
+            Effect.onExit((exit) =>
+              Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause) ? stopped(item.id, exit.cause) : Effect.void,
+            ),
+            Effect.withSpan('Downloads.worker', { root: true, attributes: { id: item.id } }),
+          );
+
+        /**
+         * Under the lock: starts pending items up to `maxConcurrentDownloads`, skipping any whose remaining files
+         * overlap with an already-running item's destination paths (single writer per `.part`).
+         */
+        const fill = (s: State): Effect.Effect<State> =>
+          Effect.gen(function* () {
+            if (yield* Ref.get(closing)) return s;
+            yield* Ref.set(dirty, false);
+            const { maxConcurrentDownloads: limit } = yield* settings.get;
+            if (s.running.size >= limit) return s;
+            const candidates = yield* repo.pending;
+            const activeDests = new Set<string>();
+            for (const run of s.running.values()) {
+              for (const dest of run.dests) activeDests.add(dest);
+            }
+            const nextRunning = new Map(s.running);
+            let startedAny = false;
+            for (const candidate of candidates) {
+              if (nextRunning.size >= limit) break;
+              if (nextRunning.has(candidate.id)) continue;
+              const dests = yield* destsOf(candidate);
+              if (overlaps(dests, activeDests)) continue;
+              const item =
+                candidate.status === 'downloading' ? candidate : yield* repo.setStatus(candidate.id, 'downloading');
+              const done = doneBytes(item.files);
+              const live: DownloadLive = {
+                id: item.id,
+                phase: 'downloading',
+                file: Arr.findFirst(item.files, (file) => !file.done).pipe(
+                  Option.map((file) => file.path),
+                  Option.getOrElse(() => ''),
+                ),
+                bytesDone: done,
+                totalBytes: item.totalBytes,
+                bps: 0,
+                retryAt: null,
+              };
+              const canceled = yield* Deferred.make<void>();
+              const now = yield* Clock.currentTimeMillis;
+              const fiber = yield* Effect.forkIn(runItem(item, canceled), scope);
+              yield* published(item);
+              nextRunning.set(item.id, { id: item.id, dests, fiber, canceled, live, lastEmit: now, lastBytes: done });
+              for (const dest of dests) activeDests.add(dest);
+              startedAny = true;
+            }
+            if (!startedAny) return s;
+            const next: State = { running: nextRunning };
+            yield* hub.publish({ type: 'download-progress', payload: liveOf(next) });
+            return next;
+          });
+
+        /** Under the lock: marks the queue due for a look and fills any free slots. */
+        const kicked = (s: State): Effect.Effect<State> => Ref.set(dirty, true).pipe(Effect.andThen(fill(s)));
 
         const list = SynchronizedRef.modifyEffect(state, (s) =>
           Effect.map(repo.list, (items) => [{ items, live: liveOf(s) }, s] as const),
@@ -453,7 +516,7 @@ export class Downloads extends Context.Service<
               const [first] = todo;
               if (first === undefined) return [];
               yield* checkSpace(first.dir, need);
-              // The rows (one transaction), their messages and the loop's start in one step: a cancel or a list
+              // The rows (one transaction), their messages and starting available slots in one step: a cancel or a list
               // sees all or none.
               return yield* SynchronizedRef.modifyEffect(state, (s) =>
                 Effect.gen(function* () {
@@ -495,11 +558,12 @@ export class Downloads extends Context.Service<
               const found = yield* repo.get(id);
               if (Option.isNone(found)) return yield* DownloadNotFound.make({ message: 'Download not found' });
               const item = found.value;
-              if (Option.isSome(s.running) && s.running.value.id === id) {
-                // The loop stops the transfer, then deletes, saves and publishes: not waited for here.
-                yield* Deferred.succeed(s.running.value.canceled, undefined);
+              const run = s.running.get(id);
+              if (run !== undefined) {
+                // The worker stops the transfer, then deletes, saves, publishes and starts the next item.
+                yield* Deferred.succeed(run.canceled, undefined);
               } else if (isDownloadActive(item.status)) {
-                // Out of the queue first: the loop must not take it while its files are deleted.
+                // Out of the queue first: `fill` must not take it while its files are deleted.
                 const canceled = yield* repo.setStatus(id, 'canceled');
                 yield* published(canceled);
                 yield* Effect.orDie(discard(item));
@@ -520,21 +584,28 @@ export class Downloads extends Context.Service<
           }),
         ).pipe(Effect.uninterruptible, Effect.withSpan('Downloads.clear'));
 
-        // The transfer stops, nothing is written after it: the item stays `downloading`, its `.part` kept. The loop is
-        // read under the lock and stopped outside it, its last step taking the lock.
+        const configure = SynchronizedRef.updateEffect(state, kicked).pipe(
+          Effect.uninterruptible,
+          Effect.withSpan('Downloads.configure'),
+        );
+
+        // Every active transfer stops, nothing is written after it: the items stay `downloading`, their `.part` kept.
+        // The fibers are read under the lock and stopped outside it, their last steps taking the lock.
         yield* shutdown.before(
           Effect.gen(function* () {
-            const running = yield* SynchronizedRef.modifyEffect(state, (s) =>
-              Ref.set(closing, true).pipe(Effect.as([s.loop, s] as const)),
+            const fibers = yield* SynchronizedRef.modifyEffect(state, (s) =>
+              Ref.set(closing, true).pipe(
+                Effect.as([Arr.map(Arr.fromIterable(s.running.values()), (run) => run.fiber), s] as const),
+              ),
             );
-            if (Option.isSome(running)) yield* Fiber.interrupt(running.value);
+            if (Arr.isReadonlyArrayNonEmpty(fibers)) yield* Fiber.interruptAll(fibers);
           }).pipe(Effect.withSpan('Downloads.shutdown')),
         );
 
         // The items left queued or downloading by the last run.
         yield* SynchronizedRef.updateEffect(state, kicked);
 
-        return Downloads.of({ list, enqueue, retry, remove, clear });
+        return Downloads.of({ list, enqueue, retry, remove, clear, configure });
       }),
     );
 

@@ -86,6 +86,8 @@ export class DownloadsRepo extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<DownloadItem>>;
     /** The queued and running items, in queue order. */
     readonly active: Effect.Effect<ReadonlyArray<DownloadItem>>;
+    /** Active items in pick order: those left `downloading` (stopped by a restart) first, then the oldest queued. */
+    readonly pending: Effect.Effect<ReadonlyArray<DownloadItem>>;
     /** The next item to run: one left `downloading` (stopped by a restart) first, else the oldest queued. */
     readonly next: Effect.Effect<Option.Option<DownloadItem>>;
     /** Sets the status, its error and code (none when not given); a final status sets `finishedAt`, another clears it. */
@@ -130,6 +132,13 @@ export class DownloadsRepo extends Context.Service<
         Request: Schema.Void,
         Result: Row,
         execute: () => sql`SELECT * FROM downloads WHERE status IN ('queued', 'downloading') ORDER BY id`,
+      });
+      const findPending = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: Row,
+        execute: () =>
+          sql`SELECT * FROM downloads WHERE status IN ('queued', 'downloading')
+              ORDER BY status = 'downloading' DESC, id`,
       });
       const findNext = SqlSchema.findOneOption({
         Request: Schema.Void,
@@ -208,6 +217,12 @@ export class DownloadsRepo extends Context.Service<
         Effect.map(Arr.map(fromRow)),
         Effect.orDie,
         Effect.withSpan('DownloadsRepo.active'),
+      );
+
+      const pending = findPending().pipe(
+        Effect.map(Arr.map(fromRow)),
+        Effect.orDie,
+        Effect.withSpan('DownloadsRepo.pending'),
       );
 
       const next = findNext().pipe(
@@ -311,6 +326,7 @@ export class DownloadsRepo extends Context.Service<
         get,
         list,
         active,
+        pending,
         next,
         setStatus,
         fileDone,
