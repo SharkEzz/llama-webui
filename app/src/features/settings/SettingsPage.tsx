@@ -77,7 +77,7 @@ function General({ settings, errors, save }: SectionProps & { errors: SettingsEr
   return (
     <div className="flex flex-col gap-4">
       <Server settings={settings} errors={errors} save={save} />
-      <DownloadsCard settings={settings} save={save} />
+      <DownloadsCard settings={settings} errors={errors} save={save} />
       <GlassCard title="Environment variables">
         <EnvField
           id="env"
@@ -141,7 +141,7 @@ function Server({ settings, errors, save }: SectionProps & { errors: SettingsErr
   );
 }
 
-function DownloadsCard({ settings, save }: SectionProps) {
+function DownloadsCard({ settings, errors, save }: SectionProps & { errors: SettingsErrors }) {
   return (
     <GlassCard title="Downloads">
       <div className="flex flex-col gap-1.5">
@@ -153,7 +153,11 @@ function DownloadsCard({ settings, save }: SectionProps) {
             if (v) void save({ maxConcurrentDownloads: Number(v) });
           }}
         >
-          <SelectTrigger className="w-40" aria-label="Max concurrent downloads">
+          <SelectTrigger
+            className="w-40"
+            aria-label="Max concurrent downloads"
+            aria-invalid={Boolean(errors.maxConcurrentDownloads)}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -164,10 +168,14 @@ function DownloadsCard({ settings, save }: SectionProps) {
             ))}
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground">
-          How many models can download at the same time (1–5). Takes effect immediately; lowering the limit lets running
-          downloads finish.
-        </p>
+        {errors.maxConcurrentDownloads ? (
+          <p className="text-xs text-destructive">{errors.maxConcurrentDownloads}</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            How many models can download at the same time (1–5). Takes effect immediately; lowering the limit lets
+            running downloads finish.
+          </p>
+        )}
       </div>
     </GlassCard>
   );
