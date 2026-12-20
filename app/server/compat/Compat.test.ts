@@ -8,7 +8,7 @@ import { commandOf } from '../supervisor/command.ts';
 import { httpStub } from '../testing/llama.ts';
 import { fakeModel, hw3 } from '../testing/tuning.ts';
 import { estimate } from '../tuning/estimate.ts';
-import { BENCH_FLAGS, SERVER_FLAGS, SERVER_PARAM_FLAGS, serverChecks } from './Compat.ts';
+import { BENCH_FLAGS, SERVER_FLAGS, SERVER_PARAM_FLAGS, serverChecks, withoutHome } from './Compat.ts';
 
 type Handler = Parameters<typeof httpStub>[0];
 
@@ -269,6 +269,17 @@ layer(NodeServices.layer)('Compat flags', (it) => {
         Arr.filter(passed, (flag) => !Arr.contains(SERVER_PARAM_FLAGS, flag)),
         [],
       );
+    }),
+  );
+
+  it.effect('the home directory is written ~ in a detail, and nothing else is (#219)', () =>
+    Effect.sync(() => {
+      const hide = withoutHome('/home/me');
+      assert.strictEqual(hide('/home/me/llama.cpp/build/bin/llama-server'), '~/llama.cpp/build/bin/llama-server');
+      assert.strictEqual(hide('not found: /home/me/bin/llama-bench'), 'not found: ~/bin/llama-bench');
+      assert.strictEqual(hide('/home/me'), '~');
+      assert.strictEqual(hide('/home/meow/bin/llama-server'), '/home/meow/bin/llama-server');
+      assert.strictEqual(withoutHome('/')('/usr/bin/llama-server'), '/usr/bin/llama-server');
     }),
   );
 

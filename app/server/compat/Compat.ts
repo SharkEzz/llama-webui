@@ -19,7 +19,7 @@ import { BenchHardware } from '../bench/BenchHardware.ts';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { which } from '../bench/which.ts';
 import { AppInfo } from '../config/AppInfo.ts';
-import { expandHome } from '../config/Home.ts';
+import { expandHome, homeDir } from '../config/Home.ts';
 import { Flags } from '../flags/Flags.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { readProps } from '../llama/probes.ts';
@@ -370,16 +370,33 @@ const runningChecks = Effect.fn('Compat.runningChecks')(function* (binaryBuild: 
 });
 
 /**
+ * `text` with the home directory written `~` (`/home/me/llama.cpp/…` as `~/llama.cpp/…`): the report is meant to be
+ * pasted in a public issue, where the user's name and folders have no place.
+ */
+export const withoutHome =
+  (home: string) =>
+  (text: string): string => {
+    if (home === '' || home === '/') return text;
+    const short = Str.replaceAll(`${home}/`, '~/')(text);
+    return short === home ? '~' : short;
+  };
+
+/**
  * One compatibility run: the `binary` setting, the llama-bench next to it and the llama-server that runs, each check
  * bounded (a few seconds in all). Nothing is stored, and nothing is started or stopped.
  */
 export const runCompat = Effect.fn('Compat.run')(function* () {
   const info = yield* AppInfo;
+  const home = yield* homeDir;
+  const hide = withoutHome(home);
   const binary = yield* binaryChecks;
   const [bench, server] = yield* Effect.all([benchChecks(binary.binary), runningChecks(binary.build)], {
     concurrency: 2,
   });
-  const report: CompatReport = compatReport([...binary.checks, ...bench, ...server.checks], {
+  const checks = Arr.map([...binary.checks, ...bench, ...server.checks], (check) =>
+    check.detail === null ? check : { ...check, detail: hide(check.detail) },
+  );
+  const report: CompatReport = compatReport(checks, {
     version: info.version,
     build: binary.build,
     serverBuild: server.build,

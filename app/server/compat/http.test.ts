@@ -21,7 +21,7 @@ import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ServerTest } from '../testing/http.ts';
 import { fakeOutside, freePort, pidAlive } from '../testing/llama.ts';
 import { ServicesTest } from '../testing/services.ts';
-import { SERVER_FLAGS } from './Compat.ts';
+import { SERVER_FLAGS, withoutHome } from './Compat.ts';
 
 /** The home of the test (`HOME`, and `~/bin` the whole `PATH`): nothing of the user's is found or run. */
 class Home extends Context.Service<Home, string>()('@llama-webui/app/server/compat/http.test/Home') {}
@@ -133,8 +133,9 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* useBinary(`${home}/bin/llama-server`);
       const report = yield* run;
       assert.deepInclude(report, { score: 0, passed: 0, failed: 2, skipped: 14, build: null, serverBuild: null });
-      assert.strictEqual(detailOf(report, 'binary.found'), `not found: ${home}/bin/llama-server (the binary setting)`);
-      assert.strictEqual(detailOf(report, 'bench.found'), `not found: ${home}/bin/llama-bench`);
+      // The home directory is written `~`: the report is meant to be pasted in a public issue.
+      assert.strictEqual(detailOf(report, 'binary.found'), 'not found: ~/bin/llama-server (the binary setting)');
+      assert.strictEqual(detailOf(report, 'bench.found'), 'not found: ~/bin/llama-bench');
       assert.strictEqual(detailOf(report, 'binary.help'), 'llama-server is not found');
       assert.strictEqual(detailOf(report, 'bench.devices'), 'llama-bench is not found');
       assert.strictEqual(detailOf(report, 'server.health'), NO_SERVER);
@@ -152,11 +153,12 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       assert.deepInclude(report, { score: 100, passed: 10, failed: 0, skipped: 6, build: 'b4242 (abc1234)' });
       assert.strictEqual(report.version, 'dev');
       const real = yield* fs.realPath(`${home}/bin/llama-server`);
-      assert.strictEqual(detailOf(report, 'binary.found'), real);
+      assert.strictEqual(detailOf(report, 'binary.found'), withoutHome(home)(real));
+      assert.isFalse(Arr.some(report.checks, (check) => Str.includes(home)(check.detail ?? '')));
       assert.strictEqual(detailOf(report, 'binary.version'), 'b4242 (abc1234)');
       assert.strictEqual(detailOf(report, 'binary.help'), `${ALL_FLAGS.length} flags`);
       assert.strictEqual(detailOf(report, 'binary.flags.managed'), `${SERVER_FLAGS.length} flags`);
-      assert.strictEqual(detailOf(report, 'bench.found'), `${home}/bin/llama-bench`);
+      assert.strictEqual(detailOf(report, 'bench.found'), '~/bin/llama-bench');
       assert.strictEqual(detailOf(report, 'bench.devices'), '1 device');
       assert.strictEqual(detailOf(report, 'bench.flags.run'), '7 flags');
       assert.deepStrictEqual(

@@ -373,6 +373,8 @@ benchmark (`BenchRunner.busy`) or a quality benchmark (`ServerLock.qualityRunnin
   Another build fails (an external server of another llama.cpp, a server started before a rebuild); the check is
   skipped when `/props` is not read, gives no `build_info`, or the binary's build is not known. The report carries
   that `build_info` as `serverBuild`, which the card shows next to the binary's build when they differ.
+- Every detail is written with the home directory as `~` (`withoutHome`, from `homeDir` of `config/Home.ts`): the
+  report is meant to be pasted in a public issue.
 - Nothing that takes a slot is asked: a chat completion would replace the context cached in the slot it takes (the
   conversation in progress), and a broken chat already shows on the Chat page.
 
