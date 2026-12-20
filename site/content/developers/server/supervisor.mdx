@@ -328,8 +328,9 @@ completion and warnings:
 - `catalog` runs `<binary> --help` (the `binary` setting, `~` expanded) within 5 seconds, at most 16 MiB of output,
   and parses its standard output with `parseHelp()` (`llamacpp-js/flags`). It fails with `FlagsUnavailable`
   `llama-server --help failed (<binary>)` when the binary cannot run, exits with a non-zero code, or lists no flag.
-- The cache keeps each successful result by binary path. Each compatibility check calls `Flags.refresh(binary)`
-  to run `--help` again and update the catalog, even after a rebuild at the same path. A failure is retried on the next call.
+- The cache keeps each successful result by binary path, with the stamp of the file it names (`<mtime ms>:<size>`,
+  found in the `PATH` for a bare name). Each lookup reads the stamp first and drops an entry whose stamp changed, so a
+  llama.cpp rebuilt at the same path is read again. A failure is retried on the next call.
 
 `GET /api/flags` returns `{ flags }`, or `503` `FlagsUnavailable`. The catalog never blocks anything: an argument it
 does not know is only flagged in the editor.
@@ -344,7 +345,7 @@ ran, rounded down, and `null` when none ran.
 
 | Group    | Checks                                                                                                                                                                                                                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` refreshes the catalog, which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`.                               |
+| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`.                 |
 | `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()` of `llamacpp-js/bench`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`.         |
 | `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; `/slots` lists a slot; a streamed reply has text, then its `timings`. |
 

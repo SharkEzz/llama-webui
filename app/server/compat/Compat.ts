@@ -146,7 +146,7 @@ const binaryChecks = Effect.gen(function* () {
     return { checks, binary, build: null };
   }
   const build = yield* hardware.build(binary);
-  const catalog = yield* Effect.option(flags.refresh(binary));
+  const catalog = yield* Effect.option(flags.catalog);
   const known = (flag: string) => Option.exists(catalog, (c) => c.byName.has(flag));
   const unread = 'llama-server --help is not read';
   const checks = [
