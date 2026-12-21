@@ -6,53 +6,29 @@ import {
   type VramFit,
   vramFit,
 } from '@llama-webui/shared';
-import { ArrowLeft, Check, Download, ExternalLink, Lock } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Copy, Download, ExternalLink, Lock } from 'lucide-react';
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { TONE_VAR, type Tone } from '@/components/glass/tones';
+import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage, errorTag } from '@/lib/api';
+import { copyText } from '@/lib/clipboard';
 import { useDownloads } from '@/lib/downloads';
 import { formatBytes } from '@/lib/format';
-import { useMonitor } from '@/lib/monitor';
 import { cn } from '@/lib/utils';
-
-const FIT: Record<VramFit, { label: string; tone: Tone; title: string }> = {
-  fits: { label: 'Fits in VRAM', tone: 'teal', title: 'The weights take at most 85% of the VRAM' },
-  tight: {
-    label: 'Tight',
-    tone: 'amber',
-    title: 'The weights take 85–100% of the VRAM: little room left for the context',
-  },
-  offload: { label: 'Partial offload', tone: 'rose', title: 'Larger than the VRAM: part of the model stays in RAM' },
-};
-
-function FitBadge({ fit }: { fit: VramFit }) {
-  const f = FIT[fit];
-  return (
-    <Badge
-      variant="outline"
-      title={f.title}
-      style={{ color: TONE_VAR[f.tone], borderColor: `color-mix(in oklab, ${TONE_VAR[f.tone]} 40%, transparent)` }}
-    >
-      {f.label}
-    </Badge>
-  );
-}
+import { baseName, hfReference, hubFileUrl, isRegular } from './details';
+import { FitBadge } from './FitBadge';
+import { DetailsHeading, GgufDetails } from './GgufDetails';
+import { useVramBytes } from './vram';
 
 /** Projector suggested with a model: F16, else BF16, else the smallest. */
 const preferredProjector = (ps: ReadonlyArray<HfVariant>) =>
   ps.find((p) => p.quant === 'F16') ?? ps.find((p) => p.quant === 'BF16') ?? ps[0] ?? null;
-
-/** Total VRAM of the visible GPUs (0 without a GPU or before the first snapshot). */
-function useVramBytes(): number {
-  const gpus = useMonitor((s) => s.snapshot?.allGpus);
-  return (gpus ?? []).filter((g) => !g.hidden).reduce((a, g) => a + g.vramTotalBytes, 0);
-}
 
 /** A failed read of the repository: its message, and the tag that tells a gated or an unknown repository. */
 interface RepoError {
@@ -70,7 +46,7 @@ export interface RepoHint {
  * the Hub (an id being typed remounts it on every keystroke); `notFound`: shown under a “not found” error.
  */
 /** A model that is neither a projector nor a draft model: the one the VRAM fit and the projector add-on are for. */
-const regular = (v: HfVariant) => v.kind === 'model' && v.draftType === null;
+const regular = (v: HfVariant) => isRegular(v.kind, v.draftType);
 
 export function RepoView({
   id,
@@ -190,6 +166,7 @@ export function RepoView({
     <VariantRow
       key={v.key}
       v={v}
+      repo={repo}
       queued={queued.has(v.key)}
       fit={regular(v) ? vramFit(v.totalBytes, vram) : null}
       highlight={highlighted(v)}
@@ -260,6 +237,7 @@ export function RepoView({
 
 function VariantRow({
   v,
+  repo,
   queued,
   fit,
   highlight,
@@ -267,40 +245,133 @@ function VariantRow({
   onDownload,
 }: {
   v: HfVariant;
+  repo: HfRepo;
   queued: boolean;
   fit: VramFit | null;
   highlight: boolean;
   busy: boolean;
   onDownload: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div
-      className={cn('flex items-center gap-3 rounded-md px-2 py-1.5', highlight ? 'bg-accent' : 'hover:bg-muted/50')}
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className={cn('rounded-md', highlight ? 'bg-accent' : open ? 'bg-muted/30' : 'hover:bg-muted/50')}
     >
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <Badge variant="secondary">{v.quant ?? '—'}</Badge>
-          <span className="truncate font-mono text-xs" title={v.key}>
-            {v.name}
-          </span>
+      <div className="flex items-center gap-2 py-1.5 pr-2 pl-1">
+        <CollapsibleTrigger
+          render={<Button size="icon-xs" variant="ghost" aria-label={open ? 'Hide the details' : 'Show the details'} />}
+        >
+          <ChevronRight className={cn('transition-transform', open && 'rotate-90')} />
+        </CollapsibleTrigger>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">{v.quant ?? '—'}</Badge>
+            <span className="truncate font-mono text-xs" title={v.key}>
+              {v.name}
+            </span>
+          </div>
+          <div className="num text-xs text-muted-foreground">
+            {formatBytes(v.totalBytes)}
+            {v.files.length > 1 && ` · ${v.files.length} parts`}
+          </div>
         </div>
-        <div className="num text-xs text-muted-foreground">
-          {formatBytes(v.totalBytes)}
-          {v.files.length > 1 && ` · ${v.files.length} parts`}
-        </div>
+        {fit && <FitBadge fit={fit} />}
+        {v.present === 'complete' ? (
+          <Badge variant="outline">
+            <Check /> Downloaded
+          </Badge>
+        ) : queued ? (
+          <Badge variant="outline">Queued</Badge>
+        ) : (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={onDownload}>
+            <Download /> {v.present === 'partial' ? 'Resume' : 'Download'}
+          </Button>
+        )}
       </div>
-      {fit && <FitBadge fit={fit} />}
-      {v.present === 'complete' ? (
-        <Badge variant="outline">
-          <Check /> Downloaded
-        </Badge>
-      ) : queued ? (
-        <Badge variant="outline">Queued</Badge>
-      ) : (
-        <Button size="sm" variant="secondary" disabled={busy} onClick={onDownload}>
-          <Download /> {v.present === 'partial' ? 'Resume' : 'Download'}
+      <CollapsibleContent>
+        <VariantDetails v={v} repo={repo} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** What a file of a variant has on disk. */
+function fileState(f: HfVariant['files'][number]): string {
+  switch (f.state) {
+    case 'complete':
+      return 'On disk';
+    case 'begun':
+      return `Begun · ${formatBytes(f.localBytes)}`;
+    case 'absent':
+      return 'Not on disk';
+  }
+}
+
+/** The panel of a variant: its parts, links, and the header read when it opens. */
+function VariantDetails({ v, repo }: { v: HfVariant; repo: HfRepo }) {
+  const reference = hfReference(repo.id, v.quant);
+  return (
+    <div className="flex flex-col gap-3 px-3 pt-1 pb-3">
+      <div className="flex flex-col gap-1">
+        <DetailsHeading>{v.files.length > 1 ? `${v.files.length} parts` : 'File'}</DetailsHeading>
+        <ul className="flex flex-col gap-1">
+          {v.files.map((f) => (
+            <li key={f.path} className="flex items-baseline gap-2 text-xs">
+              <a
+                className="min-w-0 flex-1 truncate font-mono underline-offset-2 hover:underline"
+                href={hubFileUrl(repo.url, repo.sha, f.path)}
+                target="_blank"
+                rel="noreferrer"
+                title={f.path}
+              >
+                {baseName(f.path)}
+              </a>
+              {f.sha256 && (
+                <button
+                  type="button"
+                  className="font-mono text-muted-foreground hover:text-foreground"
+                  title={`SHA-256 ${f.sha256} (copy)`}
+                  onClick={() => void copyText(f.sha256 ?? '').then(() => toast.success('SHA-256 copied'))}
+                >
+                  {f.sha256.slice(0, 8)}
+                </button>
+              )}
+              <span className="num text-muted-foreground">{formatBytes(f.size)}</span>
+              <span
+                className={cn('w-28 text-right', f.state === 'complete' ? 'text-foreground' : 'text-muted-foreground')}
+              >
+                {fileState(f)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <Button
+          size="xs"
+          variant="outline"
+          render={<a href={hubFileUrl(repo.url, repo.sha, v.key)} target="_blank" rel="noreferrer" />}
+          nativeButton={false}
+        >
+          <ExternalLink /> Open on Hugging Face
         </Button>
-      )}
+        <Button
+          size="xs"
+          variant="outline"
+          title="The reference llama-server's -hf option takes"
+          onClick={() => void copyText(reference).then(() => toast.success(`${reference} copied`))}
+        >
+          <Copy /> Copy {reference}
+        </Button>
+      </div>
+      <GgufDetails
+        key={`${repo.id}@${repo.sha}:${v.key}`}
+        variant={{ repo: repo.id, revision: repo.sha, key: v.key }}
+        withMemory={regular(v)}
+        repoUrl={repo.url}
+      />
     </div>
   );
 }

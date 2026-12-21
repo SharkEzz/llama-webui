@@ -1,5 +1,5 @@
 import { Api, type ModelDetail, ModelFileNotFound, type ModelList, ModelUnreadable } from '@llama-webui/shared';
-import { Array as Arr, Clock, Effect, FileSystem, Number as Num, Option, type Path, String as Str } from 'effect';
+import { Clock, Effect, FileSystem, Option, type Path, String as Str } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { homeDir } from '../config/Home.ts';
 import { withoutTrailingSlash } from '../config/paths.ts';
@@ -12,7 +12,7 @@ import { checkModelPath } from './allowedPath.ts';
 import { GgufReader } from './GgufReader.ts';
 import type { ModelCacheRepo } from './ModelCacheRepo.ts';
 import { scanModels, toSummary } from './scan.ts';
-import { weightSizes } from './sizes.ts';
+import { modelWeights } from './sizes.ts';
 import { deleteModel, modelUsage } from './usage.ts';
 
 /** `path` relative to `dir` when it is inside it, else as it is (absolute). */
@@ -81,18 +81,10 @@ export const ModelsHandlers = HttpApiBuilder.group(
         .read(path)
         .pipe(Effect.mapError((error) => ModelUnreadable.make({ message: error.message })));
       const { dir } = yield* modelsRoot;
-      const sizes = weightSizes(model.tensors);
       const detail: ModelDetail = {
         ...toSummary(model, relativeTo(path, dir)),
         tensorCount: model.tensors.length,
-        weights: {
-          embedBytes: sizes.embedBytes,
-          outputBytes: sizes.outputBytes,
-          layersBytes: Num.sumAll(Arr.map(sizes.layers, (layer) => layer.otherBytes)),
-          expertsBytes: Num.sumAll(Arr.map(sizes.layers, (layer) => layer.expertsBytes)),
-          otherBytes: sizes.otherBytes,
-          totalBytes: sizes.totalBytes,
-        },
+        weights: modelWeights(model.tensors),
       };
       return detail;
     });

@@ -3,7 +3,7 @@ import { draftTypeOf, type HfFile, type HfVariant } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from 'effect';
 
 /** A variant as the repository's files make it, before what is on disk is known. */
-export type RepoVariant = Omit<HfVariant, 'present'>;
+export type RepoVariant = Omit<HfVariant, 'present' | 'files'> & { readonly files: ReadonlyArray<HfFile> };
 
 const basename = (path: string): string => Option.getOrElse(Arr.last(Str.split(path, '/')), () => path);
 const stem = (path: string): string => Str.replace(/(-\d{5}-of-\d{5})?\.gguf$/i, '')(basename(path));

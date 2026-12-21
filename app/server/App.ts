@@ -15,6 +15,7 @@ import { Flags } from './flags/Flags.ts';
 import { CpuInfo } from './hardware/CpuInfo.ts';
 import { PciIds } from './hardware/PciIds.ts';
 import { HfClient } from './hf/HfClient.ts';
+import { HfGguf } from './hf/HfGguf.ts';
 import { HfHttp } from './hf/HfHttp.ts';
 import { HttpLive } from './http/HttpLive.ts';
 import { LlamaHttp } from './llama/LlamaHttp.ts';
@@ -73,7 +74,9 @@ const Services = ExternalWatch.layer.pipe(
       LlamaHttp.layer,
       CpuInfo.layer,
       PciIds.layer,
-      Layer.mergeAll(HfClient.layer, QualityDatasets.layer).pipe(Layer.provideMerge(HfHttp.layer)),
+      Layer.mergeAll(HfGguf.layer.pipe(Layer.provideMerge(HfClient.layer)), QualityDatasets.layer).pipe(
+        Layer.provideMerge(HfHttp.layer),
+      ),
     ),
   ),
   Layer.provideMerge(

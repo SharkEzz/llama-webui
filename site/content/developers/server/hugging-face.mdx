@@ -14,6 +14,8 @@ the queue in `app/server/downloads/`, their schemas in `packages/webui-shared/sr
 | `app/server/hf/HfHttp.ts`                      | `HfHttp`: the HTTP client of every request to Hugging Face, HTTP/1.1 on its own agents, through the environment's proxy. |
 | `app/server/hf/HfClient.ts`                    | `HfClient`: search, repository files at a revision, token account; `hubError()`.                                         |
 | `app/server/hf/repo.ts`                        | `describeRepo()` for the download sheet, `downloadInputs()` for the queue.                                               |
+| `app/server/hf/HfGguf.ts`                      | `HfGguf`: the header of a variant (from disk, else from the Hub), kept per commit; `ggufInfo()`.                         |
+| `app/server/hf/remoteGguf.ts`                  | `readRemoteGguf()`: the header of each part on the Hub, read by `Range` requests through `HfHttp`.                       |
 | `app/server/hf/variants.ts`                    | `groupRepoFiles()`: files grouped into variants, projectors and draft models.                                            |
 | `app/server/hf/paths.ts`                       | `repoDir()`, `fileDest()`, `partPath()`, `sizeOf()`.                                                                     |
 | `app/server/hf/token.ts`                       | `hfToken`, `hfTokenPath`, `hfEndpoint`, `hubHeaders()`.                                                                  |
@@ -99,10 +101,33 @@ offers:
 Only the extension is checked: a `.gguf` that is not a model, such as an importance matrix shipped as GGUF, is listed
 as a variant too.
 
-`describeRepo()` adds the local state of each variant (`HfPresence`): `complete` when every file is at its destination
-with the expected size, `partial` when some are, or when a `.part` or a file of another size exists, `none` otherwise. Whether a variant is queued is
+`describeRepo()` adds the local state of each file (`HfFileState`: `complete` at its destination with the expected
+size, `begun` when a `.part` or a file of another size exists, `absent` otherwise, with `localBytes`, the bytes on
+disk) and of each variant (`HfPresence`): `complete` when every file is, `partial` when some are or one is begun,
+`none` otherwise. Whether a variant is queued is
 left to the web app, which has the queue. The fit badge comes from `vramFit(bytes, vramBytes)` in the web app: up to
 85% of the VRAM `fits`, up to 100% `tight`, beyond `offload`, and no badge without a GPU.
+
+## A variant's header
+
+`GET /api/hf/gguf?repo&revision&key` answers what the header of a variant tells (`HfGgufInfo`), for the details panel
+of the download sheet. `revision` must be a commit (the `sha` of `GET /api/hf/repo`, or a queue item's `revision`), so
+the answer never changes: `HfGguf` (`app/server/hf/HfGguf.ts`) keeps the last 64 in memory (`hf_gguf` in
+`CacheMetrics`), a failure is not kept, and a read takes 60 s at most (`HfUnreachable` past it).
+
+1. The repository is listed at the commit and the variant found by its key (`HfNotFound` `No GGUF “<key>” in <repo>`).
+2. When every file of the variant is on disk, `GgufReader` reads them (`source: 'disk'`); a file it cannot read falls
+   back to the Hub.
+3. Otherwise `readRemoteGguf()` (`app/server/hf/remoteGguf.ts`) hands each part's `resolve` URL to `@huggingface/gguf`
+   with a `fetch` of its own: each request of the parser (2 MB, more while the header goes on, 4 parts at a time) is a
+   `Range` GET through `HfHttp`, its redirects followed by hand like the queue's (6 at most, the token only to the
+   endpoint's origin). An answer must be a `206`: a `200` would be the whole file and fails with `HfUnreachable`
+   `Hugging Face sent the whole file instead of its header`, as does a body over 4 MiB. A Hub refusal keeps its tag
+   (`HfGated`, `HfNotFound`…); a header that does not parse is a `502` `HfGgufUnreadable`.
+4. `parseModel()` assembles the parts as for a local model, then `ggufInfo()` keeps the facts the panel shows, the
+   weights by tensor group (`modelWeights()`, the same as `GET /api/models/info`), and the f16 KV cache
+   (`kvLayerBytes()` of Tuning, summed over the layers) at 4,096 and 32,768 tokens (those within the context) and at the
+   native context. A projector has no KV cache.
 
 ## Destination paths
 
@@ -313,8 +338,10 @@ late reads `GET /api/downloads`, which returns the items and `live`.
 
 - `app/server/hf/*.test.ts`: the token and its file (`token.test.ts`), the endpoint, destination paths and path
   safety (`paths.test.ts`), `groupRepoFiles()` (`variants.test.ts`), `describeRepo()` and `downloadInputs()`
-  (`repo.test.ts`), `HfHttp` and its proxy (`HfHttp.test.ts`), and `HfClient` against a stub Hub (pinned commit,
-  search parameters, error tags, `status`).
+  (`repo.test.ts`), `HfHttp` and its proxy (`HfHttp.test.ts`), `HfClient` against a stub Hub (pinned commit,
+  search parameters, error tags, `status`), and `GET /api/hf/gguf` (`http.test.ts`: range requests through the fake
+  CDN, a header over several ranges, a split model, a projector, a variant on disk, the cache, a CDN that ignores the
+  range, a gated repository).
 - `app/server/downloads/Downloads.test.ts` and `transfer.test.ts`: the queue against a fake Hub whose `/resolve`
   redirects to a fake CDN with range support and scripted failures: shards, resume with `Range`, a server that
   ignores it, connections cut mid-file, retries, gated repositories, checksum mismatches, cancel and retry,

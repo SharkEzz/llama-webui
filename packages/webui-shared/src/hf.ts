@@ -1,6 +1,6 @@
 import { Array as Arr, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import { DraftType, ModelKind } from './models.ts';
+import { DraftType, ModelKind, ModelWeights } from './models.ts';
 
 // Hugging Face downloads: types shared by the server (HF client, download queue) and the UI.
 
@@ -104,6 +104,25 @@ export const HfPresence = Schema.Literals(['none', 'partial', 'complete']).annot
 });
 export type HfPresence = typeof HfPresence.Type;
 
+/** Local state of one file of a variant: in place at its size, begun (at another size, or a `.part`), or absent. */
+export const HfFileState = Schema.Literals(['complete', 'begun', 'absent']).annotate({
+  identifier: 'HfFileState',
+  description: 'Whether one file of a Hugging Face variant is in place, begun (.part or another size), or absent.',
+});
+export type HfFileState = typeof HfFileState.Type;
+
+/** A file of a variant, with what of it is on disk. */
+export const HfVariantFile = Schema.Struct({
+  ...HfFile.fields,
+  state: HfFileState,
+  /** Bytes on disk: the file's size, else its `.part`'s; 0 when absent. */
+  localBytes: Schema.Int,
+}).annotate({
+  identifier: 'HfVariantFile',
+  description: 'One file of a Hugging Face variant with its local state and the bytes already on disk.',
+});
+export type HfVariantFile = typeof HfVariantFile.Type;
+
 /** A downloadable GGUF: one file, or all the shards of a split model. */
 export const HfVariant = Schema.Struct({
   /** Path of its first file: identifies the variant in the repo. */
@@ -115,7 +134,7 @@ export const HfVariant = Schema.Struct({
   kind: ModelKind,
   /** The draft type its file name announces (`mtp-`, `dflash-`…), null for a regular model or a projector. */
   draftType: Schema.NullOr(DraftType),
-  files: Schema.Array(HfFile),
+  files: Schema.Array(HfVariantFile),
   totalBytes: Schema.Int,
   present: HfPresence,
 }).annotate({
@@ -145,6 +164,53 @@ export const HfRepo = Schema.Struct({
     'GGUF variants, multimodal projectors and draft models listed at a pinned commit of a Hugging Face repository.',
 });
 export type HfRepo = typeof HfRepo.Type;
+
+/** The KV cache of a model at `ctx` tokens (f16 K and V), as `GET /api/hf/gguf` estimates it. */
+export const HfKvAt = Schema.Struct({ ctx: Schema.Int, bytes: Schema.Finite }).annotate({
+  identifier: 'HfKvAt',
+  description: 'Estimated f16 KV cache bytes of a model at a context size.',
+});
+export type HfKvAt = typeof HfKvAt.Type;
+
+/**
+ * What the header of a GGUF variant tells (`GET /api/hf/gguf`): read from the Hub (the start of each part, by `Range`
+ * requests) or, once the variant is on disk, from the files. A reply carries what the file says, so no field has an
+ * input rule.
+ */
+export const HfGgufInfo = Schema.Struct({
+  /** Where the header was read: the Hub, or the files on disk. */
+  source: Schema.Literals(['hub', 'disk']),
+  kind: ModelKind,
+  arch: Schema.String,
+  name: Schema.String,
+  /** Label of general.file_type ("Q4_K_M"…), "?" when unknown. */
+  quant: Schema.String,
+  params: Schema.Finite,
+  contextLength: Schema.Finite,
+  blockCount: Schema.Finite,
+  embeddingLength: Schema.Finite,
+  headCount: Schema.Finite,
+  /** Maximum across layers. */
+  headCountKv: Schema.Finite,
+  vocabSize: Schema.Finite,
+  expertCount: Schema.Finite,
+  expertUsedCount: Schema.Finite,
+  nextnLayers: Schema.Finite,
+  recurrent: Schema.Boolean,
+  slidingWindow: Schema.NullOr(Schema.Finite),
+  hasChatTemplate: Schema.Boolean,
+  tensorCount: Schema.Int,
+  weights: ModelWeights,
+  /** The KV cache at 4k and 32k tokens and at the native context (those within it), smallest first; none for a projector. */
+  kv: Schema.Array(HfKvAt),
+  /** Recurrent state per sequence (0 when not recurrent). */
+  recurrentBytes: Schema.Finite,
+}).annotate({
+  identifier: 'HfGgufInfo',
+  description:
+    'Header metadata of a GGUF variant of a Hugging Face repository, read from the Hub by range requests or from disk, with its weights and KV cache estimate.',
+});
+export type HfGgufInfo = typeof HfGgufInfo.Type;
 
 export const DownloadStatus = Schema.Literals(['queued', 'downloading', 'done', 'error', 'canceled']).annotate({
   identifier: 'DownloadStatus',

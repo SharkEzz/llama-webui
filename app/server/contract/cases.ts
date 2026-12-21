@@ -467,6 +467,14 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   add('violation', 'GET /api/hf/search (blank text)', bare('GET', '/api/hf/search?q=%20'));
   add('refusal', 'GET /api/hf/repo (offline)', bare('GET', '/api/hf/repo?id=org/repo'));
   add('violation', 'GET /api/hf/repo (not an org/name id)', bare('GET', '/api/hf/repo?id=bad'));
+  const commit = 'a'.repeat(40);
+  add('refusal', 'GET /api/hf/gguf (offline)', bare('GET', `/api/hf/gguf?repo=org/repo&revision=${commit}&key=m.gguf`));
+  add(
+    'violation',
+    'GET /api/hf/gguf (not a commit)',
+    bare('GET', '/api/hf/gguf?repo=org/repo&revision=main&key=m.gguf'),
+  );
+  add('violation', 'GET /api/hf/gguf (no key)', bare('GET', `/api/hf/gguf?repo=org/repo&revision=${commit}`));
 
   // The download queue: empty, and offline (a request fails at the Hub before anything is queued).
   const download = JSON.stringify({ repo: 'org/repo', revision: '0'.repeat(40), keys: ['m.gguf'] });

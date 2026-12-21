@@ -1,6 +1,7 @@
 import {
   type DownloadItem,
   type DownloadLive,
+  type HfGgufInfo,
   type HfRepo,
   type HfSearchHit,
   type HfStatus,
@@ -23,6 +24,13 @@ export const downloadPath = (i: DownloadItem) => `${i.dir}/${i.key}`;
 /** The messages of the queue on the push channel. */
 type DownloadMessage = Extract<WsMessage, { type: 'download' | 'download-progress' | 'download-deleted' }>;
 
+/** A variant of a repository at a commit: what `gguf` reads the header of. */
+export interface GgufVariant {
+  readonly repo: string;
+  readonly revision: string;
+  readonly key: string;
+}
+
 interface DownloadsState {
   items: ReadonlyArray<DownloadItem>;
   live: ReadonlyArray<DownloadLive>;
@@ -40,6 +48,12 @@ interface DownloadsState {
    * (`HfGated`, `HfNotFound`, `HfUnauthorized`, `HfRateLimited`, `HfUnreachable`, `HfInvalidPath`).
    */
   repo: (id: string, signal?: AbortSignal) => Promise<HfRepo>;
+  /**
+   * The header of variant `key` of `repo` at commit `revision`, read by the server (from disk, else from the Hub);
+   * a success is kept for the session (a commit never changes). Rejects with the Hub's tagged error or
+   * `HfGgufUnreadable`.
+   */
+  gguf: (variant: GgufVariant, signal?: AbortSignal) => Promise<HfGgufInfo>;
   /** The GGUF repositories matching `q`. */
   search: (q: string, signal?: AbortSignal) => Promise<ReadonlyArray<HfSearchHit>>;
   /** The token in use and its account. */
@@ -117,6 +131,8 @@ const modelPage = (path: string) => `/models?open=${encodeURIComponent(path)}`;
 export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCalls) => {
   /** One per request in flight: `receive` records in each what it changes. */
   const inFlight = new Set<Touched>();
+  /** The headers read (`gguf`), by repository, commit and key: what a commit holds never changes. */
+  const headers = new Map<string, HfGgufInfo>();
   /** `request`'s reply, and what the messages changed while it was awaited. */
   const during = async <A>(request: () => Promise<A>): Promise<{ readonly reply: A; readonly touched: Touched }> => {
     const touched: Touched = { items: new Map() };
@@ -211,6 +227,14 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
     },
 
     repo: (id, signal) => call((api) => api.hf.repo({ query: { id } }), { signal }),
+    async gguf({ repo, revision, key }, signal) {
+      const cacheKey = `${repo}\0${revision}\0${key}`;
+      const known = headers.get(cacheKey);
+      if (known) return known;
+      const info = await call((api) => api.hf.gguf({ query: { repo, revision, key } }), { signal });
+      headers.set(cacheKey, info);
+      return info;
+    },
     search: (q, signal) => call((api) => api.hf.search({ query: { q } }), { signal }),
     status: () => call((api) => api.hf.status()),
   }));
