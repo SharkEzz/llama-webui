@@ -182,6 +182,13 @@ export const marginBytes = (totalBytes: number): number => 512 * MiB + 0.04 * to
 A device's usable budget, `budgetBytes(d)`, is its total memory minus `marginBytes()` minus `otherUsedMib`: the VRAM
 held by a desktop session or another model is not available, the managed llama-server's own is.
 
+`computeBytes()` is the least exact of these figures. It goes whole to the first device and does not depend on the
+context, while llama.cpp gives every device that holds layers its own buffer, which holds the attention mask
+(cells × micro-batch). Measured on Muse-Glimmer 1.5 30B across two CUDA cards with `-ub 512`: 664 MiB estimated on
+the first card against 373 MiB and 360 MiB allocated at 32,768 tokens, and against 2,128 MiB on each card at
+1,048,576 tokens, where llama.cpp also had to retry without pipeline parallelism. The margin covers the first case,
+not the second.
+
 ## Placement
 
 `measurePlacement(input)` (`app/server/tuning/placement.ts`) applies a set of flags the way llama.cpp would and returns

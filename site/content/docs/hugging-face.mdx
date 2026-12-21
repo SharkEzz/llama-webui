@@ -10,7 +10,7 @@ it.
 Open it from the [Models](/docs/models/) page with **Download** (or **Download one from Hugging Face** when the folder
 is empty). A side panel opens: **Download from Hugging Face**.
 
-<Screenshot name="models-hf" alt="The Download from Hugging Face panel over the Models page: a search box holding unsloth/Qwen3.8-27B-GGUF, the destination folder, a checked box to also download the F16 projector, and a list of quantizations from 1.3 GiB to 16.3 GiB, each with a Fits in VRAM badge and a Download button." />
+<Screenshot name="models-hf" alt="The Download from Hugging Face panel over the Models page: a search box holding unsloth/Qwen3.8-27B-GGUF, the destination folder, a checked box to also download the F16 projector, and a list of quantizations from 5.8 GiB to 16.4 GiB, each with an arrow that opens its details, a Fits in VRAM badge and a Download button." />
 
 ## Find a repository
 
@@ -75,6 +75,26 @@ The arrow at the start of a row opens its details. Nothing is downloaded for the
 The header is read when you open the row, so the first opening takes a moment. If the repository is gated, the
 details need the same token and accepted license as a download.
 
+### What the memory estimate leaves out
+
+The **?** button next to the **Memory** heading lists what the figures count and what they leave out. The KV cache
+and the recurrent state are computed the way `llama-server` sizes them, and match what it reports on the models they
+were checked on (a sliding-window model and two hybrid models). The totals still stay below what a load really takes,
+because they do not count:
+
+- **Compute buffers**: 200 to 400 MiB per GPU up to 32,768 tokens. They grow with the context: about 2 GiB per GPU
+  at 1,048,576 tokens.
+- **The driver's own memory** for the process: 150 to 300 MiB per GPU.
+- **A projector or a draft model** loaded with the model.
+- **The split between GPUs**: the total is compared with the sum of the VRAM of your GPUs, while a layer goes whole
+  on one card. A model that fits in the sum can still fail to fit card by card.
+- **Other slot settings**: slots that each have their cache (`-np` without `--kv-unified`) and `--swa-full` make the
+  KV cache larger than shown.
+- **The indexer cache** of a sparse-attention model other than Qwen4 and NemoChonk, the two it is sized for.
+
+The figures also assume every layer on a GPU. Once the model is downloaded, [Tuning](/docs/tuning/) estimates each
+GPU for the flags it recommends.
+
 ### The fit badge
 
 The badge compares the size of the weights with the total VRAM of your GPUs (those not hidden in
@@ -86,9 +106,12 @@ The badge compares the size of the weights with the total VRAM of your GPUs (tho
 | **Tight**           | The weights take 85 to 100% of the VRAM: little room is left for the context.            |
 | **Partial offload** | The weights are larger than the VRAM: part of the model will have to stay in system RAM. |
 
-It is a first sort only. The context (KV cache) and compute buffers come on top of the weights, and a mixture-of-experts
-model can run well with its experts in RAM. Without a GPU there is no badge. Once the model is downloaded,
-[Tuning](/docs/tuning/) gives a per-device estimate with real flags.
+It is a first sort only, made from the size of the files, before any header is read. The context (KV cache) and
+compute buffers come on top of the weights, and a mixture-of-experts model can run well with its experts in RAM. It
+also counts the parts of the file that take no VRAM, so it is pessimistic for a model with a large per-layer
+embedding table (Qwen4, Gemma 4): open the row for the figures of [File details](#file-details), which leave them
+out. Without a GPU there is no badge. Once the model is downloaded, [Tuning](/docs/tuning/) gives a per-device
+estimate with real flags.
 
 ## The download queue
 

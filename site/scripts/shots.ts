@@ -223,7 +223,8 @@ export const SHOTS: Shot[] = [
   {
     name: 'models-hf',
     path: '/models',
-    readyText: 'Qwen3.8-27B',
+    // The panel is the subject and lists the Hub: the shot does not wait for a model of the demo on disk.
+    readyText: 'Models',
     prepare: async (page) => {
       await clickButton(page, 'Download');
       const search = await page.waitForSelector('input[placeholder^="Search GGUF models"]');
