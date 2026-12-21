@@ -39,8 +39,8 @@ same proportion: the active share of the experts left in RAM.
 With the **100 GB model** preset, the estimator:
 
 1. Uses every dedicated card at once: CUDA cards first, then the others, without the duplicates and the iGPU listed in
-   the **Hardware** card. `-ts` shares the layers in proportion to each card's usable VRAM, minus the compute buffers on
-   the first card.
+   the **Hardware** card. `-ts` shares the layers in proportion to each card's usable VRAM, minus its own compute
+   buffers.
 2. Sets `-ngl all` and looks for the smallest `-ncmoe` for which every card stays within its usable VRAM. The fewer
    expert layers go to RAM, the more experts the GPUs compute.
 3. Aims for a 32,768-token context with a `q8_0` KV cache. If nothing fits, it lowers the context in steps of 4,096
@@ -129,7 +129,7 @@ What the numbers say:
 
 - **The split.** The experts of layers 0 to 42 go to RAM: with `-ncmoe 42`, `Vulkan3` would need 15.0 GiB. The
   experts that stay on the GPUs belong to layers 43 to 47, which `-ts` places on `Vulkan3`; the NVIDIA cards hold
-  attention, norms, their share of the KV cache and, for `CUDA0`, the compute buffers.
+  attention, norms, their share of the KV cache and their compute buffers.
 - **The overflow.** 90.6 GiB must stay in RAM for 55.0 GiB available: 35.6 GiB is re-read from disk, about 2.2 GiB per
   generated token, or 22.2 GiB/s at 10 tok/s. On a disk that reads 2 GiB/s, generation cannot exceed about 0.9 tok/s.
 - **The other presets** all answer **Does not fit** on this machine, since none of them accepts an overflow.

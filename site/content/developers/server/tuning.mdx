@@ -66,6 +66,9 @@ ends at the end of the file. The estimator uses these `ModelInfo` fields:
 | `recurrent`, `recurrentLayers`   | `blk.N.ssm_*` or `*linear_attn*` tensors; `<arch>.attention.recurrent_layers`, else the interval, else the layers with such a tensor       | Recurrent layers (no KV cache) |
 | `ssmStateBytesPerSeq`            | `ssm.inner_size`, `state_size`, `conv_kernel`, `group_count`                                                                               | Recurrent state                |
 | `indexerWidth`                   | `<arch>.attention.indexer.key_length`, `compress_ratios` (`qwen4exp`, `nemochonk`)                                                         | Indexer key cache              |
+| `indexerPool`                    | The largest of `compress_ratios`, 1 without one, 0 without an indexer that is sized                                                        | Compute buffers                |
+| `feedForwardFloats`              | Shapes of `ffn_down`, or of the `ffn_*_exps` × `expert_used_count` (default: 4 × `embedding_length`)                                       | Compute buffers                |
+| `streams`                        | `<arch>.hyper_connection.count` (default: 1)                                                                                               | Compute buffers                |
 | `embeddingLength`, `vocabSize`   | `<arch>.embedding_length`; `<arch>.vocab_size`, else the tokenizer's token count, else the output (or embedding) tensor's second dimension | Compute buffers                |
 | `expertCount`, `expertUsedCount` | `<arch>.expert_count`, `expert_used_count`                                                                                                 | MoE, disk reads per token      |
 | `contextLength`                  | `<arch>.context_length`                                                                                                                    | Largest context tried          |
@@ -166,15 +169,11 @@ measurement noise, below which two sweep results are a tie.
   (`recurrentStateFloats`): `state_size` × `inner_size` plus (`conv_kernel` − 1) × (`inner_size` + 2 × `group_count`
   × `state_size`), or the Householder variant of `nemochonk`. The PLE history of `qwen4exp` is not counted (1 MiB for
   4 slots on Qwen4 35B).
-- **Compute buffers and margin.**
+- **Compute buffers.** `cardComputeBytes(m, sizing)` for a card, `hostComputeBytes(m, sizing)` for RAM: see
+  [Compute buffers](#compute-buffers).
+- **Margin.**
 
 ```ts title="app/server/tuning/memory.ts"
-/** Compute buffers of the main GPU for a micro-batch of `ub` tokens. */
-export const computeBytes: {
-  (ub: number): (m: ModelInfo) => number;
-  (m: ModelInfo, ub: number): number;
-} = dual(2, (m: ModelInfo, ub: number): number => ub * (m.embeddingLength * 4 + m.vocabSize * 4) + 256 * MiB);
-
 /** VRAM kept free on a card: CUDA/Vulkan context, fragmentation. */
 export const marginBytes = (totalBytes: number): number => 512 * MiB + 0.04 * totalBytes;
 ```
@@ -182,37 +181,71 @@ export const marginBytes = (totalBytes: number): number => 512 * MiB + 0.04 * to
 A device's usable budget, `budgetBytes(d)`, is its total memory minus `marginBytes()` minus `otherUsedMib`: the VRAM
 held by a desktop session or another model is not available, the managed llama-server's own is.
 
-`computeBytes()` is the least exact of these figures. It goes whole to the first device and does not depend on the
-context, while llama.cpp gives every device that holds layers its own buffer, which holds the attention mask
-(cells × micro-batch). Measured on Muse-Glimmer 1.5 30B across two CUDA cards with `-ub 512`: 664 MiB estimated on
-the first card against 373 MiB and 360 MiB allocated at 32,768 tokens, and against 2,128 MiB on each card at
-1,048,576 tokens, where llama.cpp also had to retry without pipeline parallelism. The margin covers the first case,
-not the second.
+### Compute buffers
+
+llama.cpp allocates one compute buffer per device, plus one on the host. Its size is the peak of the graph of one
+micro-batch (`sched_reserve` in `llama-context.cpp`, `ggml-alloc.c`), not the sum of its tensors.
+`cardComputeBytes()` adds three parts:
+
+1. **The inputs**, held all along: the attention mask (cells × micro-batch × 2 bytes, 4 with `-fa off`), one for the
+   full-attention layers and one for the sliding-window ones, and a list of cells per slot. With pipeline parallelism,
+   the embeddings are added and everything counts `PIPELINE_COPIES = 4` times (`GGML_SCHED_MAX_COPIES`).
+2. **The largest of three moments:**
+   - the feed-forward of a layer (`feedForwardFloats`);
+   - its attention: a K or V cache that is not `f16` is converted to `f16` for the whole layer (KV heads × length × 2 ×
+     cells); with `-fa off`, the scores are held instead (cells × micro-batch × heads × 4); an indexer adds the scores
+     of the keys it searches;
+   - the logits: 4 rows for llama-server, one per slot, and the whole micro-batch for `llama-bench` (`outputs`).
+3. **What the first card copies** to compute the layers or experts left in RAM: their largest tensor and, when whole
+   layers are in RAM, their KV cache.
+
+`fused` is true when every card is CUDA. ROCm does not support llama.cpp's fused top-k selection, and one card without
+it turns it off for the whole graph: with a pooled indexer (`qwen4exp`), every card then holds one more mask over all
+the cells. `hostComputeBytes()` is the inputs when a card computes, and the whole graph without one.
+
+The formula was fitted to about 110 loads (llama.cpp 20dfac565, CUDA and ROCm, `-ub` 256 to 2,048, 4,096 to 1,048,576
+tokens); `memory.test.ts` holds a part of them. The gap per card, estimate minus allocation, between the flags
+recommended by the presets and a load with them:
+
+| Model                                 | Under, at worst | Over, at worst                                     |
+| ------------------------------------- | --------------- | -------------------------------------------------- |
+| Muse-Glimmer 1.5 30B (dense)          | 2 MiB           | 96 MiB                                             |
+| Qwen4 35B (MoE, pooled indexer)       | 186 MiB         | 527 MiB                                            |
+| NemoChonk Nano 95B (MoE, raw indexer) | 73 MiB          | 1,037 MiB (first card, `-ncmoe`, 1,048,576 tokens) |
+
+Most of the excess on Qwen4 is not a compute buffer: `measurePlacement()` counts its MTP layer (566 MiB), which
+llama-server leaves out without a speculative type that uses it, and puts the whole recurrent state on the first card,
+while llama.cpp keeps it with each layer. On NemoChonk, the first card is counted with the copy of an expert tensor
+(816 MiB) on top of the attention, which do not peak together at a very large context.
+
+A Vulkan card is assumed to behave like a CUDA or ROCm one, and never to run the fused selection. The graphs of a
+projector and of a draft model are not modelled.
 
 ## Placement
 
 `measurePlacement(input)` (`app/server/tuning/placement.ts`) applies a set of flags the way llama.cpp would and returns
 the bytes on each device (`vram`), the bytes in RAM (`ram`), the device of each layer (`layerDevice`), the weights
-split by kind (`cpuWeights`, `cpuExpertsBytes`, `cpuOtherBytes`, `gpuWeights`) and `issues`.
+split by kind (`cpuWeights`, `cpuExpertsBytes`, `cpuOtherBytes`, `gpuWeights`), the state of pipeline parallelism
+(`pipeline`) and `issues`.
 
 <Steps>
   <Step title="Pick the devices">
 
 With `-dev`, each id is looked up in the device list. An id that is not listed, or that names a `host` device, is left
 out and adds the issue `unknown device: <id>`, except `none`, which means no device. Without `-dev`, the devices are
-`gpuDevices()`. The first device gets the compute buffers.
+`gpuDevices()`.
 
   </Step>
   <Step title="Count the GPU layers">
 
 A numeric `-ngl` is a layer count; a missing `-ngl`, `all` or `auto` means every layer plus the output. Without a
-device, it is 0. The GPU layers are the last ones (layers `L − ngl` to `L − 1`), and the output goes to a card only
-when `-ngl` exceeds the layer count.
+device, it is 0. As in llama.cpp (`load_tensors`), the output is the last of `L + 1` layers and `-ngl` offloads from
+the end: the output first, then layers `L + 1 − ngl` to `L − 1`. With `-ngl L`, layer 0 alone stays in RAM.
 
   </Step>
   <Step title="Split the layers">
 
-The GPU layers are cut into contiguous slices, in `-dev` order, in proportion to `-ts` when it has one value per device
+The offloaded layers, output included, are cut into contiguous slices, in `-dev` order, in proportion to `-ts` when it has one value per device
 and one of them is positive, otherwise to each device's free memory (`freeMib`, or `totalMib` when it is 0), as
 llama.cpp does. With `-sm none` or a single device, every GPU layer goes to the first device.
 
@@ -234,14 +267,19 @@ applies wins:
 2. An expert tensor (`EXPERTS`) of a layer below `-ncmoe`: RAM.
 3. The token embeddings (`token_embd.*`) and a per-layer embedding table that is not read on demand: RAM.
 4. A layer tensor: the device of its layer.
-5. Anything else (output, output norm): the last device when the output is on a card, otherwise RAM.
+5. Anything else (output, output norm): the last device when `-ngl` is not 0, otherwise RAM.
 
   </Step>
   <Step title="Add the rest">
 
-Each layer's KV cache goes where the layer is, sized for llama-server's 4 slots and the run's micro-batch. The compute
-buffers, the projector, the draft model and the recurrent state of the 4 slots go to the first device when at least one
-layer is on a GPU, otherwise to RAM.
+Each layer's KV cache goes where the layer is, sized for llama-server's 4 slots and the run's micro-batch. The
+projector, the draft model and the recurrent state of the 4 slots go to the first device when `-ngl` is not 0, otherwise
+to RAM.
+
+Each device that holds something gets its compute buffer, and so does the first one when it only computes for the layers
+in RAM. Pipeline parallelism applies with several devices, every layer and the output on them, `-sm layer`, and neither
+`-ot` nor `-ncmoe`. `pipeline` is then `on` when the 4 copies fit in every budget, or `dropped`: `vram` holds the size
+with one copy, which is what llama.cpp allocates once it retries. It is `off` when the flags rule it out.
 
   </Step>
 </Steps>
@@ -286,12 +324,13 @@ A family turns into flags this way:
 | --------- | -------------------------------------------------------------------------------------------------- |
 | `gpu`     | `-ngl all`, `-dev` the set, `-ts` for two cards or more                                            |
 | `moe-cpu` | The same, with `-ncmoe` from 1 up to the layer count: the smallest that fits (or the pinned value) |
-| `partial` | The same, with `-ngl` from `L − 1` down to 1: the largest that fits (or the pinned value)          |
+| `partial` | The same, with `-ngl` from `L` down to 1 : the largest that fits (or the pinned value)             |
 | `cpu`     | `-ngl 0 -dev none`                                                                                 |
 
 Every candidate also gets `-fa on` (unless `-fa off` is pinned), `-ctk` and `-ctv` set to the cache type, `-t` (the
-physical cores), `-b` (`DEFAULT_BATCH = 2048`) and `-ub`. `-ts` gives each card its budget, minus the compute buffers,
-the projector and the draft model on the first card, in units of 256 MiB (at least 1). Pinned values are applied on top of every
+physical cores), `-b` (`DEFAULT_BATCH = 2048`) and `-ub`. `-ts` gives each card its budget, minus its
+compute buffer and, on the first card, the projector, the draft model and the recurrent state, in units of 256 MiB (at least 1); the
+`gpu` family tries the split for the 4 copies of the pipeline first, then for one. Pinned values are applied on top of every
 candidate, so they always win. A candidate passes when its verdict is not `no` and the RAM it needs is available; the
 `big` preset accepts RAM overflow, read again from disk through `mmap`.
 
@@ -321,8 +360,8 @@ and one row per flag with a "why" string. The rows are built from the final flag
 | Flag                | Why                                                                                                                                                                                                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-ncmoe`            | `experts of the first N layers in RAM (…)`; with `big`: `…; attention, norms and remaining experts on <cards>`                                                                                                                                                      |
-| `-ngl`              | `all`: `… of weights fit in … usable`, or `all layers on GPU, except the experts above` with `-ncmoe`; a number: `N of L layers fit, the rest in RAM`; `0`: `not a single layer fits: everything in RAM`                                                            |
-| `-dev`              | `single card: no PCIe hop`, or `N cards, <first> gets the compute buffers`                                                                                                                                                                                          |
+| `-ngl`              | `all`: `… of weights fit in … usable`, or `all layers on GPU, except the experts above` with `-ncmoe`; a number: `the output and N − 1 of L layers fit, the rest in RAM`; `0`: `not a single layer fits: everything in RAM`                                         |
+| `-dev`              | `single card: no PCIe hop`, or `N cards, each with its own compute buffers`                                                                                                                                                                                         |
 | `-ts`               | `split by the usable VRAM of each card`                                                                                                                                                                                                                             |
 | `-c`                | `… estimated in total, <kv> KV cache included, margin kept`                                                                                                                                                                                                         |
 | `-fa`               | The final value. `on`: `faster attention, smaller compute buffers` (`f32`, `f16`, `bf16`, `f8_e4m3`), `required for the quantized KV cache` (any other type); pinned `auto`: `pinned: llama.cpp decides`; pinned `off`: `pinned: attention without flash attention` |
@@ -346,7 +385,8 @@ fit.
 `warnings` collects the placement issues and these messages: `slow generation: X of L layers in RAM`,
 `experts of the first N layers in RAM: slower generation`, `not enough VRAM: everything in RAM`,
 `overflows RAM by …: NVMe read ≈ … per generated token`, the `tight` reason when RAM does not overflow, and
-`dense model: -ncmoe has no effect` when `-ncmoe` is pinned on a dense model, and
+`dense model: -ncmoe has no effect` when `-ncmoe` is pinned on a dense model,
+`not enough VRAM for the 4 copies of pipeline parallelism: …` when `pipeline` is `dropped`, and
 `a quantized KV cache needs flash attention: -fa off may fail` when `-fa off` is pinned with a quantized cache
 (`f8_e4m3` is not one), and `only CUDA and the CPU support an f8_e4m3 KV cache: … may fail` when an `f8_e4m3` cache
 (pinned) runs on a non-CUDA card.
@@ -364,7 +404,7 @@ some of them fitted in VRAM but needed more RAM than available (`tryParams()` ke
 
 - `POST /api/tuning/estimate` computes an estimate and keeps the last one per model in memory, for the checks.
 - Sweep planning reads `--lazy-mode` (`-lzm`, `--lazy_mode`) independently from `benchArgs` and `serverArgs`, each
-  defaulting to `auto`. The two phases share one verdict, so `fitOf()` uses the more demanding mode (`off` before
+  defaulting to `auto`. The two phases share one verdict, so both `fitOf()` calls use the more demanding mode (`off` before
   `auto` before `on`). The estimator itself stays on `auto`: a `--lazy-mode` typed in the
   server flags does not change a recommendation. Not modelled either: llama.cpp turns `auto` into `off` when the model
   is not memory-mapped (a `--load-mode` without mmap) and one of its devices has no mmap support, an integrated GPU.

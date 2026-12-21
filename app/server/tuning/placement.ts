@@ -13,12 +13,15 @@ import type { ModelInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
 import {
   budgetBytes,
-  computeBytes,
+  type ComputeSizing,
+  cardComputeBytes,
+  hostComputeBytes,
   isInputTensor,
   type KvTypes,
   kvLayerBytes,
   type LazyMode,
   onDemandTensors,
+  PIPELINE_COPIES,
   recurrentBytes,
   SERVER_SLOTS,
 } from './memory.ts';
@@ -37,6 +40,8 @@ export interface PlacementInput {
   readonly ramAvailableBytes: number;
   /** `--lazy-mode` of the run when its flags give one; llama.cpp's default (`auto`) without it. */
   readonly lazy?: LazyMode;
+  /** Tokens of a micro-batch whose logits are kept: llama-server's one per slot without it, all of them in llama-bench. */
+  readonly outputs?: number;
 }
 
 const isLazyMode = (value: string): value is LazyMode => value === 'on' || value === 'auto' || value === 'off';
@@ -53,11 +58,11 @@ export const lazyModeOf = (args: ReadonlyArray<string>): Option.Option<LazyMode>
   );
 
 export interface PlacementMeasure {
-  /** Selected devices, in order (the first one gets the compute buffers). */
+  /** Selected devices, in order (the first one gets the projector, the draft model and the recurrent state). */
   readonly used: ReadonlyArray<string>;
   /** Bytes per device (weights, KV, buffers), in order of appearance. */
   readonly vram: ReadonlyMap<string, number>;
-  /** Bytes in RAM (weights on CPU, KV of CPU layers). */
+  /** Bytes in RAM (weights on CPU, KV of CPU layers, the host's compute buffer). */
   readonly ram: number;
   /** Device of each repeating layer ("CPU" if it is not offloaded). */
   readonly layerDevice: ReadonlyArray<string>;
@@ -65,13 +70,18 @@ export interface PlacementMeasure {
   readonly cpuExpertsBytes: number;
   readonly cpuOtherBytes: number;
   readonly gpuWeights: number;
+  /**
+   * Pipeline parallelism: `on`, with its copies in `vram`; `dropped` when they exceed a card's budget, `vram` being
+   * what llama.cpp allocates once it retries without it; `off` when the flags do not enable it.
+   */
+  readonly pipeline: 'on' | 'dropped' | 'off';
   /** -dev or -ot targeting an unknown device, invalid -ot pattern. */
   readonly issues: ReadonlyArray<string>;
 }
 
 const LAYER = /^blk\.(\d+)\./;
 const CPU = 'CPU';
-/** -ngl as a layer count (repeating + output): missing, `all` or `auto` = everything (llama-bench: -1, llama-server: --fit). */
+/** -ngl as a layer count (the output first, then the last repeating layers): missing, `all` or `auto` = everything (llama-bench: -1, llama-server: --fit). */
 const nglOf = (p: BenchParams, layers: number): number => (Predicate.isNumber(p.ngl) ? p.ngl : layers + 1);
 
 const UNKNOWN_DEVICE = 'unknown device';
@@ -128,6 +138,40 @@ const usedDevices = (
   return used;
 };
 
+/**
+ * Whether llama.cpp runs these flags as a pipeline (`llama-context.cpp`): several devices, every layer and the output
+ * on them, split by layer, no tensor override (`-ot`, `-ncmoe`).
+ */
+const pipelined = (p: BenchParams, devices: number, everyLayer: boolean): boolean =>
+  devices > 1 &&
+  everyLayer &&
+  (p.sm === undefined || p.sm === 'layer') &&
+  (p.ncmoe ?? 0) === 0 &&
+  Arr.isReadonlyArrayEmpty(p.ot ?? []);
+
+/** What sizes the compute buffers of these flags, with `copies` of the graph's inputs (`PIPELINE_COPIES` or 1). */
+export const computeSizing = ({
+  ctx,
+  kv,
+  ub,
+  params,
+  outputs = SERVER_SLOTS,
+  cards,
+  copies,
+}: Pick<PlacementInput, 'ctx' | 'kv' | 'ub' | 'params' | 'outputs'> & {
+  readonly cards: ReadonlyArray<BenchDevice>;
+  readonly copies: number;
+}): ComputeSizing => ({
+  ctx,
+  kv,
+  slots: SERVER_SLOTS,
+  ub,
+  flash: params.fa !== 'off',
+  fused: Arr.every(cards, (d) => d.backend === 'CUDA'),
+  outputs,
+  copies,
+});
+
 /** Assigns each GGUF tensor to a device or RAM according to the flags, then adds KV, buffers and projector. */
 export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   const { model, params } = input;
@@ -136,9 +180,10 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   const used = usedDevices(params, input.devices, issues);
   const L = model.blockCount;
   const ngl = Arr.isReadonlyArrayNonEmpty(used) ? nglOf(params, L) : 0;
-  const gpuLayers = Math.min(ngl, L);
-  const start = L - gpuLayers;
-  const outputOnGpu = Arr.isReadonlyArrayNonEmpty(used) && ngl > L;
+  // As `load_tensors` counts them: the output is the last of L + 1 layers, so the first one that -ngl offloads.
+  const offloaded = Math.min(ngl, L + 1);
+  const start = Math.min(L, L + 1 - offloaded);
+  const outputOnGpu = offloaded > 0;
 
   // Contiguous slices proportional to -ts (otherwise to free VRAM, as in llama.cpp), in -dev order.
   const ts =
@@ -155,7 +200,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
     const first = Arr.head(used);
     if (Option.isNone(first) || i < start) return CPU;
     if (params.sm === 'none' || used.length === 1) return first.value.id;
-    const frac = (i - start) / Math.max(1, gpuLayers);
+    const frac = (i - start) / Math.max(1, offloaded);
     const j = Option.getOrElse(
       Arr.findFirstIndex(cum, (c) => frac < c),
       () => used.length - 1,
@@ -186,6 +231,8 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   let cpuExpertsBytes = 0;
   let cpuOtherBytes = 0;
   let gpuWeights = 0;
+  /** The largest layer tensor in RAM: the first card copies them one at a time. */
+  let copiedBytes = 0;
   const offOutput = outputOnGpu ? lastDevice : CPU;
   const onDemand = new Set(onDemandTensors(model, input.lazy ?? 'auto'));
   for (const t of model.tensors) {
@@ -206,6 +253,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
       cpuWeights += t.bytes;
       if (EXPERTS.test(t.name)) cpuExpertsBytes += t.bytes;
       else if (Option.isSome(layer)) cpuOtherBytes += t.bytes;
+      if (Option.isSome(layer)) copiedBytes = Math.max(copiedBytes, t.bytes);
     } else {
       add(target, t.bytes);
       gpuWeights += t.bytes;
@@ -217,20 +265,56 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
     if (where === CPU) ram += kv;
     else add(where, kv);
   }
-  const extras =
-    computeBytes(model, input.ub) + input.mmprojBytes + input.draftBytes + recurrentBytes(model, SERVER_SLOTS);
+  const extras = input.mmprojBytes + input.draftBytes + recurrentBytes(model, SERVER_SLOTS);
   const main = Arr.head(used);
-  if (Option.isSome(main) && gpuLayers > 0) add(main.value.id, extras);
+  if (Option.isSome(main) && offloaded > 0) add(main.value.id, extras);
   else ram += extras;
+
+  /** `vram` with the compute buffer of every card that computes. */
+  const withCompute = (copies: number): Map<string, number> =>
+    new Map(
+      Arr.map(Arr.fromIterable(vram), ([id, bytes]) => {
+        const first = Option.exists(main, (d) => d.id === id);
+        const copied = first ? copiedBytes : 0;
+        if (bytes === 0 && copied === 0) return [id, 0] as const;
+        const load = {
+          first,
+          // Left in RAM, the output is computed by the first card.
+          output: outputOnGpu ? id === lastDevice : first,
+          copiedBytes: copied,
+          cpuLayers: first && start > 0,
+        };
+        return [
+          id,
+          bytes + cardComputeBytes(model, { ...computeSizing({ ...input, cards: used, copies }), ...load }),
+        ] as const;
+      }),
+    );
+  const piped = pipelined(params, used.length, offloaded > L)
+    ? Option.some(withCompute(PIPELINE_COPIES))
+    : Option.none();
+  const kept = Option.filter(piped, (sizes) =>
+    Arr.every(Arr.fromIterable(sizes), ([id, bytes]) => {
+      const d = byId.get(id);
+      return d !== undefined && bytes <= budgetBytes(d);
+    }),
+  );
+  const pipeline = Option.isSome(kept) ? 'on' : Option.isSome(piped) ? 'dropped' : 'off';
+  const sizes = Option.getOrElse(kept, () => withCompute(1));
+  ram += hostComputeBytes(model, {
+    ...computeSizing({ ...input, cards: used, copies: pipeline === 'on' ? PIPELINE_COPIES : 1 }),
+    gpu: Arr.some(Arr.fromIterable(sizes.values()), (bytes) => bytes > 0),
+  });
   return {
     used: Arr.map(used, (d) => d.id),
-    vram,
+    vram: sizes,
     ram,
     layerDevice,
     cpuWeights,
     cpuExpertsBytes,
     cpuOtherBytes,
     gpuWeights,
+    pipeline,
     issues: Arr.dedupe(issues),
   };
 };

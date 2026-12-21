@@ -15,17 +15,24 @@ import {
   type TuningHardware,
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
-import type { ModelInfo } from '../models/gguf.ts';
+import type { ModelInfo, TensorInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
-import { budgetBytes, computeBytes, type KvTypes } from './memory.ts';
-import { fitOf, measurePlacement, type PlacementInput, type PlacementMeasure } from './placement.ts';
+import {
+  budgetBytes,
+  cardComputeBytes,
+  type KvTypes,
+  PIPELINE_COPIES,
+  recurrentBytes,
+  SERVER_SLOTS,
+} from './memory.ts';
+import { computeSizing, fitOf, measurePlacement, type PlacementInput, type PlacementMeasure } from './placement.ts';
 
 export interface EstimateInput {
   readonly model: ModelInfo;
   readonly hw: TuningHardware;
   readonly preset: PresetId;
   readonly mmprojBytes: number;
-  /** The draft model's file, on the first card with the compute buffers (its own KV cache is not modelled). */
+  /** The draft model's file, on the first card (its own KV cache is not modelled). */
   readonly draftBytes: number;
   /** Values pinned by the user: the search finds the best placement under these constraints. */
   readonly pinned?: BenchParams | undefined;
@@ -155,12 +162,41 @@ export const estimate = (input: EstimateInput): Estimate => {
   const modelCtx = model.contextLength !== 0 ? model.contextLength : preset.ctxMin;
   const ctxMax = Math.max(preset.ctxMin, Math.floor(modelCtx / 1024) * 1024);
 
-  /** -ts proportional to each card's budget, minus the buffers on the first one; none on a single card. */
-  const tsOf = (cards: ReadonlyArray<BenchDevice>, ub: number): Option.Option<Array<number>> => {
+  const largestTensor = (which: (t: TensorInfo) => boolean): number =>
+    Arr.reduce(model.tensors, 0, (max, t) => (which(t) ? Math.max(max, t.bytes) : max));
+  /** What the first card copies, one at a time, to compute the experts or the layers left in RAM. */
+  const copiedOf: Readonly<Record<Kind['name'], number>> = {
+    gpu: 0,
+    'moe-cpu': largestTensor((t) => EXPERTS.test(t.name)),
+    partial: largestTensor((t) => Str.startsWith('blk.')(t.name)),
+    cpu: 0,
+  };
+
+  /**
+   * -ts proportional to each card's budget, minus its compute buffer (with `copies` of its inputs) and, on the first
+   * one, the projector, the draft model and the recurrent state; none on a single card.
+   */
+  const tsOf = (
+    { name, cards }: Kind,
+    { ctx, kv, ub, copies }: { readonly ctx: number; readonly kv: Kv; readonly ub: number; readonly copies: number },
+  ): Option.Option<Array<number>> => {
     if (cards.length < 2) return Option.none();
-    const extras = computeBytes(model, ub) + mmprojBytes + draftBytes;
+    const cache = { k: pinned.ctk ?? kv, v: pinned.ctv ?? kv };
+    const sizing = computeSizing({ ctx, kv: cache, ub, params: pinned, cards, copies });
+    const extras = mmprojBytes + draftBytes + recurrentBytes(model, SERVER_SLOTS);
     return Option.some(
-      Arr.map(cards, (d, i) => Math.max(1, Math.round(Math.max(0, budgetBytes(d) - (i === 0 ? extras : 0)) / TS_UNIT))),
+      Arr.map(cards, (d, i) => {
+        const first = i === 0;
+        const compute = cardComputeBytes(model, {
+          ...sizing,
+          first,
+          output: i === cards.length - 1,
+          copiedBytes: first ? copiedOf[name] : 0,
+          cpuLayers: first && name === 'partial',
+        });
+        const room = budgetBytes(d) - compute - (first ? extras : 0);
+        return Math.max(1, Math.round(Math.max(0, room) / TS_UNIT));
+      }),
     );
   };
 
@@ -210,23 +246,31 @@ export const estimate = (input: EstimateInput): Estimate => {
     for (let n = 1; n <= L; n++) yield n;
   };
   const downTo1 = function* (): Generator<number> {
-    for (let n = L - 1; n >= 1; n--) yield n;
+    // -ngl L leaves one layer in RAM: the output counts as one.
+    for (let n = L; n >= 1; n--) yield n;
   };
 
   const fitKind = (k: Kind, ctx: number, kv: Kv, ub: number): Option.Option<Tried> => {
     if (kv === 'f8_e4m3' && !Arr.every(k.cards, fp8Backend)) return Option.none();
     const dev = Arr.map(k.cards, (d) => d.id);
-    const ts = tsOf(k.cards, ub);
-    const placed = (extra: BenchParams): BenchParams => ({
-      ngl: 'all',
-      ...extra,
-      dev,
-      ...(Option.isSome(ts) ? { ts: ts.value } : {}),
-      ...common(kv, ub),
-    });
+    const splitFor = (copies: number) => {
+      const ts = tsOf(k, { ctx, kv, ub, copies });
+      return (extra: BenchParams): BenchParams => ({
+        ngl: 'all',
+        ...extra,
+        dev,
+        ...(Option.isSome(ts) ? { ts: ts.value } : {}),
+        ...common(kv, ub),
+      });
+    };
+    const placed = splitFor(1);
     switch (k.name) {
-      case 'gpu':
-        return tryParams(placed({}), ctx, kv, ub);
+      case 'gpu': {
+        // Split for the copies of the pipeline when they fit, else for the single one llama.cpp falls back to.
+        const piped = k.cards.length > 1 ? tryParams(splitFor(PIPELINE_COPIES)({}), ctx, kv, ub) : Option.none<Tried>();
+        if (Option.exists(piped, (r) => r.m.pipeline === 'on')) return piped;
+        return Option.orElse(tryParams(placed({}), ctx, kv, ub), () => piped);
+      }
       case 'moe-cpu':
         if (pinned.ncmoe !== undefined) return tryParams(placed({ ncmoe: pinned.ncmoe }), ctx, kv, ub);
         return firstFit(upFrom1(), (n) => placed({ ncmoe: n }), ctx, kv, ub);
@@ -377,6 +421,8 @@ export const estimate = (input: EstimateInput): Estimate => {
     hw.ramAvailableBytes - m.ram >= 2 * GiB &&
     Option.isNone(ncmoe);
   const numa = hw.cpu.numaNodes > 1;
+  // The output is the first layer that -ngl offloads.
+  const layersInRam = Predicate.isNumber(params.ngl) ? Num.clamp(L + 1 - params.ngl, { minimum: 0, maximum: L }) : 0;
 
   const rows: Array<Recommendation> = [];
   const row = (flag: string, value: string, why: string): void => {
@@ -401,7 +447,13 @@ export const estimate = (input: EstimateInput): Estimate => {
         : `${fmtBytes(m.gpuWeights)} of weights fit in ${fmtBytes(totalBudget)} usable`,
     );
   else if (Predicate.isNumber(params.ngl) && params.ngl > 0)
-    row('-ngl', String(params.ngl), `${params.ngl} of ${L} layers fit, the rest in RAM`);
+    row(
+      '-ngl',
+      String(params.ngl),
+      layersInRam > 0
+        ? `the output and ${L - layersInRam} of ${L} layers fit, the rest in RAM`
+        : `${L} of ${L} layers fit`,
+    );
   else row('-ngl', '0', 'not a single layer fits: everything in RAM');
   if (params.dev !== undefined && params.dev[0] !== 'none')
     row(
@@ -409,7 +461,7 @@ export const estimate = (input: EstimateInput): Estimate => {
       Arr.join(params.dev, ','),
       params.dev.length === 1
         ? 'single card: no PCIe hop'
-        : `${params.dev.length} cards, ${params.dev[0]} gets the compute buffers`,
+        : `${params.dev.length} cards, each with its own compute buffers`,
     );
   if (params.ts !== undefined)
     row(
@@ -455,8 +507,7 @@ export const estimate = (input: EstimateInput): Estimate => {
   if (mlock) row('--load-mode', 'mmap+mlock', 'whole model locked in memory, enough RAM');
   if (numa) row('--numa', 'distribute', 'several NUMA nodes');
 
-  if (Predicate.isNumber(params.ngl) && params.ngl > 0)
-    warnings.push(`slow generation: ${L - params.ngl} of ${L} layers in RAM`);
+  if (params.ngl !== 0 && layersInRam > 0) warnings.push(`slow generation: ${layersInRam} of ${L} layers in RAM`);
   if (Option.isSome(ncmoe)) warnings.push(`${firstLayers(ncmoe.value)} in RAM: slower generation`);
   if (params.ngl === 0) warnings.push('not enough VRAM: everything in RAM');
   if (ramOverflowBytes > 0)
@@ -465,6 +516,10 @@ export const estimate = (input: EstimateInput): Estimate => {
     );
   if (fit.verdict === 'tight' && fit.reason !== null && Str.isNonEmpty(fit.reason) && ramOverflowBytes === 0)
     warnings.push(fit.reason);
+  if (m.pipeline === 'dropped')
+    warnings.push(
+      'not enough VRAM for the 4 copies of pipeline parallelism: llama-server retries without it and loads all the same',
+    );
   if (params.fa === 'off' && quantized) warnings.push('a quantized KV cache needs flash attention: -fa off may fail');
   const noFp8 = Arr.filter(params.dev ?? [], (id) => {
     const d = byId.get(id);

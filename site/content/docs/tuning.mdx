@@ -101,9 +101,9 @@ has three columns: **Flag**, **Value** and **Why**.
 | Flag                     | When it appears                           | What the value means                                                                                                                                                                        |
 | ------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-ncmoe`                 | MoE model with part of its experts in RAM | The experts of the first N layers stay in RAM.                                                                                                                                              |
-| `-ngl`                   | Always                                    | `all` layers on the cards, a number of layers (the rest in RAM), or `0`.                                                                                                                    |
-| `-dev`                   | At least one card is used                 | The cards, in order. With several, the first one holds the compute buffers.                                                                                                                 |
-| `-ts`                    | Several cards                             | The split, in proportion to each card's usable VRAM.                                                                                                                                        |
+| `-ngl`                   | Always                                    | `all` layers on the cards, a number of layers, the output first (the rest in RAM), or `0`.                                                                                                  |
+| `-dev`                   | At least one card is used                 | The cards, in order. Each one has its own compute buffers.                                                                                                                                  |
+| `-ts`                    | Several cards                             | The split, in proportion to each card's usable VRAM once its own buffers are taken off.                                                                                                     |
 | `-c`                     | Always                                    | The context. **Why** gives the total memory estimated for the whole configuration.                                                                                                          |
 | `-fa`                    | Always                                    | `on`: faster attention, and required for a quantized KV cache.                                                                                                                              |
 | `-ctk / -ctv`            | Always                                    | The KV cache type: `f16`, or `q8_0` (half the size, negligible loss). With `-fa off` pinned, `f8_e4m3` when `f16` does not fit (half the size, no flash attention needed; CUDA cards only). |
@@ -114,7 +114,8 @@ has three columns: **Flag**, **Value** and **Why**.
 | `--numa`                 | The CPU has several NUMA nodes            | `distribute`.                                                                                                                                                                               |
 
 Warnings below the table point out what costs speed: layers or experts left in RAM, a model that overflows RAM, a card
-with a thin margin, or a device or `-ot` pattern the estimator does not recognize.
+with a thin margin, or a device or `-ot` pattern the estimator does not recognize. Another one says that llama-server
+will give up pipeline parallelism to load (see [Compute buffers](#compute-buffers)).
 
 When nothing fits, even on the CPU, a **Does not fit** alert gives the reason and the card shows the simplest command
 instead of the table, without any action. The reason names what blocks: the RAM when the model would need some of its
@@ -151,35 +152,67 @@ of these fit.
   llama.cpp reads per-layer embedding tables larger than 4 GiB on demand by default. The recommendation excludes
   those tables. Gemma 3n keeps its table resident. A sweep counts the table if either exploration or validation
   needs it, in RAM or on the device selected by `-ot`. Layers
-  are split in order across the cards, in proportion to `-ts`, and the output layer goes on the last card when every
-  layer is on a GPU.
+  are split in order across the cards, in proportion to `-ts`. The output counts as one more layer, the last: it goes
+  on the last card, and `-ngl N` offloads it first, then the last N − 1 layers.
 - **KV cache.** For each layer, at the chosen context and cache types, on the device that holds the layer, sized the
   way `llama-server` allocates it for its 4 default slots. Sliding-window layers keep the window of each slot plus a
   micro-batch; recurrent layers and MTP layers have no KV cache; a sparse-attention model (Qwen4, NemoChonk) adds its
   indexer cache.
 - **Recurrent state.** For a hybrid model, the state of the 4 slots, on the first card.
-- **Compute buffers.** On the first card; they grow with `-ub`.
+- **Compute buffers.** One per card, plus one in RAM: see [Compute buffers](#compute-buffers).
 - **Projector.** Its file size, on the first card.
 - **Draft model.** Its file size, on the first card too. This is an approximation: the draft's own KV cache is not
   counted, nor a placement of its own with `-devd` or `-ngld`; keep some headroom on the card that holds it.
 - **Margin.** Each card keeps 512 MiB plus 4% of its memory free for the driver and fragmentation. What remains is its
   usable budget.
-- **RAM.** Weights left on the CPU and the KV cache of CPU layers, compared with the available RAM.
+- **RAM.** Weights left on the CPU, the KV cache of CPU layers and the compute buffer of the host, compared with the
+  available RAM.
 
 The budget also deducts the memory other programs hold on the card right now. The memory of the server llama-webui
 runs does not count against it: restarting it with the new flags frees that memory first.
 
+### Compute buffers
+
+Each card that holds layers has its own working memory. What makes it grow:
+
+- **The context and `-ub`.** The attention mask takes the context × the micro-batch × 2 bytes: 32 MiB at 32,768 tokens
+  with `-ub 512`, 1 GiB at 1,048,576.
+- **The KV cache type.** With flash attention, a card converts a cache that is not `f16` (`q8_0`, `f8_e4m3`…) back to
+  `f16`, a layer at a time. At a very large context this takes up to 1 or 2 GiB per card, usually less than the cache saves.
+- **`-fa off`.** The scores of every attention head are held: 2 GiB per card at 32,768 tokens on a 32-head model.
+- **Experts or layers in RAM.** The first card copies their tensors, one at a time, to compute with them: it needs room
+  for the largest one.
+- **Several cards.** When every layer is on the cards, without `-ncmoe` or `-ot`, llama.cpp processes prompts as a
+  pipeline and keeps 4 copies of the inputs on each card. When they do not fit, it retries with one
+  (`retrying without pipeline parallelism` in the log) and loads all the same.
+
+The estimate follows llama.cpp there: it counts the 4 copies when they fit in the budget of every card, a single one
+otherwise, and then adds a warning. It does not lower the context for the copies: on the two CUDA cards this was
+measured on, prompts were processed at the same speed with and without them (within 1%).
+
+For example, Muse-Glimmer 1.5 30B on two 16 GiB CUDA cards, estimated then loaded with the recommended flags:
+
+| Preset              | Context   | `CUDA0`: estimated, allocated | `CUDA1`: estimated, allocated |
+| ------------------- | --------- | ----------------------------- | ----------------------------- |
+| **Responsive chat** | 32,768    | 7,754 MiB, 7,755 MiB          | 7,963 MiB, 7,951 MiB          |
+| **Agent & RAG**     | 65,536    | 9,347 MiB, 9,350 MiB          | 9,568 MiB, 9,519 MiB          |
+| **Max context**     | 1,048,576 | 12,498 MiB, 12,500 MiB        | 13,230 MiB, 13,233 MiB        |
+
 ### What the estimate leaves out
 
-The weights and the KV cache of each card match what `llama-server` allocates. The compute buffers are a rougher
-figure, and the margin is there to absorb the difference:
+The margin is there to absorb what the estimate does not count:
 
-- **Compute buffers of the other cards.** They are counted on the first card only, and generously there. Each other
-  card that holds layers takes 200 to 400 MiB more than estimated.
-- **Compute buffers at a very large context.** The estimate does not grow them with the context. Up to 32,768 tokens
-  the difference stays within the margin; at 1,048,576 tokens each card takes about 2 GiB more than estimated, which
-  the margin does not cover. With several GPUs, llama.cpp may also give up pipeline parallelism to fit them
-  (`retrying without pipeline parallelism` in the log): the model loads, and prompt processing is slower.
+- **The driver's own memory.** 150 to 300 MiB per card once the model is loaded, up to 470 MiB after a first long
+  prompt.
+- **Rounding in the compute buffers** of a sparse-attention model or a MoE: with the recommended flags, a card took up
+  to 190 MiB more than estimated on Qwen4, 75 MiB on NemoChonk.
+- **What is counted but not always used.** An MTP layer counts in the weights, while llama-server skips it without
+  speculative decoding (566 MiB on Qwen4 35B). The recurrent state counts whole on the first card, while each card
+  holds that of its own layers.
+- **Copies between the budget and the size of the card.** When the 4 copies of the pipeline exceed the budget but still
+  fit on the card, llama.cpp keeps them: the card is then fuller than estimated.
+- **The compute buffers of a projector or a draft model**, and those of a Vulkan card, which are assumed to be the same
+  as on CUDA and ROCm.
 - **Slots.** The KV cache and the recurrent state are sized for the 4 slots `llama-server` opens by default. A
   profile with `-np 1` takes less; slots that each have their cache (`-np` without `--kv-unified`) and `--swa-full`
   take more.

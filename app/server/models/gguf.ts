@@ -60,6 +60,12 @@ export interface ModelInfo {
    * its own (`INDEXER_ROWS`); 0 without one.
    */
   readonly indexerWidth: number;
+  /** Tokens per key the indexer searches: 1 for raw keys, the ratio of pooled ones; 0 without an indexer (`INDEXER_ROWS`). */
+  readonly indexerPool: number;
+  /** f32 elements per token that the widest feed-forward block holds at once (`feedForwardFloats`). */
+  readonly feedForwardFloats: number;
+  /** Residual streams of a model with hyper-connections (`hyper_connection.count`); 1 without. */
+  readonly streams: number;
   readonly tensors: ReadonlyArray<TensorInfo>;
 }
 
@@ -229,6 +235,31 @@ const vocabOf = (meta: Metadata, arch: string, tensors: ReadonlyArray<TensorInfo
   );
 };
 
+const FFN_DOWN = /^blk\.\d+\.ffn_down\.weight$/;
+const FFN_EXPERTS = /^(blk\.\d+)\.ffn_\w+_(?:ch)?exps\.weight$/;
+/** Feed-forward width over embedding width, for a header whose tensors do not tell it. */
+const FFN_RATIO = 4;
+
+/**
+ * f32 elements per token that the widest feed-forward block holds at once, which sizes the compute buffers at a small
+ * context: a dense block, the gate, the up projection and their product; an expert block, the output of each of its
+ * tensors for every expert used.
+ */
+const feedForwardFloats = (
+  tensors: ReadonlyArray<TensorInfo>,
+  { embedding, used }: { readonly embedding: number; readonly used: number },
+): number => {
+  let dense = 0;
+  const experts = new Map<string, number>();
+  for (const t of tensors) {
+    if (FFN_DOWN.test(t.name)) dense = Math.max(dense, t.shape[0] ?? 0);
+    const block = FFN_EXPERTS.exec(t.name)?.[1];
+    if (block !== undefined) experts.set(block, (experts.get(block) ?? 0) + (t.shape[1] ?? 0));
+  }
+  const widest = Math.max(3 * dense, used * Arr.reduce(experts.values(), 0, Num.max));
+  return widest > 0 ? widest : 3 * FFN_RATIO * embedding;
+};
+
 const byOffset = Order.mapInput(Order.BigInt, (t: ParsedShard['tensorInfos'][number]) => t.offset);
 
 /** What a model is assembled from. */
@@ -314,7 +345,10 @@ export const parseModel = ({
         : times(blockCount, (i) => inWindowPeriod(period, i));
   const indexerKey = num(meta, k('attention.indexer.key_length'), 0);
   const compress = field(meta, k('attention.compress_ratios'));
-  const pooled = Arr.isArray(compress) && Arr.some(compress, (ratio) => Option.exists(numberOf(ratio), (n) => n > 0));
+  const ratios = Arr.isArray(compress) ? Arr.getSomes(Arr.map(compress, numberOf)) : [];
+  const ratio = Arr.reduce(ratios, 0, Num.max);
+  const pooled = ratio > 0;
+  const expertUsedCount = num(meta, k('expert_used_count'), 0);
   const indexerRows = Option.fromNullishOr(INDEXER_ROWS[arch]).pipe(
     Option.map((rows) => (pooled ? rows.pooled : rows.raw)),
     Option.getOrElse(() => 0),
@@ -337,7 +371,7 @@ export const parseModel = ({
     contextLength: num(meta, k('context_length'), 0),
     vocabSize: vocabOf(meta, arch, tensors),
     expertCount: num(meta, k('expert_count'), 0),
-    expertUsedCount: num(meta, k('expert_used_count'), 0),
+    expertUsedCount,
     fullAttentionInterval,
     slidingWindow,
     swaLayers,
@@ -346,6 +380,9 @@ export const parseModel = ({
     recurrentLayers,
     ssmStateBytesPerSeq: Arr.filter(recurrentLayers, (flag) => flag).length * stateFloats * 4,
     indexerWidth: indexerKey * indexerRows,
+    indexerPool: indexerKey * indexerRows === 0 ? 0 : Math.max(1, ratio),
+    feedForwardFloats: feedForwardFloats(tensors, { embedding: embeddingLength, used: expertUsedCount }),
+    streams: Math.max(1, num(meta, k('hyper_connection.count'), 1)),
     tensors,
   };
 };

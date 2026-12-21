@@ -16,7 +16,16 @@ const cpuOnly = { ...hw3(), devices: Arr.filter(hw3().devices, (d) => d.id === '
 describe('estimate', () => {
   it('a draft model takes its size on the first card (#174)', () => {
     const model = fakeModel({ layers: 36, otherBytesPerLayer: 120 * MiB });
-    const pinned: BenchParams = { ngl: 'all', dev: ['CUDA0', 'CUDA1'], ts: [1, 1], fa: 'on', ctk: 'q8_0', ub: 512 };
+    const pinned: BenchParams = {
+      ngl: 'all',
+      dev: ['CUDA0', 'CUDA1'],
+      ts: [1, 1],
+      fa: 'on',
+      ctk: 'q8_0',
+      ub: 512,
+      // Turns the pipeline off, whose copies llama.cpp would give up for the draft.
+      ot: ['nomatch=CPU'],
+    };
     const without = run({ model, pinned, ctx: 8192, draftBytes: 0 });
     const withDraft = run({ model, pinned, ctx: 8192, draftBytes: 2 * GiB });
     assert.isTrue(without.ok);
@@ -30,6 +39,24 @@ describe('estimate', () => {
     assert.isAbove(headroom, 0);
     assert.isTrue(run({ model, pinned, ctx: 8192, draftBytes: headroom }).ok);
     assert.isFalse(run({ model, pinned, ctx: 8192, draftBytes: headroom + MiB }).ok);
+  });
+
+  it('-ts leaves room on every card for its own compute buffer, not on the first one alone', () => {
+    const e = run({ model: fakeModel({ layers: 36, otherBytesPerLayer: 325 * MiB }) });
+    const [first = 0, second = 0] = e.params.ts ?? [];
+    assert.isAtMost(Math.abs(first - second), 1);
+    assert.strictEqual(Option.getOrThrow(rowOf(e, '-dev')).why, '2 cards, each with its own compute buffers');
+  });
+
+  it('a context that fits only without pipeline parallelism is kept, with a warning', () => {
+    const wide = { ...fakeModel({ layers: 36, otherBytesPerLayer: 320 * MiB }), contextLength: 1048576 };
+    const model = { ...wide, headCountKv: Arr.replicate(1, 36) };
+    const pinned: BenchParams = { dev: ['CUDA0', 'CUDA1'] };
+    const long = run({ model, preset: 'context', pinned });
+    assert.isTrue(long.ok);
+    assert.strictEqual(long.ctx, 1048576);
+    assert.isTrue(hasWarning(long, 'pipeline parallelism'));
+    assert.isFalse(hasWarning(run({ model, pinned }), 'pipeline parallelism'));
   });
 
   it('the big preset puts experts on the CPU and uses the three cards', () => {
@@ -77,7 +104,7 @@ describe('estimate', () => {
   });
 
   it('a CUDA pair with margin beats a single card at the limit, and the AMD card alone comes after the CUDA pair', () => {
-    for (const mb of [310, 325]) {
+    for (const mb of [318, 330]) {
       const e = run({ model: fakeModel({ layers: 36, otherBytesPerLayer: mb * MiB }) });
       assert.deepStrictEqual(
         { mb, dev: e.params.dev, verdict: e.fit.verdict },
@@ -121,7 +148,8 @@ describe('estimate', () => {
 
   it('with -fa off, an f8_e4m3 cache keeps the model on a CUDA card where f16 does not fit', () => {
     const model = fakeModel({ layers: 36, otherBytesPerLayer: 200 * MiB });
-    const e = run({ model, ctx: 131072, pinned: { fa: 'off', dev: ['CUDA0'] } });
+    // -ub 64: the scores of 32 heads over 131,072 cells take 1 GiB, 8 GiB with the default 512.
+    const e = run({ model, ctx: 131072, pinned: { fa: 'off', dev: ['CUDA0'], ub: 64 } });
     assert.deepInclude(e.params, { ngl: 'all', fa: 'off', ctk: 'f8_e4m3', ctv: 'f8_e4m3' });
     assert.deepStrictEqual(e.params.dev, ['CUDA0']);
     assert.strictEqual(e.kv, 'f8_e4m3');
@@ -137,7 +165,7 @@ describe('estimate', () => {
   });
 
   it('with -fa off and the largest context, f8_e4m3 only wins when f16 cannot reach the model context', () => {
-    const pinned: BenchParams = { fa: 'off', dev: ['CUDA0'] };
+    const pinned: BenchParams = { fa: 'off', dev: ['CUDA0'], ub: 64 };
     const small = run({ model: fakeModel({ layers: 36 }), preset: 'context', pinned });
     assert.deepInclude(small.params, { ngl: 'all', ctk: 'f16', ctv: 'f16' });
     assert.strictEqual(small.ctx, 131072);
@@ -167,7 +195,14 @@ describe('estimate', () => {
     assert.strictEqual(e.serverArgs[e.serverArgs.indexOf('--load-mode') + 1], 'mmap+mlock');
     assert.notInclude(e.serverArgs, '--mlock');
     assert.strictEqual(Option.getOrThrow(rowOf(e, '--load-mode')).value, 'mmap+mlock');
-    assert.include(e.warnings, 'slow generation: 35 of 60 layers in RAM');
+    assert.strictEqual(Option.getOrThrow(rowOf(e, '-ngl')).why, 'the output and 24 of 60 layers fit, the rest in RAM');
+    assert.include(e.warnings, 'slow generation: 36 of 60 layers in RAM');
+  });
+
+  it('a pinned -ngl above the layer count leaves none in RAM', () => {
+    const e = run({ model: fakeModel({ layers: 36, otherBytesPerLayer: 120 * MiB }), pinned: { ngl: 99 } });
+    assert.isFalse(hasWarning(e, 'slow generation'));
+    assert.include(Option.getOrThrow(rowOf(e, '-ngl')).why, '36 of 36 layers');
   });
 
   it('several NUMA nodes add --numa distribute', () => {

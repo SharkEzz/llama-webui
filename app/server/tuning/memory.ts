@@ -97,11 +97,152 @@ export const recurrentBytes: {
   (m: ModelInfo, slots: number): number;
 } = dual(2, (m: ModelInfo, slots: number): number => m.ssmStateBytesPerSeq * slots);
 
-/** Compute buffers of the main GPU for a micro-batch of `ub` tokens. */
-export const computeBytes: {
-  (ub: number): (m: ModelInfo) => number;
-  (m: ModelInfo, ub: number): number;
-} = dual(2, (m: ModelInfo, ub: number): number => ub * (m.embeddingLength * 4 + m.vocabSize * 4) + 256 * MiB);
+/** Copies of its inputs a scheduler keeps on every device with pipeline parallelism (`GGML_SCHED_MAX_COPIES`). */
+export const PIPELINE_COPIES = 4;
+
+/** What the compute buffers are measured at: the KV cache, and what the graph of a micro-batch adds. */
+export interface ComputeSizing extends KvSizing {
+  /** Flash attention (`-fa on` or `auto`): without it the scores of every head are held. */
+  readonly flash: boolean;
+  /**
+   * Every card runs llama.cpp's fused top-k selection (CUDA does, ROCm does not; Vulkan was not measured): one that
+   * does not turns it off for the whole graph, and each card then masks every cell under a pooled indexer.
+   */
+  readonly fused: boolean;
+  /** Tokens of a micro-batch whose logits are kept: one per slot for llama-server, all of them for llama-bench. */
+  readonly outputs: number;
+  /** `PIPELINE_COPIES` with pipeline parallelism, else 1. */
+  readonly copies: number;
+}
+
+/** What a card computes, on top of its own layers. */
+export interface CardLoad {
+  /** It is the first of `-dev`: the token embeddings come in there, and it computes for the layers left in RAM. */
+  readonly first: boolean;
+  /** It computes the logits. */
+  readonly output: boolean;
+  /** The largest layer tensor left in RAM that it copies to compute with, one at a time; 0 without one. */
+  readonly copiedBytes: number;
+  /** Whole layers are left in RAM (`-ngl`): their KV cache is copied too. */
+  readonly cpuLayers: boolean;
+}
+
+/** The parts of a graph's memory that the card and host sizes share, in bytes. */
+interface GraphParts {
+  /** Cells of the widest KV cache, 0 without an attention layer. */
+  readonly cells: number;
+  /** The inputs of the attention layers: masks (cells x micro-batch) and lists of cells. */
+  readonly masks: number;
+  /** One embedding per token. */
+  readonly embeddings: number;
+  /** The scratch of a layer besides its feed-forward or its attention. */
+  readonly layer: number;
+  /** The scores an indexer gives the keys it searches. */
+  readonly scores: number;
+}
+
+const F32 = 4;
+const I32 = 4;
+
+const graphParts = (m: ModelInfo, { ctx, slots, ub, flash }: ComputeSizing): GraphParts => {
+  const context = padCells(ctx);
+  let full = false;
+  let windowed = false;
+  for (let i = 0; i < m.blockCount; i++) {
+    if (!holdsKv(m, i) || m.headCountKv[i] === 0) continue;
+    if (m.slidingWindow !== null && m.swaLayers[i] === true) windowed = true;
+    else full = true;
+  }
+  const window = windowed ? Math.min(context, padCells((m.slidingWindow ?? 0) * slots + ub)) : 0;
+  const maskOf = (cells: number, keys: number): number =>
+    keys * ub * (flash ? 2 : F32) + (flash ? cells * slots * I32 : 0);
+  // An indexer that pools its keys masks the pools, and lists the cells of each.
+  const keys = m.indexerPool > 1 ? Math.ceil(context / m.indexerPool) : context;
+  const pools = m.indexerPool > 1 ? (context + keys) * I32 : 0;
+  const embeddings = ub * m.embeddingLength * F32;
+  return {
+    cells: full ? context : window,
+    masks: (full ? maskOf(context, keys) + pools : 0) + (windowed ? maskOf(window, window) : 0),
+    embeddings,
+    layer: embeddings * (m.streams > 1 ? 6 * m.streams : 3),
+    scores: full && m.indexerPool > 0 ? keys * ub * F32 : 0,
+  };
+};
+
+/** The scratch of the attention of a layer: the converted cache (a card), the scores of an indexer, those of the heads. */
+const attentionBytes = (
+  m: ModelInfo,
+  s: ComputeSizing,
+  { cells, layer, scores }: GraphParts,
+  card: boolean,
+): number => {
+  // With hyper-connections, the scratch of the layer was measured with its queries.
+  const queries = m.streams > 1 ? 0 : 2 * m.headCount * m.keyLength * s.ub * F32;
+  if (!s.flash) return layer + queries + cells * s.ub * m.headCount * F32 + 2 * scores;
+  const toF16 = (type: CacheType, width: number): number => (type === 'f16' ? 0 : width * 2);
+  const heads = Arr.reduce(m.headCountKv, 0, Num.max);
+  const converted = card ? heads * (toF16(s.kv.k, m.keyLength) + toF16(s.kv.v, m.valueLength)) * cells : 0;
+  const unfused = m.indexerPool > 1 && !s.fused ? cells * s.ub * 2 : 0;
+  return layer + queries + unfused + (m.indexerPool > 1 ? converted + scores : Math.max(converted, scores));
+};
+
+/**
+ * Compute buffer of a card that holds layers, or that computes for those in RAM. The buffer is the peak of the graph
+ * of one micro-batch (`sched_reserve` of `llama-context.cpp`, `ggml-alloc.c`), not a sum of its tensors:
+ *
+ * - its inputs, held all along: the attention mask, cells x micro-batch, and with pipeline parallelism the
+ *   embeddings, all of them `PIPELINE_COPIES` times;
+ * - the largest of three moments: the feed-forward of a layer; its attention, which converts a cache that is not f16
+ *   to f16 (`ggml_cuda_flash_attn_ext_get_alloc_size`), or without flash attention holds cells x micro-batch x heads
+ *   scores; the logits;
+ * - what it copies from RAM to compute the layers left there (`op_offload`).
+ *
+ * Checked against the loads of `memory.test.ts`, on CUDA and ROCm (Vulkan is assumed to be alike). Not modelled: the
+ * graph of a projector or of a draft model, and an indexer other than those of `INDEXER_ROWS`.
+ */
+export const cardComputeBytes: {
+  (sizing: ComputeSizing & CardLoad): (m: ModelInfo) => number;
+  (m: ModelInfo, sizing: ComputeSizing & CardLoad): number;
+} = dual(2, (m: ModelInfo, s: ComputeSizing & CardLoad): number => {
+  const parts = graphParts(m, s);
+  const { cells, masks, embeddings, layer } = parts;
+  const heads = Arr.reduce(m.headCountKv, 0, Num.max);
+  const copiedKv = s.cpuLayers
+    ? heads * (m.keyLength * KV_BYTES[s.kv.k] + m.valueLength * KV_BYTES[s.kv.v]) * cells
+    : 0;
+  const entering = s.copies > 1 ? embeddings * (s.first ? 1 : m.streams) : 0;
+  const peak = Math.max(
+    layer + s.ub * m.feedForwardFloats * F32,
+    attentionBytes(m, s, parts, true) + copiedKv,
+    s.output ? s.outputs * m.vocabSize * F32 + 2 * m.streams * embeddings : 0,
+  );
+  const copied = s.copiedBytes + (s.cpuLayers ? 2 * m.streams * embeddings : 0);
+  return s.copies * (masks + entering) + peak + copied;
+});
+
+/** Whether a card computes (`gpu`), or the CPU alone. */
+export interface HostLoad {
+  readonly gpu: boolean;
+}
+
+/** Compute buffer in RAM: with a card, the inputs it is fed from; without one, the whole graph. */
+export const hostComputeBytes: {
+  (sizing: ComputeSizing & HostLoad): (m: ModelInfo) => number;
+  (m: ModelInfo, sizing: ComputeSizing & HostLoad): number;
+} = dual(2, (m: ModelInfo, s: ComputeSizing & HostLoad): number => {
+  const parts = graphParts(m, s);
+  const { masks, embeddings, layer } = parts;
+  if (s.gpu) return s.copies * masks + (s.copies > 1 ? 12 : 6) * embeddings;
+  return (
+    masks +
+    2 * m.streams * embeddings +
+    Math.max(
+      layer + s.ub * m.feedForwardFloats * F32,
+      attentionBytes(m, s, parts, false),
+      s.outputs * m.vocabSize * F32 + layer,
+    )
+  );
+});
 
 /** `--lazy-mode`: how llama.cpp reads the tensors an architecture marks for on-demand reading. */
 export type LazyMode = 'on' | 'auto' | 'off';

@@ -292,6 +292,46 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
     }),
   );
 
+  it.effect(
+    'what the compute buffers are sized by: the feed-forward width, the streams, the pooling of the indexer',
+    () =>
+      Effect.gen(function* () {
+        const tensor = (name: string, shape: number[]): FakeTensor => ({ name, shape, bytes: 32 });
+        const dense = yield* layered('muse-glimmer', 2, {}, [
+          tensor('blk.0.ffn_down.weight', [8, 4]),
+          tensor('blk.1.ffn_down.weight', [16, 4]),
+        ]);
+        // The gate, the up projection and their product, on the widest layer.
+        assert.strictEqual(dense.feedForwardFloats, 3 * 16);
+        assert.strictEqual(dense.streams, 1);
+        assert.strictEqual(dense.indexerPool, 0);
+        // 8 experts, each with 4 + 4 + 16 elements.
+        const moe = yield* layered(
+          'qwen4exp',
+          2,
+          {
+            expert_count: u32(256),
+            expert_used_count: u32(8),
+            'hyper_connection.count': u32(4),
+            'attention.indexer.key_length': u32(128),
+            'attention.compress_ratios': { type: 'u32[]', value: [0, 4] },
+          },
+          [
+            tensor('blk.0.ffn_gate_exps.weight', [16, 4, 2]),
+            tensor('blk.0.ffn_up_exps.weight', [16, 4, 2]),
+            tensor('blk.0.ffn_down_exps.weight', [4, 16, 2]),
+          ],
+        );
+        assert.strictEqual(moe.feedForwardFloats, 8 * (4 + 4 + 16));
+        assert.strictEqual(moe.streams, 4);
+        assert.strictEqual(moe.indexerPool, 4);
+        const raw = yield* layered('nemochonk', 2, { 'attention.indexer.key_length': u32(128) });
+        assert.strictEqual(raw.indexerPool, 1);
+        // Without a feed-forward tensor to read: four times the embedding, the usual width.
+        assert.strictEqual(raw.feedForwardFloats, 3 * 4 * 64);
+      }),
+  );
+
   it.effect("the indexer's key cache: its keys, with their pooled copy when qwen4exp compresses", () =>
     Effect.gen(function* () {
       const key = { 'attention.indexer.key_length': u32(128) };
