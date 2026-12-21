@@ -28,7 +28,7 @@ import { GgufReader } from '../models/GgufReader.ts';
 import { modelWeights } from '../models/sizes.ts';
 import { cacheLoad, cacheLookup } from '../runtime/Metrics.ts';
 import type { SettingsRepo } from '../settings/SettingsRepo.ts';
-import { kvLayerBytes } from '../tuning/memory.ts';
+import { hostBytes, kvBytes, onDemandBytes, recurrentBytes, SERVER_SLOTS, SERVER_UBATCH } from '../tuning/memory.ts';
 import { HfClient, type HubError } from './HfClient.ts';
 import type { HfHttp } from './HfHttp.ts';
 import { fileDest, repoDir } from './paths.ts';
@@ -49,19 +49,18 @@ export interface GgufRequest {
   readonly key: string;
 }
 
-/** The f16 KV cache of `model` at `ctx` tokens: the sum of its layers' (see `kvLayerBytes`). */
+/** The f16 KV cache llama-server's defaults allocate for `model` at `ctx` tokens (see `kvLayerBytes`). */
 const kvAt = (model: ModelInfo, ctx: number): HfKvAt => ({
   ctx,
-  bytes: Num.sumAll(
-    Arr.map(model.blockCount >= 1 ? Arr.makeBy(Math.floor(model.blockCount), (layer) => layer) : [], (layer) =>
-      kvLayerBytes(model, { layer, ctx, kv: { k: 'f16', v: 'f16' } }),
-    ),
-  ),
+  bytes: kvBytes(model, { ctx, kv: { k: 'f16', v: 'f16' }, slots: SERVER_SLOTS, ub: SERVER_UBATCH }),
 });
 
 /**
- * Pure: what a reply tells of a model read from `source`: its facts, its weights by group, and the f16 KV cache at 4k
- * and 32k tokens (those within its context) and at its own context, smallest first; no KV cache for a projector.
+ * Pure: what a reply tells of a model read from `source`: its facts, its weights by group (and those of them
+ * llama-server's default `--lazy-mode auto` reads on demand from the file, and those it keeps in RAM whatever the
+ * offload), and what llama-server's other defaults
+ * allocate (4 slots on one cache, a micro-batch of 512): the f16 KV cache at 4k and 32k tokens (those within its
+ * context) and at its own context, smallest first, and the recurrent state; no KV cache for a projector.
  */
 export const ggufInfo: {
   (source: HfGgufInfo['source']): (model: ModelInfo) => HfGgufInfo;
@@ -101,7 +100,10 @@ export const ggufInfo: {
     tensorCount: model.tensors.length,
     weights: modelWeights(model.tensors),
     kv: model.kind === 'mmproj' ? [] : Arr.map(contexts, (ctx) => kvAt(model, ctx)),
-    recurrentBytes: model.ssmStateBytesPerSeq,
+    slots: SERVER_SLOTS,
+    recurrentBytes: recurrentBytes(model, SERVER_SLOTS),
+    onDemandBytes: onDemandBytes(model, 'auto'),
+    hostBytes: hostBytes(model, 'auto'),
   } as const;
 });
 

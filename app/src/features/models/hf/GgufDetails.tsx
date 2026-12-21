@@ -5,8 +5,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Facts } from '@/features/system/Facts';
 import { errorMessage, errorTag } from '@/lib/api';
 import { type GgufVariant, useDownloads } from '@/lib/downloads';
-import { formatBytes, formatInt, formatParams } from '@/lib/format';
-import { memoryRows } from './details';
+import { formatBytes, formatInt, formatParams, plural } from '@/lib/format';
+import { memoryRows, offloadedWeightsBytes } from './details';
 import { FitBadge } from './FitBadge';
 import { useVramBytes } from './vram';
 
@@ -102,7 +102,9 @@ function ModelFacts({ info }: { info: HfGgufInfo }) {
 
 function MemoryFacts({ info }: { info: HfGgufInfo }) {
   const vram = useVramBytes();
-  const rows: [string, ReactNode][] = [['Weights', formatBytes(info.weights.totalBytes)]];
+  const rows: [string, ReactNode][] = [['Weights', formatBytes(offloadedWeightsBytes(info))]];
+  if (info.hostBytes > 0) rows.push(['Kept in RAM', formatBytes(info.hostBytes)]);
+  if (info.onDemandBytes > 0) rows.push(['Read on demand from disk', formatBytes(info.onDemandBytes)]);
   if (info.recurrentBytes > 0) rows.push(['Recurrent state', formatBytes(info.recurrentBytes)]);
   for (const r of memoryRows(info, vram))
     rows.push([
@@ -115,10 +117,14 @@ function MemoryFacts({ info }: { info: HfGgufInfo }) {
   if (vram > 0) rows.push(['VRAM (visible GPUs)', formatBytes(vram)]);
   return (
     <div className="flex flex-col gap-1">
-      <DetailsHeading>Memory (f16 KV cache, one sequence)</DetailsHeading>
+      <DetailsHeading>{`Memory (f16 KV cache, ${info.slots} ${plural(info.slots, 'slot')})`}</DetailsHeading>
       <Facts rows={rows} className="text-xs [&>div]:py-1" />
       <p className="text-xs text-muted-foreground">
-        Compute buffers come on top; a quantized KV cache or a smaller context takes less.
+        As llama-server sizes them by default. The totals are what a full offload puts in VRAM: the token embeddings
+        stay in RAM
+        {info.onDemandBytes > 0 &&
+          ', and the per-layer embedding table is read from the file as it is needed (--lazy-mode auto)'}
+        . Compute buffers come on top; a quantized KV cache, a smaller context or fewer slots (-np) take less.
       </p>
     </div>
   );

@@ -61,10 +61,16 @@ The arrow at the start of a row opens its details. Nothing is downloaded for the
   heads, experts (and how many are active), MTP layers, sliding window, recurrent layers, chat template, vocabulary
   and tensor count. llama-webui reads only the start of each file from Hugging Face (a few MB), or the file itself
   once it is downloaded (even when Hugging Face cannot be reached), and keeps the result until it restarts.
-- **Memory**, for a model (not a projector or a draft model): the size of the weights, then the KV cache at 4,096
-  tokens, 32,768 tokens and the model's full context (in f16, for one sequence), each with the total and a fit badge
-  against your VRAM. Compute buffers come on top; a quantized KV cache (`-ctk`/`-ctv`) or a smaller context needs
-  less.
+- **Memory**, for a model (not a projector or a draft model): the weights a full offload puts in VRAM, then the KV
+  cache at 4,096 tokens, 32,768 tokens and the model's full context, each with the total and a fit badge against
+  your VRAM. The figures are what `llama-server` allocates with its defaults: an f16 cache shared by 4 slots, and the
+  recurrent state of those 4 slots for a hybrid model. Compute buffers come on top (a few hundred MiB per card); a
+  quantized KV cache (`-ctk`/`-ctv`), a smaller context or fewer slots (`-np`) need less. Two parts of the file take
+  no VRAM, so they have their own line and are left out of the totals and of the fit badges:
+  - **Kept in RAM**: the token embeddings, which `llama-server` keeps in RAM even when every layer is on a GPU.
+  - **Read on demand from disk**: a large per-layer embedding table (over 4 GiB, as in Qwen4 or Gemma 4), which
+    `llama-server` reads from the file as it needs it (`--lazy-mode auto`, its default). A smaller one is loaded
+    whole and counts in **Kept in RAM**.
 
 The header is read when you open the row, so the first opening takes a moment. If the repository is gated, the
 details need the same token and accepted license as a download.

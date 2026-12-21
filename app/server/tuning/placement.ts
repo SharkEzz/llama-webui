@@ -11,7 +11,17 @@ import {
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
-import { budgetBytes, computeBytes, type KvTypes, kvLayerBytes, recurrentBytes } from './memory.ts';
+import {
+  budgetBytes,
+  computeBytes,
+  isInputTensor,
+  type KvTypes,
+  kvLayerBytes,
+  type LazyMode,
+  onDemandTensors,
+  recurrentBytes,
+  SERVER_SLOTS,
+} from './memory.ts';
 
 export interface PlacementInput {
   readonly model: ModelInfo;
@@ -28,9 +38,6 @@ export interface PlacementInput {
   /** `--lazy-mode` of the run when its flags give one; llama.cpp's default (`auto`) without it. */
   readonly lazy?: LazyMode;
 }
-
-/** `--lazy-mode`: how llama.cpp reads the tensors an architecture marks for on-demand reading. */
-export type LazyMode = 'on' | 'auto' | 'off';
 
 const isLazyMode = (value: string): value is LazyMode => value === 'on' || value === 'auto' || value === 'off';
 
@@ -64,28 +71,6 @@ export interface PlacementMeasure {
 
 const LAYER = /^blk\.(\d+)\./;
 const CPU = 'CPU';
-/** The embedding of the tokens: an input tensor, which llama.cpp keeps on the host whatever -ngl says. */
-const TOKEN_EMBD = 'token_embd.';
-/**
- * The per-layer embedding table (qwen4exp, gemma4; the Engram table of deepseek41 and hy-v4-flash): an input tensor
- * too, in the model's file, in a shard of its own or in another file given by `--ple`.
- */
-const PER_LAYER_EMBD = 'per_layer_token_embd.';
-/**
- * Above this size llama.cpp reads the table from the mapped file on demand with `--lazy-mode auto`, its default (`on`:
- * at any size, `off`: never). A table read on demand is in no VRAM, is not counted in the RAM a load needs (as
- * llama.cpp's own fit does), and no `-ot` rule moves it. Not modelled: `auto` falls back to `off` when the model is
- * not memory-mapped and one of its devices cannot use a mapped file (an integrated GPU).
- */
-const LAZY_MIN_BYTES = 4 * 1024 ** 3;
-
-/** Only these architectures mark the table weight with TENSOR_READ_LAZY. */
-const LAZY_ARCHS = new Set(['qwen4exp', 'gemma4', 'deepseek41', 'hy_v4_flash']);
-const readOnDemand = (arch: string, name: string, bytes: number, mode: LazyMode): boolean =>
-  name === 'per_layer_token_embd.weight' &&
-  LAZY_ARCHS.has(arch) &&
-  (mode === 'on' || (mode === 'auto' && bytes > LAZY_MIN_BYTES));
-
 /** -ngl as a layer count (repeating + output): missing, `all` or `auto` = everything (llama-bench: -1, llama-server: --fit). */
 const nglOf = (p: BenchParams, layers: number): number => (Predicate.isNumber(p.ngl) ? p.ngl : layers + 1);
 
@@ -202,15 +187,16 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   let cpuOtherBytes = 0;
   let gpuWeights = 0;
   const offOutput = outputOnGpu ? lastDevice : CPU;
+  const onDemand = new Set(onDemandTensors(model, input.lazy ?? 'auto'));
   for (const t of model.tensors) {
-    if (readOnDemand(model.arch, t.name, t.bytes, input.lazy ?? 'auto')) continue;
+    if (onDemand.has(t)) continue;
     const layer = Option.map(Option.fromNullishOr(LAYER.exec(t.name)), (m) => Number(m[1]));
     const rule = Arr.findFirst(rules, (r) => r.re.test(t.name));
     const target = Option.isSome(rule)
       ? rule.value.target
       : Option.isSome(layer) && layer.value < ncmoe && EXPERTS.test(t.name)
         ? CPU
-        : Str.startsWith(TOKEN_EMBD)(t.name) || Str.startsWith(PER_LAYER_EMBD)(t.name)
+        : isInputTensor(t.name)
           ? CPU
           : Option.isSome(layer)
             ? (layerDevice[layer.value] ?? offOutput)
@@ -226,12 +212,13 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
     }
   }
   for (let i = 0; i < L; i++) {
-    const kv = kvLayerBytes(model, { layer: i, ctx: input.ctx, kv: input.kv });
+    const kv = kvLayerBytes(model, { layer: i, ctx: input.ctx, kv: input.kv, slots: SERVER_SLOTS, ub: input.ub });
     const where = layerDevice[i] ?? CPU;
     if (where === CPU) ram += kv;
     else add(where, kv);
   }
-  const extras = computeBytes(model, input.ub) + input.mmprojBytes + input.draftBytes + recurrentBytes(model);
+  const extras =
+    computeBytes(model, input.ub) + input.mmprojBytes + input.draftBytes + recurrentBytes(model, SERVER_SLOTS);
   const main = Arr.head(used);
   if (Option.isSome(main) && gpuLayers > 0) add(main.value.id, extras);
   else ram += extras;
