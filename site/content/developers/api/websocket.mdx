@@ -100,7 +100,7 @@ clients reconnect once llama-webui is back, to a new `bootId`. A development res
 | [`quality-deleted`](#quality-deleted)     | server to all    | `{ id: number }`                         | When a quality run is deleted.                                                        |
 | [`placement`](#placement)                 | server to all    | `ModelPlacement \| null` (`topology.ts`) | When the loaded model's placement changes.                                            |
 | [`download-progress`](#download-progress) | server to all    | `DownloadLive[]` (`hf.ts`)               | While downloads run, at most every 250 ms for the queue; `[]` when idle.              |
-| [`download`](#download)                   | server to all    | `DownloadItem` (`hf.ts`)                 | On every status change of a download.                                                 |
+| [`download`](#download)                   | server to all    | `DownloadItem` (`hf.ts`)                 | On every status change of a download, and when it goes to its next file.              |
 | [`download-deleted`](#download-deleted)   | server to all    | `{ ids: number[] }`                      | When downloads are removed from the list.                                             |
 
 ### `hello`
@@ -282,8 +282,8 @@ carries every running download; a phase change goes out at once. It is `[]` when
 ### `download`
 
 A whole `DownloadItem` (`packages/webui-shared/src/hf.ts`) on every status change (`queued`, `downloading`, `done`, `error`,
-`canceled`): `id`, `repo`, `revision`, `key`, `name`, `quant`, `kind`, `dir`, `files`, `status`, `bytesDone`,
-`totalBytes`, `error`, `code`, `createdAt` and `finishedAt`. See the `DownloadItem` schema in the
+`canceled`), and when a running item goes to its next file (the files before it have `done: true`): `id`, `repo`,
+`revision`, `key`, `name`, `quant`, `kind`, `dir`, `files`, `status`, `bytesDone`, `totalBytes`, `error`, `code`, `createdAt` and `finishedAt`. See the `DownloadItem` schema in the
 [HTTP reference](/developers/api/reference/).
 
 ### `download-deleted`

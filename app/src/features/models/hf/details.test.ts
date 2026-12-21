@@ -54,6 +54,13 @@ test('queueParts: the parts written, the one being written with its own bytes, t
   expect(queueParts(item({ status: 'done' }), null).map((p) => p.state)).toEqual(['done', 'done', 'done']);
 });
 
+test('queueParts: an item that ended has no part waiting, and a canceled one none written', () => {
+  // Failed: the parts written stay on disk.
+  expect(queueParts(item({ status: 'error' }), null).map((p) => p.state)).toEqual(['done', 'missing', 'missing']);
+  // Canceled: what it wrote was deleted, the part marked done with it.
+  expect(queueParts(item({ status: 'canceled' }), null).map((p) => p.state)).toEqual(['missing', 'missing', 'missing']);
+});
+
 const header = (i: Partial<HfGgufInfo>): HfGgufInfo => ({
   source: 'hub',
   kind: 'model',
@@ -103,8 +110,12 @@ test('the links and labels of a variant', () => {
   expect(hubFileUrl('https://huggingface.co/org/repo', SHA, 'Q8 0/m#1.gguf')).toBe(
     `https://huggingface.co/org/repo/blob/${SHA}/Q8%200/m%231.gguf`,
   );
-  expect(hfReference('org/repo', 'Q4_K_M')).toBe('org/repo:Q4_K_M');
-  expect(hfReference('org/repo', null)).toBe('org/repo');
+  const model = { quant: 'Q4_K_M', kind: 'model', draftType: null } as const;
+  expect(hfReference('org/repo', model)).toBe('org/repo:Q4_K_M');
+  expect(hfReference('org/repo', { ...model, quant: null })).toBe('org/repo');
+  // `-hf` only finds a model by its tag: it would take another file than the projector or the draft.
+  expect(hfReference('org/repo', { ...model, kind: 'mmproj' })).toBeNull();
+  expect(hfReference('org/repo', { ...model, draftType: 'mtp' })).toBeNull();
   expect([isRegular('model', null), isRegular('model', 'mtp'), isRegular('mmproj', null)]).toEqual([
     true,
     false,

@@ -266,6 +266,79 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (i
     }),
   );
 
+  it.effect('gguf refuses a header with an implausible block count, from the Hub or from disk', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const home = yield* Home;
+      const huge = yield* ggufBytes({ ...DENSE_KV, 'llama.block_count': u32(100_000) }, DENSE_TENSORS);
+      hub.add({ id: 'org/huge', files: { 'm.gguf': huge } });
+      const read = get(`/api/hf/gguf?repo=org/huge&revision=${hub.shaOf('org/huge')}&key=m.gguf`);
+      const refused = {
+        status: 502,
+        json: { _tag: 'HfGgufUnreadable', message: 'Unreadable GGUF m.gguf: implausible block count 100000' },
+      };
+      yield* equals(read, refused);
+      const file = paths.join(home, 'models', 'org', 'huge', 'm.gguf');
+      yield* fs.makeDirectory(paths.dirname(file), { recursive: true });
+      yield* fs.writeFile(file, huge);
+      yield* equals(read, refused);
+    }),
+  );
+
+  it.effect('gguf stops reading a range that goes on past 4 MiB, even one without a content-length', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const { sha } = yield* addGgufRepo();
+      // No `content-length`: Node sends it chunked.
+      hub.fail('cdn', {
+        status: 206,
+        headers: { 'content-range': 'bytes 0-1999999/9000000' },
+        body: new Uint8Array(5 * 1024 * 1024),
+      });
+      yield* equals(get(ggufPath(sha, 'Tiny-Q4_K_M.gguf')), {
+        status: 502,
+        json: { _tag: 'HfUnreachable', message: 'Hugging Face sent more than the range asked for' },
+      });
+    }),
+  );
+
+  it.effect('gguf reads the file on disk when the Hub does not list the repository, without keeping it', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const { sha, dense } = yield* addGgufRepo();
+      const home = yield* Home;
+      const file = paths.join(home, 'models', 'org', 'gguf', 'Tiny-Q4_K_M.gguf');
+      yield* fs.makeDirectory(paths.dirname(file), { recursive: true });
+      yield* fs.writeFile(file, dense);
+      const listed = () => Arr.filter(hub.requests(), (r) => r.route === 'repo').length;
+      const gone = { status: 404, headers: { 'x-error-code': 'RepoNotFound' } };
+      // Unreachable, then removed: the file is there all the same.
+      for (const fault of [{ drop: true }, gone] as const) {
+        hub.fail('repo', fault);
+        const reply = yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+        assert.strictEqual(reply.status, 200);
+        const info = yield* as(HfGgufInfo, reply.json);
+        assert.deepStrictEqual([info.source, info.arch], ['disk', 'llama']);
+      }
+      // Not checked against the commit, so not kept: the Hub is asked again, and its answer is.
+      assert.strictEqual(listed(), 2);
+      yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+      yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+      assert.strictEqual(listed(), 3);
+      // Nothing on disk, or a key that leaves the folder: the Hub's own error.
+      for (const key of ['mmproj-Tiny-F16.gguf', '../../m.gguf']) {
+        hub.fail('repo', gone);
+        const missing = yield* get(ggufPath(sha, key));
+        assert.strictEqual(missing.status, 404);
+        assert.deepInclude(missing.json, { _tag: 'HfNotFound' });
+      }
+    }),
+  );
+
   it.effect('gguf with a revision that is not a commit is a 400 RequestInvalid, before the Hub', () =>
     Effect.gen(function* () {
       const hub = yield* Hub;

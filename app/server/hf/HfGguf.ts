@@ -1,6 +1,6 @@
 import {
   type HfGgufInfo,
-  type HfGgufUnreadable,
+  HfGgufUnreadable,
   type HfInvalidPath,
   type HfKvAt,
   HfNotFound,
@@ -18,11 +18,12 @@ import {
   Number as Num,
   Option,
   type Path,
+  Result,
   String as Str,
 } from 'effect';
 import { dual } from 'effect/Function';
 import { modelsRoot } from '../models/access.ts';
-import { type ModelInfo, parseModel } from '../models/gguf.ts';
+import { headerIssue, type ModelInfo, parseModel } from '../models/gguf.ts';
 import { GgufReader } from '../models/GgufReader.ts';
 import { modelWeights } from '../models/sizes.ts';
 import { cacheLoad, cacheLookup } from '../runtime/Metrics.ts';
@@ -101,8 +102,14 @@ export const ggufInfo: {
     weights: modelWeights(model.tensors),
     kv: model.kind === 'mmproj' ? [] : Arr.map(contexts, (ctx) => kvAt(model, ctx)),
     recurrentBytes: model.ssmStateBytesPerSeq,
-  };
+  } as const;
 });
+
+/** A header read, and whether it is the commit's: one read from disk without the Hub's list is not known to be. */
+interface Loaded {
+  readonly info: HfGgufInfo;
+  readonly pinned: boolean;
+}
 
 /** The key of a request in the cache: its three parts, joined by a character none of them holds. */
 const keyOf = (request: GgufRequest): string => Arr.join([request.repo, request.revision, request.key], '\0');
@@ -114,7 +121,9 @@ export class HfGguf extends Context.Service<
     /**
      * The header of variant `key` of `repo` at commit `revision`: from its files when the variant is complete on disk
      * (from the Hub when they cannot be read), else from the Hub by range requests, within the layer's `timeout`
-     * (`HfUnreachable` past it). A header read once is kept (a commit never changes); a failure is not.
+     * (`HfUnreachable` past it). When the Hub does not list the repository (offline, removed, gated…), the file at the
+     * variant's place on disk is read, whatever its size; without one that reads, the Hub's error. A header read once
+     * is kept (a commit never changes); a failure is not, nor a file read without the Hub's list.
      */
     readonly info: (request: GgufRequest) => Effect.Effect<HfGgufInfo, HubError | HfInvalidPath | HfGgufUnreadable>;
   }
@@ -131,27 +140,52 @@ export class HfGguf extends Context.Service<
         const timeout = Duration.fromInputUnsafe(options.timeout);
         const seconds = Math.round(Duration.toMillis(timeout) / 1000);
 
-        const load = Effect.fn('HfGguf.load')(function* (cacheKey: string) {
+        /** The folder of `repo` under the models folder. */
+        const dirOf = Effect.fnUntraced(function* (repo: string) {
+          const { dir } = yield* modelsRoot;
+          return yield* repoDir(dir, repo);
+        });
+
+        /** The model whose first file is `key` in `dir`; none when it is not there or cannot be read. */
+        const onDisk = (dir: string, key: string) =>
+          fileDest(dir, key).pipe(Effect.flatMap(reader.read), Effect.option);
+
+        const load = Effect.fn('HfGguf.load')(function* (
+          cacheKey: string,
+        ): Effect.fn.Return<
+          Loaded,
+          HubError | HfInvalidPath | HfGgufUnreadable,
+          HfHttp | SettingsRepo | FileSystem.FileSystem | Path.Path
+        > {
           yield* cacheLoad('hf_gguf');
           const [repo, revision = '', key = ''] = Str.split(cacheKey, '\0');
-          const files = yield* client.repoFiles(repo, revision);
+          const listed = yield* Effect.result(client.repoFiles(repo, revision));
+          if (Result.isFailure(listed)) {
+            const dir = yield* dirOf(repo);
+            const read = yield* onDisk(dir, key);
+            if (Option.isNone(read)) return yield* listed.failure;
+            return { info: ggufInfo(read.value, 'disk'), pinned: false };
+          }
+          const files = listed.success;
           const { variants, projectors, drafts } = groupRepoFiles(files.files);
           const found = Arr.findFirst(Arr.flatten([variants, projectors, drafts]), (v) => v.key === key);
           if (Option.isNone(found)) return yield* HfNotFound.make({ message: `No GGUF “${key}” in ${repo}` });
           const variant = found.value;
-          const { dir: modelsDir } = yield* modelsRoot;
-          const dir = yield* repoDir(modelsDir, files.id);
+          const dir = yield* dirOf(files.id);
           const local = yield* withState(dir, variant);
           if (local.present === 'complete') {
-            const first = yield* fileDest(dir, variant.key);
-            const read = yield* Effect.option(reader.read(first));
-            if (Option.isSome(read)) return ggufInfo(read.value, 'disk');
+            const read = yield* onDisk(dir, variant.key);
+            if (Option.isSome(read)) return { info: ggufInfo(read.value, 'disk'), pinned: true };
           }
           const { shards, parameterCount } = yield* readRemoteGguf({
             repo: files.id,
             revision: files.sha,
             files: variant.files,
           });
+          const issue = headerIssue(shards);
+          if (Option.isSome(issue)) {
+            return yield* HfGgufUnreadable.make({ message: `Unreadable GGUF ${variant.key}: ${issue.value}` });
+          }
           const model: ModelInfo = {
             ...parseModel({
               path: variant.key,
@@ -161,18 +195,19 @@ export class HfGguf extends Context.Service<
             }),
             files: Arr.map(variant.files, (file) => file.path),
           };
-          return ggufInfo(model, 'hub');
+          return { info: ggufInfo(model, 'hub'), pinned: true };
         }, Effect.provideContext(services));
 
-        // A success stays until 64 others push it out; a failure is not kept.
+        // The header of a commit stays until 64 others push it out; a failure, or a file not checked, is not kept.
         const cache = yield* Cache.makeWith(load, {
           capacity: CAPACITY,
-          timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+          timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value.pinned ? Duration.infinity : Duration.zero),
         });
 
         const info = Effect.fn('HfGguf.info')(function* (request: GgufRequest) {
           yield* cacheLookup('hf_gguf');
           return yield* Cache.get(cache, keyOf(request)).pipe(
+            Effect.map((loaded) => loaded.info),
             Effect.timeoutOrElse({
               duration: timeout,
               orElse: () =>

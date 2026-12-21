@@ -1,6 +1,6 @@
 import { type DownloadItem, draftTypeOf, isDownloadActive } from '@llama-webui/shared';
 import { Check, ChevronRight, ExternalLink, RotateCcw, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -10,7 +10,7 @@ import { downloadPath, useDownloads } from '@/lib/downloads';
 import { formatBps, formatBytes, formatDuration, formatPct } from '@/lib/format';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
-import { baseName, isRegular, queueParts, shortSha } from './details';
+import { baseName, isRegular, queueParts, shortSha, type QueuePart } from './details';
 import { DetailsHeading, GgufDetails } from './GgufDetails';
 
 const MAX_FINISHED = 20;
@@ -126,6 +126,24 @@ function QueueRow({
   );
 }
 
+function getComponentByPart(p: QueuePart): React.ReactNode {
+  const { state } = p;
+  switch (state) {
+    case 'current':
+      return formatPct(p.size > 0 ? (p.bytes / p.size) * 100 : 0);
+    case 'done':
+      return (
+        <>
+          <Check className="size-3" /> Written
+        </>
+      );
+    case 'missing':
+      return 'Not written';
+    default:
+      return 'Waiting';
+  }
+}
+
 /** The panel of a queue item: its parts and where each stands, its commit and folder, then the variant's header. */
 function QueueDetails({ item, endpoint }: { item: DownloadItem; endpoint: string }) {
   const live = useDownloads((s) => s.live.find((l) => l.id === item.id) ?? null);
@@ -147,18 +165,10 @@ function QueueDetails({ item, endpoint }: { item: DownloadItem; endpoint: string
               <span
                 className={cn(
                   'inline-flex w-20 items-center justify-end gap-1',
-                  p.state === 'waiting' && 'text-muted-foreground',
+                  (p.state === 'waiting' || p.state === 'missing') && 'text-muted-foreground',
                 )}
               >
-                {p.state === 'done' ? (
-                  <>
-                    <Check className="size-3" /> Written
-                  </>
-                ) : p.state === 'current' ? (
-                  formatPct(p.size > 0 ? (p.bytes / p.size) * 100 : 0)
-                ) : (
-                  'Waiting'
-                )}
+                {getComponentByPart(p)}
               </span>
             </li>
           ))}

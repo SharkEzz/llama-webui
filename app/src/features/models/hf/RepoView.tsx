@@ -311,7 +311,7 @@ function fileState(f: HfVariant['files'][number]): string {
 
 /** The panel of a variant: its parts, links, and the header read when it opens. */
 function VariantDetails({ v, repo }: { v: HfVariant; repo: HfRepo }) {
-  const reference = hfReference(repo.id, v.quant);
+  const reference = hfReference(repo.id, v);
   return (
     <div className="flex flex-col gap-3 px-3 pt-1 pb-3">
       <div className="flex flex-col gap-1">
@@ -357,14 +357,16 @@ function VariantDetails({ v, repo }: { v: HfVariant; repo: HfRepo }) {
         >
           <ExternalLink /> Open on Hugging Face
         </Button>
-        <Button
-          size="xs"
-          variant="outline"
-          title="The reference llama-server's -hf option takes"
-          onClick={() => void copyText(reference).then(() => toast.success(`${reference} copied`))}
-        >
-          <Copy /> Copy {reference}
-        </Button>
+        {reference !== null && (
+          <Button
+            size="xs"
+            variant="outline"
+            title="The reference llama-server's -hf option takes"
+            onClick={() => void copyText(reference).then(() => toast.success(`${reference} copied`))}
+          >
+            <Copy /> Copy {reference}
+          </Button>
+        )}
       </div>
       <GgufDetails
         key={`${repo.id}@${repo.sha}:${v.key}`}

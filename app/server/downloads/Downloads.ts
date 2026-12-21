@@ -107,8 +107,8 @@ const alreadyQueued = (name: string) => AlreadyQueued.make({ message: `${name} i
 /**
  * The Hugging Face download queue, in the `downloads` table: up to `maxConcurrentDownloads` (1–5) items at a time,
  * items left `downloading` (a stop, a restart) first, then the oldest queued, never two items sharing a destination
- * file at once. Each status change is published `download`, the live progress of all running items `download-progress`
- * (empty when none runs), a removal `download-deleted`.
+ * file at once. Each status change, and the move of a running item to its next file, is published `download`, the live
+ * progress of all running items `download-progress` (empty when none runs), a removal `download-deleted`.
  */
 export class Downloads extends Context.Service<
   Downloads,
@@ -316,7 +316,8 @@ export class Downloads extends Context.Service<
          * Under the lock, from the transfer of item `id`: the progress is published at once when the phase or the file
          * changes, else measured at most every `liveEvery` per item (the bytes per second smoothed) and published at
          * most every `liveEvery` for the whole queue: a measure that comes sooner waits in the state for the next
-         * message, so several downloads do not send several times as many messages.
+         * message, so several downloads do not send several times as many messages. When the transfer goes to another
+         * file, the item is published first, the files before it done: a client tells the parts apart by these flags.
          */
         const report =
           (id: number) =>
@@ -346,6 +347,11 @@ export class Downloads extends Context.Service<
                   retryAt: progress.retryAt,
                   bps,
                 };
+                if (progress.file !== run.live.file) {
+                  yield* repo
+                    .get(id)
+                    .pipe(Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: published })));
+                }
                 const updated = new Map(s.running);
                 updated.set(id, { ...run, live, lastEmit: now, lastBytes: progress.bytesDone });
                 if (steady && now - s.lastPublish < liveEveryMs) {

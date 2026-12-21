@@ -55,4 +55,10 @@ describe('kvLayerBytes', () => {
       kvLayerBytes(m, { layer: 2, ctx: 512, kv: f16 }),
     );
   });
+
+  it('a pattern of one flag per layer says which layers slide, one it does not name caches the whole context', () => {
+    const m = { ...fakeModel({ layers: 4 }), slidingWindow: 1024, swaPattern: [false, true, true] };
+    const at = (layer: number) => kvLayerBytes(m, { layer, ctx: 32768, kv: f16 });
+    assert.deepStrictEqual(Arr.map([0, 1, 2, 3], at), [at(1) * 32, at(1), at(1), at(1) * 32]);
+  });
 });

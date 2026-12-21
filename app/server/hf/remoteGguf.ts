@@ -1,7 +1,7 @@
 import { gguf } from '@huggingface/gguf';
 import { HfGgufUnreadable, type HfFile, HfUnreachable } from '@llama-webui/shared';
-import { Array as Arr, Effect, type FileSystem, Number as Num, Option, Predicate, String as Str } from 'effect';
-import { HttpClientRequest } from 'effect/http';
+import { Array as Arr, Effect, type FileSystem, Number as Num, Option, Predicate, Stream, String as Str } from 'effect';
+import { type HttpClientError, HttpClientRequest, type HttpClientResponse } from 'effect/http';
 import type { ParsedShard } from '../models/gguf.ts';
 import { type HubError, hubError, reasonOf } from './HfClient.ts';
 import { HfHttp } from './HfHttp.ts';
@@ -36,6 +36,37 @@ export const resolveUrl = (options: {
 const messageOf = (error: unknown): string =>
   Predicate.hasProperty(error, 'message') && Predicate.isString(error.message) ? error.message : String(error);
 
+const unreachable = (error: HttpClientError.HttpClientError): HfUnreachable =>
+  HfUnreachable.make({ message: `Hugging Face unreachable: ${reasonOf(error)}` });
+
+const tooLong = (): HfUnreachable => HfUnreachable.make({ message: 'Hugging Face sent more than the range asked for' });
+
+/**
+ * The body of `response`, `MAX_CHUNK` bytes at most: refused on its `content-length`, else (a chunked answer has none)
+ * as soon as it goes past, the rest left unread.
+ */
+const boundedBody = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+  if (Number(response.headers['content-length'] ?? '0') > MAX_CHUNK) return yield* tooLong();
+  const chunks: Array<Uint8Array> = [];
+  let size = 0;
+  yield* response.stream.pipe(
+    Stream.mapError(unreachable),
+    Stream.runForEach((chunk) => {
+      size += chunk.byteLength;
+      if (size > MAX_CHUNK) return Effect.fail(tooLong());
+      chunks.push(chunk);
+      return Effect.void;
+    }),
+  );
+  const body = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return body.buffer;
+});
+
 /**
  * The parts of a GGUF on the Hub as `@huggingface/gguf` parses them, and its parameter count, without downloading it:
  * the parser asks for the start of each part (2 MB at a time, more while the header goes on), and each of its requests
@@ -68,9 +99,7 @@ export const readRemoteGguf = Effect.fn('remoteGguf.read')(function* (options: {
         const headers = { ...hubHeaders(onEndpoint ? token : null), range };
         const response = yield* http
           .execute(HttpClientRequest.get(url, { headers }))
-          .pipe(
-            Effect.mapError((error) => HfUnreachable.make({ message: `Hugging Face unreachable: ${reasonOf(error)}` })),
-          );
+          .pipe(Effect.mapError(unreachable));
         const location = response.headers.location;
         if (response.status >= 300 && response.status < 400 && location !== undefined) {
           if (hops === MAX_REDIRECTS)
@@ -88,13 +117,7 @@ export const readRemoteGguf = Effect.fn('remoteGguf.read')(function* (options: {
           return yield* HfUnreachable.make({ message: 'Hugging Face sent the whole file instead of its header' });
         }
         if (response.status !== 206) return yield* hubError(response, { repo: options.repo, hasToken: token !== null });
-        const length = Number(response.headers['content-length'] ?? '0');
-        if (length > MAX_CHUNK) {
-          return yield* HfUnreachable.make({ message: 'Hugging Face sent more than the range asked for' });
-        }
-        const bytes = yield* response.arrayBuffer.pipe(
-          Effect.mapError((error) => HfUnreachable.make({ message: `Hugging Face unreachable: ${reasonOf(error)}` })),
-        );
+        const bytes = yield* boundedBody(response);
         return { bytes, contentRange };
       }
     }).pipe(Effect.scoped);

@@ -123,7 +123,7 @@ export class HfApi extends HttpApiGroup.make('hf')
       OpenApi.annotations({
         summary: 'Read the header of a GGUF variant',
         description:
-          'Reads the GGUF header of variant `key` of `repo` at commit `revision`: from disk when the variant is complete there, else from Hugging Face by range requests on each part (no file is downloaded). Returns the architecture, size and attention facts, the weights by tensor group and the f16 KV cache at 4k, 32k and the native context. Kept in memory per commit.',
+          'Reads the GGUF header of variant `key` of `repo` at commit `revision`: from disk when the variant is complete there, else from Hugging Face by range requests on each part (no file is downloaded). When Hugging Face does not list the repository, the file on disk is read if there is one. Returns the architecture, size and attention facts, the weights by tensor group and the f16 KV cache at 4k, 32k and the native context. Kept in memory per commit.',
       }),
     ),
     HttpApiEndpoint.get('search', '/api/hf/search', {
