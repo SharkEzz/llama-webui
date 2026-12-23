@@ -130,9 +130,20 @@ the answer never changes: `HfGguf` (`app/server/hf/HfGguf.ts`) keeps the last 64
    or that announces more than 4,096 layers (`headerIssue()`, which `GgufReader` applies to local files too), is a
    `502` `HfGgufUnreadable`.
 4. `parseModel()` assembles the parts as for a local model, then `ggufInfo()` keeps the facts the panel shows, the
-   weights by tensor group (`modelWeights()`, the same as `GET /api/models/info`), and the f16 KV cache
-   (`kvLayerBytes()` of Tuning, summed over the layers) at 4,096 and 32,768 tokens (those within the context) and at the
-   native context. A projector has no KV cache.
+   weights by tensor group (`modelWeights()`, the same as `GET /api/models/info`), and what `llama-server`'s defaults
+   allocate, with the formulas of Tuning (`app/server/tuning/memory.ts`):
+   - `slots`: 4 (`SERVER_SLOTS`), with a micro-batch of 512 (`SERVER_UBATCH`).
+   - `kv`: the f16 KV cache (`kvBytes()`) at 4,096 and 32,768 tokens (those within the context) and at the native
+     context. A projector has no KV cache.
+   - `recurrentBytes`: the recurrent state of the 4 slots (`recurrentBytes()`).
+   - `onDemandBytes`: the per-layer embedding table that `--lazy-mode auto` reads on demand from the file
+     (`onDemandBytes()`, the rule of the placement: over 4 GiB, on `qwen4exp`, `gemma4`, `deepseek41` and
+     `hy_v4_flash`).
+   - `hostBytes`: the input tensors llama.cpp keeps in RAM whatever the offload (`hostBytes()`, the rule of the
+     placement too: `token_embd.*`, and a per-layer table that is not read on demand).
+
+   Both stay in `weights.totalBytes`; the panel shows each on its own line and leaves them out of the totals it
+   compares with the VRAM (`offloadedWeightsBytes()` and `memoryRows()` of `app/src/features/models/hf/details.ts`).
 
 ## Destination paths
 

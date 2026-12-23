@@ -67,9 +67,19 @@ export interface MemoryRow {
   readonly fit: VramFit | null;
 }
 
-/** The weights plus the f16 KV cache (and the recurrent state) at each context the server measured. */
+/**
+ * The weights a full offload puts in VRAM: all of them but the table llama-server reads on demand from the file and
+ * those it keeps in RAM (the token embeddings).
+ */
+export const offloadedWeightsBytes = (info: HfGgufInfo): number =>
+  info.weights.totalBytes - info.onDemandBytes - info.hostBytes;
+
+/**
+ * The weights a full offload puts in VRAM plus the f16 KV cache (and the recurrent state) at each context the server
+ * measured: a table read on demand from the file and the weights kept in RAM are in no total.
+ */
 export const memoryRows = (info: HfGgufInfo, vramBytes: number): ReadonlyArray<MemoryRow> =>
   info.kv.map(({ ctx, bytes }) => {
-    const totalBytes = info.weights.totalBytes + bytes + info.recurrentBytes;
+    const totalBytes = offloadedWeightsBytes(info) + bytes + info.recurrentBytes;
     return { ctx, kvBytes: bytes, totalBytes, fit: vramFit(totalBytes, vramBytes) };
   });

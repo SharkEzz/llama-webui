@@ -1,7 +1,7 @@
 import { type BenchDevice, type CacheType, MiB } from '@llama-webui/shared';
-import { Predicate } from 'effect';
+import { Array as Arr, Number as Num, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import type { ModelInfo } from '../models/gguf.ts';
+import type { ModelInfo, TensorInfo } from '../models/gguf.ts';
 
 /** Bytes per KV cache element. */
 export const KV_BYTES = {
@@ -23,57 +23,145 @@ export interface KvTypes {
   readonly v: CacheType;
 }
 
-/** Architectures whose sliding-window pattern is not written in the GGUF. */
-const SWA_PATTERN_DEFAULT: Readonly<Record<string, number>> = { 'gpt-oss': 2 };
+/**
+ * llama-server's own defaults: without `-np` it opens 4 slots on one unified KV cache (`server.cpp`: "n_parallel is
+ * set to auto, using n_parallel = 4 and kv_unified = true"), with a micro-batch of 512 tokens.
+ */
+export const SERVER_SLOTS = 4;
+export const SERVER_UBATCH = 512;
 
-/** Layer `i` caches only the sliding window: by its own flag, else by the period of the full-attention layers. */
-const slides = (m: ModelInfo, i: number): boolean => {
-  const pattern = m.swaPattern ?? SWA_PATTERN_DEFAULT[m.arch] ?? 6;
-  return Predicate.isNumber(pattern) ? i % pattern !== pattern - 1 : (pattern[i] ?? false);
-};
+/** llama.cpp pads a context and a sliding-window cache to this many cells (`GGML_PAD(…, 256)`). */
+const CELL_PAD = 256;
+const padCells = (cells: number): number => Math.ceil(cells / CELL_PAD) * CELL_PAD;
 
-/** The interval of full-attention layers, when the model has one (0 counts as none). */
-const fullAttention = (m: ModelInfo): number | null =>
-  m.fullAttentionInterval === null || m.fullAttentionInterval === 0 ? null : m.fullAttentionInterval;
-
-/** Layer `i` has a KV cache: not an MTP layer, not a recurrent layer (copied from llama-tui). */
+/** Layer `i` has a KV cache: not an MTP layer, not a recurrent one. */
 export const holdsKv: {
   (i: number): (m: ModelInfo) => boolean;
   (m: ModelInfo, i: number): boolean;
-} = dual(2, (m: ModelInfo, i: number): boolean => {
-  if (i >= m.blockCount - m.nextnLayers) return false;
-  const interval = fullAttention(m);
-  if (m.recurrent && interval === null) return false;
-  if (interval !== null && i % interval !== interval - 1) return false;
-  return true;
-});
+} = dual(2, (m: ModelInfo, i: number): boolean => i < m.blockCount - m.nextnLayers && m.recurrentLayers[i] !== true);
 
-/** What one layer's KV cache is measured at: its index, the context, the cache types. */
-export interface KvLayer {
-  readonly layer: number;
+/** What a KV cache is measured at: the context, the cache types, the slots that share it and the micro-batch. */
+export interface KvSizing {
   readonly ctx: number;
   readonly kv: KvTypes;
+  /** Parallel sequences of one unified cache (`-np`; llama-server's default: `SERVER_SLOTS`). */
+  readonly slots: number;
+  /** `-ub` (llama-server's default: `SERVER_UBATCH`). */
+  readonly ub: number;
 }
 
-/** KV cache bytes of a layer at `ctx` tokens (K and V may differ in type); 0 without a cache. */
+/** What one layer's KV cache is measured at: its index, and the sizing of the cache. */
+export interface KvLayer extends KvSizing {
+  readonly layer: number;
+}
+
+/**
+ * KV cache bytes of a layer (K and V may differ in type); 0 without a cache. As llama.cpp allocates it, checked
+ * against the loads of `memory.test.ts`: the context padded to 256 cells; on a sliding-window layer, the window of
+ * every slot plus a micro-batch, padded too, within the context (`llama-kv-cache-iswa.cpp`); on a model with an
+ * indexer, its key cache (K only, in the K type) over the whole context. Not modelled: slots that do not share a
+ * cache (an explicit `-np` without `--kv-unified`), `--swa-full`.
+ */
 export const kvLayerBytes: {
   (layer: KvLayer): (m: ModelInfo) => number;
   (m: ModelInfo, layer: KvLayer): number;
-} = dual(2, (m: ModelInfo, { layer: i, ctx, kv }: KvLayer): number => {
+} = dual(2, (m: ModelInfo, { layer: i, ctx, kv, slots, ub }: KvLayer): number => {
   if (!holdsKv(m, i)) return 0;
   const heads = m.headCountKv[i] ?? m.headCountKv[0] ?? m.headCount;
-  const tokens = m.slidingWindow !== null && slides(m, i) ? Math.min(ctx, m.slidingWindow) : ctx;
-  return heads * (m.keyLength * KV_BYTES[kv.k] + m.valueLength * KV_BYTES[kv.v]) * tokens;
+  const context = padCells(ctx);
+  const cells =
+    m.slidingWindow !== null && m.swaLayers[i] === true
+      ? Math.min(context, padCells(m.slidingWindow * slots + ub))
+      : context;
+  return (
+    heads * (m.keyLength * KV_BYTES[kv.k] + m.valueLength * KV_BYTES[kv.v]) * cells +
+    m.indexerWidth * KV_BYTES[kv.k] * context
+  );
 });
 
-/** Recurrent state per sequence, independent of the context. */
-export const recurrentBytes = (m: ModelInfo): number => m.ssmStateBytesPerSeq;
+/** KV cache bytes of the whole model: the sum of its layers' (`kvLayerBytes`). */
+export const kvBytes: {
+  (sizing: KvSizing): (m: ModelInfo) => number;
+  (m: ModelInfo, sizing: KvSizing): number;
+} = dual(2, (m: ModelInfo, sizing: KvSizing): number =>
+  Num.sumAll(
+    Arr.map(m.blockCount >= 1 ? Arr.makeBy(Math.floor(m.blockCount), (layer) => layer) : [], (layer) =>
+      kvLayerBytes(m, { ...sizing, layer }),
+    ),
+  ),
+);
+
+/** Recurrent state of `slots` sequences (llama.cpp keeps one per slot), independent of the context. */
+export const recurrentBytes: {
+  (slots: number): (m: ModelInfo) => number;
+  (m: ModelInfo, slots: number): number;
+} = dual(2, (m: ModelInfo, slots: number): number => m.ssmStateBytesPerSeq * slots);
 
 /** Compute buffers of the main GPU for a micro-batch of `ub` tokens. */
 export const computeBytes: {
   (ub: number): (m: ModelInfo) => number;
   (m: ModelInfo, ub: number): number;
 } = dual(2, (m: ModelInfo, ub: number): number => ub * (m.embeddingLength * 4 + m.vocabSize * 4) + 256 * MiB);
+
+/** `--lazy-mode`: how llama.cpp reads the tensors an architecture marks for on-demand reading. */
+export type LazyMode = 'on' | 'auto' | 'off';
+
+/**
+ * Above this size llama.cpp reads the per-layer embedding table from the mapped file on demand with `--lazy-mode auto`,
+ * its default (`on`: at any size, `off`: never; `lazy_read::add` of `llama-model-loader.cpp`). A table read on demand
+ * is in no VRAM, is not counted in the RAM a load needs (as llama.cpp's own fit does), and no `-ot` rule moves it. Not
+ * modelled: `auto` falls back to `off` when the model is not memory-mapped and one of its devices cannot use a mapped
+ * file (an integrated GPU).
+ */
+const LAZY_MIN_BYTES = 4 * 1024 ** 3;
+
+/**
+ * Only these architectures mark the table weight with TENSOR_READ_LAZY (qwen4exp, gemma4; the Engram table of
+ * deepseek41 and hy-v4-flash).
+ */
+const LAZY_ARCHS = new Set(['qwen4exp', 'gemma4', 'deepseek41', 'hy_v4_flash']);
+
+const readOnDemand = (arch: string, t: TensorInfo, mode: LazyMode): boolean =>
+  t.name === 'per_layer_token_embd.weight' &&
+  LAZY_ARCHS.has(arch) &&
+  (mode === 'on' || (mode === 'auto' && t.bytes > LAZY_MIN_BYTES));
+
+/** The tensors of `m` that llama.cpp leaves in the file under `mode` and reads on demand, instead of loading them. */
+export const onDemandTensors: {
+  (mode: LazyMode): (m: ModelInfo) => Array<TensorInfo>;
+  (m: ModelInfo, mode: LazyMode): Array<TensorInfo>;
+} = dual(2, (m: ModelInfo, mode: LazyMode): Array<TensorInfo> =>
+  Arr.filter(m.tensors, (t) => readOnDemand(m.arch, t, mode)),
+);
+
+/** The bytes of `onDemandTensors`: in no VRAM and in no RAM a load needs. */
+export const onDemandBytes: {
+  (mode: LazyMode): (m: ModelInfo) => number;
+  (m: ModelInfo, mode: LazyMode): number;
+} = dual(2, (m: ModelInfo, mode: LazyMode): number => Num.sumAll(Arr.map(onDemandTensors(m, mode), (t) => t.bytes)));
+
+/**
+ * An input tensor, which llama.cpp keeps on the host whatever `-ngl` says: the embedding of the tokens, and the
+ * per-layer embedding table (in the model's file, in a shard of its own or in another file given by `--ple`; read on
+ * demand above a size: `onDemandTensors`). Checked on loads with every layer on a GPU: the host buffer of the model
+ * is `token_embd.weight`, to the byte.
+ */
+export const isInputTensor = (name: string): boolean =>
+  Str.startsWith('token_embd.')(name) || Str.startsWith('per_layer_token_embd.')(name);
+
+/** The bytes of the input tensors of `m` a load under `mode` holds in RAM, whatever the offload: in no VRAM. */
+export const hostBytes: {
+  (mode: LazyMode): (m: ModelInfo) => number;
+  (m: ModelInfo, mode: LazyMode): number;
+} = dual(2, (m: ModelInfo, mode: LazyMode): number => {
+  const onDemand = new Set(onDemandTensors(m, mode));
+  return Num.sumAll(
+    Arr.map(
+      Arr.filter(m.tensors, (t) => isInputTensor(t.name) && !onDemand.has(t)),
+      (t) => t.bytes,
+    ),
+  );
+});
 
 /** VRAM kept free on a card: CUDA/Vulkan context, fragmentation. */
 export const marginBytes = (totalBytes: number): number => 512 * MiB + 0.04 * totalBytes;

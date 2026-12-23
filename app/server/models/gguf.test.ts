@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, describe, it, layer } from '@effect/vitest';
-import { Array as Arr, Effect, FileSystem, Layer, Path } from 'effect';
+import { Array as Arr, Effect, FileSystem, Layer, Path, Record } from 'effect';
 import { type FakeTensor, type KvValue, writeGguf } from '../testing/gguf.ts';
 import { type ParsedShard, parseModel } from './gguf.ts';
 import { GgufReader } from './GgufReader.ts';
@@ -130,9 +130,180 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
           nextn: 1,
           k: 32,
           v: 32,
-          ssm: 2 * (8 * 4 + 2 * 8) * 4, // both layers are recurrent: 2 / 4 rounds down to no full-attention layer
+          ssm: (4 * 8 + (2 - 1) * 8) * 4, // layer 0 is recurrent (S, then R), layer 1 is the MTP one
         },
       );
+    }),
+  );
+
+  /** The model a header of `layers` layers of architecture `arch` gives, with `kv` and `tensors` added to it. */
+  const layered = Effect.fnUntraced(function* (
+    arch: string,
+    layers: number,
+    kv: Record<string, KvValue>,
+    tensors: FakeTensor[] = [],
+  ) {
+    const { write } = yield* workspace;
+    const path = yield* write(
+      `${arch}.gguf`,
+      {
+        'general.architecture': str(arch),
+        [`${arch}.block_count`]: u32(layers),
+        [`${arch}.embedding_length`]: u32(64),
+        [`${arch}.attention.head_count`]: u32(4),
+        [`${arch}.context_length`]: u32(4096),
+        [`${arch}.vocab_size`]: u32(100),
+        ...Record.mapKeys(kv, (key) => `${arch}.${key}`),
+      },
+      [...DENSE_TENSORS, ...tensors],
+    );
+    const reader = yield* GgufReader;
+    return yield* reader.read(path);
+  });
+  const every = (period: number, layers: number) => Arr.makeBy(layers, (i) => i % period !== period - 1);
+
+  it.effect('a sliding-window pattern written one flag per layer is read as written', () =>
+    Effect.gen(function* () {
+      const flags = [true, true, false, true, true, true, false, false];
+      const m = yield* layered('muse-glimmer', 8, {
+        'attention.sliding_window': u32(2048),
+        'attention.sliding_window_pattern': { type: 'bool[]', value: flags },
+      });
+      assert.deepStrictEqual(m.swaLayers, flags);
+      // The same flags as numbers.
+      const n = yield* layered('gemma4', 4, {
+        'attention.sliding_window': u32(1024),
+        'attention.sliding_window_pattern': { type: 'u32[]', value: [1, 0, 1, 0] },
+      });
+      assert.deepStrictEqual(n.swaLayers, [true, false, true, false]);
+      // A layer the array does not reach caches the whole context.
+      const short = yield* layered('gemma4', 4, {
+        'attention.sliding_window': u32(1024),
+        'attention.sliding_window_pattern': { type: 'bool[]', value: [false, true] },
+      });
+      assert.deepStrictEqual(short.swaLayers, [false, true, false, false]);
+    }),
+  );
+
+  it.effect('a sliding-window pattern written as a period: one full-attention layer closes each period', () =>
+    Effect.gen(function* () {
+      const m = yield* layered('gemma3', 6, {
+        'attention.sliding_window': u32(1024),
+        'attention.sliding_window_pattern': u32(3),
+      });
+      assert.deepStrictEqual(m.swaLayers, every(3, 6));
+    }),
+  );
+
+  it.effect("without a pattern, llama.cpp's period of the architecture, 6 for one it does not know", () =>
+    Effect.gen(function* () {
+      const window = { 'attention.sliding_window': u32(2048) };
+      assert.deepStrictEqual((yield* layered('muse-glimmer', 8, window)).swaLayers, every(4, 8));
+      assert.deepStrictEqual((yield* layered('gpt-oss', 8, window)).swaLayers, every(2, 8));
+      assert.deepStrictEqual((yield* layered('gemma3', 12, window)).swaLayers, every(6, 12));
+      assert.deepStrictEqual((yield* layered('some-new-arch', 12, window)).swaLayers, every(6, 12));
+      // The full-attention layer opens the period of these architectures.
+      assert.deepStrictEqual(
+        (yield* layered('smallthinker', 8, window)).swaLayers,
+        Arr.makeBy(8, (i) => i % 4 !== 0),
+      );
+      // phi3 has the key and no sliding-window layer.
+      assert.deepStrictEqual((yield* layered('phi3', 4, window)).swaLayers, [false, false, false, false]);
+    }),
+  );
+
+  it.effect('without a sliding window, no layer is a sliding-window one', () =>
+    Effect.gen(function* () {
+      const m = yield* layered('muse-glimmer', 4, {});
+      assert.deepStrictEqual(m.swaLayers, [false, false, false, false]);
+      assert.deepStrictEqual(m.recurrentLayers, [false, false, false, false]);
+      assert.strictEqual(m.indexerWidth, 0);
+    }),
+  );
+
+  it.effect(
+    'the recurrent layers: as the header lists them, else by the interval, else those with a recurrent tensor',
+    () =>
+      Effect.gen(function* () {
+        const ssm = (index: number): FakeTensor => ({ name: `blk.${index}.ssm_a.weight`, shape: [8], bytes: 32 });
+        const listed = yield* layered(
+          'qwen4exp',
+          4,
+          {
+            'attention.recurrent_layers': { type: 'bool[]', value: [true, false, true, true] },
+            full_attention_interval: u32(2),
+          },
+          [ssm(0)],
+        );
+        assert.deepStrictEqual(listed.recurrentLayers, [true, false, true, true]);
+        const interval = yield* layered('qwen35', 8, { full_attention_interval: u32(4) }, [ssm(0)]);
+        assert.deepStrictEqual(interval.recurrentLayers, every(4, 8));
+        // nemochonk: attention where it has KV heads, which is where it has no recurrent tensor.
+        const byTensors = yield* layered(
+          'nemochonk',
+          5,
+          { 'attention.head_count_kv': { type: 'u32[]', value: [0, 0, 1, 0, 1] } },
+          [ssm(0), ssm(1), ssm(3)],
+        );
+        assert.deepStrictEqual(byTensors.recurrentLayers, [true, true, false, true, false]);
+        // An MTP layer is not a recurrent one.
+        const mtp = yield* layered('qwen35', 4, { full_attention_interval: u32(4), nextn_predict_layers: u32(1) }, [
+          ssm(0),
+        ]);
+        assert.deepStrictEqual(mtp.recurrentLayers, [true, true, true, false]);
+      }),
+  );
+
+  it.effect('the recurrent state per sequence: S and R of each recurrent layer, as llama.cpp sizes them', () =>
+    Effect.gen(function* () {
+      const ssm: FakeTensor = { name: 'blk.0.ssm_a.weight', shape: [8], bytes: 32 };
+      // Qwen4 35B: 128 x 4096 of state and 3 x (4096 + 2 x 16 x 128) of convolution history on each of 30 layers.
+      const qwen4 = yield* layered(
+        'qwen4exp',
+        41,
+        {
+          full_attention_interval: u32(4),
+          nextn_predict_layers: u32(1),
+          'ssm.inner_size': u32(4096),
+          'ssm.state_size': u32(128),
+          'ssm.conv_kernel': u32(4),
+          'ssm.group_count': u32(16),
+        },
+        [ssm],
+      );
+      assert.strictEqual(qwen4.ssmStateBytesPerSeq, 30 * (524288 + 24576) * 4);
+      // NemoChonk Nano: 128 x 128 x 24 of state and 3 x (3072 + 3 x (3072 + 1536)) of history on each of 32 layers.
+      const attention = new Set([3, 7, 12, 17, 22, 27, 32, 36]);
+      const nemochonk = yield* layered(
+        'nemochonk',
+        40,
+        {
+          'ssm.inner_size': u32(1536),
+          'ssm.state_size': u32(128),
+          'ssm.conv_kernel': u32(4),
+          'ssm.group_count': u32(24),
+        },
+        Arr.flatMap(
+          Arr.makeBy(40, (i) => i),
+          (i) => (attention.has(i) ? [] : [{ name: `blk.${i}.ssm_a.weight`, shape: [8], bytes: 32 }]),
+        ),
+      );
+      assert.strictEqual(nemochonk.ssmStateBytesPerSeq, 32 * (393216 + 50688) * 4);
+    }),
+  );
+
+  it.effect("the indexer's key cache: its keys, with their pooled copy when qwen4exp compresses", () =>
+    Effect.gen(function* () {
+      const key = { 'attention.indexer.key_length': u32(128) };
+      const pooled = yield* layered('qwen4exp', 4, {
+        ...key,
+        'attention.compress_ratios': { type: 'u32[]', value: [0, 0, 0, 4] },
+      });
+      assert.strictEqual(pooled.indexerWidth, 256);
+      assert.strictEqual((yield* layered('qwen4exp', 4, key)).indexerWidth, 128);
+      assert.strictEqual((yield* layered('nemochonk', 4, key)).indexerWidth, 128);
+      // Not sized for an architecture whose indexer cache was not measured.
+      assert.strictEqual((yield* layered('deepseek4', 4, key)).indexerWidth, 0);
     }),
   );
 
@@ -301,25 +472,6 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
       const path = yield* write('huge.gguf', { ...DENSE_KV, 'llama.block_count': u32(100_000) }, DENSE_TENSORS);
       const message = yield* readError(path);
       assert.strictEqual(message, 'unreadable GGUF: implausible block count 100000');
-    }),
-  );
-
-  it.effect('reads a sliding-window pattern written as a period or as one flag per layer', () =>
-    Effect.gen(function* () {
-      const { write } = yield* workspace;
-      const reader = yield* GgufReader;
-      const swa = (pattern: KvValue): Record<string, KvValue> => ({
-        ...DENSE_KV,
-        'llama.attention.sliding_window': u32(1024),
-        'llama.attention.sliding_window_pattern': pattern,
-      });
-      const period = yield* write('period.gguf', swa(u32(4)), DENSE_TENSORS);
-      assert.strictEqual((yield* reader.read(period)).swaPattern, 4);
-      const flags = yield* write('flags.gguf', swa({ type: 'bool[]', value: [true, false] }), DENSE_TENSORS);
-      assert.deepStrictEqual((yield* reader.read(flags)).swaPattern, [true, false]);
-      // Some writers store the flags as integers.
-      const integers = yield* write('integers.gguf', swa({ type: 'u32[]', value: [0, 1] }), DENSE_TENSORS);
-      assert.deepStrictEqual((yield* reader.read(integers)).swaPattern, [false, true]);
     }),
   );
 

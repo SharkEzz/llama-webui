@@ -40,15 +40,26 @@ export interface ModelInfo {
   readonly fullAttentionInterval: number | null;
   readonly slidingWindow: number | null;
   /**
-   * Which layers slide when a sliding window is set: one full-attention layer every `swaPattern` layers, or one flag
-   * per layer (true: it slides); null when the header does not say.
+   * One flag per layer: its KV cache holds the sliding window, not the whole context. As the header lists them, else
+   * by its period, else by the period llama.cpp gives the architecture (`SWA_PERIODS`); all false without a window.
    */
-  readonly swaPattern: number | ReadonlyArray<boolean> | null;
+  readonly swaLayers: ReadonlyArray<boolean>;
   readonly nextnLayers: number;
   /** A `blk.*.ssm_*` or `*linear_attn*` tensor exists. */
   readonly recurrent: boolean;
-  /** 0 when not recurrent. */
+  /**
+   * One flag per layer: it is recurrent (a state per sequence, no KV cache). As the header lists them, else by the
+   * full-attention interval, else the layers that hold a recurrent tensor; all false when not recurrent, and for the
+   * MTP layers.
+   */
+  readonly recurrentLayers: ReadonlyArray<boolean>;
+  /** The R and S states of the recurrent layers for one sequence, in f32 (`recurrentStateFloats`); 0 when not recurrent. */
   readonly ssmStateBytesPerSeq: number;
+  /**
+   * Elements per cell of the indexer's key cache that each attention layer of a sparse-attention model holds besides
+   * its own (`INDEXER_ROWS`); 0 without one.
+   */
+  readonly indexerWidth: number;
   readonly tensors: ReadonlyArray<TensorInfo>;
 }
 
@@ -87,11 +98,93 @@ export interface ParsedShard {
 /** `f` of 0 to `n - 1` (none when `n` is below 1, unlike `Arr.makeBy`). */
 const times = <A>(n: number, f: (i: number) => A): Array<A> => (n >= 1 ? Arr.makeBy(n, f) : []);
 
-const RECURRENT = /^blk\.\d+\.(ssm_|.*linear_attn)/;
+const RECURRENT = /^blk\.(\d+)\.(ssm_|.*linear_attn)/;
+
+/** A sliding-window period: one full-attention layer per `period` layers, the last of each, or the first (`denseFirst`). */
+interface SwaPeriod {
+  readonly period: number;
+  readonly denseFirst?: true;
+}
+
+/**
+ * The period llama.cpp gives an architecture whose header writes none (`load_swa_pattern` of its `src/models/*.cpp`,
+ * read at 58b4833a3). phi3 has the key and no sliding-window layer (a period of 1).
+ */
+const SWA_PERIODS: Readonly<Record<string, SwaPeriod>> = {
+  afmoe: { period: 4 },
+  cohere2: { period: 4 },
+  cohere2moe: { period: 4, denseFirst: true },
+  ergo: { period: 4 },
+  'exaone-moe': { period: 4 },
+  exaone4: { period: 4 },
+  'gemma-embedding': { period: 6 },
+  'gemma-embedding2': { period: 6 },
+  gemma2: { period: 2 },
+  gemma3: { period: 6 },
+  gemma3n: { period: 5 },
+  'gpt-oss': { period: 2 },
+  laguna: { period: 4, denseFirst: true },
+  limite: { period: 4 },
+  llama4: { period: 4 },
+  mellum: { period: 4 },
+  'modern-bert': { period: 3, denseFirst: true },
+  'muse-glimmer': { period: 4 },
+  olmo2: { period: 4 },
+  phi3: { period: 1 },
+  plamo3: { period: 8 },
+  quark: { period: 4 },
+  ricursive: { period: 5 },
+  smallthinker: { period: 4, denseFirst: true },
+};
+/** The period of an architecture that is not in `SWA_PERIODS`: gemma3's, the most common. */
+const SWA_PERIOD_DEFAULT: SwaPeriod = { period: 6 };
+
+/** llama.cpp's `set_swa_pattern`: layer `i` is a sliding-window one (every layer for a period of 0). */
+const inWindowPeriod = ({ period, denseFirst }: SwaPeriod, i: number): boolean =>
+  period === 0 || (denseFirst === true ? i % period !== 0 : i % period < period - 1);
+
+/**
+ * Rows of the indexer's key cache per key (`llama-memory-hybrid-idx.cpp`): qwen4exp keeps the pooled key beside the
+ * raw one when it compresses, nemochonk the raw key alone. The two architectures whose loads were measured: the
+ * indexer of another one is not counted.
+ */
+const INDEXER_ROWS: Readonly<Record<string, { readonly raw: number; readonly pooled: number }>> = {
+  qwen4exp: { raw: 1, pooled: 2 },
+  nemochonk: { raw: 1, pooled: 1 },
+};
+
+/** Householder reflections of a recurrent layer, fixed by the architecture (`ssm_householder_count`). */
+const HOUSEHOLDERS: Readonly<Record<string, number>> = { nemochonk: 3 };
+
+/** The sizes of a recurrent layer's state, as the header's `ssm.*` keys give them. */
+interface SsmSizes {
+  readonly inner: number;
+  readonly state: number;
+  readonly conv: number;
+  readonly groups: number;
+}
+
+/**
+ * f32 elements of the state one recurrent layer keeps per sequence: S plus R (the convolution history), as
+ * `n_embd_s` and `n_embd_r` of llama.cpp's `llama-hparams.cpp` size them for a Mamba-like layer, with or without
+ * Householder reflections. Not counted: the PLE history of qwen4exp (1 MiB for 4 sequences on Qwen4 35B).
+ */
+const recurrentStateFloats = (arch: string, { inner, state, conv, groups }: SsmSizes): number => {
+  const history = Math.max(0, conv - 1);
+  const q = groups * state;
+  const reflections = HOUSEHOLDERS[arch] ?? 0;
+  return reflections > 0
+    ? state * state * groups + history * (q + reflections * (q + inner))
+    : state * inner + history * (inner + 2 * q);
+};
 
 /** A number or a bigint of the metadata, as a number. */
 const numberOf = (v: unknown): Option.Option<number> =>
   Predicate.isNumber(v) ? Option.some(v) : Predicate.isBigInt(v) ? Option.some(Number(v)) : Option.none();
+
+/** The flags of an array of the header (booleans, or numbers), one per layer, false past its end. */
+const layerFlags = (raw: ReadonlyArray<unknown>, layers: number): Array<boolean> =>
+  times(layers, (i) => raw[i] === true || Option.exists(numberOf(raw[i]), (n) => n !== 0));
 
 const num = (meta: Metadata, key: string, fallback: number): number =>
   Option.getOrElse(numberOf(field(meta, key)), () => fallback);
@@ -118,13 +211,6 @@ const MAX_BLOCK_COUNT = 4096;
 export const headerIssue = (shards: ReadonlyArray<ParsedShard>): Option.Option<string> => {
   const blockCount = blockCountOf(metadataOf(shards));
   return blockCount <= MAX_BLOCK_COUNT ? Option.none() : Option.some(`implausible block count ${blockCount}`);
-};
-
-/** The sliding-window pattern: a period, or an array of one flag per layer (booleans, or integers). */
-const swaPatternOf = (meta: Metadata, arch: string): number | ReadonlyArray<boolean> | null => {
-  const key = `${arch}.attention.sliding_window_pattern`;
-  const raw = field(meta, key);
-  return Arr.isArray(raw) ? Arr.map(raw, (flag) => Number(flag) !== 0) : numOrNull(meta, key);
 };
 
 /**
@@ -192,16 +278,47 @@ export const parseModel = ({
   const headDim = headCount > 0 ? Math.floor(embeddingLength / headCount) : 0;
   const ftype = numOrNull(meta, 'general.file_type');
   const quant = ftype !== null ? (GGMLFileQuantizationType[ftype] ?? '?') : '?';
-  const recurrent = Arr.some(tensors, (t) => RECURRENT.test(t.name));
-  const inner = num(meta, k('ssm.inner_size'), 0);
-  const state = num(meta, k('ssm.state_size'), 0);
-  const conv = num(meta, k('ssm.conv_kernel'), 0);
+  const withState = new Set(
+    Arr.flatMap(tensors, (t) =>
+      Option.toArray(Option.fromNullishOr(RECURRENT.exec(t.name)).pipe(Option.map((m) => Number(m[1])))),
+    ),
+  );
+  const recurrent = withState.size > 0;
+  const nextnLayers = num(meta, k('nextn_predict_layers'), 0);
   const fullAttentionInterval = numOrNull(meta, k('full_attention_interval'));
-  const recurrentLayers = recurrent
-    ? fullAttentionInterval !== null && fullAttentionInterval !== 0
-      ? blockCount - Math.floor(blockCount / fullAttentionInterval)
-      : blockCount
-    : 0;
+  const listed = field(meta, k('attention.recurrent_layers'));
+  const recurrentLayers = times(blockCount, (i) => {
+    if (!recurrent || i >= blockCount - nextnLayers) return false;
+    if (Arr.isArray(listed)) return layerFlags(listed, blockCount)[i] === true;
+    if (fullAttentionInterval !== null && fullAttentionInterval !== 0) return (i + 1) % fullAttentionInterval !== 0;
+    return withState.has(i);
+  });
+  const stateFloats = recurrentStateFloats(arch, {
+    inner: num(meta, k('ssm.inner_size'), 0),
+    state: num(meta, k('ssm.state_size'), 0),
+    conv: num(meta, k('ssm.conv_kernel'), 0),
+    groups: num(meta, k('ssm.group_count'), 0),
+  });
+  const slidingWindow = numOrNull(meta, k('attention.sliding_window'));
+  const pattern = field(meta, k('attention.sliding_window_pattern'));
+  const known = SWA_PERIODS[arch] ?? SWA_PERIOD_DEFAULT;
+  const period: SwaPeriod = Option.match(numberOf(pattern), {
+    onNone: () => known,
+    onSome: (written) => ({ ...known, period: written }),
+  });
+  const swaLayers =
+    slidingWindow === null || slidingWindow <= 0
+      ? times(blockCount, () => false)
+      : Arr.isArray(pattern)
+        ? layerFlags(pattern, blockCount)
+        : times(blockCount, (i) => inWindowPeriod(period, i));
+  const indexerKey = num(meta, k('attention.indexer.key_length'), 0);
+  const compress = field(meta, k('attention.compress_ratios'));
+  const pooled = Arr.isArray(compress) && Arr.some(compress, (ratio) => Option.exists(numberOf(ratio), (n) => n > 0));
+  const indexerRows = Option.fromNullishOr(INDEXER_ROWS[arch]).pipe(
+    Option.map((rows) => (pooled ? rows.pooled : rows.raw)),
+    Option.getOrElse(() => 0),
+  );
   return {
     path,
     kind: field(meta, 'general.type') === 'mmproj' || arch === 'clip' ? 'mmproj' : 'model',
@@ -222,11 +339,13 @@ export const parseModel = ({
     expertCount: num(meta, k('expert_count'), 0),
     expertUsedCount: num(meta, k('expert_used_count'), 0),
     fullAttentionInterval,
-    slidingWindow: numOrNull(meta, k('attention.sliding_window')),
-    swaPattern: swaPatternOf(meta, arch),
-    nextnLayers: num(meta, k('nextn_predict_layers'), 0),
+    slidingWindow,
+    swaLayers,
+    nextnLayers,
     recurrent,
-    ssmStateBytesPerSeq: recurrent ? recurrentLayers * (inner * state + conv * inner) * 4 : 0,
+    recurrentLayers,
+    ssmStateBytesPerSeq: Arr.filter(recurrentLayers, (flag) => flag).length * stateFloats * 4,
+    indexerWidth: indexerKey * indexerRows,
     tensors,
   };
 };

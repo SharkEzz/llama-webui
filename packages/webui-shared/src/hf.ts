@@ -168,7 +168,7 @@ export type HfRepo = typeof HfRepo.Type;
 /** The KV cache of a model at `ctx` tokens (f16 K and V), as `GET /api/hf/gguf` estimates it. */
 export const HfKvAt = Schema.Struct({ ctx: Schema.Int, bytes: Schema.Finite }).annotate({
   identifier: 'HfKvAt',
-  description: 'Estimated f16 KV cache bytes of a model at a context size.',
+  description: "Estimated f16 KV cache bytes of a model at a context size, for llama-server's default slots.",
 });
 export type HfKvAt = typeof HfKvAt.Type;
 
@@ -201,10 +201,25 @@ export const HfGgufInfo = Schema.Struct({
   hasChatTemplate: Schema.Boolean,
   tensorCount: Schema.Int,
   weights: ModelWeights,
-  /** The KV cache at 4k and 32k tokens and at the native context (those within it), smallest first; none for a projector. */
+  /** The parallel slots the KV cache and the recurrent state are sized for: llama-server's default. */
+  slots: Schema.Int,
+  /**
+   * The KV cache `slots` slots share (a sliding window is kept per slot) at 4k and 32k tokens and at the native context
+   * (those within it), smallest first; none for a projector.
+   */
   kv: Schema.Array(HfKvAt),
-  /** Recurrent state per sequence (0 when not recurrent). */
+  /** Recurrent state of the `slots` slots (0 when not recurrent). */
   recurrentBytes: Schema.Finite,
+  /**
+   * Bytes of the weights llama-server leaves in the file and reads on demand with its default `--lazy-mode auto` (a
+   * per-layer embedding table above 4 GiB): part of `weights.totalBytes`, in no VRAM; 0 without one.
+   */
+  onDemandBytes: Schema.Finite,
+  /**
+   * Bytes of the weights llama-server keeps in RAM whatever the offload (the token embeddings, a per-layer embedding
+   * table it loads whole): part of `weights.totalBytes`, in no VRAM.
+   */
+  hostBytes: Schema.Finite,
 }).annotate({
   identifier: 'HfGgufInfo',
   description:

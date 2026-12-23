@@ -1,7 +1,16 @@
 import type { DownloadItem, DownloadLive, HfGgufInfo } from '@llama-webui/shared';
 import { GiB } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
-import { baseName, hfReference, hubFileUrl, isRegular, memoryRows, queueParts, shortSha } from './details';
+import {
+  baseName,
+  hfReference,
+  hubFileUrl,
+  isRegular,
+  memoryRows,
+  offloadedWeightsBytes,
+  queueParts,
+  shortSha,
+} from './details';
 
 const SHA = 'a'.repeat(40);
 
@@ -86,7 +95,10 @@ const header = (i: Partial<HfGgufInfo>): HfGgufInfo => ({
     { ctx: 4096, bytes: 0.5 * GiB },
     { ctx: 32768, bytes: 4 * GiB },
   ],
+  slots: 4,
   recurrentBytes: 0,
+  onDemandBytes: 0,
+  hostBytes: 0,
   ...i,
 });
 
@@ -101,6 +113,21 @@ test('memoryRows: the weights, the KV cache and the recurrent state at each cont
   ]);
   // Without a GPU, no fit.
   expect(memoryRows(header({}), 0).map((r) => r.fit)).toEqual([null, null]);
+});
+
+test('memoryRows: a table read on demand and the weights kept in RAM are in no total', () => {
+  const lazy = header({
+    weights: { embedBytes: GiB, outputBytes: 0, layersBytes: 0, expertsBytes: 0, otherBytes: 0, totalBytes: 16 * GiB },
+    onDemandBytes: 11 * GiB,
+    hostBytes: GiB,
+  });
+  expect(memoryRows(lazy, 10 * GiB).map((r) => [r.totalBytes, r.fit])).toEqual([
+    [4.5 * GiB, 'fits'],
+    [8 * GiB, 'fits'],
+  ]);
+  expect(offloadedWeightsBytes(lazy)).toBe(4 * GiB);
+  expect(offloadedWeightsBytes(header({}))).toBe(4 * GiB);
+  expect(offloadedWeightsBytes(header({ hostBytes: GiB }))).toBe(3 * GiB);
 });
 
 test('the links and labels of a variant', () => {

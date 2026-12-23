@@ -64,10 +64,12 @@ export const fakeModel = (o: FakeModel = {}): ModelInfo => {
     expertUsedCount: experts > 0 ? (o.used ?? 8) : 0,
     fullAttentionInterval: null,
     slidingWindow: null,
-    swaPattern: null,
+    swaLayers: Array.from({ length: layers }, () => false),
     nextnLayers: 0,
     recurrent: false,
+    recurrentLayers: Array.from({ length: layers }, () => false),
     ssmStateBytesPerSeq: 0,
+    indexerWidth: 0,
     tensors,
   };
 };

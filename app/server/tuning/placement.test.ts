@@ -66,6 +66,18 @@ describe('measurePlacement', () => {
     assert.isAbove(m.vram.get('CUDA0') ?? 0, weightsOnGpu);
   });
 
+  it("the sliding window and the recurrent state are sized for llama-server's 4 slots and the run's micro-batch", () => {
+    const base = fakeModel({ layers: 8 });
+    const on = (model: typeof base, ub: number) =>
+      measurePlacement(input({ model, params: { dev: ['CUDA0'], ngl: 'all' }, ctx: 32768, ub })).vram.get('CUDA0') ?? 0;
+    const windowed = { ...base, slidingWindow: 2048, swaLayers: Arr.makeBy(8, () => true) };
+    // 4 KV heads of 128 + 128 f16 elements: 2048 bytes a cell and a layer.
+    assert.strictEqual(on(base, 512) - on(windowed, 512), 8 * 2048 * (32768 - (2048 * 4 + 512)));
+    assert.strictEqual(on(base, 2048) - on(windowed, 2048), 8 * 2048 * (32768 - (2048 * 4 + 2048)));
+    const stateful = { ...base, recurrent: true, ssmStateBytesPerSeq: 10 * MiB };
+    assert.strictEqual(on(stateful, 512) - on(base, 512), 4 * 10 * MiB);
+  });
+
   it('a per-layer embedding table over 4 GiB is read from disk on demand: in no VRAM, not in RAM, -ot or not', () => {
     const plain = input({ params: { dev: ['CUDA0', 'CUDA1'], ngl: 'all' } });
     const table = { ...plain, model: fakeModel({ ...MOE, arch: 'qwen4exp', perLayerEmbedBytes: 11 * GiB }) };

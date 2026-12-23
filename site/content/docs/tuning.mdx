@@ -153,8 +153,11 @@ of these fit.
   needs it, in RAM or on the device selected by `-ot`. Layers
   are split in order across the cards, in proportion to `-ts`, and the output layer goes on the last card when every
   layer is on a GPU.
-- **KV cache.** For each layer, at the chosen context and cache types, on the device that holds the layer. Sliding-window
-  layers only keep their window; recurrent layers and MTP layers have no KV cache.
+- **KV cache.** For each layer, at the chosen context and cache types, on the device that holds the layer, sized the
+  way `llama-server` allocates it for its 4 default slots. Sliding-window layers keep the window of each slot plus a
+  micro-batch; recurrent layers and MTP layers have no KV cache; a sparse-attention model (Qwen4, NemoChonk) adds its
+  indexer cache.
+- **Recurrent state.** For a hybrid model, the state of the 4 slots, on the first card.
 - **Compute buffers.** On the first card; they grow with `-ub`.
 - **Projector.** Its file size, on the first card.
 - **Draft model.** Its file size, on the first card too. This is an approximation: the draft's own KV cache is not
@@ -165,6 +168,26 @@ of these fit.
 
 The budget also deducts the memory other programs hold on the card right now. The memory of the server llama-webui
 runs does not count against it: restarting it with the new flags frees that memory first.
+
+### What the estimate leaves out
+
+The weights and the KV cache of each card match what `llama-server` allocates. The compute buffers are a rougher
+figure, and the margin is there to absorb the difference:
+
+- **Compute buffers of the other cards.** They are counted on the first card only, and generously there. Each other
+  card that holds layers takes 200 to 400 MiB more than estimated.
+- **Compute buffers at a very large context.** The estimate does not grow them with the context. Up to 32,768 tokens
+  the difference stays within the margin; at 1,048,576 tokens each card takes about 2 GiB more than estimated, which
+  the margin does not cover. With several GPUs, llama.cpp may also give up pipeline parallelism to fit them
+  (`retrying without pipeline parallelism` in the log): the model loads, and prompt processing is slower.
+- **Slots.** The KV cache and the recurrent state are sized for the 4 slots `llama-server` opens by default. A
+  profile with `-np 1` takes less; slots that each have their cache (`-np` without `--kv-unified`) and `--swa-full`
+  take more.
+- **The indexer cache** of a sparse-attention model other than Qwen4 and NemoChonk.
+- **The draft model's KV cache**, as said above.
+
+When a recommendation is close to a card's budget at a large context, lower the context or check the first load in
+[Logs](/docs/logs/).
 
 ## Memory bars
 

@@ -54,20 +54,22 @@ none; a missing file answers `404` (`ProjectorNotFound` `Projector not found`, `
 A tensor's size is not in the header: `tensorBytes()` takes the gap between consecutive offsets, and the last tensor
 ends at the end of the file. The estimator uses these `ModelInfo` fields:
 
-| Field                              | From the GGUF                                                                                                                              | Used for                      |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| `tensors` (name, bytes)            | Tensor infos of every shard                                                                                                                | Placement                     |
-| `blockCount`                       | `<arch>.block_count`                                                                                                                       | Layers                        |
-| `headCountKv`                      | `<arch>.attention.head_count_kv`, an array or a scalar (default: `head_count`)                                                             | KV cache                      |
-| `keyLength`, `valueLength`         | `<arch>.attention.key_length`, `value_length` (default: `embedding_length / head_count`)                                                   | KV cache                      |
-| `slidingWindow`, `swaPattern`      | `<arch>.attention.sliding_window`, `sliding_window_pattern` (a period, or an array of one flag per layer)                                  | Sliding-window layers         |
-| `fullAttentionInterval`            | `<arch>.full_attention_interval`                                                                                                           | Hybrid models                 |
-| `nextnLayers`                      | `<arch>.nextn_predict_layers`                                                                                                              | MTP layers (no KV cache)      |
-| `recurrent`, `ssmStateBytesPerSeq` | `blk.N.ssm_*` or `*linear_attn*` tensors; `ssm.inner_size`, `state_size`, `conv_kernel`                                                    | Recurrent state               |
-| `embeddingLength`, `vocabSize`     | `<arch>.embedding_length`; `<arch>.vocab_size`, else the tokenizer's token count, else the output (or embedding) tensor's second dimension | Compute buffers               |
-| `expertCount`, `expertUsedCount`   | `<arch>.expert_count`, `expert_used_count`                                                                                                 | MoE, disk reads per token     |
-| `contextLength`                    | `<arch>.context_length`                                                                                                                    | Largest context tried         |
-| `fileBytes`                        | Sum of the parts' sizes                                                                                                                    | Sweep duration, memlock check |
+| Field                            | From the GGUF                                                                                                                              | Used for                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `tensors` (name, bytes)          | Tensor infos of every shard                                                                                                                | Placement                      |
+| `blockCount`                     | `<arch>.block_count`                                                                                                                       | Layers                         |
+| `headCountKv`                    | `<arch>.attention.head_count_kv`, an array or a scalar (default: `head_count`)                                                             | KV cache                       |
+| `keyLength`, `valueLength`       | `<arch>.attention.key_length`, `value_length` (default: `embedding_length / head_count`)                                                   | KV cache                       |
+| `slidingWindow`, `swaLayers`     | `<arch>.attention.sliding_window`; `sliding_window_pattern` (a flag per layer, or a period), else llama.cpp's period of the architecture   | Sliding-window layers          |
+| `fullAttentionInterval`          | `<arch>.full_attention_interval`                                                                                                           | Hybrid models                  |
+| `nextnLayers`                    | `<arch>.nextn_predict_layers`                                                                                                              | MTP layers (no KV cache)       |
+| `recurrent`, `recurrentLayers`   | `blk.N.ssm_*` or `*linear_attn*` tensors; `<arch>.attention.recurrent_layers`, else the interval, else the layers with such a tensor       | Recurrent layers (no KV cache) |
+| `ssmStateBytesPerSeq`            | `ssm.inner_size`, `state_size`, `conv_kernel`, `group_count`                                                                               | Recurrent state                |
+| `indexerWidth`                   | `<arch>.attention.indexer.key_length`, `compress_ratios` (`qwen4exp`, `nemochonk`)                                                         | Indexer key cache              |
+| `embeddingLength`, `vocabSize`   | `<arch>.embedding_length`; `<arch>.vocab_size`, else the tokenizer's token count, else the output (or embedding) tensor's second dimension | Compute buffers                |
+| `expertCount`, `expertUsedCount` | `<arch>.expert_count`, `expert_used_count`                                                                                                 | MoE, disk reads per token      |
+| `contextLength`                  | `<arch>.context_length`                                                                                                                    | Largest context tried          |
+| `fileBytes`                      | Sum of the parts' sizes                                                                                                                    | Sweep duration, memlock check  |
 
 `EXPERTS = /ffn_(gate|up|down)_(ch)?exps/` (`app/server/models/sizes.ts`) matches the tensors that `--n-cpu-moe` moves to
 the CPU, as in llama.cpp; shared experts (`_shexp`) stay. For the estimator, a model is a MoE when `expertCount > 0`
@@ -142,15 +144,28 @@ measurement noise, below which two sweep results are a tie.
 
 - **KV cache element.** `KV_BYTES` gives the bytes per element of each cache type: `f32` 4, `f16` and `bf16` 2,
   `q8_0` 1.0625, `f8_e4m3` 1, `q5_1` 0.75, `q5_0` 0.6875, `q4_1` 0.625, `q4_0` and `iq4_nl` 0.5625.
-- **Layers with a KV cache.** `holdsKv(m, i)` is false for the MTP layers (the last `nextnLayers`), for every layer of
-  a recurrent model without `fullAttentionInterval`, and, when `fullAttentionInterval` is set, for every layer that is
-  not the last of its interval.
-- **KV cache of a layer.** `kvLayerBytes(m, i, ctx, kv)` is the layer's KV heads × (`keyLength` × the K type's size +
-  `valueLength` × the V type's size) × tokens. A sliding-window layer only holds `min(ctx, slidingWindow)` tokens; one
-  layer in every `swaPattern` is a full-attention layer, or, when the GGUF holds one flag per layer, each layer whose
-  flag is false. The pattern comes from the GGUF, else from `SWA_PATTERN_DEFAULT` (`gpt-oss`: 2), else 6.
-- **Recurrent state.** `recurrentBytes(m)` is `ssmStateBytesPerSeq`: per sequence, whatever the context. The GGUF reader
-  computes it as the recurrent layers × (`inner_size` × `state_size` + `conv_kernel` × `inner_size`) × 4.
+- **Layers with a KV cache.** `holdsKv(m, i)` is false for the MTP layers (the last `nextnLayers`) and for the
+  recurrent layers (`recurrentLayers`). The GGUF reader takes them from `attention.recurrent_layers` when the header
+  lists them, else from `fullAttentionInterval` (every layer that is not the last of its interval), else they are the
+  layers that hold a recurrent tensor (NemoChonk writes neither: its attention layers are those with a KV head).
+- **KV cache of a layer.** `kvLayerBytes(m, { layer, ctx, kv, slots, ub })` is the layer's KV heads × (`keyLength` ×
+  the K type's size + `valueLength` × the V type's size) × cells, as llama.cpp allocates it:
+  - The cells of a layer are the context, padded to 256.
+  - A sliding-window layer (`swaLayers`) holds `min(context, slidingWindow × slots + ub)` cells, padded to 256: one
+    window per slot of the unified cache, plus a micro-batch. The reader takes the layers from
+    `sliding_window_pattern`, a flag per layer or a period, else from the period llama.cpp gives the architecture
+    (`SWA_PERIODS` of `app/server/models/gguf.ts`: 4 for `muse-glimmer`, 2 for `gpt-oss`…), else 6.
+  - A model with an indexer (`indexerWidth`: `qwen4exp`, `nemochonk`) adds its key cache on each attention layer:
+    `indexerWidth` × the K type's size × the context's cells, without a V cache.
+  - `slots` is `SERVER_SLOTS` (4) for the estimator and for the Hugging Face panel: without `-np`, llama-server opens
+    4 slots on one unified cache. Not modelled: slots that do not share a cache (an explicit `-np` without
+    `--kv-unified`) and `--swa-full`.
+  - `kvBytes(m, { ctx, kv, slots, ub })` sums the layers.
+- **Recurrent state.** `recurrentBytes(m, slots)` is `ssmStateBytesPerSeq` × the slots, whatever the context. The GGUF
+  reader computes `ssmStateBytesPerSeq` as the recurrent layers × the f32 elements of S and R that llama.cpp keeps
+  (`recurrentStateFloats`): `state_size` × `inner_size` plus (`conv_kernel` − 1) × (`inner_size` + 2 × `group_count`
+  × `state_size`), or the Householder variant of `nemochonk`. The PLE history of `qwen4exp` is not counted (1 MiB for
+  4 slots on Qwen4 35B).
 - **Compute buffers and margin.**
 
 ```ts title="app/server/tuning/memory.ts"
@@ -166,6 +181,13 @@ export const marginBytes = (totalBytes: number): number => 512 * MiB + 0.04 * to
 
 A device's usable budget, `budgetBytes(d)`, is its total memory minus `marginBytes()` minus `otherUsedMib`: the VRAM
 held by a desktop session or another model is not available, the managed llama-server's own is.
+
+`computeBytes()` is the least exact of these figures. It goes whole to the first device and does not depend on the
+context, while llama.cpp gives every device that holds layers its own buffer, which holds the attention mask
+(cells × micro-batch). Measured on Muse-Glimmer 1.5 30B across two CUDA cards with `-ub 512`: 664 MiB estimated on
+the first card against 373 MiB and 360 MiB allocated at 32,768 tokens, and against 2,128 MiB on each card at
+1,048,576 tokens, where llama.cpp also had to retry without pipeline parallelism. The margin covers the first case,
+not the second.
 
 ## Placement
 
@@ -217,8 +239,9 @@ applies wins:
   </Step>
   <Step title="Add the rest">
 
-Each layer's KV cache goes where the layer is. The compute buffers, the projector, the draft model and the recurrent state go
-to the first device when at least one layer is on a GPU, otherwise to RAM.
+Each layer's KV cache goes where the layer is, sized for llama-server's 4 slots and the run's micro-batch. The compute
+buffers, the projector, the draft model and the recurrent state of the 4 slots go to the first device when at least one
+layer is on a GPU, otherwise to RAM.
 
   </Step>
 </Steps>
@@ -461,7 +484,9 @@ The tests:
   devices, the `fits` / `tight` / `no` thresholds, and RAM overflow as `tight`.
 - `app/server/tuning/estimate.test.ts`: the `big` preset on a MoE over 100 GB, a dense model on one card, a MoE split
   over the CUDA pair before its experts go to RAM, and pinned values; `space.test.ts`: `planSweep()`.
-- `memory.test.ts`, `match.test.ts`: the memory formulas, the pairing of devices with monitored cards.
+- `memory.test.ts`, `match.test.ts`: the memory formulas, checked against the sizes llama-server printed when it
+  loaded three models (a sliding-window one, two hybrid ones with an indexer), the pairing of devices with monitored
+  cards.
 - `checks.test.ts` and `sysinfo.test.ts`: checks on fixed `SysReadings`, and the readings from fake `/proc` and `/sys`
   folders.
 - `TuningHardware.test.ts`, `reads.test.ts`, `setup.test.ts`: the hardware, `loadModel()`, `mmprojBytes()` and `draftBytes()`, and the

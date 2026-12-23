@@ -290,7 +290,10 @@ const HEADER = {
   tensorCount: 4,
   weights: { embedBytes: 1, outputBytes: 1, layersBytes: 1, expertsBytes: 0, otherBytes: 0, totalBytes: 3 },
   kv: [{ ctx: 4096, bytes: 2048 }],
+  slots: 4,
   recurrentBytes: 0,
+  onDemandBytes: 0,
+  hostBytes: 0,
 };
 
 test('gguf asks for the header of a variant at its commit once, and asks again after a failure', async () => {
