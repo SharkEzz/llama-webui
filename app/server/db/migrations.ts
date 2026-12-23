@@ -320,4 +320,27 @@ export const MIGRATIONS: Record<string, Migration> = {
   ),
   // the time a quality run spent stopped before its resumes, left out of its duration
   '0020_quality_paused': statements(`ALTER TABLE quality_runs ADD COLUMN paused_ms INTEGER NOT NULL DEFAULT 0;`),
+  // where each downloaded file comes from (key: its path), filled from the finished downloads still in the queue: the
+  // last one that names a path wins; `mtime` is unknown for those
+  '0021_model_sources': statements(
+    `CREATE TABLE model_sources(
+    path TEXT PRIMARY KEY,
+    repo TEXT NOT NULL,
+    revision TEXT,
+    repo_path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT,
+    mtime INTEGER,
+    downloaded_at INTEGER NOT NULL
+  );`,
+    `INSERT OR REPLACE INTO model_sources(path, repo, revision, repo_path, size, sha256, mtime, downloaded_at)
+    SELECT d.dir || '/' || json_extract(f.value, '$.path'), d.repo, d.revision, json_extract(f.value, '$.path'),
+      json_extract(f.value, '$.size'), json_extract(f.value, '$.sha256'), NULL, COALESCE(d.finished_at, d.created_at)
+    FROM downloads d, json_each(CASE WHEN json_valid(d.files_json) THEN d.files_json ELSE '[]' END) f
+    WHERE d.status = 'done' AND f.type = 'object' AND json_type(f.value, '$.path') = 'text'
+      AND json_type(f.value, '$.size') = 'integer'
+    ORDER BY d.id;`,
+  ),
+  // a download that replaces the version on disk (an update): its files go in place together, once all are checked
+  '0022_downloads_replaces': statements(`ALTER TABLE downloads ADD COLUMN replaces INTEGER NOT NULL DEFAULT 0;`),
 };

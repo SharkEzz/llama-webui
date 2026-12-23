@@ -19,13 +19,14 @@ import type { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { resolveProfilePaths } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ActiveWrites } from './ActiveWrites.ts';
+import { ModelSourcesRepo } from './ModelSourcesRepo.ts';
 
 /**
  * Whether a path another part of the app opens is one of `files`: as written (resolved), or once its links are
  * followed (a profile that goes through a symlinked folder). Not the other way: deleting a link leaves its target,
  * and what uses the target.
  */
-const matcher = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
+export const matcher = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
   const set = new Set(files);
@@ -38,6 +39,15 @@ const matcher = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
             Effect.map((real) => set.has(real)),
             Effect.orElseSucceed(() => false),
           );
+});
+
+/** Whether a benchmark in progress (a run or a running sweep) opens one of `files`. */
+export const benchUses = Effect.fn('models.benchUses')(function* (files: ReadonlyArray<string>) {
+  const runner = yield* BenchRunner;
+  const uses = yield* matcher(files);
+  const opened = yield* runner.files;
+  const found = yield* Effect.findFirst(opened, (file) => uses(file));
+  return Option.isSome(found);
 });
 
 /** Where a download writes `file` in `dir`; none for a path that leaves `dir` (refused when it was queued). */
@@ -201,6 +211,7 @@ export const deleteModel = Effect.fn('models.deleteModel')(function* (options: {
   | Supervisor
   | BenchRunner
   | ActiveWrites
+  | ModelSourcesRepo
   | SqlClient.SqlClient
   | FileSystem.FileSystem
   | Path.Path
@@ -208,6 +219,7 @@ export const deleteModel = Effect.fn('models.deleteModel')(function* (options: {
   const { entry, root, deleteProfiles } = options;
   const sql = yield* SqlClient.SqlClient;
   const profiles = yield* ProfilesRepo;
+  const sources = yield* ModelSourcesRepo;
   const usage = yield* modelUsage(entry);
   if (usage.blocked !== null) return yield* ModelInUse.make({ message: usage.blocked });
 
@@ -223,6 +235,7 @@ export const deleteModel = Effect.fn('models.deleteModel')(function* (options: {
         ),
       { discard: true },
     );
+    yield* sources.forget(entry.files);
     yield* removeAllOrNone(entry.files);
   }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die));
   yield* removeEmptyFolders(root, entry.files);

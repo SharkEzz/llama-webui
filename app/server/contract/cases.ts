@@ -385,6 +385,23 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
     'GET /api/models/usage (not a model of the folder)',
     bare('GET', `/api/models/usage?path=${query(ctx.noModel)}`),
   );
+  // The model is at the root of the folder: no repository is known for it, and nothing is asked of the Hub.
+  add('read', 'GET /api/models/updates', bare('GET', '/api/models/updates'));
+  add('read', 'POST /api/models/updates/check', bare('POST', '/api/models/updates/check'));
+  add(
+    'refusal',
+    'GET /api/models/commits (no known repository)',
+    bare('GET', `/api/models/commits?path=${query(ctx.model)}`),
+  );
+  for (const action of ['verify', 'update']) {
+    const path = `/api/models/${action}`;
+    add('refusal', `POST ${path} (no known repository)`, json('POST', path, JSON.stringify({ path: ctx.model })));
+    add(
+      'refusal',
+      `POST ${path} (not a model of the folder)`,
+      json('POST', path, JSON.stringify({ path: ctx.noModel })),
+    );
+  }
   add('violation', 'DELETE /api/models (empty path)', json('DELETE', '/api/models', '{"path":""}'));
   add(
     'refusal',

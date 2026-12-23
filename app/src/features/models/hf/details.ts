@@ -29,13 +29,13 @@ export const hfReference = (repo: string, v: Pick<HfVariant, 'quant' | 'kind' | 
   !isRegular(v.kind, v.draftType) ? null : v.quant ? `${repo}:${v.quant}` : repo;
 
 /**
- * A part of a queued download: written, being written (`bytes` so far), waiting, or `missing`: the item ended without
- * it.
+ * A part of a queued download: written, being written (`bytes` so far), waiting, `staged` (a part of an update,
+ * complete beside the version it will replace), or `missing`: the item ended without it.
  */
 export interface QueuePart {
   readonly path: string;
   readonly size: number;
-  readonly state: 'done' | 'current' | 'waiting' | 'missing';
+  readonly state: 'done' | 'staged' | 'current' | 'waiting' | 'missing';
   readonly bytes: number;
 }
 
@@ -43,13 +43,17 @@ export interface QueuePart {
  * The parts of a queue item and where each stands: done, the one the live progress is on (its bytes: the item's
  * minus the parts done, within its size), or waiting. A finished item has every part done; a failed one keeps those
  * written and misses the others; a canceled one misses them all (the server deletes what it wrote, and trusts none on a
- * retry).
+ * retry). The parts of an update are put in place together at its end: until then, those before the live one are
+ * `staged`.
  */
 export function queueParts(item: DownloadItem, live: DownloadLive | null): ReadonlyArray<QueuePart> {
-  const doneBytes = item.files.reduce((sum, f) => sum + (f.done ? f.size : 0), 0);
-  return item.files.map((f): QueuePart => {
+  const at = item.files.findIndex((f) => f.path === live?.file);
+  const staged = (index: number) => item.replaces && live !== null && (index < at || live.phase === 'waiting');
+  const doneBytes = item.files.reduce((sum, f, index) => sum + (f.done || staged(index) ? f.size : 0), 0);
+  return item.files.map((f, index): QueuePart => {
     if (item.status === 'canceled') return { path: f.path, size: f.size, state: 'missing', bytes: 0 };
     if (f.done || item.status === 'done') return { path: f.path, size: f.size, state: 'done', bytes: f.size };
+    if (staged(index)) return { path: f.path, size: f.size, state: 'staged', bytes: f.size };
     if (live !== null && live.file === f.path) {
       const bytes = Math.min(f.size, Math.max(0, live.bytesDone - doneBytes));
       return { path: f.path, size: f.size, state: 'current', bytes };

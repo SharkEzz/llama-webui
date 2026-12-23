@@ -121,15 +121,19 @@ panel lists the running and queued items first, then the last 20 finished ones. 
 continue on the server, even with no browser open, and the **Download** button on the Models page shows the progress of
 the whole queue.
 
-Each item shows its quantization, an `mmproj` badge for a projector and a `draft` badge for a draft model. Each running
+Each item shows its quantization, an `mmproj` badge for a projector, a `draft` badge for a draft model and an `update`
+badge for the [update of a model](/docs/models/#update-a-model). Each running
 item shows a progress bar, the bytes received out of the total, the speed and the time left, and
-`part 2/3` for a split model. Two other messages can appear:
+`part 2/3` for a split model. Three other messages can appear:
 
 - **Checking the partial file…**: llama-webui reads back what was already downloaded before it resumes (see below).
 - **Connection lost, retrying in …**: a network error, with the time before the next attempt.
+- **Downloaded, waiting for the benchmark to end…**: an update is complete, and replaces the version on disk once no
+  benchmark runs.
 
 The arrow at the start of an item opens its details: each file it has to write, **Written**, in progress (with its
-bytes and percentage) or **Waiting** (**Not written** once the download failed or was canceled); the commit it is
+bytes and percentage) or **Waiting** (**Not written** once the download failed or was canceled), and **Ready** for a part of an update, kept aside until all
+of them replace the version on disk together; the commit it is
 pinned to, with a link to the repository at that commit; the folder it writes to; and the same **Model** and **Memory** sections as a row of the repository. Files that were
 already on disk when you queued the item are not listed: they are not downloaded again.
 
@@ -173,6 +177,8 @@ it is complete and verified.
 - **Disk space.** Before queuing, llama-webui checks the free space on the disk of the models folder. It refuses a
   download that does not fit next to what the queue still has to write, plus 1 GiB of margin, with a
   `Not enough disk space` message.
+- **Updates.** The new version of a [model you update](/docs/models/#update-a-model) replaces the old one only once all
+  its files are complete and checked. Canceling the update deletes what it downloaded and keeps the old version.
 - **Already there.** Files already in the folder with the right size are skipped. Queuing a model whose files are all
   present only shows **Already downloaded**.
 

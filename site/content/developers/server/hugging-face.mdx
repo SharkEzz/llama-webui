@@ -1,6 +1,6 @@
 ---
 title: Hugging Face downloads
-description: The Hub client, how repository files become variants, and the persistent download queue with .part resume, retries, sha256 checks and path safety.
+description: The Hub client, how repository files become variants, the persistent download queue with .part resume, retries, sha256 checks and path safety, and the updates of the downloaded models.
 ---
 
 The Hugging Face module searches the Hub, lists a repository's GGUF files as downloadable variants, and downloads them
@@ -26,6 +26,10 @@ the queue in `app/server/downloads/`, their schemas in `packages/webui-shared/sr
 | `app/server/downloads/DownloadsRepo.ts`        | `DownloadsRepo`: the `downloads` table.                                                                                  |
 | `app/server/downloads/http.ts`                 | `DownloadsHandlers`: the `downloads` group.                                                                              |
 | `packages/webui-shared/src/hf.ts`              | Schemas, `HF_REPO_RE`, `parseHfInput()`, `DownloadRequest`, `vramFit()`.                                                 |
+
+| `app/server/models/ModelSourcesRepo.ts` | `ModelSourcesRepo`: the `model_sources` table, where each file on disk came from. |
+| `app/server/models/compare.ts` | `originOf()`, `compareModel()`: the repository of a model, and the model against it (pure). |
+| `app/server/models/ModelUpdates.ts` | `ModelUpdates`: the check, the commits, `verify` and what an update downloads. |
 
 ## From a search to a file
 
@@ -58,6 +62,8 @@ request.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `search(q)`               | `/api/models?search=<q>&filter=gguf&sort=downloads&direction=-1&limit=30`, with `downloads`, `likes`, `gated` and `lastModified` expanded | `HfSearchHit[]`, most downloaded first                                           |
 | `repoFiles(id, revision)` | `/api/models/<id>/revision/<revision>?blobs=true`                                                                                         | The resolved commit (`sha`), `gated`, and each file's path, size and sha256      |
+| `commits(id)`             | `/api/models/<id>/commits/main?limit=100`                                                                                                 | `HubCommit[]`, newest first                                                      |
+| `lastCommits(id, paths)`  | `POST /api/models/<id>/paths-info/main`, `expand` on (a POST does not follow a rename: `id` is the current name)                          | The last commit that changed each path                                           |
 | `status`                  | `/api/whoami-v2`, only with a token                                                                                                       | `HfStatus`: token source, account name, whether the token was rejected, endpoint |
 
 For a file stored with Git LFS, the size and the sha256 come from its `lfs` entry. Other files have no sha256: they
@@ -68,12 +74,12 @@ time), a rejected token is.
 
 `hubError()` turns a Hub answer that is not a success into one of the tagged errors of `HfApi`, which the endpoint
 answers as they are. It reads the `X-Error-Code` header first, because a missing or private repository answers
-`401 RepoNotFound` to an anonymous request.
+`401` to an anonymous request, with `RepoNotFound` or without any code.
 
 | `_tag`           | Status | When                                                                                                                                                                 |
 | ---------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `HfGated`        | 403    | `X-Error-Code: GatedRepo`, or a `403`                                                                                                                                |
-| `HfNotFound`     | 404    | `RepoNotFound`, `RevisionNotFound`, `EntryNotFound`, or a `404`                                                                                                      |
+| `HfNotFound`     | 404    | `RepoNotFound`, `RevisionNotFound`, `EntryNotFound`, a `404`, or a `401` when no token was sent                                                                      |
 | `HfUnauthorized` | 401    | Any other `401`: the token was rejected                                                                                                                              |
 | `HfRateLimited`  | 429    | `429`                                                                                                                                                                |
 | `HfUnreachable`  | 502    | Any other status, a request without an answer (`Hugging Face unreachable: <reason>`), no answer in 10 s, or a `200` that does not decode (a proxy or captive portal) |
@@ -179,7 +185,8 @@ listed twice in the request (`400` `ListedTwice` `… is listed twice`) and a ke
 1. Refuses a variant already queued or downloading, matched by repository and key (`409` `AlreadyQueued`
    `… is already in the download queue`).
 2. Leaves out the files already at their destination with the expected size. A variant with nothing left is skipped;
-   when every variant is skipped, the response has no item and the web app says the model is already downloaded.
+   when every variant is skipped, the response has no item and the web app says the model is already downloaded. For an
+   update (`replaces`), no file is left out, whatever its size, and a `.part` left by another version is deleted.
 3. Checks the disk space: the bytes still needed (a `.part` counts as written), plus what the active items still have
    to write, plus the margin (1 GiB), against the free space of the folder's file system (`freeBytesOf()`: the folder
    or its nearest existing parent). It refuses with `507` `DiskFull`
@@ -229,6 +236,11 @@ is marked done.
 
   </Step>
 </Steps>
+
+An [update](#model-updates) (`replaces`) goes through the same attempts, but leaves each checked `.part` where it is;
+once all are, they are renamed together, uninterrupted, by `ServerLock.outsideBench`: while a benchmark holds
+llama-server, the transfer waits (phase `waiting`) and looks again every second. Every file put in place is recorded in
+`model_sources` with its sha256 and modification time.
 
 When every file is done, the item becomes `done`. The `.part` is written through Effect's `FileSystem`, and the
 checksum is a streamed sha256 (`downloads/hash.ts`, on `node:crypto`: Effect's digest is one-shot over one buffer).
@@ -286,7 +298,35 @@ first. The item keeps the message and the code in
 download can be retried` otherwise), with the same duplicate and disk space checks as a new download. No file is
   trusted as done any more: each one is checked on disk again, and those still in place are kept. A canceled item
   retried owns none of the files it placed before (they are gone, or kept for another item).
+- Canceling an update deletes its `.part` files only: the files at their destination are the version it was to replace.
 - `clear` takes the `done`, `error` and `canceled` items out of the list, their files kept.
+
+## Model updates
+
+`ModelUpdates` (`app/server/models/ModelUpdates.ts`) tells which local models have another version on the Hub. What users
+see is in [Models](/docs/models/#updates).
+
+- **Where a model comes from** (`originOf()`): the `model_sources` row of one of its files, as long as the file still has
+  the size and modification time recorded; else the first two folders of its path, when they read as `<org>/<name>`, its
+  content then unknown. A row outlives the queue's item ("Clear finished"), and goes with the model's deletion.
+- **The comparison** (`compareModel()`), file by file: by sha256 when both are known, else by size (another size is
+  `outdated`, the same one `unverified`). A sha256 found elsewhere in the repository is a file that moved: `current`. The
+  model is `removed` if one of its files is, else `outdated`, then `unverified`. The repository's commit is never
+  compared: most only touch the model card.
+- **The reads** (`HfClient.repoFiles`, 4 at once, one check at a time) are kept in memory, 6 hours for a success and 5
+  minutes for a failure, which keeps what the last success said. The comparison is made again on each request, from the
+  files on disk: a finished update reads `current` without asking the Hub.
+- **Guessed names stay local.** `GET /api/models/updates` reads the repositories recorded in `model_sources` only, and
+  none when `checkModelUpdates` is off. A repository only a folder names (it may be a private name) is read by
+  `POST /api/models/updates/check`, the button; one the Hub does not have is then not listed.
+- **The commits** (`GET /api/models/commits`) are those before the recorded commit in the history; when it is unknown,
+  or not among the last 100, those dated after the download (or the file).
+- **`verify`** hashes the files of unknown content whose size matches, and records them, so the model is followed like
+  a downloaded one.
+- **An update** (`POST /api/models/update`) reads the repository again, then queues the files that changed at its last
+  commit with `replaces` (see [Processing a file](#processing-a-file)). It is refused while a benchmark opens the model
+  (`409` `ModelInUse`), and when nothing changed (`409` `ModelUpToDate`).
+- **`restart`** is set when the running server became ready before the files of its model were replaced.
 
 ## Persistence
 
@@ -340,11 +380,11 @@ no proxy. With `LLAMA_WEBUI_TEST_OFFLINE=1` (the exact value), nothing leaves th
 
 `Downloads` publishes these on the hub; see [WebSocket](/developers/api/websocket/).
 
-| Message             | Payload          | When                                                                                                                                                 |
-| ------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `download`          | `DownloadItem`   | An item is queued, starts downloading, goes to its next file (the ones before it `done`), is done, fails, is canceled, or is retried                 |
-| `download-progress` | `DownloadLive[]` | A phase change (`downloading`, `verifying`, `retrying`), progress at most every `liveEvery` (250 ms) for the whole queue; empty array `[]` when idle |
-| `download-deleted`  | `{ ids }`        | Finished items are removed or cleared                                                                                                                |
+| Message             | Payload          | When                                                                                                                                                            |
+| ------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `download`          | `DownloadItem`   | An item is queued, starts downloading, goes to its next file (the ones before it `done`), is done, fails, is canceled, or is retried                            |
+| `download-progress` | `DownloadLive[]` | A phase change (`downloading`, `verifying`, `retrying`, `waiting`), progress at most every `liveEvery` (250 ms) for the whole queue; empty array `[]` when idle |
+| `download-deleted`  | `{ ids }`        | Finished items are removed or cleared                                                                                                                           |
 
 `DownloadLive` gives the item, the phase, the file in progress, the bytes done over the total, and `bps`, an
 exponential average of the throughput (70% of the previous value, 30% of the latest measure). A client that connects
@@ -363,4 +403,7 @@ late reads `GET /api/downloads`, which returns the items and `live`.
   ignores it, connections cut mid-file, retries, gated repositories, checksum mismatches, cancel and retry,
   duplicates, disk space, the shutdown step, and resuming after a restart.
 - `app/server/lifecycle.test.ts`: a download stopped by `SIGTERM` keeps its `.part` and is resumed by the next start.
+- `app/server/models/compare.test.ts` and `ModelUpdates.test.ts`: the comparison; over HTTP against the fake Hub, a
+  version of the same size found and put in place, guessed names never sent when the page opens, `verify`, the commits,
+  the refusals, a repository that cannot be read, the restart.
 - `packages/webui-shared/src/hf.test.ts`: `parseHfInput()`, `vramFit()` and `DownloadRequest`.

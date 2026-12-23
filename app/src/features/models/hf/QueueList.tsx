@@ -77,6 +77,7 @@ function QueueRow({
               {item.quant && <Badge variant="secondary">{item.quant}</Badge>}
               {item.kind === 'mmproj' && <Badge variant="outline">mmproj</Badge>}
               {draftTypeOf(item.name) !== null && <Badge variant="outline">draft</Badge>}
+              {item.replaces && <Badge variant="outline">update</Badge>}
               <span className="truncate font-mono text-xs" title={item.name}>
                 {item.name}
               </span>
@@ -135,6 +136,12 @@ function getComponentByPart(p: QueuePart): React.ReactNode {
       return (
         <>
           <Check className="size-3" /> Written
+        </>
+      );
+    case 'staged':
+      return (
+        <>
+          <Check className="size-3" /> Ready
         </>
       );
     case 'missing':
@@ -218,7 +225,7 @@ function RowStatus({ item, endpoint }: { item: DownloadItem; endpoint: string })
     case 'done':
       return (
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Check className="size-3" /> Downloaded · {total}
+          <Check className="size-3" /> {item.replaces ? 'Updated' : 'Downloaded'} · {total}
         </p>
       );
     case 'canceled':
@@ -242,7 +249,8 @@ function RowStatus({ item, endpoint }: { item: DownloadItem; endpoint: string })
   }
 }
 
-function Running({ item }: { item: DownloadItem }) {
+/** The progress of a running download: its bar, its phase or its rate, its part. */
+export function Running({ item }: { item: DownloadItem }) {
   const live = useDownloads((s) => s.live.find((l) => l.id === item.id) ?? null);
   const now = useNow(1000);
   const done = live?.bytesDone ?? item.bytesDone;
@@ -250,6 +258,7 @@ function Running({ item }: { item: DownloadItem }) {
   const parts = item.files.length > 1 && live ? item.files.findIndex((f) => f.path === live.file) + 1 : 0;
   let detail: string;
   if (live?.phase === 'verifying') detail = 'Checking the partial file…';
+  else if (live?.phase === 'waiting') detail = 'Downloaded, waiting for the benchmark to end…';
   else if (live?.phase === 'retrying')
     detail = `Connection lost, retrying in ${formatDuration(Math.max(0, (live.retryAt ?? now) - now))}`;
   else {

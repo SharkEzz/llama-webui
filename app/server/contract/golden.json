@@ -22,6 +22,7 @@
       "port": "<port>",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
+      "checkModelUpdates": true,
       "pollIntervalMs": 1000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -544,6 +545,7 @@
       "port": "<port>",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
+      "checkModelUpdates": true,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -801,6 +803,7 @@
       "port": "<port>",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
+      "checkModelUpdates": true,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -845,6 +848,7 @@
       "port": "<port>",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
+      "checkModelUpdates": true,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],
@@ -1405,6 +1409,76 @@
     }
   },
   "GET /api/models/usage (not a model of the folder)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "ModelNotFound",
+      "message": "Model not found"
+    }
+  },
+  "GET /api/models/updates": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "checkedAt": null,
+      "models": []
+    }
+  },
+  "POST /api/models/updates/check": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "checkedAt": null,
+      "models": []
+    }
+  },
+  "GET /api/models/commits (no known repository)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "ModelUntracked",
+      "message": "No Hugging Face repository is known for this model"
+    }
+  },
+  "POST /api/models/verify (no known repository)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "ModelUntracked",
+      "message": "No Hugging Face repository is known for this model"
+    }
+  },
+  "POST /api/models/verify (not a model of the folder)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "ModelNotFound",
+      "message": "Model not found"
+    }
+  },
+  "POST /api/models/update (no known repository)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "ModelUntracked",
+      "message": "No Hugging Face repository is known for this model"
+    }
+  },
+  "POST /api/models/update (not a model of the folder)": {
     "status": 404,
     "headers": {
       "content-type": "application/json"
@@ -3398,6 +3472,236 @@
     }
   },
   "DELETE /api/models/usage (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/models/updates (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/models/updates (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/models/updates (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/models/updates (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/models/updates (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/models/updates/check (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/models/updates/check (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/models/updates/check (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/models/updates/check (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/models/updates/check (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/models/commits (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/models/commits (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/models/commits (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/models/commits (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/models/commits (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/models/verify (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/models/verify (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/models/verify (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/models/verify (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/models/verify (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/models/update (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/models/update (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/models/update (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/models/update (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/models/update (not an endpoint)": {
     "status": 404,
     "headers": {
       "content-type": "application/json"
@@ -6344,6 +6648,154 @@
       "message": "JSON body expected (content-type: application/json)"
     }
   },
+  "POST /api/models/verify (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/models/verify (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/models/verify (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/models/verify (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/models/verify (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/models/update (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/models/update (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/models/update (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/models/update (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/models/update (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
   "POST /api/downloads (malformed JSON)": {
     "status": 400,
     "headers": {
@@ -7039,6 +7491,7 @@
       "port": "<port>",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
+      "checkModelUpdates": true,
       "pollIntervalMs": 2000,
       "historySeconds": 300,
       "hiddenGpus": [],

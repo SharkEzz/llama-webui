@@ -29,6 +29,8 @@ export interface NewDownload {
   /** The repository's folder under the models folder. */
   readonly dir: string;
   readonly files: ReadonlyArray<HfFile>;
+  /** An update (`DownloadItem.replaces`): `files` replace those on disk, even of the same size. */
+  readonly replaces?: boolean;
 }
 
 /**

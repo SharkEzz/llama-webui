@@ -66,6 +66,8 @@ export {
   ModelPathRefused,
   ModelsApi,
   ModelUnreadable,
+  ModelUntracked,
+  ModelUpToDate,
 } from './api/ModelsApi.ts';
 export { HistoryReply, MonitorApi, Topology } from './api/MonitorApi.ts';
 export {
@@ -131,6 +133,7 @@ export * from './format.ts';
 export * from './hf.ts';
 export * from './logs.ts';
 export * from './models.ts';
+export * from './modelUpdates.ts';
 export * from './monitor.ts';
 export * from './profile.ts';
 export * from './quality.ts';

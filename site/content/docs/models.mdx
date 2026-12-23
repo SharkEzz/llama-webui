@@ -1,6 +1,6 @@
 ---
 title: Models
-description: The Models page lists the GGUF files of your models folder with their header metadata, creates a profile from any of them, and deletes the ones you no longer need.
+description: The Models page lists the GGUF files of your models folder with their header metadata, tells which ones have a new version on Hugging Face and updates them, creates a profile from any of them, and deletes the ones you no longer need.
 ---
 
 The Models page shows every GGUF file in your models folder, read from the file headers: architecture, quantization,
@@ -30,7 +30,8 @@ in Settings.
 ## The list
 
 Each row is one model. The **File** column shows the path relative to the models folder, with the model name from the
-header below it, and a badge with its type (`mtp`, `dflash`…) for a [draft model](#draft-models).
+header below it, a badge with its type (`mtp`, `dflash`…) for a [draft model](#draft-models), and an **Update** badge
+when Hugging Face has [a new version](#updates).
 
 | Column         | What it shows                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------- |
@@ -47,6 +48,58 @@ listed: **Models** (the default), **Projectors**, **Drafts** (the detected [draf
 
 A file llama-webui cannot read stays in the list with an **unreadable** badge and the reason, for example a truncated
 download or a file that is not a GGUF. The rest of the scan is not affected.
+
+## Updates
+
+Repositories on Hugging Face change: a quantization is redone, a chat template is fixed. The **Update** badge marks the
+models whose files are no longer those of their repository. Next to the tabs, **1 update** (or how many there are) lists
+only those, whatever their kind.
+
+llama-webui compares the files themselves, by their sha256, not the commits: a repository where only the model card
+changed is not an update, and a file that only moved to another folder is not either.
+
+### When it checks
+
+- **When you open the Models page**, for the models you downloaded with llama-webui, if the last check is more than 6
+  hours old. The [Check models for updates](/docs/settings/#downloads) setting turns this off.
+- **When you click Check for updates**, for every model, at once. The time of the last check is shown above the list.
+
+A model you copied into the folder yourself is matched to the repository its folder names: `<org>/<name>/…` in the
+models folder, as `hf download` users often lay them out.
+
+<Callout type="note" title="What is sent to Hugging Face">
+
+Checking a repository sends its name. For a model llama-webui did not download, that name is the one of your folders,
+which can be private, so it is sent only when you click **Check for updates**, never when the page opens. A folder that
+is not a repository of Hugging Face is then left alone. The content of your files is never sent.
+
+</Callout>
+
+### Update a model
+
+Click the row to open its details. The top of the dialog says where the model stands:
+
+| State                                | Meaning                                                                                                                                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A new version is on Hugging Face** | **Update** downloads the files that changed; its label gives their size.                                                                                                                                                                    |
+| **Up to date**                       | The files are those of the repository.                                                                                                                                                                                                      |
+| **Not verified**                     | A model llama-webui did not download has the same size as the one on Hugging Face, which does not prove it is the same. **Verify** reads the files whole to compute their sha256, once; from then on the model is followed like the others. |
+| **No longer in the repository**      | The file was removed or renamed. Yours stays where it is.                                                                                                                                                                                   |
+| **Could not check for updates**      | The repository could not be read, with the reason (no network, gated or deleted repository).                                                                                                                                                |
+
+Below it, the commits of the repository since you downloaded the model (since the date of the file, when llama-webui did
+not download it), newest first, each with a link to Hugging Face. **Last change to this model**, above the
+list, is the one that last changed a file of the model: the others are often about the rest of the repository. The list stops at 100 commits, with a link to the others.
+
+**Update** goes through the [download queue](/docs/hugging-face/#the-download-queue), where it has an `update` badge. The
+version on your disk stays in place and usable until the new one is entirely downloaded and checked, then it is
+replaced: canceling, or a download that fails, changes nothing. The disk needs room for both versions meanwhile. The
+path does not change, so your profiles keep working.
+
+- **While the server runs the model**, the update is allowed. The server keeps the version it loaded: restart it to use
+  the new one, as the dialog reminds you.
+- **While a benchmark or a sweep uses the model**, the update is refused. If a benchmark starts during the download, the
+  replacement waits for its end.
 
 ## Split models
 
@@ -80,7 +133,7 @@ the same family): the draft model list offers the detected drafts first, then th
 
 ## Model details
 
-Click a row to open the details of a model. The dialog shows the header and a breakdown of the weights:
+Click a row to open the details of a model. The dialog shows its [updates](#updates), the header and a breakdown of the weights:
 
 - **Architecture**, **Quantization**, **Parameters**, **Layers**, **Context**, **Embedding size**, **Heads / KV heads**.
 - **Experts (active)**: total experts and, in parentheses, experts used per token; `—` for a dense model.

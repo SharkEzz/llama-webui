@@ -99,3 +99,7 @@ const shortDateFmt = new Intl.DateTimeFormat(LOCALE, {
 });
 /** Short date and time: “Nov 7, 14:03”. */
 export const formatShortDate = (t: number | Date) => shortDateFmt.format(t);
+
+const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
+/** Date with its year, for what may be old: “Jun 23, 2025”. */
+export const formatDate = (t: number | Date) => dateFmt.format(t);

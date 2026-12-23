@@ -32,6 +32,10 @@ const EXPECTED_MODELS = [
   'ModelUsage',
   'ModelDelete',
   'ModelDeleted',
+  'ModelUpdate',
+  'ModelUpdates',
+  'ModelCommits',
+  'ModelPathRequest',
   'HfStatus',
   'HfSearchHit',
   'HfRepo',
@@ -95,7 +99,7 @@ describe('OpenAPI specification completeness', () => {
         if (!isNonEmptyText(op.description)) missingDescription.push(label);
       }
     }
-    expect(count).toBe(80);
+    expect(count).toBe(85);
     expect(missingSummary).toEqual([]);
     expect(missingDescription).toEqual([]);
   });

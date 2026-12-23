@@ -22,6 +22,8 @@ import { LogRing } from '../logs/LogRing.ts';
 import { ActiveWrites } from '../models/ActiveWrites.ts';
 import { GgufReader } from '../models/GgufReader.ts';
 import { ModelCacheRepo } from '../models/ModelCacheRepo.ts';
+import { ModelSourcesRepo } from '../models/ModelSourcesRepo.ts';
+import { ModelUpdates } from '../models/ModelUpdates.ts';
 import { Monitor } from '../monitor/Monitor.ts';
 import { Placement } from '../monitor/Placement.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
@@ -62,6 +64,7 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       Monitor.layerStub,
       Placement.layerWith({ gpus: Effect.succeed([]) }),
       ChatRuns.layer,
+      ModelUpdates.layer,
       QualityRunner.layerWith({ itemTimeout: '5 seconds', liveThrottle: '0 millis' }),
     ),
   ),
@@ -87,6 +90,7 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       ProfilesRepo.layer,
       ConversationsRepo.layer,
       ModelCacheRepo.layer,
+      ModelSourcesRepo.layer,
       GgufReader.layer,
       ActiveWrites.layer.pipe(Layer.provideMerge(DownloadsRepo.layer)),
       BenchRunsRepo.layer,

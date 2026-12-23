@@ -23,7 +23,9 @@ import { type HubError, hubError, reasonOf } from '../hf/HfClient.ts';
 import { HfHttp } from '../hf/HfHttp.ts';
 import { fileDest, partPath, sizeOf } from '../hf/paths.ts';
 import { hfEndpoint, hfToken, hubHeaders } from '../hf/token.ts';
+import { ModelSourcesRepo } from '../models/ModelSourcesRepo.ts';
 import { DownloadMetrics } from '../runtime/Metrics.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { DownloadsRepo, doneBytes } from './DownloadsRepo.ts';
 import { type Sha256, sha256 } from './hash.ts';
 
@@ -39,6 +41,9 @@ export const RETRY_DELAYS: ReadonlyArray<Duration.Input> = [
   '30 seconds',
 ];
 export const STALL: Duration.Input = '60 seconds';
+
+/** The time between two looks at whether the benchmark that holds an update back has ended. */
+const BENCH_POLL: Duration.Input = '1 second';
 
 /** How many redirects an attempt follows (the Hub's `resolve` answers one, to the CDN): the next one fails it. */
 const MAX_REDIRECTS = 6;
@@ -70,11 +75,23 @@ export class TransferFailed extends Schema.TaggedError<TransferFailed, { readonl
  * renamed into place, then marked done (`DownloadsRepo.fileDone`; a file found in place is only marked done), and
  * tells its progress through `report`. The queue interrupts it when the item is canceled or the app stops: it keeps
  * the `.part` of the file it was on (the queue deletes it on a cancel; the next start resumes it after a stop).
+ *
+ * An item that `replaces` a version on disk keeps every file in its `.part` until all are checked, then puts them in
+ * place in one step that is not interrupted, outside of any benchmark.
  */
 export type Transfer = (
   item: DownloadItem,
   report: (progress: TransferProgress) => Effect.Effect<void>,
-) => Effect.Effect<void, TransferFailed, HfHttp | FileSystem.FileSystem | Path.Path | DownloadsRepo>;
+) => Effect.Effect<void, TransferFailed, TransferServices>;
+
+/** What a transfer uses. */
+export type TransferServices =
+  | HfHttp
+  | FileSystem.FileSystem
+  | Path.Path
+  | DownloadsRepo
+  | ModelSourcesRepo
+  | ServerLock;
 
 /** An attempt that failed in a way the next one may not: the network, the Hub's 408, 429 and 5xx, a body gone wrong. */
 class Retryable extends Schema.TaggedError<Retryable, { readonly Retryable: unique symbol }>()('Retryable', {
@@ -141,6 +158,11 @@ export const transferWith = (options: {
       const path = yield* Path.Path;
       const http = yield* HfHttp;
       const repo = yield* DownloadsRepo;
+      const sources = yield* ModelSourcesRepo;
+      const lock = yield* ServerLock;
+      /** An update: the files it already put in place itself (its swap was cut short, by a power loss say). */
+      const placedBefore = item.replaces ? yield* repo.placedFiles(item.id) : [];
+      const swapped = new Set(placedBefore);
       /** The hash of the last attempt, reused by the next one when it covers exactly its `.part`. */
       const kept = yield* Ref.make<Option.Option<HashState>>(Option.none());
       /** The attempt running wrote data: the retry budget starts again. */
@@ -283,7 +305,35 @@ export const transferWith = (options: {
           );
         });
 
-      /** One attempt at `file`: its `.part` resumed, its size and sha256 checked, renamed into place. */
+      /**
+       * The checked `.part` of `file` renamed into place, recorded placed by the item and with its origin. The rename
+       * and its records go together, never one without the other: a cancel deletes only the files it placed.
+       */
+      const putInPlace = Effect.fnUntraced(function* (file: DownloadFile) {
+        const dest = yield* Effect.orDie(fileDest(item.dir, file.path));
+        yield* fs.rename(partPath(dest), dest).pipe(Effect.mapError(localFailure));
+        yield* repo.filePlaced(item.id, file.path);
+        const info = yield* Effect.option(fs.stat(dest));
+        const now = yield* Clock.currentTimeMillis;
+        yield* sources.put({
+          path: dest,
+          repo: item.repo,
+          revision: item.revision,
+          repoPath: file.path,
+          size: file.size,
+          sha256: file.sha256,
+          mtime: Option.flatMap(info, (stat) => stat.mtime).pipe(
+            Option.map((date) => date.getTime()),
+            Option.getOrNull,
+          ),
+          downloadedAt: now,
+        });
+      }, Effect.uninterruptible);
+
+      /**
+       * One attempt at `file`: its `.part` resumed, its size and sha256 checked, renamed into place (an update leaves
+       * it in its `.part`, for `swap`).
+       */
       const attempt = (file: DownloadFile, base: number): Effect.Effect<void, Retryable | TransferFailed> =>
         Effect.gen(function* () {
           // Checked when the variant was read from the Hub: a path that leaves the folder never gets here.
@@ -292,7 +342,8 @@ export const transferWith = (options: {
           // Already in place: another download placed it (not this item's to delete), or a stop came between this
           // item's rename and the row that marks it done.
           const placed = yield* sizeAt(dest);
-          if (Option.contains(placed, file.size)) return;
+          // An update: the file on disk is the version it replaces, even of the same size.
+          if (item.replaces ? swapped.has(file.path) : Option.contains(placed, file.size)) return;
           yield* fs.makeDirectory(path.dirname(dest), { recursive: true }).pipe(Effect.mapError(localFailure));
           const found = yield* sizeAt(part);
           let offset = Option.getOrElse(found, () => 0);
@@ -327,14 +378,7 @@ export const transferWith = (options: {
               status: 422,
             });
           }
-          // Recorded with the rename, never one without the other: a cancel deletes only the files it placed.
-          yield* fs
-            .rename(part, dest)
-            .pipe(
-              Effect.mapError(localFailure),
-              Effect.andThen(repo.filePlaced(item.id, file.path)),
-              Effect.uninterruptible,
-            );
+          if (!item.replaces) yield* putInPlace(file);
         });
 
       /** The attempts at `file`, a transient failure logged, published `retrying` and paused for before the next. */
@@ -375,6 +419,44 @@ export const transferWith = (options: {
           yield* Effect.sleep(Duration.millis(delay.value));
         }
       });
+
+      /**
+       * An update: its files, all checked in their `.part`, put in place together. The bench must not be busy (a sweep
+       * loads the model for each of its runs): looked at again every `BENCH_POLL`, published `waiting`.
+       */
+      const swap = Effect.gen(function* () {
+        const left = Arr.filter(item.files, (file) => !file.done && !swapped.has(file.path));
+        const step = Effect.forEach(left, putInPlace, { discard: true }).pipe(Effect.uninterruptible);
+        const last = Arr.last(item.files);
+        let told = false;
+        while (true) {
+          const done = yield* lock.outsideBench(step);
+          if (Option.isSome(done)) return;
+          if (!told && Option.isSome(last)) {
+            yield* report({
+              phase: 'waiting',
+              file: last.value.path,
+              bytesDone: item.totalBytes,
+              retryAt: null,
+              throttled: false,
+            });
+          }
+          told = true;
+          yield* Effect.sleep(BENCH_POLL);
+        }
+      });
+
+      if (item.replaces) {
+        let base = doneBytes(item.files);
+        for (const file of item.files) {
+          if (file.done) continue;
+          yield* withRetries(file, base);
+          base += file.size;
+        }
+        yield* swap;
+        for (const file of item.files) if (!file.done) yield* repo.fileDone(item.id, file.path);
+        return;
+      }
 
       let current = item;
       for (const file of item.files) {
