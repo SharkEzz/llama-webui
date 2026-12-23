@@ -350,7 +350,8 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
         const item = yield* Effect.flatMap(input('Q8', files), download);
         assert.strictEqual(item.status, 'done');
         assert.strictEqual(item.bytesDone, 5000);
-        yield* expectEqual(statuses(item.id), ['queued', 'downloading', 'done']);
+        // `downloading` again as it goes to the second shard, the first one done.
+        yield* expectEqual(statuses(item.id), ['queued', 'downloading', 'downloading', 'done']);
         yield* expectPlaced('Q8/m-00001-of-00002.gguf', first);
         yield* expectPlaced('Q8/m-00002-of-00002.gguf', second);
         const sha = hub.shaOf('o/r');

@@ -267,3 +267,44 @@ test('queueProgress sums the finished files and the live bytes across concurrent
   ).toBe(0.3);
   expect(queueProgress([item({ id: 5, totalBytes: 0 })], [])).toBe(0);
 });
+
+const HEADER = {
+  source: 'hub',
+  kind: 'model',
+  arch: 'llama',
+  name: 'Tiny',
+  quant: 'Q4_K_M',
+  params: 1000,
+  contextLength: 4096,
+  blockCount: 2,
+  embeddingLength: 64,
+  headCount: 4,
+  headCountKv: 2,
+  vocabSize: 100,
+  expertCount: 0,
+  expertUsedCount: 0,
+  nextnLayers: 0,
+  recurrent: false,
+  slidingWindow: null,
+  hasChatTemplate: true,
+  tensorCount: 4,
+  weights: { embedBytes: 1, outputBytes: 1, layersBytes: 1, expertsBytes: 0, otherBytes: 0, totalBytes: 3 },
+  kv: [{ ctx: 4096, bytes: 2048 }],
+  recurrentBytes: 0,
+};
+
+test('gguf asks for the header of a variant at its commit once, and asks again after a failure', async () => {
+  let fail = true;
+  const { store, seen } = server({
+    'GET /api/hf/gguf': () =>
+      fail ? json(502, { _tag: 'HfUnreachable', message: 'Hugging Face unreachable: down' }) : json(200, HEADER),
+  });
+  const variant = { repo: 'org/repo-GGUF', revision: SHA, key: 'Q8_0/repo-Q8_0-00001-of-00002.gguf' };
+
+  await expect(store.getState().gguf(variant)).rejects.toMatchObject({ _tag: 'HfUnreachable' });
+  fail = false;
+  await expect(store.getState().gguf(variant)).resolves.toEqual(HEADER);
+  await expect(store.getState().gguf(variant)).resolves.toEqual(HEADER);
+  expect(seen.map((s) => s.route)).toEqual(['GET /api/hf/gguf', 'GET /api/hf/gguf']);
+  expect(Object.fromEntries(new URLSearchParams(seen[1]?.query))).toEqual(variant);
+});

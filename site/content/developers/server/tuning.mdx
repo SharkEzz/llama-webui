@@ -60,7 +60,7 @@ ends at the end of the file. The estimator uses these `ModelInfo` fields:
 | `blockCount`                       | `<arch>.block_count`                                                                                                                       | Layers                        |
 | `headCountKv`                      | `<arch>.attention.head_count_kv`, an array or a scalar (default: `head_count`)                                                             | KV cache                      |
 | `keyLength`, `valueLength`         | `<arch>.attention.key_length`, `value_length` (default: `embedding_length / head_count`)                                                   | KV cache                      |
-| `slidingWindow`, `swaPattern`      | `<arch>.attention.sliding_window`, `sliding_window_pattern`                                                                                | Sliding-window layers         |
+| `slidingWindow`, `swaPattern`      | `<arch>.attention.sliding_window`, `sliding_window_pattern` (a period, or an array of one flag per layer)                                  | Sliding-window layers         |
 | `fullAttentionInterval`            | `<arch>.full_attention_interval`                                                                                                           | Hybrid models                 |
 | `nextnLayers`                      | `<arch>.nextn_predict_layers`                                                                                                              | MTP layers (no KV cache)      |
 | `recurrent`, `ssmStateBytesPerSeq` | `blk.N.ssm_*` or `*linear_attn*` tensors; `ssm.inner_size`, `state_size`, `conv_kernel`                                                    | Recurrent state               |
@@ -147,8 +147,8 @@ measurement noise, below which two sweep results are a tie.
   not the last of its interval.
 - **KV cache of a layer.** `kvLayerBytes(m, i, ctx, kv)` is the layer's KV heads × (`keyLength` × the K type's size +
   `valueLength` × the V type's size) × tokens. A sliding-window layer only holds `min(ctx, slidingWindow)` tokens; one
-  layer in every `swaPattern` is a full-attention layer. The pattern comes from the GGUF, else from
-  `SWA_PATTERN_DEFAULT` (`gpt-oss`: 2), else 6.
+  layer in every `swaPattern` is a full-attention layer, or, when the GGUF holds one flag per layer, each layer whose
+  flag is false. The pattern comes from the GGUF, else from `SWA_PATTERN_DEFAULT` (`gpt-oss`: 2), else 6.
 - **Recurrent state.** `recurrentBytes(m)` is `ssmStateBytesPerSeq`: per sequence, whatever the context. The GGUF reader
   computes it as the recurrent layers × (`inner_size` × `state_size` + `conv_kernel` × `inner_size`) × 4.
 - **Compute buffers and margin.**

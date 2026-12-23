@@ -1,9 +1,10 @@
 import { type BenchDevice, type CacheType, MiB } from '@llama-webui/shared';
+import { Predicate } from 'effect';
 import { dual } from 'effect/Function';
 import type { ModelInfo } from '../models/gguf.ts';
 
 /** Bytes per KV cache element. */
-export const KV_BYTES: Readonly<Record<CacheType, number>> = {
+export const KV_BYTES = {
   f32: 4,
   f16: 2,
   bf16: 2,
@@ -14,7 +15,7 @@ export const KV_BYTES: Readonly<Record<CacheType, number>> = {
   q4_1: 0.625,
   q4_0: 0.5625,
   iq4_nl: 0.5625,
-};
+} as const satisfies Record<CacheType, number>;
 
 /** The K and V cache types of a configuration. */
 export interface KvTypes {
@@ -25,7 +26,11 @@ export interface KvTypes {
 /** Architectures whose sliding-window pattern is not written in the GGUF. */
 const SWA_PATTERN_DEFAULT: Readonly<Record<string, number>> = { 'gpt-oss': 2 };
 
-const swaPattern = (m: ModelInfo): number => m.swaPattern ?? SWA_PATTERN_DEFAULT[m.arch] ?? 6;
+/** Layer `i` caches only the sliding window: by its own flag, else by the period of the full-attention layers. */
+const slides = (m: ModelInfo, i: number): boolean => {
+  const pattern = m.swaPattern ?? SWA_PATTERN_DEFAULT[m.arch] ?? 6;
+  return Predicate.isNumber(pattern) ? i % pattern !== pattern - 1 : (pattern[i] ?? false);
+};
 
 /** The interval of full-attention layers, when the model has one (0 counts as none). */
 const fullAttention = (m: ModelInfo): number | null =>
@@ -56,9 +61,8 @@ export const kvLayerBytes: {
   (m: ModelInfo, layer: KvLayer): number;
 } = dual(2, (m: ModelInfo, { layer: i, ctx, kv }: KvLayer): number => {
   if (!holdsKv(m, i)) return 0;
-  const pattern = swaPattern(m);
   const heads = m.headCountKv[i] ?? m.headCountKv[0] ?? m.headCount;
-  const tokens = m.slidingWindow !== null && i % pattern !== pattern - 1 ? Math.min(ctx, m.slidingWindow) : ctx;
+  const tokens = m.slidingWindow !== null && slides(m, i) ? Math.min(ctx, m.slidingWindow) : ctx;
   return heads * (m.keyLength * KV_BYTES[kv.k] + m.valueLength * KV_BYTES[kv.v]) * tokens;
 });
 

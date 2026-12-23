@@ -6,7 +6,8 @@ export type KvValue =
   | { type: 'u64'; value: bigint }
   | { type: 'f32'; value: number }
   | { type: 'string'; value: string }
-  | { type: 'u32[]'; value: number[] };
+  | { type: 'u32[]'; value: number[] }
+  | { type: 'bool[]'; value: boolean[] };
 
 /** A tensor of the fake GGUF: its data is `bytes` zero bytes. */
 export interface FakeTensor {
@@ -16,7 +17,7 @@ export interface FakeTensor {
   bytes: number;
 }
 
-const T = { u32: 4, f32: 6, string: 8, array: 9, u64: 10 } as const;
+const T = { u32: 4, f32: 6, bool: 7, string: 8, array: 9, u64: 10 } as const;
 const ALIGN = 32;
 
 class Out {
@@ -83,6 +84,11 @@ export async function writeGguf(path: string, kv: Record<string, KvValue>, tenso
     } else if (v.type === 'string') {
       o.u32(T.string);
       o.str(v.value);
+    } else if (v.type === 'bool[]') {
+      o.u32(T.array);
+      o.u32(T.bool);
+      o.u64(BigInt(v.value.length));
+      o.raw(Uint8Array.from(v.value, Number));
     } else {
       o.u32(T.array);
       o.u32(T.u32);

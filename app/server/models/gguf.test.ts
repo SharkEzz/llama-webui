@@ -295,6 +295,34 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
     }),
   );
 
+  it.effect('refuses a header whose block count is implausible: an array of that length could exhaust the memory', () =>
+    Effect.gen(function* () {
+      const { write } = yield* workspace;
+      const path = yield* write('huge.gguf', { ...DENSE_KV, 'llama.block_count': u32(100_000) }, DENSE_TENSORS);
+      const message = yield* readError(path);
+      assert.strictEqual(message, 'unreadable GGUF: implausible block count 100000');
+    }),
+  );
+
+  it.effect('reads a sliding-window pattern written as a period or as one flag per layer', () =>
+    Effect.gen(function* () {
+      const { write } = yield* workspace;
+      const reader = yield* GgufReader;
+      const swa = (pattern: KvValue): Record<string, KvValue> => ({
+        ...DENSE_KV,
+        'llama.attention.sliding_window': u32(1024),
+        'llama.attention.sliding_window_pattern': pattern,
+      });
+      const period = yield* write('period.gguf', swa(u32(4)), DENSE_TENSORS);
+      assert.strictEqual((yield* reader.read(period)).swaPattern, 4);
+      const flags = yield* write('flags.gguf', swa({ type: 'bool[]', value: [true, false] }), DENSE_TENSORS);
+      assert.deepStrictEqual((yield* reader.read(flags)).swaPattern, [true, false]);
+      // Some writers store the flags as integers.
+      const integers = yield* write('integers.gguf', swa({ type: 'u32[]', value: [0, 1] }), DENSE_TENSORS);
+      assert.deepStrictEqual((yield* reader.read(integers)).swaPattern, [false, true]);
+    }),
+  );
+
   it.effect('the stamp is the mtime in ms and the size of every part', () =>
     Effect.gen(function* () {
       const { fs, write } = yield* workspace;

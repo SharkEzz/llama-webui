@@ -14,6 +14,7 @@ import { Flags } from '../flags/Flags.ts';
 import { CpuInfo } from '../hardware/CpuInfo.ts';
 import { PciIds } from '../hardware/PciIds.ts';
 import { HfClient } from '../hf/HfClient.ts';
+import { HfGguf } from '../hf/HfGguf.ts';
 import { HfHttp } from '../hf/HfHttp.ts';
 import { RequestErrorsLive } from '../http/RequestErrors.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
@@ -72,7 +73,10 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       LlamaHttp.layer,
       CpuInfo.layer,
       PciIds.layer,
-      HfClient.layer.pipe(Layer.provideMerge(HfHttp.layer)),
+      HfGguf.layerWith({ timeout: '10 seconds' }).pipe(
+        Layer.provideMerge(HfClient.layer),
+        Layer.provideMerge(HfHttp.layer),
+      ),
       QualityDatasets.layerFixed([]),
     ),
   ),

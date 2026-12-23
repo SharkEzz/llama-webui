@@ -1,6 +1,7 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, describe, it, layer } from '@effect/vitest';
 import type { GpuReading } from '@llama-webui/shared';
+import { GiB, MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
   Duration,
@@ -24,9 +25,6 @@ import { stuckRelease } from '../../testing/stuckRelease.ts';
 import { MEASURE_ALL, procVramOf } from '../gpu.ts';
 import { isFresh, type NvmlState, onConfigure, onSample, startNvml, workerPath } from './Nvml.ts';
 import { type NvmlSnapshot, ToSampler } from './protocol.ts';
-
-const GiB = 1024 ** 3;
-const MiB = 1024 ** 2;
 
 const GPU_A: GpuReading = {
   key: 'nvidia:GPU-a',

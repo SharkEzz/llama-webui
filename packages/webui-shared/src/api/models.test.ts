@@ -97,6 +97,7 @@ test('every new endpoint is in its group', () => {
     'GET /api/models/info',
     'GET /api/models/usage',
     'GET /api/hf/repo',
+    'GET /api/hf/gguf',
     'GET /api/hf/search',
     'GET /api/hf/status',
     'GET /api/downloads',

@@ -48,6 +48,27 @@ Draft models for [speculative decoding](/docs/guides/speculative-decoding/) (fil
 under **Draft models**, each with its own **Download**. They have no fit badge, and downloading one never queues the
 projector.
 
+### File details
+
+The arrow at the start of a row opens its details. Nothing is downloaded for them:
+
+- **File** or **N parts**: each file with its size, the start of its sha256 (click to copy it whole), whether it is
+  **On disk**, **Begun** (a partial download, with its size so far) or **Not on disk**, and a link to its page on
+  Hugging Face.
+- **Open on Hugging Face**, and, for a model (not a projector or a draft model), **Copy `org/repo:QUANT`**: the
+  reference `llama-server -hf` takes.
+- **Model**: what the GGUF header says: architecture, parameters, context length, layers, attention heads and KV
+  heads, experts (and how many are active), MTP layers, sliding window, recurrent layers, chat template, vocabulary
+  and tensor count. llama-webui reads only the start of each file from Hugging Face (a few MB), or the file itself
+  once it is downloaded (even when Hugging Face cannot be reached), and keeps the result until it restarts.
+- **Memory**, for a model (not a projector or a draft model): the size of the weights, then the KV cache at 4,096
+  tokens, 32,768 tokens and the model's full context (in f16, for one sequence), each with the total and a fit badge
+  against your VRAM. Compute buffers come on top; a quantized KV cache (`-ctk`/`-ctv`) or a smaller context needs
+  less.
+
+The header is read when you open the row, so the first opening takes a moment. If the repository is gated, the
+details need the same token and accepted license as a download.
+
 ### The fit badge
 
 The badge compares the size of the weights with the total VRAM of your GPUs (those not hidden in
@@ -77,6 +98,11 @@ item shows a progress bar, the bytes received out of the total, the speed and th
 
 - **Checking the partial file…**: llama-webui reads back what was already downloaded before it resumes (see below).
 - **Connection lost, retrying in …**: a network error, with the time before the next attempt.
+
+The arrow at the start of an item opens its details: each file it has to write, **Written**, in progress (with its
+bytes and percentage) or **Waiting** (**Not written** once the download failed or was canceled); the commit it is
+pinned to, with a link to the repository at that commit; the folder it writes to; and the same **Model** and **Memory** sections as a row of the repository. Files that were
+already on disk when you queued the item are not listed: they are not downloaded again.
 
 When a download ends, a notification says so. **Details** (in the notification or on the finished row) opens the model
 on the [Models](/docs/models/) page, which is rescanned by itself, so you can go on with **Create profile**.

@@ -50,6 +50,7 @@ export { HealthApi } from './api/HealthApi.ts';
 export {
   HfApi,
   HfGated,
+  HfGgufUnreadable,
   HfInvalidPath,
   HfNotFound,
   HfRateLimited,

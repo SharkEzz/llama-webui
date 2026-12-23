@@ -39,8 +39,11 @@ export interface ModelInfo {
   readonly expertUsedCount: number;
   readonly fullAttentionInterval: number | null;
   readonly slidingWindow: number | null;
-  /** One full-attention layer every `swaPattern` layers when a sliding window is set; null when unknown. */
-  readonly swaPattern: number | null;
+  /**
+   * Which layers slide when a sliding window is set: one full-attention layer every `swaPattern` layers, or one flag
+   * per layer (true: it slides); null when the header does not say.
+   */
+  readonly swaPattern: number | ReadonlyArray<boolean> | null;
   readonly nextnLayers: number;
   /** A `blk.*.ssm_*` or `*linear_attn*` tensor exists. */
   readonly recurrent: boolean;
@@ -95,6 +98,35 @@ const num = (meta: Metadata, key: string, fallback: number): number =>
 
 const numOrNull = (meta: Metadata, key: string): number | null => Option.getOrNull(numberOf(field(meta, key)));
 
+/** The architecture the header names, `?` without one: the prefix of its keys. */
+const archOf = (meta: Metadata): string => textField(meta, 'general.architecture', '?');
+
+/** The metadata of a model: its first part's. */
+const metadataOf = (shards: ReadonlyArray<ParsedShard>): Metadata =>
+  Option.match(Arr.head(shards), { onNone: () => ({}), onSome: (s) => s.metadata });
+
+const blockCountOf = (meta: Metadata): number => num(meta, `${archOf(meta)}.block_count`, 0);
+
+/** The most layers a header may announce: 8 times what llama.cpp loads (`LLAMA_MAX_LAYERS`, 512). */
+const MAX_BLOCK_COUNT = 4096;
+
+/**
+ * Pure: why the parts of a model must not go to `parseModel`; none when they may. The block count is any number the
+ * file holds, and what is computed from it has one entry per layer: one of 4 billion would exhaust the memory of the
+ * server.
+ */
+export const headerIssue = (shards: ReadonlyArray<ParsedShard>): Option.Option<string> => {
+  const blockCount = blockCountOf(metadataOf(shards));
+  return blockCount <= MAX_BLOCK_COUNT ? Option.none() : Option.some(`implausible block count ${blockCount}`);
+};
+
+/** The sliding-window pattern: a period, or an array of one flag per layer (booleans, or integers). */
+const swaPatternOf = (meta: Metadata, arch: string): number | ReadonlyArray<boolean> | null => {
+  const key = `${arch}.attention.sliding_window_pattern`;
+  const raw = field(meta, key);
+  return Arr.isArray(raw) ? Arr.map(raw, (flag) => Number(flag) !== 0) : numOrNull(meta, key);
+};
+
 /**
  * Many GGUFs (qwen35 among them) carry no `<arch>.vocab_size`: llama.cpp takes the tokenizer's token list,
  * else the output (or tied embedding) tensor's second dimension tells it.
@@ -123,15 +155,15 @@ export interface ParseModelOptions {
   readonly parameterCount: number;
 }
 
-/** Pure: assembles a model from its parsed parts and the parts' sizes. */
+/** Pure: assembles a model from its parsed parts (which `headerIssue` accepts) and the parts' sizes. */
 export const parseModel = ({
   path,
   shards,
   fileSizes,
   parameterCount,
 }: ParseModelOptions): Omit<ModelInfo, 'files'> => {
-  const meta: Metadata = Option.match(Arr.head(shards), { onNone: () => ({}), onSome: (s) => s.metadata });
-  const arch = textField(meta, 'general.architecture', '?');
+  const meta = metadataOf(shards);
+  const arch = archOf(meta);
   const k = (name: string) => `${arch}.${name}`;
   const tensors = Arr.flatten(
     Arr.map(shards, (s, i) => {
@@ -150,7 +182,7 @@ export const parseModel = ({
       }));
     }),
   );
-  const blockCount = num(meta, k('block_count'), 0);
+  const blockCount = blockCountOf(meta);
   const embeddingLength = num(meta, k('embedding_length'), 0);
   const headCount = num(meta, k('attention.head_count'), 1);
   const kvRaw = field(meta, k('attention.head_count_kv'));
@@ -191,7 +223,7 @@ export const parseModel = ({
     expertUsedCount: num(meta, k('expert_used_count'), 0),
     fullAttentionInterval,
     slidingWindow: numOrNull(meta, k('attention.sliding_window')),
-    swaPattern: numOrNull(meta, k('attention.sliding_window_pattern')),
+    swaPattern: swaPatternOf(meta, arch),
     nextnLayers: num(meta, k('nextn_predict_layers'), 0),
     recurrent,
     ssmStateBytesPerSeq: recurrent ? recurrentLayers * (inner * state + conv * inner) * 4 : 0,

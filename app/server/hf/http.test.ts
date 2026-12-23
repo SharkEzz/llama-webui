@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { HfRepo, HfSearchHit, HfStatus } from '@llama-webui/shared';
+import { HfGgufInfo, HfRepo, HfSearchHit, HfStatus } from '@llama-webui/shared';
 import {
   Array as Arr,
   ConfigProvider,
@@ -16,6 +16,7 @@ import {
 } from 'effect';
 import { HttpClient, HttpClientRequest } from 'effect/http';
 import { ApiRoutes, serve } from '../http/HttpLive.ts';
+import { type FakeTensor, type KvValue, writeGguf } from '../testing/gguf.ts';
 import { ServerTest } from '../testing/http.ts';
 import { type FakeHub, fakeHub } from '../testing/hub.ts';
 import { ServicesTest } from '../testing/services.ts';
@@ -108,7 +109,251 @@ const writeInRepo = Effect.fnUntraced(function* (rel: string, text: string) {
   yield* fs.writeFileString(file, text);
 });
 
+const u32 = (value: number): KvValue => ({ type: 'u32', value });
+const str = (value: string): KvValue => ({ type: 'string', value });
+
+/** A small dense model: 2 layers, 4 heads and 2 KV heads of 16, a 4096-token context. */
+const DENSE_KV: Record<string, KvValue> = {
+  'general.architecture': str('llama'),
+  'general.name': str('Tiny'),
+  'general.file_type': u32(15),
+  'llama.block_count': u32(2),
+  'llama.embedding_length': u32(64),
+  'llama.attention.head_count': u32(4),
+  'llama.attention.head_count_kv': u32(2),
+  'llama.context_length': u32(4096),
+  'llama.vocab_size': u32(100),
+};
+const DENSE_TENSORS: FakeTensor[] = [
+  { name: 'token_embd.weight', shape: [64, 100], bytes: 6400 },
+  { name: 'blk.0.attn_q.weight', shape: [64, 64], bytes: 4096 },
+  { name: 'blk.1.attn_q.weight', shape: [64, 64], bytes: 4096 },
+  { name: 'output.weight', shape: [64, 100], bytes: 6400 },
+];
+/** The f16 KV cache of the dense model at 4096 tokens: 2 layers × 2 heads × (16 + 16) × 2 bytes × 4096. */
+const DENSE_KV_4K = 2 * 2 * (16 * 2 + 16 * 2) * 4096;
+
+/** The bytes of a GGUF of `kv` and `tensors` (written in a temporary file, then read back). */
+const ggufBytes = Effect.fnUntraced(function* (kv: Record<string, KvValue>, tensors: FakeTensor[]) {
+  const fs = yield* FileSystem.FileSystem;
+  const file = yield* fs.makeTempFileScoped({ suffix: '.gguf' });
+  yield* Effect.promise(() => writeGguf(file, kv, tensors));
+  return yield* fs.readFile(file);
+}, Effect.scoped);
+
+/**
+ * `org/gguf` on the fake Hub: a dense model, the same split in two parts (one tensor each, the metadata in the first),
+ * a projector, a model whose header is over 2 MB (a 3 MB chat template: several range requests), and a file that is
+ * not a GGUF.
+ */
+const addGgufRepo = Effect.fnUntraced(function* () {
+  const hub = yield* Hub;
+  const dense = yield* ggufBytes(DENSE_KV, DENSE_TENSORS);
+  const first = yield* ggufBytes({ ...DENSE_KV, 'split.count': u32(2) }, DENSE_TENSORS.slice(0, 2));
+  const second = yield* ggufBytes({ 'split.count': u32(2) }, DENSE_TENSORS.slice(2));
+  const projector = yield* ggufBytes({ 'general.architecture': str('clip'), 'general.type': str('mmproj') }, [
+    { name: 'v.patch_embd.weight', shape: [16, 16], bytes: 512 },
+  ]);
+  const big = yield* ggufBytes(
+    { ...DENSE_KV, 'tokenizer.chat_template': str(Str.repeat(3_000_000)('t')) },
+    DENSE_TENSORS,
+  );
+  hub.add({
+    id: 'org/gguf',
+    files: {
+      'Tiny-Q4_K_M.gguf': dense,
+      'Q8_0/Tiny-Q8_0-00001-of-00002.gguf': first,
+      'Q8_0/Tiny-Q8_0-00002-of-00002.gguf': second,
+      'mmproj-Tiny-F16.gguf': projector,
+      'Tiny-BF16.gguf': big,
+      'Tiny-Q2_K.gguf': 'not a gguf',
+    },
+  });
+  return { sha: hub.shaOf('org/gguf'), dense };
+});
+
+const ggufPath = (sha: string, key: string) =>
+  `/api/hf/gguf?repo=org/gguf&revision=${sha}&key=${encodeURIComponent(key)}`;
+
 layer(Served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (it) => {
+  it.effect('gguf reads the header of a variant from the Hub by range requests, then keeps it', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const { sha } = yield* addGgufRepo();
+      const reply = yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+      assert.strictEqual(reply.status, 200);
+      const info = yield* as(HfGgufInfo, reply.json);
+      assert.deepStrictEqual(
+        [info.source, info.kind, info.arch, info.name, info.quant, info.contextLength, info.blockCount],
+        ['hub', 'model', 'llama', 'Tiny', 'Q4_K_M', 4096, 2],
+      );
+      assert.deepStrictEqual([info.headCount, info.headCountKv, info.vocabSize, info.tensorCount], [4, 2, 100, 4]);
+      assert.deepStrictEqual(info.kv, [{ ctx: 4096, bytes: DENSE_KV_4K }]);
+      assert.strictEqual(info.weights.embedBytes, 6400);
+      assert.strictEqual(info.params, 64 * 100 * 2 + 64 * 64 * 2);
+      // Each request a range, through the Hub's `resolve` to the CDN; nothing downloaded whole.
+      const cdn = Arr.filter(hub.requests(), (r) => r.server === 'cdn');
+      assert.isAbove(cdn.length, 0);
+      assert.isTrue(Arr.every(cdn, (r) => /^bytes=\d+-\d+$/.test(r.headers.range ?? '')));
+      const seen = hub.requests().length;
+      // Kept: the same variant again asks nothing of the Hub.
+      const again = yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+      assert.deepStrictEqual(again.json, reply.json);
+      assert.strictEqual(hub.requests().length, seen);
+    }),
+  );
+
+  it.effect('gguf reads every part of a split variant, a projector, and a header over several ranges', () =>
+    Effect.gen(function* () {
+      const { sha } = yield* addGgufRepo();
+      const splitReply = yield* get(ggufPath(sha, 'Q8_0/Tiny-Q8_0-00001-of-00002.gguf'));
+      const split = yield* as(HfGgufInfo, splitReply.json);
+      assert.deepStrictEqual([split.arch, split.tensorCount, split.params], ['llama', 4, 64 * 100 * 2 + 64 * 64 * 2]);
+      assert.strictEqual(split.weights.outputBytes, 6400);
+      const projectorReply = yield* get(ggufPath(sha, 'mmproj-Tiny-F16.gguf'));
+      const projector = yield* as(HfGgufInfo, projectorReply.json);
+      assert.deepStrictEqual([projector.kind, projector.arch, projector.kv], ['mmproj', 'clip', []]);
+      const bigReply = yield* get(ggufPath(sha, 'Tiny-BF16.gguf'));
+      const big = yield* as(HfGgufInfo, bigReply.json);
+      assert.deepStrictEqual([big.hasChatTemplate, big.tensorCount], [true, 4]);
+    }),
+  );
+
+  it.effect('gguf reads a variant complete on disk from its file, without the CDN', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const { sha, dense } = yield* addGgufRepo();
+      const home = yield* Home;
+      const file = paths.join(home, 'models', 'org', 'gguf', 'Tiny-Q4_K_M.gguf');
+      yield* fs.makeDirectory(paths.dirname(file), { recursive: true });
+      yield* fs.writeFile(file, dense);
+      const reply = yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+      const info = yield* as(HfGgufInfo, reply.json);
+      assert.deepStrictEqual([info.source, info.arch, info.kv], ['disk', 'llama', [{ ctx: 4096, bytes: DENSE_KV_4K }]]);
+      assert.deepStrictEqual(
+        Arr.filter(hub.requests(), (r) => r.server === 'cdn'),
+        [],
+      );
+    }),
+  );
+
+  it.effect('gguf answers an unknown variant, a file that is not a GGUF, a whole file and a gated repo', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const { sha } = yield* addGgufRepo();
+      yield* equals(get(ggufPath(sha, 'Nope.gguf')), {
+        status: 404,
+        json: { _tag: 'HfNotFound', message: 'No GGUF “Nope.gguf” in org/gguf' },
+      });
+      const broken = yield* get(ggufPath(sha, 'Tiny-Q2_K.gguf'));
+      assert.strictEqual(broken.status, 502);
+      assert.deepInclude(broken.json, { _tag: 'HfGgufUnreadable' });
+      // A CDN that ignores the range: the file is not read whole.
+      hub.fail('cdn', { status: 200, body: 'whole file' });
+      yield* equals(get(ggufPath(sha, 'mmproj-Tiny-F16.gguf')), {
+        status: 502,
+        json: { _tag: 'HfUnreachable', message: 'Hugging Face sent the whole file instead of its header' },
+      });
+      // Not kept: the next read succeeds.
+      const retried = yield* get(ggufPath(sha, 'mmproj-Tiny-F16.gguf'));
+      assert.strictEqual(retried.status, 200);
+      hub.add({ id: 'org/gated', gated: 'manual', files: { 'm.gguf': 'gguf' } });
+      const gated = yield* get(`/api/hf/gguf?repo=org/gated&revision=${hub.shaOf('org/gated')}&key=m.gguf`);
+      assert.strictEqual(gated.status, 403);
+      assert.deepInclude(gated.json, { _tag: 'HfGated' });
+    }),
+  );
+
+  it.effect('gguf refuses a header with an implausible block count, from the Hub or from disk', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const home = yield* Home;
+      const huge = yield* ggufBytes({ ...DENSE_KV, 'llama.block_count': u32(100_000) }, DENSE_TENSORS);
+      hub.add({ id: 'org/huge', files: { 'm.gguf': huge } });
+      const read = get(`/api/hf/gguf?repo=org/huge&revision=${hub.shaOf('org/huge')}&key=m.gguf`);
+      const refused = {
+        status: 502,
+        json: { _tag: 'HfGgufUnreadable', message: 'Unreadable GGUF m.gguf: implausible block count 100000' },
+      };
+      yield* equals(read, refused);
+      const file = paths.join(home, 'models', 'org', 'huge', 'm.gguf');
+      yield* fs.makeDirectory(paths.dirname(file), { recursive: true });
+      yield* fs.writeFile(file, huge);
+      yield* equals(read, refused);
+    }),
+  );
+
+  it.effect('gguf stops reading a range that goes on past 4 MiB, even one without a content-length', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const { sha } = yield* addGgufRepo();
+      // No `content-length`: Node sends it chunked.
+      hub.fail('cdn', {
+        status: 206,
+        headers: { 'content-range': 'bytes 0-1999999/9000000' },
+        body: new Uint8Array(5 * 1024 * 1024),
+      });
+      yield* equals(get(ggufPath(sha, 'Tiny-Q4_K_M.gguf')), {
+        status: 502,
+        json: { _tag: 'HfUnreachable', message: 'Hugging Face sent more than the range asked for' },
+      });
+    }),
+  );
+
+  it.effect('gguf reads the file on disk when the Hub does not list the repository, without keeping it', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const { sha, dense } = yield* addGgufRepo();
+      const home = yield* Home;
+      const file = paths.join(home, 'models', 'org', 'gguf', 'Tiny-Q4_K_M.gguf');
+      yield* fs.makeDirectory(paths.dirname(file), { recursive: true });
+      yield* fs.writeFile(file, dense);
+      const listed = () => Arr.filter(hub.requests(), (r) => r.route === 'repo').length;
+      const gone = { status: 404, headers: { 'x-error-code': 'RepoNotFound' } };
+      // Unreachable, then removed: the file is there all the same.
+      for (const fault of [{ drop: true }, gone] as const) {
+        hub.fail('repo', fault);
+        const reply = yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+        assert.strictEqual(reply.status, 200);
+        const info = yield* as(HfGgufInfo, reply.json);
+        assert.deepStrictEqual([info.source, info.arch], ['disk', 'llama']);
+      }
+      // Not checked against the commit, so not kept: the Hub is asked again, and its answer is.
+      assert.strictEqual(listed(), 2);
+      yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+      yield* get(ggufPath(sha, 'Tiny-Q4_K_M.gguf'));
+      assert.strictEqual(listed(), 3);
+      // Nothing on disk, or a key that leaves the folder: the Hub's own error.
+      for (const key of ['mmproj-Tiny-F16.gguf', '../../m.gguf']) {
+        hub.fail('repo', gone);
+        const missing = yield* get(ggufPath(sha, key));
+        assert.strictEqual(missing.status, 404);
+        assert.deepInclude(missing.json, { _tag: 'HfNotFound' });
+      }
+    }),
+  );
+
+  it.effect('gguf with a revision that is not a commit is a 400 RequestInvalid, before the Hub', () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      yield* equals(get('/api/hf/gguf?repo=org/gguf&revision=main&key=m.gguf'), {
+        status: 400,
+        json: {
+          _tag: 'RequestInvalid',
+          message: 'Invalid data: Commit sha expected (revision)',
+          issues: [{ path: ['revision'], message: 'Commit sha expected' }],
+        },
+      });
+      assert.deepStrictEqual(hub.requests(), []);
+    }),
+  );
+
   it.effect('repo answers the variants with their present state none, partial and complete, its url and dir', () =>
     Effect.gen(function* () {
       const hub = yield* Hub;
@@ -143,8 +388,27 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('over HTTP', (i
         ],
       );
       assert.deepStrictEqual(repo.variants[1]?.files, [
-        { path: 'Model-Q4_K_M.gguf', size: 30, sha256: repo.variants[1]?.files[0]?.sha256 ?? '' },
+        {
+          path: 'Model-Q4_K_M.gguf',
+          size: 30,
+          sha256: repo.variants[1]?.files[0]?.sha256 ?? '',
+          state: 'complete',
+          localBytes: 30,
+        },
       ]);
+      // Each file's state and its bytes on disk: a `.part`, a file at a wrong size, a shard of two.
+      assert.deepStrictEqual(
+        Arr.map(repo.variants, (v) => Arr.map(v.files, (f) => [f.path, f.state, f.localBytes])),
+        [
+          [['Model-Q2_K.gguf', 'begun', 1]],
+          [['Model-Q4_K_M.gguf', 'complete', 30]],
+          [
+            ['Q8_0/Model-Q8_0-00001-of-00002.gguf', 'complete', 40],
+            ['Q8_0/Model-Q8_0-00002-of-00002.gguf', 'absent', 0],
+          ],
+          [['Model-BF16.gguf', 'begun', 5]],
+        ],
+      );
       assert.match(repo.variants[1]?.files[0]?.sha256 ?? '', /^[0-9a-f]{64}$/);
       // The default branch, then the commit it answered.
       const pinned = yield* get(`/api/hf/repo?id=org/repo&revision=${repo.sha}`);

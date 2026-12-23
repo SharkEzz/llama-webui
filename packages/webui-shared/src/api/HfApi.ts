@@ -1,6 +1,6 @@
 import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from 'effect/http-api';
-import { HF_REPO_RE, HfRepo, HfSearchHit, HfStatus } from '../hf.ts';
+import { HF_COMMIT_RE, HF_REPO_RE, HfGgufInfo, HfRepo, HfSearchHit, HfStatus } from '../hf.ts';
 
 /** The repository is gated and its license not accepted: `<repo> is gated: accept its license on Hugging Face…`. */
 export class HfGated extends Schema.TaggedError<HfGated, { readonly HfGated: unique symbol }>()(
@@ -57,6 +57,19 @@ export class HfInvalidPath extends Schema.TaggedError<HfInvalidPath, { readonly 
   },
 ) {}
 
+/** The header of a GGUF could not be read: `Unreadable GGUF <path>: <reason>`. */
+export class HfGgufUnreadable extends Schema.TaggedError<
+  HfGgufUnreadable,
+  { readonly HfGgufUnreadable: unique symbol }
+>()(
+  'HfGgufUnreadable',
+  { message: Schema.String },
+  {
+    httpApiStatus: 502,
+    description: 'HfGgufUnreadable: The header of the GGUF file could not be read or parsed.',
+  },
+) {}
+
 /** What a call to the Hub may answer. */
 export const HubErrors = [HfGated, HfNotFound, HfUnauthorized, HfRateLimited, HfUnreachable] as const;
 
@@ -65,6 +78,18 @@ const RepoId = Schema.String.check(
   Schema.makeFilter((id: string) => HF_REPO_RE.test(id) || `Invalid repository id: ${id}`),
 ).pipe(Schema.annotateKey({ messageMissingKey: 'Invalid repository id: ' }));
 
+/** A commit of the repository: the `sha` of `GET /api/hf/repo`. */
+const Commit = Schema.String.check(Schema.isPattern(HF_COMMIT_RE, { message: 'Commit sha expected' })).pipe(
+  Schema.annotateKey({ messageMissingKey: 'Commit sha expected' }),
+);
+
+const variantKey = 'Variant key expected (1024 characters at most)';
+/** The key of a variant (`HfVariant.key`): 1 to 1024 characters. */
+const VariantKey = Schema.String.check(
+  Schema.isMinLength(1, { message: variantKey }),
+  Schema.isMaxLength(1024, { message: variantKey }),
+).pipe(Schema.annotateKey({ messageMissingKey: variantKey }));
+
 const searchText = 'Search text expected (200 characters at most)';
 /** A search of the Hub: trimmed, 1 to 200 characters. */
 const SearchText = Schema.Trim.check(
@@ -72,7 +97,10 @@ const SearchText = Schema.Trim.check(
   Schema.isMaxLength(200, { message: searchText }),
 ).pipe(Schema.annotateKey({ messageMissingKey: searchText }));
 
-/** Hugging Face: a repository's GGUF variants and what of them is on disk, the search, the account of the token. */
+/**
+ * Hugging Face: a repository's GGUF variants and what of them is on disk, a variant's header, the search, the account
+ * of the token.
+ */
 export class HfApi extends HttpApiGroup.make('hf')
   .add(
     // `revision` omitted: the default branch; the reply's `sha` pins the downloads.
@@ -85,6 +113,17 @@ export class HfApi extends HttpApiGroup.make('hf')
         summary: 'Inspect a Hugging Face repository',
         description:
           'Lists all GGUF model variants and multimodal projectors in `org/name` at the given `revision` (or default branch), pinning the commit `sha` and comparing each file against local disk presence.',
+      }),
+    ),
+    HttpApiEndpoint.get('gguf', '/api/hf/gguf', {
+      query: { repo: RepoId, revision: Commit, key: VariantKey },
+      success: HfGgufInfo,
+      error: [...HubErrors, HfInvalidPath, HfGgufUnreadable],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Read the header of a GGUF variant',
+        description:
+          'Reads the GGUF header of variant `key` of `repo` at commit `revision`: from disk when the variant is complete there, else from Hugging Face by range requests on each part (no file is downloaded). When Hugging Face does not list the repository, the file on disk is read if there is one. Returns the architecture, size and attention facts, the weights by tensor group and the f16 KV cache at 4k, 32k and the native context. Kept in memory per commit.',
       }),
     ),
     HttpApiEndpoint.get('search', '/api/hf/search', {

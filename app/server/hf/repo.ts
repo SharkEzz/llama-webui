@@ -6,6 +6,7 @@ import {
   type HfPresence,
   type HfRepo,
   type HfVariant,
+  type HfVariantFile,
   ListedTwice,
   type ModelKind,
 } from '@llama-webui/shared';
@@ -30,31 +31,41 @@ export interface NewDownload {
   readonly files: ReadonlyArray<HfFile>;
 }
 
-/** Where a file stands on disk: in place at its size, begun (at another size, or a `.part`), or absent. */
+/**
+ * Where a file stands on disk: in place at its size, begun (at another size, or a `.part`), or absent; with the bytes
+ * on disk (the file's, else its `.part`'s).
+ */
 const fileState = Effect.fn('repo.fileState')(function* (dir: string, file: HfFile) {
   const dest = yield* fileDest(dir, file.path);
   const size = yield* sizeOf(dest);
-  if (Option.contains(size, file.size)) return 'complete' as const;
-  if (Option.isSome(size)) return 'begun' as const;
+  if (Option.contains(size, file.size)) return { state: 'complete', localBytes: file.size } as const;
+  if (Option.isSome(size)) return { state: 'begun', localBytes: size.value } as const;
   const part = yield* sizeOf(partPath(dest));
-  return Option.isSome(part) ? ('begun' as const) : ('absent' as const);
+  return Option.match(part, {
+    onNone: () => ({ state: 'absent', localBytes: 0 }) as const,
+    onSome: (bytes) => ({ state: 'begun', localBytes: bytes }) as const,
+  });
 });
 
 /** A variant's state on disk: all its files in place, some of them (or a begun one), or none. */
-const presence = Effect.fn('repo.presence')(function* (dir: string, variant: RepoVariant) {
-  const states = yield* Effect.forEach(variant.files, (file) => fileState(dir, file));
-  const present: HfPresence = Arr.every(states, (state) => state === 'complete')
+const presenceOf = (files: ReadonlyArray<HfVariantFile>): HfPresence =>
+  Arr.every(files, (file) => file.state === 'complete')
     ? 'complete'
-    : Arr.some(states, (state) => state !== 'absent')
+    : Arr.some(files, (file) => file.state !== 'absent')
       ? 'partial'
       : 'none';
-  return present;
+
+/** A variant with the state of each of its files on disk, and of the whole. */
+export const withState = Effect.fn('repo.withState')(function* (dir: string, variant: RepoVariant) {
+  const files = yield* Effect.forEach(variant.files, (file) =>
+    Effect.map(fileState(dir, file), (local): HfVariantFile => ({ ...file, ...local })),
+  );
+  const described: HfVariant = { ...variant, files, present: presenceOf(files) };
+  return described;
 });
 
 const withPresence = (dir: string, variants: ReadonlyArray<RepoVariant>) =>
-  Effect.forEach(variants, (variant) =>
-    Effect.map(presence(dir, variant), (present): HfVariant => ({ ...variant, present })),
-  );
+  Effect.forEach(variants, (variant) => withState(dir, variant));
 
 /**
  * A repository as the download sheet shows it, at `revision` (a branch, a tag or a commit): its GGUF variants,
@@ -116,7 +127,7 @@ export const downloadInputs = Effect.fn('repo.downloadInputs')(function* (
   if (Option.isSome(twice)) return yield* ListedTwice.make({ message: `${twice.value.name} is listed twice` });
   const inputs = yield* Effect.forEach(chosen, (variant) =>
     Effect.map(
-      Effect.filter(variant.files, (file) => Effect.map(fileState(dir, file), (state) => state !== 'complete')),
+      Effect.filter(variant.files, (file) => Effect.map(fileState(dir, file), (local) => local.state !== 'complete')),
       (files): NewDownload => ({
         repo: info.id,
         revision: info.sha,

@@ -1,11 +1,17 @@
 import { type DownloadItem, draftTypeOf, isDownloadActive } from '@llama-webui/shared';
-import { Check, ExternalLink, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, ExternalLink, RotateCcw, Trash2, X } from 'lucide-react';
+import React, { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Progress } from '@/components/ui/progress';
+import { Facts } from '@/features/system/Facts';
 import { downloadPath, useDownloads } from '@/lib/downloads';
 import { formatBps, formatBytes, formatDuration, formatPct } from '@/lib/format';
 import { useNow } from '@/lib/useNow';
+import { cn } from '@/lib/utils';
+import { baseName, isRegular, queueParts, shortSha, type QueuePart } from './details';
+import { DetailsHeading, GgufDetails } from './GgufDetails';
 
 const MAX_FINISHED = 20;
 
@@ -54,49 +60,151 @@ function QueueRow({
   const retry = useDownloads((s) => s.retry);
   const remove = useDownloads((s) => s.remove);
   const active = isDownloadActive(item.status);
+  const [open, setOpen] = useState(false);
   return (
-    <li className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-background/40 p-2.5">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            {item.quant && <Badge variant="secondary">{item.quant}</Badge>}
-            {item.kind === 'mmproj' && <Badge variant="outline">mmproj</Badge>}
-            {draftTypeOf(item.name) !== null && <Badge variant="outline">draft</Badge>}
-            <span className="truncate font-mono text-xs" title={item.name}>
-              {item.name}
-            </span>
+    <li className="rounded-lg border border-border/60 bg-background/40">
+      <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-1.5 p-2.5 pl-1.5">
+        <div className="flex items-start gap-1.5">
+          <CollapsibleTrigger
+            render={
+              <Button size="icon-xs" variant="ghost" aria-label={open ? 'Hide the details' : 'Show the details'} />
+            }
+          >
+            <ChevronRight className={cn('transition-transform', open && 'rotate-90')} />
+          </CollapsibleTrigger>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              {item.quant && <Badge variant="secondary">{item.quant}</Badge>}
+              {item.kind === 'mmproj' && <Badge variant="outline">mmproj</Badge>}
+              {draftTypeOf(item.name) !== null && <Badge variant="outline">draft</Badge>}
+              <span className="truncate font-mono text-xs" title={item.name}>
+                {item.name}
+              </span>
+            </div>
+            <div className="truncate text-xs text-muted-foreground">{item.repo}</div>
           </div>
-          <div className="truncate text-xs text-muted-foreground">{item.repo}</div>
-        </div>
-        {active ? (
-          <Button size="icon-xs" variant="ghost" aria-label="Cancel the download" onClick={() => void cancel(item.id)}>
-            <X />
-          </Button>
-        ) : (
-          <div className="flex gap-1">
-            {item.status === 'done' && (
-              <Button size="xs" variant="ghost" onClick={() => onShow(downloadPath(item))}>
-                Details
-              </Button>
-            )}
-            {(item.status === 'error' || item.status === 'canceled') && (
-              <Button size="icon-xs" variant="ghost" aria-label="Retry" onClick={() => void retry(item.id)}>
-                <RotateCcw />
-              </Button>
-            )}
+          {active ? (
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Remove from the list"
-              onClick={() => void remove(item.id)}
+              aria-label="Cancel the download"
+              onClick={() => void cancel(item.id)}
             >
-              <Trash2 />
+              <X />
             </Button>
-          </div>
-        )}
-      </div>
-      <RowStatus item={item} endpoint={endpoint} />
+          ) : (
+            <div className="flex gap-1">
+              {item.status === 'done' && (
+                <Button size="xs" variant="ghost" onClick={() => onShow(downloadPath(item))}>
+                  Details
+                </Button>
+              )}
+              {(item.status === 'error' || item.status === 'canceled') && (
+                <Button size="icon-xs" variant="ghost" aria-label="Retry" onClick={() => void retry(item.id)}>
+                  <RotateCcw />
+                </Button>
+              )}
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Remove from the list"
+                onClick={() => void remove(item.id)}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          )}
+        </div>
+        <div className="pl-7">
+          <RowStatus item={item} endpoint={endpoint} />
+        </div>
+        <CollapsibleContent>
+          <QueueDetails item={item} endpoint={endpoint} />
+        </CollapsibleContent>
+      </Collapsible>
     </li>
+  );
+}
+
+function getComponentByPart(p: QueuePart): React.ReactNode {
+  const { state } = p;
+  switch (state) {
+    case 'current':
+      return formatPct(p.size > 0 ? (p.bytes / p.size) * 100 : 0);
+    case 'done':
+      return (
+        <>
+          <Check className="size-3" /> Written
+        </>
+      );
+    case 'missing':
+      return 'Not written';
+    default:
+      return 'Waiting';
+  }
+}
+
+/** The panel of a queue item: its parts and where each stands, its commit and folder, then the variant's header. */
+function QueueDetails({ item, endpoint }: { item: DownloadItem; endpoint: string }) {
+  const live = useDownloads((s) => s.live.find((l) => l.id === item.id) ?? null);
+  const parts = queueParts(item, item.status === 'downloading' ? live : null);
+  const repoUrl = `${endpoint}/${item.repo}`;
+  return (
+    <div className="flex flex-col gap-3 pt-1 pl-7">
+      <div className="flex flex-col gap-1">
+        <DetailsHeading>{parts.length > 1 ? `${parts.length} parts` : 'File'}</DetailsHeading>
+        <ul className="flex flex-col gap-1">
+          {parts.map((p) => (
+            <li key={p.path} className="flex items-baseline gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate font-mono" title={p.path}>
+                {baseName(p.path)}
+              </span>
+              <span className="num text-muted-foreground">
+                {p.state === 'current' ? `${formatBytes(p.bytes)} of ${formatBytes(p.size)}` : formatBytes(p.size)}
+              </span>
+              <span
+                className={cn(
+                  'inline-flex w-20 items-center justify-end gap-1',
+                  (p.state === 'waiting' || p.state === 'missing') && 'text-muted-foreground',
+                )}
+              >
+                {getComponentByPart(p)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <Facts
+        className="text-xs [&>div]:py-1"
+        rows={[
+          [
+            'Commit',
+            <a
+              key="commit"
+              className="font-mono underline-offset-2 hover:underline"
+              href={`${repoUrl}/tree/${item.revision}`}
+              target="_blank"
+              rel="noreferrer"
+              title={item.revision}
+            >
+              {shortSha(item.revision)}
+            </a>,
+          ],
+          [
+            'Folder',
+            <span key="folder" className="block max-w-72 truncate font-mono" title={item.dir}>
+              {item.dir}
+            </span>,
+          ],
+        ]}
+      />
+      <GgufDetails
+        key={`${item.repo}@${item.revision}:${item.key}`}
+        variant={{ repo: item.repo, revision: item.revision, key: item.key }}
+        withMemory={isRegular(item.kind, draftTypeOf(item.name))}
+        repoUrl={repoUrl}
+      />
+    </div>
   );
 }
 

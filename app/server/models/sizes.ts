@@ -1,4 +1,5 @@
-import { Array as Arr, Option, Order, String as Str } from 'effect';
+import type { ModelWeights } from '@llama-webui/shared';
+import { Array as Arr, Number as Num, Option, Order, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import type { TensorInfo } from './gguf.ts';
 
@@ -60,5 +61,18 @@ export const weightSizes = (tensors: ReadonlyArray<TensorInfo>): WeightSizes => 
     outputBytes,
     otherBytes,
     totalBytes,
+  };
+};
+
+/** The weights of a model by group, as a reply carries them: embedding, output, layers (experts apart), the rest. */
+export const modelWeights = (tensors: ReadonlyArray<TensorInfo>): ModelWeights => {
+  const sizes = weightSizes(tensors);
+  return {
+    embedBytes: sizes.embedBytes,
+    outputBytes: sizes.outputBytes,
+    layersBytes: Num.sumAll(Arr.map(sizes.layers, (layer) => layer.otherBytes)),
+    expertsBytes: Num.sumAll(Arr.map(sizes.layers, (layer) => layer.expertsBytes)),
+    otherBytes: sizes.otherBytes,
+    totalBytes: sizes.totalBytes,
   };
 };

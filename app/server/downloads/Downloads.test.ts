@@ -1246,6 +1246,75 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Downloads', (it)
       ),
   );
 
+  it.effect('a split item is published again as its transfer goes to the next part, the part before it done', () =>
+    Effect.gen(function* () {
+      const published = yield* Published;
+      const scripted: Transfer = Effect.fnUntraced(function* (item, report) {
+        const repo = yield* DownloadsRepo;
+        let bytesDone = 0;
+        for (const file of item.files) {
+          const at = { phase: 'downloading', file: file.path, retryAt: null, throttled: false } as const;
+          yield* report({ ...at, bytesDone });
+          yield* report({ ...at, bytesDone: bytesDone + 1 });
+          yield* repo.fileDone(item.id, file.path);
+          bytesDone += file.size;
+        }
+      });
+      yield* Layer.build(
+        Downloads.layerWith({ freeBytes: () => Effect.succeed(null), marginBytes: 0, transfer: scripted }).pipe(
+          Layer.provide(RecordingHub),
+        ),
+      ).pipe(
+        Effect.flatMap((context) =>
+          Effect.gen(function* () {
+            const downloads = yield* Downloads;
+            const [a] = yield* downloads.enqueue([
+              yield* input('a.gguf', [
+                ['a-00001-of-00002.gguf', 100],
+                ['a-00002-of-00002.gguf', 50],
+              ]),
+            ]);
+            if (a === undefined) return assert.fail('no item');
+            yield* reaches(a.id, 'done');
+            yield* statuses(a.id).pipe(
+              Effect.map((all) => Arr.contains(all, 'done')),
+              eventually,
+            );
+            const all = yield* Ref.get(published);
+            /** What a client knows: the files done of each item message, the file of each progress message. */
+            const seen = Arr.getSomes(
+              Arr.map(all, (message) =>
+                message.type === 'download'
+                  ? Option.some(
+                      `${message.payload.status} ${message.payload.bytesDone} ${Arr.join(
+                        Arr.map(message.payload.files, (file) => (file.done ? 'x' : '-')),
+                        '',
+                      )}`,
+                    )
+                  : message.type === 'download-progress'
+                    ? Option.map(Arr.head(message.payload), (live) => `${live.file} ${live.bytesDone}`)
+                    : Option.none(),
+              ),
+            );
+            assert.deepStrictEqual(seen, [
+              'queued 0 --',
+              'downloading 0 --',
+              'a-00001-of-00002.gguf 0',
+              'a-00001-of-00002.gguf 0',
+              'a-00001-of-00002.gguf 1',
+              // Before the progress of the second part: no message shows it with the first one still to do.
+              'downloading 100 x-',
+              'a-00002-of-00002.gguf 100',
+              'a-00002-of-00002.gguf 101',
+              'done 150 xx',
+            ]);
+          }).pipe(Effect.provideContext(context)),
+        ),
+        Effect.scoped,
+      );
+    }),
+  );
+
   it.effect('steady progress of several downloads goes out at most once per liveEvery for the whole queue (#223)', () =>
     Effect.gen(function* () {
       const settings = yield* SettingsRepo;

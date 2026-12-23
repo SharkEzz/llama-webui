@@ -1899,6 +1899,52 @@
       ]
     }
   },
+  "GET /api/hf/gguf (offline)": {
+    "status": 502,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "HfUnreachable",
+      "message": "Hugging Face unreachable: fetch failed"
+    }
+  },
+  "GET /api/hf/gguf (not a commit)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Commit sha expected (revision)",
+      "issues": [
+        {
+          "path": [
+            "revision"
+          ],
+          "message": "Commit sha expected"
+        }
+      ]
+    }
+  },
+  "GET /api/hf/gguf (no key)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Variant key expected (1024 characters at most) (key)",
+      "issues": [
+        {
+          "path": [
+            "key"
+          ],
+          "message": "Variant key expected (1024 characters at most)"
+        }
+      ]
+    }
+  },
   "GET /api/downloads (empty)": {
     "status": 200,
     "headers": {
@@ -3398,6 +3444,52 @@
     }
   },
   "DELETE /api/hf/repo (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/hf/gguf (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/hf/gguf (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/hf/gguf (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/hf/gguf (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/hf/gguf (not an endpoint)": {
     "status": 404,
     "headers": {
       "content-type": "application/json"
