@@ -21,7 +21,7 @@ import { which } from '../bench/which.ts';
 import { AppInfo } from '../config/AppInfo.ts';
 import { expandHome, homeDir } from '../config/Home.ts';
 import { Flags } from '../flags/Flags.ts';
-import { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { readProps } from '../llama/probes.ts';
 import { boundedText } from '../process/bounded.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
@@ -366,7 +366,10 @@ const runningChecks = Effect.fn('Compat.runningChecks')(function* (binaryBuild: 
   const state = yield* supervisor.state;
   const where = reach(state);
   if ('skip' in where) return none(where.skip);
-  return yield* serverChecks(where.baseUrl, { asleep: where.asleep, binaryBuild });
+  const apiKey = yield* supervisor.apiKey;
+  return yield* serverChecks(where.baseUrl, { asleep: where.asleep, binaryBuild }).pipe(
+    Effect.updateService(LlamaHttp, keyed(apiKey)),
+  );
 });
 
 /**

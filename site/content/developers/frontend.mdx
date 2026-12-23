@@ -463,7 +463,7 @@ holds it for the components.
   set a state (the stores mirror the server). A new store registers itself the same way.
 - **Export** (`lib/debug/json.ts`, `features/debug/export.ts`). `toPlain()` makes a value JSON (a `Map` an object, a
   `Set` an array, no functions, no cycles); the export adds `redact()` unless private data is asked for: a home folder
-  (`/home/<user>`, `/Users/<user>`, `/root`) becomes `<home>`, the values under an `env` key and after `--api-key` or
+  (`/home/<user>`, `/Users/<user>`, `/root`) becomes `<home>`, the values under an `env` or `apiKey` key and after `--api-key` or
   `--hf-token` become `<hidden>`, a string under `content`, `reasoning`, `systemPrompt`, `prompt` or `title` becomes
   `<N chars>`, and a store's change keeps its keys, not its values (a chat message sits in a list, under no key
   `redact` knows). The text is found by the name of its key (`TEXT_KEYS`), not read: a new string field of the chat's

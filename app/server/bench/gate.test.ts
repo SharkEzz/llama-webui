@@ -214,6 +214,7 @@ const StillStopping = Layer.succeed(
       host: '127.0.0.1',
       port: 8080,
     }),
+    apiKey: Effect.succeed(null),
     lastCommand: Effect.succeedNone,
     view: Effect.die('not used'),
     changes: Effect.die('not used'),

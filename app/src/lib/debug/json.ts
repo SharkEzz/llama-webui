@@ -33,6 +33,8 @@ export function toPlain(value: unknown, seen = new WeakSet<object>()): unknown {
 export const TEXT_KEYS: ReadonlySet<string> = new Set(['content', 'reasoning', 'systemPrompt', 'prompt', 'title']);
 /** Keys holding environment variables (`{ NAME: value }`): the names stay, the values go. */
 const ENV_KEYS = new Set(['env']);
+/** Keys whose string is a secret: the `apiKey` setting. */
+const SECRET_KEYS = new Set(['apiKey']);
 /** Options of llama-server whose value is a secret. */
 const SECRET_FLAGS = ['--api-key', '--hf-token'];
 
@@ -45,13 +47,14 @@ function redactString(s: string): string {
 
 /**
  * `value` (plain, see `toPlain`) without what a person would not publish: a home folder becomes `<home>`, the value
- * of an environment variable and of `--api-key` or `--hf-token` becomes `<hidden>`, and the text of a conversation
+ * of an environment variable, of the `apiKey` setting and of `--api-key` or `--hf-token` becomes `<hidden>`, and the text of a conversation
  * (its messages, its reasoning, its system prompt, its title) becomes `<N chars>`. What is left can still be private:
  * a model's name, a folder outside the home.
  */
 export function redact(value: unknown, key?: string): unknown {
   if (typeof value === 'string') {
     if (key !== undefined && TEXT_KEYS.has(key)) return `<${value.length} chars>`;
+    if (key !== undefined && SECRET_KEYS.has(key) && value !== '') return '<hidden>';
     return redactString(value);
   }
   if (Array.isArray(value)) {

@@ -72,7 +72,13 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
         props: { ...PROPS, chat_template: '{{ messages }}', modalities: { vision: false } },
         reply: () => ({ content: '', finishReason: 'stop', tokens: 0 }),
       });
-      const server = yield* snapshotAt({ host: null, port: llama.port, profileId: null, modelPath: null });
+      const server = yield* snapshotAt({
+        host: null,
+        port: llama.port,
+        apiKey: null,
+        profileId: null,
+        modelPath: null,
+      });
       assert.deepStrictEqual(server, {
         profileId: null,
         profileName: null,
@@ -89,13 +95,17 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
         props: { ...PROPS, role: 'router' },
         reply: () => ({ content: '', finishReason: 'stop', tokens: 0 }),
       });
-      const router = yield* Effect.flip(snapshotAt({ host: null, port: llama.port, profileId: null, modelPath: null }));
+      const router = yield* Effect.flip(
+        snapshotAt({ host: null, port: llama.port, apiKey: null, profileId: null, modelPath: null }),
+      );
       assert.deepStrictEqual(
         [router._tag, router.message],
         ['QualityServerUnsupported', 'An external llama-server in router mode is not supported: load one model'],
       );
       const port = yield* freePort;
-      const silent = yield* Effect.flip(snapshotAt({ host: null, port, profileId: null, modelPath: null }));
+      const silent = yield* Effect.flip(
+        snapshotAt({ host: null, port, apiKey: null, profileId: null, modelPath: null }),
+      );
       assert.deepStrictEqual([silent._tag, silent.message], ['ServerNotReady', 'llama-server is not ready']);
       const none = yield* Effect.flip(snapshotOf);
       assert.strictEqual(none._tag, 'ServerNotReady');
@@ -125,7 +135,13 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
       assert.strictEqual(server.props.build_info, 'b13468-87a9305f0');
       assert.isTrue(Option.isNone(Option.fromNullishOr(server.props.chat_template)));
       // Another profile at the same address: no command of its own is known.
-      const other = yield* snapshotAt({ host: '127.0.0.1', port, profileId: profile.id + 1, modelPath: '/m.gguf' });
+      const other = yield* snapshotAt({
+        host: '127.0.0.1',
+        port,
+        apiKey: null,
+        profileId: profile.id + 1,
+        modelPath: '/m.gguf',
+      });
       assert.deepStrictEqual([other.command, other.profileName], [null, null]);
       yield* supervisor.stop;
       assert.isFalse(pidAlive(pid));

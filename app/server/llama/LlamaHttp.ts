@@ -1,6 +1,6 @@
 import { NodeHttpClient } from '@effect/platform-node';
-import { Cause, Clock, Context, Duration, Effect, Exit, Layer, Metric, type Scope } from 'effect';
-import { HttpClient, type HttpClientError, type HttpClientResponse } from 'effect/http';
+import { Cause, Clock, Context, Duration, Effect, Exit, Layer, Metric, type Scope, String as Str } from 'effect';
+import { HttpClient, type HttpClientError, HttpClientRequest, type HttpClientResponse } from 'effect/http';
 import { LlamaHttpMetrics, statusClass } from '../runtime/Metrics.ts';
 
 /** A request counted and timed to its headers by the class of its status, `failed` or `aborted`. */
@@ -40,3 +40,21 @@ export class LlamaHttp extends Context.Service<
     Layer.provide(NodeHttpClient.layerNodeHttpOptions({ keepAlive: false })),
   );
 }
+
+/** What an `Authorization` header can carry: printable ASCII. */
+const HEADER_SAFE = /^[\x20-\x7e]+$/;
+
+/**
+ * The client that sends `apiKey` (`Authorization: Bearer …`) with each request, for the code that asks a llama-server
+ * started with one: `Effect.updateService(LlamaHttp, keyed(apiKey))`, or `Stream.updateService`. `/health` is asked
+ * without it: llama-server serves it to anyone, and it is what tells a llama-server from another service on the port.
+ * Without a key, or with one a header cannot carry, the client is left as it is: llama-server answers 401.
+ */
+export const keyed =
+  (apiKey: string | null) =>
+  (client: LlamaHttp['Service']): LlamaHttp['Service'] =>
+    apiKey === null || !HEADER_SAFE.test(apiKey)
+      ? client
+      : HttpClient.mapRequest(client, (request) =>
+          Str.endsWith('/health')(request.url) ? request : HttpClientRequest.bearerToken(request, apiKey),
+        );

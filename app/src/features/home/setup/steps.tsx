@@ -290,7 +290,8 @@ export function NetworkStep({ report }: Pick<StepProps, 'report'>) {
       {report.llamaListen.exposed && (
         <p className="text-muted-foreground">
           llama-server listens on <Path>{report.llamaListen.host}</Path> (Settings, <b>Default host</b>): any device on
-          your network can send prompts to the loaded model. Set it to <Path>127.0.0.1</Path> to keep it local.
+          your network can send prompts to the loaded model, unless it has an <b>API key</b>. Set it to{' '}
+          <Path>127.0.0.1</Path> to keep it local.
         </p>
       )}
     </Step>

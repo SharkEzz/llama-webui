@@ -32,15 +32,16 @@ import {
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
 import { probeUrl } from 'llamacpp-js/client';
 import type { ModelMemory, ModelsSseEvent } from 'llamacpp-js/models';
-import type { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { sanitizeLoadProgress, streamModelsSse } from '../llama/modelsSse.ts';
-import { health, isLlamaServer, readProps } from '../llama/probes.ts';
+import { health, isLlamaServer, readProps, refusesKey } from '../llama/probes.ts';
 import { findLlamaServerPid, isAlive } from '../llama/procScan.ts';
 import { isIdleNoise, linesOf } from '../logs/lines.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { causeMessage, type Ending, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/followed.ts';
 import { LlamaMetrics } from '../runtime/Metrics.ts';
+import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { type BuiltCommand, launchLines } from './command.ts';
 
@@ -89,6 +90,11 @@ export class Supervisor extends Context.Service<
     /** The last command launched (kept after a stop), none before any launch. */
     readonly lastCommand: Effect.Effect<Option.Option<BuiltCommand>>;
     readonly view: Effect.Effect<ServerView>;
+    /**
+     * The API key the active server asks for: the one a managed server was launched with, that of the settings for an
+     * external one, null without a key or a server. Apart from `state`, which clients receive.
+     */
+    readonly apiKey: Effect.Effect<string | null>;
     /** Every new state from the subscription on, in the order of the changes; subscribed when the effect runs. */
     readonly changes: Effect.Effect<Stream.Stream<ServerState>, never, Scope.Scope>;
     /** Memory breakdown reported by `/models/sse` for the active server (managed or external); null when unavailable or sleeping. */
@@ -119,13 +125,20 @@ export class Supervisor extends Context.Service<
   }): Layer.Layer<
     Supervisor,
     never,
-    LogRing | WsHub | LlamaHttp | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+    | LogRing
+    | WsHub
+    | SettingsRepo
+    | LlamaHttp
+    | ChildProcessSpawner.ChildProcessSpawner
+    | FileSystem.FileSystem
+    | Path.Path
   > =>
     Layer.effect(
       Supervisor,
       Effect.gen(function* () {
         const ring = yield* LogRing;
         const hub = yield* WsHub;
+        const settings = yield* SettingsRepo;
         const fs = yield* FileSystem.FileSystem;
         const context = yield* Effect.context<
           LlamaHttp | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
@@ -214,6 +227,9 @@ export class Supervisor extends Context.Service<
         });
 
         const viewOf = (h: Held): ServerView => serverView({ state: h.state, last: Option.getOrNull(h.last) });
+
+        /** The API key of an external server, as the settings are now; an empty one is none. */
+        const externalKey = Effect.map(settings.get, ({ apiKey }) => (apiKey === '' ? null : apiKey));
 
         const isThis = (running: Running) => (h: Held) => Option.exists(h.proc, (p) => p.program === running.program);
 
@@ -377,6 +393,7 @@ export class Supervisor extends Context.Service<
             /** One connection to the stream: whether to connect again. */
             const round = Effect.gen(function* () {
               const outcome = yield* streamModelsSse(target).pipe(
+                Stream.updateService(LlamaHttp, keyed(running.cmd.apiKey)),
                 Stream.runForEach((event) =>
                   Effect.andThen(
                     Effect.sync(() => {
@@ -449,16 +466,26 @@ export class Supervisor extends Context.Service<
 
         /**
          * Follows `/models/sse` for an external single-model server. A router's events describe individual models.
-         * A server that refuses `/props` (401 or 403: started with `--api-key`) is not followed: it would refuse the
-         * stream too, and log every try.
+         * A server that refuses `/props` (401 or 403: started with another API key than that of the settings) would
+         * refuse the stream too, and log every try: it is asked again only once the key of the settings changed.
          */
         const watchExternal = (port: number, pid: number | null): Effect.Effect<void> =>
           Effect.gen(function* () {
+            /** The key the server refused last (null: a request without one), none while it refused nothing. */
+            let refused = Option.none<string | null>();
             /** One look at `/props`, then one connection to the stream: whether to try again. */
             const round = Effect.gen(function* () {
-              const details = yield* readProps(probeUrl(null, port)).pipe(Effect.result);
+              const apiKey = yield* externalKey;
+              if (Option.contains(refused, apiKey)) return true;
+              const details = yield* readProps(probeUrl(null, port)).pipe(
+                Effect.updateService(LlamaHttp, keyed(apiKey)),
+                Effect.result,
+              );
               if (details._tag === 'Failure') {
-                if (details.failure.status === 401 || details.failure.status === 403) return false;
+                if (refusesKey(details.failure)) {
+                  refused = Option.some(apiKey);
+                  return true;
+                }
                 // A 503 during the first load, a slow or failed answer: tried again while this server is the one
                 // watched. A server gone leaves `external` (the loop ends at its next round).
                 const status = yield* health({ port });
@@ -467,6 +494,7 @@ export class Supervisor extends Context.Service<
               }
               if (!isServerProps(details.success) || details.success.role === 'router') return false;
               const outcome = yield* streamModelsSse({ port }).pipe(
+                Stream.updateService(LlamaHttp, keyed(apiKey)),
                 Stream.runForEach((event) => applyExternalEvent(port, pid, event)),
                 Effect.result,
               );
@@ -727,6 +755,17 @@ export class Supervisor extends Context.Service<
           state: SynchronizedRef.get(held).pipe(Effect.map((h) => h.state)),
           lastCommand: SynchronizedRef.get(held).pipe(Effect.map((h) => h.last)),
           view: SynchronizedRef.get(held).pipe(Effect.map(viewOf)),
+          apiKey: SynchronizedRef.get(held).pipe(
+            Effect.flatMap((h) =>
+              h.state.kind === 'external'
+                ? externalKey
+                : h.proc.pipe(
+                    Option.map(({ cmd }) => cmd.apiKey),
+                    Option.getOrNull,
+                    Effect.succeed,
+                  ),
+            ),
+          ),
           changes: PubSub.subscribe(states).pipe(Effect.map(Stream.fromSubscription)),
           memory: SynchronizedRef.get(held).pipe(Effect.map((h) => h.memory)),
           memoryChanges: PubSub.subscribe(memories).pipe(Effect.map(Stream.fromSubscription)),

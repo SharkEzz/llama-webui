@@ -20,6 +20,7 @@
       "binary": "llama-server",
       "host": "127.0.0.1",
       "port": "<port>",
+      "apiKey": "",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
       "checkModelUpdates": true,
@@ -87,6 +88,7 @@
         "kind": "idle"
       },
       "command": null,
+      "authenticated": false,
       "profileId": null
     }
   },
@@ -101,6 +103,7 @@
           "kind": "idle"
         },
         "command": null,
+        "authenticated": false,
         "profileId": null
       },
       "logSeq": 0,
@@ -117,6 +120,7 @@
         "kind": "idle"
       },
       "command": null,
+      "authenticated": false,
       "profileId": null
     }
   },
@@ -543,6 +547,7 @@
       "binary": "llama-server",
       "host": "127.0.0.1",
       "port": "<port>",
+      "apiKey": "",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
       "checkModelUpdates": true,
@@ -801,6 +806,7 @@
       "binary": "<repo>/testdata/fake/fake-llama-server",
       "host": "127.0.0.1",
       "port": "<port>",
+      "apiKey": "",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
       "checkModelUpdates": true,
@@ -846,6 +852,7 @@
       "binary": "<tmp>/no-such-llama-server",
       "host": "127.0.0.1",
       "port": "<port>",
+      "apiKey": "",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
       "checkModelUpdates": true,
@@ -7489,6 +7496,7 @@
       "binary": "<repo>/testdata/fake/fake-llama-server",
       "host": "127.0.0.1",
       "port": "<port>",
+      "apiKey": "",
       "modelsDir": "~/models",
       "maxConcurrentDownloads": 1,
       "checkModelUpdates": true,
@@ -7539,6 +7547,7 @@
         "since": "<time>"
       },
       "command": "<repo>/testdata/fake/fake-llama-server -m <home>/models/m.gguf -lv 4 --host 127.0.0.1 --port <port> --metrics --slots --props",
+      "authenticated": false,
       "profileId": 5
     }
   },
@@ -7558,6 +7567,7 @@
         "since": "<time>"
       },
       "command": "<repo>/testdata/fake/fake-llama-server -m <home>/models/m.gguf -lv 4 --host 127.0.0.1 --port <port> --metrics --slots --props",
+      "authenticated": false,
       "profileId": 5
     }
   },
@@ -7860,6 +7870,7 @@
         "kind": "idle"
       },
       "command": "<repo>/testdata/fake/fake-llama-server -m <home>/models/m.gguf -lv 4 --host 127.0.0.1 --port <port> --metrics --slots --props",
+      "authenticated": false,
       "profileId": 5
     }
   }

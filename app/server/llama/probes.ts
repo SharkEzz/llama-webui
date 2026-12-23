@@ -89,6 +89,9 @@ export class PropsFailed extends Schema.TaggedError<PropsFailed, { readonly Prop
   },
 ) {}
 
+/** llama-server was started with an API key, and the request had none or another one. */
+export const refusesKey = (failure: PropsFailed): boolean => failure.status === 401 || failure.status === 403;
+
 const silent = PropsFailed.make({ reason: 'silent', status: null });
 
 /** llama-server's `/props` at `baseUrl`, its JSON as it is, within 2 s; `PropsFailed` says why there is none. */
@@ -110,7 +113,9 @@ const unavailable = (failure: PropsFailed) =>
   PropsUnavailable.make({
     message:
       failure.reason === 'status'
-        ? `llama-server /props: HTTP ${failure.status}`
+        ? refusesKey(failure)
+          ? `llama-server refuses the API key (HTTP ${failure.status}): set the right one in Settings`
+          : `llama-server /props: HTTP ${failure.status}`
         : failure.reason === 'body'
           ? 'llama-server /props: the reply is not JSON'
           : 'llama-server is not responding on /props',

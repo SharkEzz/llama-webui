@@ -43,7 +43,7 @@ export function EnvField(props: {
   );
 }
 
-/** Text setting committed on blur or Enter (only when it changed). */
+/** Text setting committed on blur or Enter (only when it changed); `secret` hides what is typed. */
 export function TextField(props: {
   id: string;
   label: string;
@@ -52,6 +52,7 @@ export function TextField(props: {
   error?: string | undefined;
   inputMode?: 'numeric' | undefined;
   placeholder?: string | undefined;
+  secret?: boolean;
   onCommit: (v: string) => void;
 }) {
   const [draft, setDraft] = useDraft(props.value);
@@ -63,6 +64,9 @@ export function TextField(props: {
       <Label htmlFor={props.id}>{props.label}</Label>
       <Input
         id={props.id}
+        type={props.secret ? 'password' : 'text'}
+        // A browser ignores `off` on a password field, and would fill in a saved login.
+        autoComplete={props.secret ? 'new-password' : undefined}
         value={draft}
         inputMode={props.inputMode}
         placeholder={props.placeholder}

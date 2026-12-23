@@ -29,10 +29,12 @@ import {
   Stream,
 } from 'effect';
 import type { ChildProcessSpawner } from 'effect/process';
+import * as Db from '../db/Db.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { isAlive } from '../llama/procScan.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { LlamaMetrics } from '../runtime/Metrics.ts';
+import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { FAKE, fakeOutside, freePort, httpStub, killFromOutside, ownVariable } from '../testing/llama.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { type BuiltCommand, buildCommand } from './command.ts';
@@ -65,13 +67,15 @@ interface Options {
 const supervisorWith = (options: Options) =>
   Supervisor.layerWith({ killTimeout: '2 seconds', healthPoll: '50 millis', ...options }).pipe(
     Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer)),
-    Layer.provideMerge(RecordingHub),
+    Layer.provideMerge(Layer.mergeAll(RecordingHub, SettingsRepo.layer)),
     Layer.provideMerge(Layer.effect(Published, Ref.make<ReadonlyArray<WsMessage>>([]))),
+    Layer.provideMerge(Db.layerAt(':memory:')),
     Layer.provideMerge(NodeServices.layer),
   );
 
 type Services =
   | Supervisor
+  | SettingsRepo
   | LogRing
   | LlamaHttp
   | Published
@@ -641,7 +645,12 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
         assert.deepStrictEqual(views[0], starting);
         assert.deepStrictEqual(views[1], ready);
         assert.deepStrictEqual(views[3], idle);
-        assert.deepStrictEqual(idle, { state: { kind: 'idle' }, command: cmd.display, profileId: cmd.profileId });
+        assert.deepStrictEqual(idle, {
+          state: { kind: 'idle' },
+          command: cmd.display,
+          authenticated: false,
+          profileId: cmd.profileId,
+        });
       }),
     ),
   );
@@ -998,6 +1007,74 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
         );
         // Still the external server, without a status.
         yield* assertState({ kind: 'external', pid: null, port: server.port });
+      }),
+    ),
+  );
+
+  it.effect('a managed server with an API key is followed with it, and the key stays out of the state (#236)', () =>
+    fresh()(
+      Effect.gen(function* () {
+        const supervisor = yield* Supervisor;
+        const settings = yield* SettingsRepo;
+        const before = yield* supervisor.apiKey;
+        assert.isNull(before);
+        yield* startFake({ env: { FAKE_SSE: '1', FAKE_LOAD_MS: '200', LLAMA_API_KEY: 'k-profile' } });
+        // The memory only comes from /models/sse, which the fake refuses without the key.
+        yield* stateWhen(kindIs('ready'));
+        const memory = yield* supervisor.memory.pipe(
+          Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: (m) => m !== null }),
+          Effect.timeout('2 seconds'),
+        );
+        assert.isNotNull(memory);
+        // The key it was launched with, whatever the settings say since.
+        yield* settings.patch({ apiKey: 'changed' });
+        const key = yield* supervisor.apiKey;
+        assert.strictEqual(key, 'k-profile');
+        const views = yield* publishedViews;
+        assert.isTrue(Arr.every(views, (view) => view.authenticated));
+        assert.isTrue(Arr.every(views, (view) => !Str.includes('k-profile')(`${view.command}`)));
+        yield* supervisor.stop;
+        const after = yield* supervisor.apiKey;
+        assert.isNull(after);
+      }),
+    ),
+  );
+
+  it.effect('an external server that refused the API key is followed once the settings have the right one (#236)', () =>
+    fresh()(
+      Effect.gen(function* () {
+        const seen: Array<string> = [];
+        const server = yield* httpStub((req, res) => {
+          if (req.url === '/health') {
+            res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
+            return;
+          }
+          seen.push(`${req.url} ${req.headers.authorization}`);
+          if (req.headers.authorization !== 'Bearer right') res.writeHead(401).end('{}');
+          else if (req.url === '/props') res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+          else {
+            res.writeHead(200, { 'content-type': 'text/event-stream' });
+            res.write('data: {"model":"m","event":"status_change","data":{"status":"loaded"}}\n\n');
+          }
+        });
+        const supervisor = yield* Supervisor;
+        const settings = yield* SettingsRepo;
+        const detected = yield* supervisor.detectExternal(server.port);
+        assert.isTrue(detected);
+        yield* Effect.sleep('200 millis');
+        yield* settings.patch({ apiKey: 'wrong' });
+        yield* Effect.sleep('200 millis');
+        yield* settings.patch({ apiKey: 'right' });
+        yield* stateWhen((s) => s.kind === 'external' && s.status === 'ready');
+        // One try per key.
+        assert.deepStrictEqual(seen, [
+          '/props undefined',
+          '/props Bearer wrong',
+          '/props Bearer right',
+          '/models/sse Bearer right',
+        ]);
+        const key = yield* supervisor.apiKey;
+        assert.strictEqual(key, 'right');
       }),
     ),
   );

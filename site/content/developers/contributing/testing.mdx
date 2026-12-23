@@ -314,6 +314,9 @@ it was given:
 - Asleep, it behaves as `llama-server` does: `/health`, `/metrics` and `/props` still answer, and a request that
   needs the model (`/slots`, `/completion`, `/v1/chat/completions`) wakes it and waits until the model is back,
   without a `503`.
+- With `LLAMA_API_KEY` in its environment or `--api-key <key>` in its arguments (a comma-separated list each, their keys
+  add up), every path but `/health` answers `401` `Invalid API Key` to a request without one of these keys in
+  `Authorization: Bearer`, as `llama-server` does.
 - `--version` prints a fake build line and exits; `--help` prints a one-flag catalogue and exits.
 
 The supervisor, the bench runner, the profiles' endpoints, the contract suite and the lifecycle tests use it, as the

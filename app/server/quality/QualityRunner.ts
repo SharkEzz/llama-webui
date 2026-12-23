@@ -45,7 +45,7 @@ import { failureMessage } from '../chat/request.ts';
 import { type ChatTarget, chatTarget } from '../chat/target.ts';
 import type { HubError } from '../hf/HfClient.ts';
 import { type ChatStreamFailure, streamChat } from '../llama/chatStream.ts';
-import { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { QualityMetrics } from '../runtime/Metrics.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
@@ -405,8 +405,9 @@ export class QualityRunner extends Context.Service<
           );
 
         /** One streamed request: its content gathered, its last `finish_reason` and its generated tokens. */
-        const answerOf = (baseUrl: string, body: unknown): Effect.Effect<Answer, ChatStreamFailure> =>
-          streamChat(baseUrl, body).pipe(
+        const answerOf = (to: ChatTarget, body: unknown): Effect.Effect<Answer, ChatStreamFailure> =>
+          streamChat(probeUrl(to.host, to.port), body).pipe(
+            Stream.updateService(LlamaHttp, keyed(to.apiKey)),
             Stream.runFold(
               (): Answer => ({ content: '', finishReason: null, tokens: null }),
               (answer, chunk): Answer => {
@@ -448,10 +449,7 @@ export class QualityRunner extends Context.Service<
             sampling: run.sampling,
           });
           const started = yield* Clock.currentTimeMillis;
-          const answer = yield* answerOf(probeUrl(to.value.host, to.value.port), body).pipe(
-            Effect.timeoutOption(itemTimeout),
-            Effect.result,
-          );
+          const answer = yield* answerOf(to.value, body).pipe(Effect.timeoutOption(itemTimeout), Effect.result);
           const durationMs = (yield* Clock.currentTimeMillis) - started;
           const base = { questionId: item.question.id, sample: item.sample, expected, durationMs };
           if (Result.isFailure(answer)) {

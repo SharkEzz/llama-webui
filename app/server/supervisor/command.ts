@@ -13,6 +13,8 @@ export interface BuiltCommand {
   readonly env: Readonly<Record<string, string>>;
   /** `GGML_CUDA_P2P` is set, in `env` or in llama-webui's environment. */
   readonly p2p: boolean;
+  /** The API key llama-server asks for, null without one: the requests of llama-webui send it. Never displayed. */
+  readonly apiKey: string | null;
   readonly host: string;
   readonly port: number;
   readonly profileName: string;
@@ -31,10 +33,24 @@ const DEFAULT_VERBOSITY = '4';
 
 const P2P_VARIABLE = 'GGML_CUDA_P2P';
 
+const API_KEY_FLAG = '--api-key';
+const API_KEY_VARIABLE = 'LLAMA_API_KEY';
+
 const flagName = (arg: string): string => Arr.headNonEmpty(Str.split(arg, '='));
 
 const setsVerbosity = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>): boolean =>
   Arr.some(args, (arg) => Arr.contains(VERBOSITY_FLAGS, flagName(arg))) || Record.has(env, 'LLAMA_ARG_LOG_VERBOSITY');
+
+/** The first key of a list separated by commas, as llama-server reads `--api-key` and `LLAMA_API_KEY`. */
+const firstKey = (keys: string): Option.Option<string> => Arr.findFirst(Str.split(keys, ','), Str.isNonEmpty);
+
+/** The key of the first `--api-key <keys>` or `--api-key=<keys>` of `args` that holds one. */
+const apiKeyOfArgs = (args: ReadonlyArray<string>): Option.Option<string> =>
+  Arr.findFirst(args, (arg, index) => {
+    if (flagName(arg) !== API_KEY_FLAG) return Option.none();
+    if (arg !== API_KEY_FLAG) return firstKey(Str.slice(API_KEY_FLAG.length + 1)(arg));
+    return Option.flatMap(Arr.get(args, index + 1), firstKey);
+  });
 
 /** The value of an optional text field of a profile, none when it is absent or empty. */
 const given = (file: string | undefined): string | null =>
@@ -85,21 +101,37 @@ export const resolveProfilePaths = Effect.fnUntraced(function* (
 /**
  * The command of a profile under these settings. llama-server runs without a shell: `~` is expanded here (in the
  * binary, the model, the projector and the draft model), relative paths stay relative to its folder. The draft model
- * (`-md`) and the speculative decoding types (`--spec-type`) follow the projector.
+ * (`-md`) and the speculative decoding types (`--spec-type`) follow the projector. The API key of the settings is passed
+ * as `LLAMA_API_KEY`, which the command does not show, unless the profile has its own `--api-key`; a `LLAMA_API_KEY` of
+ * the settings' variables or of the profile's wins over it.
  */
 export const commandOf = (options: {
   readonly profile: Profile;
-  readonly settings: Pick<Settings, 'binary' | 'host' | 'port' | 'env'>;
+  readonly settings: Pick<Settings, 'binary' | 'host' | 'port' | 'apiKey' | 'env'>;
   readonly home: string;
   readonly cwd: string;
   readonly p2pInEnvironment: boolean;
+  readonly apiKeyInEnvironment: string | null;
   readonly path: Path.Path;
 }): BuiltCommand => {
   const { profile, settings, home, path } = options;
   const host = profile.host ?? settings.host;
   const port = profile.port ?? settings.port;
-  // The settings' variables, then the profile's: a profile variable with the same name wins.
-  const env = { ...settings.env, ...profile.env };
+  const ownKey = apiKeyOfArgs(profile.args);
+  // The settings' key and variables, then the profile's: a profile variable with the same name wins.
+  const env: Record<string, string> = {
+    ...(Option.isSome(ownKey) || Str.isEmpty(settings.apiKey) ? {} : { [API_KEY_VARIABLE]: settings.apiKey }),
+    ...settings.env,
+    ...profile.env,
+  };
+  // What is laid over the environment hides what llama-webui's own holds, an empty variable too.
+  const inherited = Record.get(env, API_KEY_VARIABLE).pipe(
+    Option.orElse(() => Option.fromNullishOr(options.apiKeyInEnvironment)),
+  );
+  const apiKey = ownKey.pipe(
+    Option.orElse(() => Option.flatMap(inherited, firstKey)),
+    Option.getOrNull,
+  );
   const optional = (flag: string, file: string | undefined) => {
     const value = given(file);
     return value === null ? [] : [flag, expandHomeIn(value, home, path)];
@@ -128,6 +160,7 @@ export const commandOf = (options: {
     cwd: profilePaths({ profile, home, cwd: options.cwd, path }).cwd,
     env,
     p2p: Record.has(env, P2P_VARIABLE) || options.p2pInEnvironment,
+    apiKey,
     host,
     port,
     profileName: profile.name,
@@ -136,21 +169,28 @@ export const commandOf = (options: {
 };
 
 /**
- * Whether `GGML_CUDA_P2P` is in `env` (llama-webui's own environment by default, which llama-server inherits),
- * whatever its value: llama.cpp only looks for the variable, so an empty one enables peer-to-peer too. Read by a
- * provider of its own: the default one reads an empty value as absent.
+ * The variable `name` of `env` (llama-webui's own environment by default, which llama-server inherits), an empty value
+ * kept: read by a provider of its own, as the default one reads it as absent.
  */
-export const p2pInEnvironment = (env?: Record<string, string>): Effect.Effect<boolean> =>
+const inEnvironment = (name: string, env?: Record<string, string>): Effect.Effect<Option.Option<string>> =>
   Effect.suspend(() =>
-    Config.option(Config.String(P2P_VARIABLE)).parse(ConfigProvider.fromEnv({ env, preserveEmptyStrings: true })),
-  ).pipe(
-    Effect.map(Option.isSome),
-    Effect.orElseSucceed(() => false),
-  );
+    Config.option(Config.String(name)).parse(ConfigProvider.fromEnv({ env, preserveEmptyStrings: true })),
+  ).pipe(Effect.orElseSucceed(() => Option.none<string>()));
 
 /**
- * The command of a profile, with the home folder, llama-webui's working directory, and whether `GGML_CUDA_P2P` is in
- * llama-webui's environment.
+ * Whether `GGML_CUDA_P2P` is in `env`, whatever its value: llama.cpp only looks for the variable, so an empty one
+ * enables peer-to-peer too.
+ */
+export const p2pInEnvironment = (env?: Record<string, string>): Effect.Effect<boolean> =>
+  Effect.map(inEnvironment(P2P_VARIABLE, env), Option.isSome);
+
+/** The keys of `LLAMA_API_KEY` in `env`, null when it is not set. */
+export const apiKeyInEnvironment = (env?: Record<string, string>): Effect.Effect<string | null> =>
+  Effect.map(inEnvironment(API_KEY_VARIABLE, env), Option.getOrNull);
+
+/**
+ * The command of a profile, with the home folder, llama-webui's working directory, and what llama-server inherits from
+ * llama-webui's environment (`GGML_CUDA_P2P`, `LLAMA_API_KEY`).
  */
 export const buildCommand = Effect.fn('command.buildCommand')(function* (options: {
   readonly profile: Profile;
@@ -159,8 +199,9 @@ export const buildCommand = Effect.fn('command.buildCommand')(function* (options
   const path = yield* Path.Path;
   const home = yield* homeDir;
   const p2p = yield* p2pInEnvironment();
+  const apiKey = yield* apiKeyInEnvironment();
   const cwd = path.resolve('.');
-  return commandOf({ ...options, home, cwd, p2pInEnvironment: p2p, path });
+  return commandOf({ ...options, home, cwd, p2pInEnvironment: p2p, apiKeyInEnvironment: apiKey, path });
 });
 
 /**

@@ -3,7 +3,7 @@ import { Effect, Exit, Metric, Option, Stream } from 'effect';
 import { HttpClientRequest } from 'effect/http';
 import { LlamaHttpMetrics } from '../runtime/Metrics.ts';
 import { freePort, httpStub, later, nodeFetchText, proxiedEnvironment, until } from '../testing/llama.ts';
-import { LlamaHttp } from './LlamaHttp.ts';
+import { keyed, LlamaHttp } from './LlamaHttp.ts';
 
 const decoder = new TextDecoder();
 
@@ -187,5 +187,32 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('LlamaHttp', (it) => {
         assert.deepStrictEqual(texts, ['late', 'first second']);
       }),
     { timeout: 10_000 },
+  );
+
+  it.effect('keyed sends the API key on every request but /health, and nothing without one (#236)', () =>
+    Effect.gen(function* () {
+      const seen: Array<unknown> = [];
+      const stub = yield* httpStub((req, res) => {
+        seen.push([req.url, req.headers.authorization]);
+        res.writeHead(200).end();
+      });
+      const ask = (path: string) =>
+        LlamaHttp.pipe(
+          Effect.flatMap((client) => client.get(`${stub.url}${path}`)),
+          Effect.scoped,
+        );
+      const both = Effect.andThen(ask('/health'), ask('/props'));
+      yield* both.pipe(Effect.updateService(LlamaHttp, keyed('k-1')));
+      yield* both.pipe(Effect.updateService(LlamaHttp, keyed(null)));
+      // A key no header can carry: the request leaves without it, and llama-server says 401.
+      yield* ask('/props').pipe(Effect.updateService(LlamaHttp, keyed('a\nb')));
+      assert.deepStrictEqual(seen, [
+        ['/health', undefined],
+        ['/props', 'Bearer k-1'],
+        ['/health', undefined],
+        ['/props', undefined],
+        ['/props', undefined],
+      ]);
+    }),
   );
 });

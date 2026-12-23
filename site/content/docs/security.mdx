@@ -118,15 +118,33 @@ the profile's **Host** and **Port** when they are set, otherwise the **Default h
 
 So by default, **`llama-server` only accepts connections from this machine**, like llama-webui. To use the model's
 HTTP API from other machines and tools, set **Default host** (or a profile's **Host**) to `0.0.0.0` or to one of this
-machine's addresses. Any device that can reach the port can then send prompts to the loaded model; llama-webui always
+machine's addresses. Any device that can reach the port can then send prompts to the loaded model, unless
+[an API key](#protect-llama-server-with-an-api-key) protects it; llama-webui always
 adds `--metrics`, `--slots` and `--props`, which enable those endpoints as well. A warning says so under the
 **Default host** field, in the first-run checklist and on the [Server](/docs/server/) page.
 
 llama-webui reaches `llama-server` on the address it listens on: `127.0.0.1` for `0.0.0.0`, the address itself for a
 specific one (a LAN address refuses local connections).
 
-llama-webui does not send an API key to `llama-server`, so `--api-key` is not a way to protect it here: limit the
-address instead.
-
 The temporary `llama-server` of a benchmark run always listens on `127.0.0.1`, on the **Default port**, so it is never
 reachable from the network.
+
+### Protect llama-server with an API key
+
+With an API key, `llama-server` refuses every request that does not carry it, except `/health` and the files of its own
+web page. Set it in **API key**, on the **General** tab of [Settings](/docs/settings/#general), or for one profile with
+`--api-key` in its arguments or `LLAMA_API_KEY` in its environment variables. llama-webui sends the key with its own
+requests, so the chat, the monitoring and the benchmarks keep working. The key of Settings is passed to `llama-server`
+through its environment: it shows neither in the command nor in the logs, unlike an `--api-key` argument.
+
+llama-webui does not read the file of `--api-key-file`. With such a profile, also fill in **API key** in Settings:
+`llama-server` accepts both.
+
+<Callout type="warning" title="The key does not protect llama-webui">
+
+llama-webui has no authentication and sends the key for whoever uses it. Anyone who can reach its port can use the
+model without knowing the key, and read the key in the settings or the profiles. If llama-webui listens on your
+network, the key only stops the devices that cannot reach llama-webui: keep it on `127.0.0.1`, or filter its port with
+a firewall.
+
+</Callout>

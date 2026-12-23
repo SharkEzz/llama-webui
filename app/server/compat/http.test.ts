@@ -276,4 +276,23 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       assert.isFalse(pidAlive(pid));
     }),
   );
+
+  it.effect('a running llama-server with an API key is asked with the key of the settings (#236)', () =>
+    Effect.gen(function* () {
+      const supervisor = yield* Supervisor;
+      const settings = yield* SettingsRepo;
+      const port = yield* freePort;
+      yield* fakeOutside({ port, env: { LLAMA_API_KEY: 'k-outside', FAKE_SLOTS_IDLE: '1' } });
+      const detected = yield* supervisor.detectExternal(port);
+      assert.isTrue(detected);
+      const refused = yield* run;
+      assert.strictEqual(detailOf(refused, 'server.props'), 'HTTP 401');
+      yield* settings.patch({ apiKey: 'k-outside' });
+      const read = statuses((yield* run).checks);
+      assert.deepStrictEqual(
+        [read['server.health'], read['server.metrics'], read['server.props'], read['server.slots']],
+        ['pass', 'pass', 'pass', 'pass'],
+      );
+    }),
+  );
 });

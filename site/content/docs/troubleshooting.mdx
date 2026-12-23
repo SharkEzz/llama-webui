@@ -148,6 +148,18 @@ and the port is silent. To
 keep both, give llama-webui's servers another port: **Default port** on the **General** tab of Settings, or **Port** in
 the profile.
 
+### llama-server refuses the API key
+
+**What you see:** the server is **Ready** or **External**, but the monitoring stays empty, a chat reply fails with
+`Invalid API Key`, and the Server page says `llama-server refuses the API key (HTTP 401)`.
+
+**Cause:** `llama-server` was started with an API key that llama-webui does not have: an external server, or a profile
+that uses `--api-key-file`, which llama-webui does not read.
+
+**Fix:** enter the key in **API key**, on the **General** tab of [Settings](/docs/settings/#general). An external server
+is asked again at once. Restart one started from a profile. A profile with its own `--api-key` or `LLAMA_API_KEY`
+needs nothing more.
+
 ### The server crashes right after Start
 
 **What you see:** the status goes from **Starting…** to **Crashed**. The **Exit** row of the [Server](/docs/server/)

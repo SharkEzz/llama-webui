@@ -95,8 +95,9 @@ there is one.
 
 `buildCommand({ profile, settings })` in `command.ts` reads the home folder, llama-webui's working folder and whether
 `GGML_CUDA_P2P` is in its environment (`p2pInEnvironment()`: whatever its value, an empty one too, since llama.cpp
-only looks for the variable and `llama-server` inherits it), then `commandOf()` turns the profile and the settings (`binary`, `host`,
-`port`, `env`) into a `BuiltCommand`:
+only looks for the variable and `llama-server` inherits it) and the `LLAMA_API_KEY` of that environment
+(`apiKeyInEnvironment()`), then `commandOf()` turns the profile and the settings (`binary`, `host`, `port`, `apiKey`,
+`env`) into a `BuiltCommand`:
 
 ```ts title="app/server/supervisor/command.ts"
 export interface BuiltCommand {
@@ -109,6 +110,8 @@ export interface BuiltCommand {
   readonly env: Readonly<Record<string, string>>;
   /** `GGML_CUDA_P2P` is set, in `env` or in llama-webui's environment. */
   readonly p2p: boolean;
+  /** The API key llama-server asks for, null without one: the requests of llama-webui send it. Never displayed. */
+  readonly apiKey: string | null;
   readonly host: string;
   readonly port: number;
   readonly profileName: string;
@@ -176,7 +179,22 @@ of the `expandHome` the rest of the server uses).
 
 `env` is the `env` setting (the global variables of Settings) with the profile's `env` over it: a profile variable
 overrides a global one. The spawn lays it over llama-webui's own environment (`extendEnv: true`), so both override an
-inherited variable. Nothing else is added.
+inherited variable. Under both, the `apiKey` setting is added as `LLAMA_API_KEY`, unless it is empty or the profile has
+its own `--api-key`. Nothing else is added.
+
+### API key
+
+`BuiltCommand.apiKey` is the key the server will ask for: the first of the profile's `--api-key`, else of the
+`LLAMA_API_KEY` it is launched with (the profile's `env`, the `env` setting, the `apiKey` setting, llama-webui's own
+environment). `llama-server` takes a list separated by commas and accepts any of its keys, so one is enough.
+`--api-key-file` is not read.
+
+`supervisor.apiKey` gives the key of the active server: that of the command it was launched with (a later change of the
+settings does not cut a running server off), or the `apiKey` setting for an external one, read at each use. It is apart
+from `ServerState`, which goes to the clients. Every request to `llama-server` sends it through `keyed(apiKey)`
+(`app/server/llama/LlamaHttp.ts`): `Effect.updateService(LlamaHttp, keyed(apiKey))` around the call, or
+`Stream.updateService`. `/health` is asked without the key: `llama-server` leaves it open, and it is also asked of
+services that may not be a `llama-server`.
 
 ## Starting and readiness
 
@@ -210,8 +228,8 @@ inherited variable. Nothing else is added.
    every `healthPoll`, since only the stream sees the end of a wakeup.
    For external servers, `watchExternal()` checks `/props` before subscribing to SSE, and asks again every
    `healthPoll` when `/props` fails (a `503` during the first load, a slow or failed answer; a server that no longer
-   answers `/health` is rechecked and leaves `external`). A `401` or `403` (a server started with `--api-key`) ends
-   the watch instead: the stream would be refused too. A router stays in the generic `external` state because its
+   answers `/health` is rechecked and leaves `external`). After a `401` or `403` (another API key than that
+   of the settings), it asks again only once the `apiKey` setting changed: the stream would be refused too. A router stays in the generic `external` state because its
    events describe individual models. A single-model server can report `status`, `progress`, and
    `supervisor.memory` once its properties are available. A round of either watcher that dies on a defect is logged
    (`following /models/sse of llama-server`, `… of an external llama-server`) and the next one runs.
@@ -389,8 +407,9 @@ the server to talk to, the bench gate, the external watch, and the endpoints.
 
 Two pure helpers of `packages/webui-shared/src/server.ts` read the state:
 
-- `serverView({ state, last })`: the `ServerView` sent to clients, `{ state, command, profileId }` (the supervisor's
-  `view`). `command` is the last `display` (without the `setpriv` prefix). `profileId` comes from the state, or from
+- `serverView({ state, last })`: the `ServerView` sent to clients, `{ state, command, authenticated,
+profileId }` (the supervisor's `view`). `command` is the last `display` (without the `setpriv` prefix),
+  `authenticated` whether that command has an API key. `profileId` comes from the state, or from
   the last command after a stop.
 - `activeProfileId(state)`: the profile of the managed server while it is `starting`, `ready`, `sleeping` or
   `stopping`, else `null`.
@@ -430,7 +449,7 @@ port). The gate (`app/server/bench/gate.ts`), made by the `BenchRunner`, coordin
 - `app/server/supervisor/Supervisor.test.ts`: the transitions against the fake programs of `testdata/fake/` (a
   `llama-server` that loads then answers, one that crashes, one that ignores `SIGTERM`), the port checks, the launch
   failures, one operation at a time, the finalizer, and the external states.
-- `command.test.ts`: the argument order, the verbosity, `~`, the environment, `profilePaths()` and `launchLines()`.
+- `command.test.ts`: the argument order, the verbosity, `~`, the environment, the API key, `profilePaths()` and `launchLines()`.
 - `ExternalWatch.test.ts`: detection on both ports, the recheck, the pause during a benchmark, a look that dies.
 - `app/server/process/followed.test.ts`: the drain of the output, the exit handled once, the bounded close.
 - `app/server/supervisor/http.test.ts`: the endpoints and their errors.

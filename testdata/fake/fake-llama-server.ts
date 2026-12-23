@@ -62,6 +62,8 @@ if (args.includes("--version")) {
 const valueOf = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const port = Number(valueOf("--port") ?? 8080);
 const host = valueOf("--host") ?? "127.0.0.1";
+// As llama-server does: the keys of LLAMA_API_KEY and of --api-key add up, and any of them opens the server.
+const apiKeys = [process.env.LLAMA_API_KEY, valueOf("--api-key")].flatMap((keys) => (keys ?? "").split(",")).filter(Boolean);
 const slow = process.env.FAKE_SLOW_ARG !== undefined && args.includes(process.env.FAKE_SLOW_ARG);
 const loadMs = slow ? Number(process.env.FAKE_SLOW_MS ?? 5000) : Number(process.env.FAKE_LOAD_MS ?? 300);
 const t0 = Date.now();
@@ -213,6 +215,10 @@ async function needsModel() {
 const server = serve(port, host, async (req) => {
   const path = new URL(req.url).pathname;
   const loading = isLoading || Date.now() - t0 < loadMs;
+  const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  if (apiKeys.length > 0 && path !== "/health" && !apiKeys.includes(bearer)) {
+    return Response.json({ error: { code: 401, message: "Invalid API Key", type: "authentication_error" } }, { status: 401 });
+  }
   if (path === "/test/sse-refused") return Response.json({ refused: sseRefused });
   if (path === "/models/sse" && sseEnabled) {
     if (sseRefusePending) {

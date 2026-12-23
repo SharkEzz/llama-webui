@@ -553,5 +553,18 @@ describe('ChatApi', () => {
         yield* stopFake(pid);
       }),
     );
+
+    it.effect('a llama-server with an API key replies (#236)', () =>
+      Effect.gen(function* () {
+        const { pid } = yield* startFake({ FAKE_CHAT_DELAY_MS: '0', LLAMA_API_KEY: 'k-profile' });
+        const id = yield* created;
+        const { events, fiber } = yield* open('POST', `/api/chat/${id}/messages`, '{"content":"Hi"}');
+        yield* Fiber.join(fiber);
+        const message = doneOf(events);
+        assert.deepStrictEqual([message.status, message.error], ['done', null]);
+        assert.isTrue(Str.isNonEmpty(message.content));
+        yield* stopFake(pid);
+      }),
+    );
   });
 });

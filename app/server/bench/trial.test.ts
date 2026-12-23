@@ -164,4 +164,16 @@ describe('trial', () => {
       }),
     ),
   );
+
+  it.live('a trial of a server with an API key loads and measures with it (#236)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const port = yield* freePort;
+        const cmd = yield* fakeOn(port, { FAKE_LOAD_MS: '50', LLAMA_API_KEY: 'k-profile' });
+        const result = yield* trialOf(cmd);
+        assert.isAbove(result.pp.tps, 0);
+        assert.isAbove(result.tg.tps, 0);
+      }),
+    ),
+  );
 });

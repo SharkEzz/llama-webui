@@ -82,17 +82,21 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
         const good = yield* answering(200, '{"total_slots":2,"model_path":"/m.gguf"}');
         const failing = yield* answering(500, 'boom', 'text/plain');
         const text = yield* answering(200, 'not json', 'text/plain');
+        const refusing = yield* answering(401, '{"error":{"code":401,"message":"Invalid API Key"}}');
         const port = yield* freePort;
         const json = yield* props(good.url);
         assert.deepStrictEqual(json, { total_slots: 2, model_path: '/m.gguf' });
-        const refusals = yield* Effect.forEach([failing.url, text.url, `http://127.0.0.1:${port}`], (url) =>
-          props(url).pipe(
-            Effect.flip,
-            Effect.map((error) => [error._tag, error.message]),
-          ),
+        const refusals = yield* Effect.forEach(
+          [failing.url, refusing.url, text.url, `http://127.0.0.1:${port}`],
+          (url) =>
+            props(url).pipe(
+              Effect.flip,
+              Effect.map((error) => [error._tag, error.message]),
+            ),
         );
         assert.deepStrictEqual(refusals, [
           ['PropsUnavailable', 'llama-server /props: HTTP 500'],
+          ['PropsUnavailable', 'llama-server refuses the API key (HTTP 401): set the right one in Settings'],
           ['PropsUnavailable', 'llama-server /props: the reply is not JSON'],
           ['PropsUnavailable', 'llama-server is not responding on /props'],
         ]);

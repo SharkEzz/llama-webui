@@ -230,10 +230,11 @@ layer(NodeServices.layer)('Compat flags', (it) => {
       };
       const command = commandOf({
         profile,
-        settings: { binary: 'llama-server', host: '127.0.0.1', port: 9090, env: {} },
+        settings: { binary: 'llama-server', host: '127.0.0.1', port: 9090, apiKey: '', env: {} },
         home: '/home/x',
         cwd: '/srv',
         p2pInEnvironment: false,
+        apiKeyInEnvironment: null,
         path,
       });
       // Past `setpriv … --` and the binary: every flag of a command that sets everything a profile can.
