@@ -50,6 +50,7 @@ const runsWith = (options: {
 const targetOf = (stub: Stub): ChatTarget => ({
   host: '127.0.0.1',
   port: stub.port,
+  apiKey: null,
   profileId: null,
   modelPath: '/m.gguf',
 });
@@ -430,7 +431,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('ChatRuns', (it) 
       const target = yield* Ref.make<Option.Option<ChatTarget>>(Option.none());
       const runs = yield* runsWith({ target: Ref.get(target) });
       const replyOn = Effect.fnUntraced(function* (port: number) {
-        yield* Ref.set(target, Option.some({ host: null, port, profileId: null, modelPath: null }));
+        yield* Ref.set(target, Option.some({ host: null, port, apiKey: null, profileId: null, modelPath: null }));
         const conv = yield* repo.create({ profileId: null, modelPath: null });
         const reply = yield* runs.send(conv.id, 'Hi');
         const events = yield* Stream.runCollect(reply.events);

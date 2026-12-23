@@ -72,10 +72,16 @@ export const ServerState = Schema.Union([
 });
 export type ServerState = typeof ServerState.Type;
 
-/** The state, the last launched command (shell-quoted, without the setpriv prefix) and the profile they belong to. */
+/**
+ * The state, the last launched command (shell-quoted, without the setpriv prefix), whether it has an API key, and the
+ * profile they belong to.
+ */
 export const ServerView = Schema.Struct({
   state: ServerState,
   command: Schema.NullOr(Schema.String).annotate({ description: 'Last shell-quoted launch command, or null.' }),
+  authenticated: Schema.Boolean.annotate({
+    description: 'Whether the last launch command was given an API key. The key itself is never sent.',
+  }),
   profileId: Schema.NullOr(Schema.Int).annotate({ description: 'Active or last launched profile ID, or null.' }),
 }).annotate({
   identifier: 'ServerView',
@@ -189,9 +195,10 @@ export const serverView = ({
   last,
 }: {
   readonly state: ServerState;
-  readonly last: { readonly display: string; readonly profileId: number } | null;
+  readonly last: { readonly display: string; readonly profileId: number; readonly apiKey: string | null } | null;
 }): ServerView => ({
   state,
   command: last === null ? null : last.display,
+  authenticated: last !== null && last.apiKey !== null,
   profileId: 'profileId' in state ? state.profileId : last === null ? null : last.profileId,
 });

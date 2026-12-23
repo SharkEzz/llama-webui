@@ -49,7 +49,8 @@ uninterruptibly, before writing anything:
 `chatTarget` (`app/server/chat/target.ts`) reads the [supervisor](/developers/server/supervisor/) state: a managed
 server that takes requests (`servesRequests()`: `ready`, `sleeping`, or `starting` with `waking`) gives its `--host`,
 port, profile and model path (from `resolveProfilePaths()`, `null` when the profile is gone), an `external` server
-gives its port on loopback with no profile or model path, and every other state gives none. A request sent to a
+gives its port on loopback with no profile or model path, both with the server's
+[API key](/developers/server/supervisor/#api-key), and every other state gives none. A request sent to a
 sleeping server wakes it, and one sent during a wakeup waits in `llama-server` until the model is back.
 
 Then:

@@ -119,8 +119,9 @@ function Server({ settings, errors, save }: SectionProps & { errors: SettingsErr
               'llama-server only accepts connections from this machine. 0.0.0.0 opens it to your network.'
             ) : (
               <span className="text-warning">
-                llama-server is reachable from your network, with no authentication: anyone on it can send prompts to
-                the loaded model.
+                {settings.apiKey === ''
+                  ? 'llama-server is reachable from your network, with no authentication: anyone on it can send prompts to the loaded model.'
+                  : 'llama-server is reachable from your network: it asks for the API key.'}
               </span>
             )
           }
@@ -135,6 +136,15 @@ function Server({ settings, errors, save }: SectionProps & { errors: SettingsErr
           error={errors.port}
           inputMode="numeric"
           onCommit={(v) => void save({ port: Number(v) })}
+        />
+        <TextField
+          id="apiKey"
+          label="API key"
+          hint="Given to the servers started here (a profile's own key wins, a running one keeps its key), and sent to one started elsewhere. It protects llama-server's port, not llama-webui: whoever opens this page can use the model and read the key."
+          value={settings.apiKey}
+          error={errors.apiKey}
+          secret
+          onCommit={(v) => void save({ apiKey: v })}
         />
       </div>
     </GlassCard>

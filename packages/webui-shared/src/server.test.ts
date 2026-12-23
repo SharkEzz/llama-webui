@@ -35,15 +35,32 @@ test('activeProfileId is the profile while starting, ready, sleeping or stopping
 });
 
 test('serverView: the profile of the state, else of the last command, else null; the command survives a stop', () => {
-  const last = { display: 'x', profileId: 4 };
+  const last = { display: 'x', profileId: 4, apiKey: null };
   expect(serverView({ state: { kind: 'idle' }, last })).toEqual({
     state: { kind: 'idle' },
     command: 'x',
+    authenticated: false,
     profileId: 4,
   });
-  expect(serverView({ state: crashed, last })).toEqual({ state: crashed, command: 'x', profileId: 2 });
+  expect(serverView({ state: crashed, last })).toEqual({
+    state: crashed,
+    command: 'x',
+    authenticated: false,
+    profileId: 2,
+  });
   const external: ServerState = { kind: 'external', pid: null, port: 8080 };
-  expect(serverView({ state: external, last: null })).toEqual({ state: external, command: null, profileId: null });
+  expect(serverView({ state: external, last: null })).toEqual({
+    state: external,
+    command: null,
+    authenticated: false,
+    profileId: null,
+  });
+});
+
+test('serverView says that the last command has an API key, never the key (#236)', () => {
+  const view = serverView({ state: { kind: 'idle' }, last: { display: 'x', profileId: 4, apiKey: 'secret' } });
+  expect(view.authenticated).toBe(true);
+  expect(JSON.stringify(view)).not.toContain('secret');
 });
 
 test('a crashed state without a message encodes without the key', () => {

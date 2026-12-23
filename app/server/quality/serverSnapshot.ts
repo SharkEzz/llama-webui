@@ -3,7 +3,7 @@ import { Effect, Equal, Option, type Path, Predicate, Record as Rec } from 'effe
 import { dual } from 'effect/Function';
 import { probeUrl } from 'llamacpp-js/client';
 import { type ChatTarget, chatTarget } from '../chat/target.ts';
-import type { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { props } from '../llama/probes.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
@@ -23,7 +23,10 @@ export const snapshotAt = Effect.fn('quality.snapshotAt')(function* (
 ): Effect.fn.Return<QualityServer, ServerNotReady | QualityServerUnsupported, Supervisor | ProfilesRepo | LlamaHttp> {
   const supervisor = yield* Supervisor;
   const profiles = yield* ProfilesRepo;
-  const read = yield* props(probeUrl(target.host, target.port)).pipe(Effect.mapError(notReady));
+  const read = yield* props(probeUrl(target.host, target.port)).pipe(
+    Effect.updateService(LlamaHttp, keyed(target.apiKey)),
+    Effect.mapError(notReady),
+  );
   if (Rec.get(read, 'role').pipe(Option.exists((role) => role === 'router'))) {
     return yield* QualityServerUnsupported.make({
       message: 'An external llama-server in router mode is not supported: load one model',

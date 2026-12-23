@@ -744,4 +744,19 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
       assert.strictEqual(size, 0);
     }),
   );
+
+  it.effect('a llama-server with an API key gives its slots and its metrics (#236)', () =>
+    Effect.gen(function* () {
+      const pid = yield* startFakeWith({ LLAMA_API_KEY: 'k-profile' });
+      yield* withMonitor({}, () =>
+        Effect.gen(function* () {
+          const first = yield* next();
+          assert.strictEqual(first.health, 'ok');
+          assert.lengthOf(first.slots ?? [], 1);
+          assert.isNotNull(first.kv);
+        }),
+      );
+      yield* stopFake(pid);
+    }),
+  );
 });

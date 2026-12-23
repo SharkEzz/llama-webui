@@ -248,7 +248,12 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       const stopped = yield* send('POST', '/api/server/stop');
       assert.strictEqual(stopped.status, 200);
       const view = yield* viewOf(stopped.json);
-      assert.deepStrictEqual(view, { state: { kind: 'idle' }, command: before.command, profileId: profile.id });
+      assert.deepStrictEqual(view, {
+        state: { kind: 'idle' },
+        command: before.command,
+        authenticated: false,
+        profileId: profile.id,
+      });
       yield* assertGone(pidOf(running));
     }),
   );
@@ -388,6 +393,49 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       const stopped = yield* send('POST', '/api/server/stop');
       assert.strictEqual(stopped.status, 200);
       yield* assertGone(pidOf(ready));
+    }),
+  );
+
+  it.effect('props of a server with an API key: the key of its profile, then that of the settings (#236)', () =>
+    Effect.gen(function* () {
+      const settings = yield* SettingsRepo;
+      const own = yield* profileOf('own', { args: ['--api-key', 'k-profile'] });
+      yield* launch('start', own.id);
+      yield* stateWhen(kindIs('ready'));
+      const byProfile = yield* send('GET', '/api/server/props');
+      assert.strictEqual(byProfile.status, 200);
+      yield* send('POST', '/api/server/stop');
+
+      yield* settings.patch({ apiKey: 'k-settings' });
+      const plain = yield* profileOf('plain');
+      const started = yield* launch('start', plain.id);
+      const view = yield* viewOf(started.json);
+      assert.isTrue(view.authenticated);
+      assert.isFalse(Str.includes('k-settings')(view.command ?? ''), view.command ?? '');
+      yield* stateWhen(kindIs('ready'));
+      const bySettings = yield* send('GET', '/api/server/props');
+      assert.strictEqual(bySettings.status, 200);
+      yield* send('POST', '/api/server/stop');
+    }),
+  );
+
+  it.effect('props of an external server with an API key: refused until the settings have it (#236)', () =>
+    Effect.gen(function* () {
+      const supervisor = yield* Supervisor;
+      const settings = yield* SettingsRepo;
+      const port = yield* freePort;
+      yield* fakeOutside({ port, env: { LLAMA_API_KEY: 'k-outside' } });
+      const detected = yield* supervisor.detectExternal(port);
+      assert.isTrue(detected);
+      const refused = yield* send('GET', '/api/server/props');
+      assert.strictEqual(refused.status, 502);
+      assert.deepStrictEqual(refused.json, {
+        _tag: 'PropsUnavailable',
+        message: 'llama-server refuses the API key (HTTP 401): set the right one in Settings',
+      });
+      yield* settings.patch({ apiKey: 'k-outside' });
+      const read = yield* send('GET', '/api/server/props');
+      assert.strictEqual(read.status, 200);
     }),
   );
 });

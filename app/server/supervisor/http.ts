@@ -12,7 +12,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { probeUrl } from 'llamacpp-js/client';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { AppInfo } from '../config/AppInfo.ts';
-import type { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { props } from '../llama/probes.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
@@ -89,7 +89,11 @@ export const ServerHandlers = HttpApiBuilder.group(
       if (!servesRequests(state)) {
         return yield* ServerNotReady.make({ message: 'Server not ready' });
       }
-      return yield* props(probeUrl(stateHost(state), state.port)).pipe(Effect.provideContext(services));
+      const apiKey = yield* supervisor.apiKey;
+      return yield* props(probeUrl(stateHost(state), state.port)).pipe(
+        Effect.updateService(LlamaHttp, keyed(apiKey)),
+        Effect.provideContext(services),
+      );
     }).pipe(Effect.withSpan('ServerHandlers.props'));
 
     return handlers

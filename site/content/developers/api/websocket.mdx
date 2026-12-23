@@ -161,7 +161,7 @@ The `ServerView` (`packages/webui-shared/src/server.ts`), the same body as `GET 
 `kind`: `idle`, `starting`, `ready`, `sleeping`, `stopping`, `crashed`, `external`; `starting`, `ready`, `sleeping`
 and `stopping` carry the `host` the server listens on; `starting` can carry the loading `progress` and `waking: true`
 for a reload after an idle sleep; `external` can carry the `status` and `progress` that `/models/sse` reports),
-`command` (the last launched command) and `profileId`. A message is sent on every change, a new loading `progress`
+`command` (the last launched command), `authenticated` (whether that command has an API key, never the key) and `profileId`. A message is sent on every change, a new loading `progress`
 included. The fields are described in the [HTTP reference](/developers/api/reference/) (`ServerView` schema).
 
 ### `bench-progress`

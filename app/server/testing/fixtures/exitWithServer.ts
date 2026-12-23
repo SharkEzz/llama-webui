@@ -2,9 +2,11 @@
 // ends the process with `process.exit(1)`, which runs no finalizer: only the supervisor's last resort is left.
 import { DEFAULT_SETTINGS, type Profile } from '@llama-webui/shared';
 import { Console, Effect, Layer, Schedule } from 'effect';
+import * as Db from '../../db/Db.ts';
 import { LlamaHttp } from '../../llama/LlamaHttp.ts';
 import { LogRing } from '../../logs/LogRing.ts';
 import { runApp } from '../../runtime/runApp.ts';
+import { SettingsRepo } from '../../settings/SettingsRepo.ts';
 import { buildCommand } from '../../supervisor/command.ts';
 import { Supervisor } from '../../supervisor/Supervisor.ts';
 import { WsHub } from '../../ws/WsHub.ts';
@@ -20,6 +22,8 @@ const SilentHub = Layer.succeed(WsHub, {
 const Supervised = Supervisor.layer.pipe(
   Layer.provideMerge(Layer.merge(LogRing.layer, LlamaHttp.layer)),
   Layer.provide(SilentHub),
+  Layer.provide(SettingsRepo.layer),
+  Layer.provide(Db.layerAt(':memory:')),
 );
 
 /** Ends the process at once, as an uncaught error would. */

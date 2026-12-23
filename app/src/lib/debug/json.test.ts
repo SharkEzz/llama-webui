@@ -29,7 +29,11 @@ test('a value seen twice, not in a cycle, is kept both times', () => {
 
 test('the redacted export hides the home folder, environment values, secret options and conversation text', () => {
   const value = {
-    settings: { modelsDir: '/home/alice/Models', env: { HF_TOKEN: 'hf_secret', CUDA_VISIBLE_DEVICES: '0' } },
+    settings: {
+      modelsDir: '/home/alice/Models',
+      apiKey: 'k456',
+      env: { HF_TOKEN: 'hf_secret', CUDA_VISIBLE_DEVICES: '0' },
+    },
     profile: { args: ['-m', '/Users/bob/m.gguf', '--api-key', 'k123', '--hf-token=hf_x'], env: { A: 'b' } },
     command: 'llama-server -m /root/m.gguf --api-key k123 --port 8080',
     message: { role: 'user', content: 'Hello there', reasoning: '', title: 'My chat' },
@@ -37,7 +41,11 @@ test('the redacted export hides the home folder, environment values, secret opti
     log: 'loaded /home/alice/Models/m.gguf: ok',
   };
   expect(redact(value)).toEqual({
-    settings: { modelsDir: '<home>/Models', env: { HF_TOKEN: '<hidden>', CUDA_VISIBLE_DEVICES: '<hidden>' } },
+    settings: {
+      modelsDir: '<home>/Models',
+      apiKey: '<hidden>',
+      env: { HF_TOKEN: '<hidden>', CUDA_VISIBLE_DEVICES: '<hidden>' },
+    },
     profile: { args: ['-m', '<home>/m.gguf', '--api-key', '<hidden>', '--hf-token=<hidden>'], env: { A: '<hidden>' } },
     command: 'llama-server -m <home>/m.gguf --api-key <hidden> --port 8080',
     message: { role: 'user', content: '<11 chars>', reasoning: '<0 chars>', title: '<7 chars>' },

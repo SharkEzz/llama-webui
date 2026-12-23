@@ -6,6 +6,11 @@ export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** A non-empty string. */
 const Required = Schema.String.check(Schema.isMinLength(1, { message: 'Required' }));
 
+/** One API key, as an `Authorization` header and `LLAMA_API_KEY` (a list separated by commas) can both carry it. */
+const ApiKey = Schema.String.check(
+  Schema.isPattern(/^[\x21-\x2b\x2d-\x7e]*$/, { message: 'One key, without spaces, commas or accents' }),
+);
+
 /** An integer in `[minimum, maximum]`, with the message of its bound. */
 const IntBetween = (minimum: number, maximum: number, message: string) =>
   Schema.Number.annotate({ message: 'Expected a number' }).check(
@@ -47,6 +52,7 @@ const DEFAULTS = {
   // llama-server listens on loopback by default, like llama-webui (#27).
   host: '127.0.0.1',
   port: 8080,
+  apiKey: '',
   modelsDir: '~/models',
   maxConcurrentDownloads: 1,
   checkModelUpdates: true,
@@ -73,6 +79,10 @@ export const Settings = Schema.Struct({
       description: 'Default --port for llama-server and external server detection (1–65535, default: 8080).',
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.port))),
+  apiKey: ApiKey.annotate({
+    description:
+      'API key of llama-server, empty for none: passed as LLAMA_API_KEY to the servers launched when their profile sets no key, and sent to an external server (default: "").',
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.apiKey))),
   modelsDir: Required.annotate({
     description: 'Root folder scanned for GGUF models (~ expanded, default: "~/models").',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.modelsDir))),

@@ -165,7 +165,11 @@ export function ServerPage() {
         <PropsCard />
       </div>
 
-      <CommandCard command={view?.command ?? null} host={view ? stateHost(view.state) : null} />
+      <CommandCard
+        command={view?.command ?? null}
+        host={view ? stateHost(view.state) : null}
+        authenticated={view?.authenticated ?? false}
+      />
       <CompatCard />
       <RecentLogs />
     </div>
@@ -326,7 +330,15 @@ function PropsCard() {
   );
 }
 
-function CommandCard({ command, host }: { command: string | null; host: string | null }) {
+function CommandCard({
+  command,
+  host,
+  authenticated,
+}: {
+  command: string | null;
+  host: string | null;
+  authenticated: boolean;
+}) {
   return (
     <GlassCard
       title="Effective command"
@@ -356,7 +368,8 @@ function CommandCard({ command, host }: { command: string | null; host: string |
           {host !== null && !isLoopback(host) && (
             <p className="flex items-start gap-1.5 text-xs text-warning">
               <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
-              llama-server is reachable from your network (--host {host}), with no authentication.
+              llama-server is reachable from your network (--host {host}),{' '}
+              {authenticated ? 'and asks for its API key' : 'with no authentication'}.
             </p>
           )}
         </div>

@@ -37,7 +37,7 @@ import {
 } from 'effect';
 import { probeUrl } from 'llamacpp-js/client';
 import { type ChatChunk, streamChat } from '../llama/chatStream.ts';
-import { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ChatMetrics } from '../runtime/Metrics.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
@@ -289,11 +289,12 @@ export class ChatRuns extends Context.Service<
           );
 
         /** Consumes the reply of `run` until it ends or is stopped, then saves it. */
-        const consume = (run: Run, baseUrl: string, body: unknown, started: number) =>
+        const consume = (run: Run, to: ChatTarget, body: unknown, started: number) =>
           Effect.gen(function* () {
             const ttft = yield* Ref.make(Option.none<number>());
             const timings = yield* Ref.make(Option.none<LlamaTimingsSchema>());
-            const outcome = yield* streamChat(baseUrl, body).pipe(
+            const outcome = yield* streamChat(probeUrl(to.host, to.port), body).pipe(
+              Stream.updateService(LlamaHttp, keyed(to.apiKey)),
               Stream.runForEach((chunk) =>
                 Effect.gen(function* () {
                   if (chunk.timings !== undefined) yield* Ref.set(timings, Option.some(chunk.timings));
@@ -393,7 +394,7 @@ export class ChatRuns extends Context.Service<
           const body = buildChatRequest(conversation, history);
           // A span of its own: the reply outlives the request that started it.
           yield* Effect.forkIn(
-            consume(run, probeUrl(to.host, to.port), body, started).pipe(
+            consume(run, to, body, started).pipe(
               Effect.withSpan('ChatRuns.reply', { root: true, attributes: { conversationId: id } }),
             ),
             scope,

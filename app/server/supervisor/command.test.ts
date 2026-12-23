@@ -1,9 +1,9 @@
 import { assert, layer } from '@effect/vitest';
 import { P2P_LOG_LINE, type Profile, type ProfileInput } from '@llama-webui/shared';
 import { Array as Arr, Effect, Path, String as Str } from 'effect';
-import { commandOf, launchLines, p2pInEnvironment, profilePaths } from './command.ts';
+import { apiKeyInEnvironment, commandOf, launchLines, p2pInEnvironment, profilePaths } from './command.ts';
 
-const settings = { binary: 'llama-server', host: '0.0.0.0', port: 8080, env: {} };
+const settings = { binary: 'llama-server', host: '0.0.0.0', port: 8080, apiKey: '', env: {} };
 const p = (input: Omit<ProfileInput, 'args' | 'env'> & Partial<Pick<ProfileInput, 'args' | 'env'>>): Profile => ({
   args: [],
   env: {},
@@ -16,16 +16,20 @@ const p = (input: Omit<ProfileInput, 'args' | 'env'> & Partial<Pick<ProfileInput
 const HOME = '/home/x';
 const CWD = '/srv/llama-webui';
 
-/** `commandOf` with the home and working directory of these tests, and no `GGML_CUDA_P2P` in the environment. */
-const commandWith = (profile: Profile, overrides: Partial<typeof settings> & { p2pInEnvironment?: boolean } = {}) =>
+/** `commandOf` with the home and working directory of these tests, and nothing of llama.cpp in the environment. */
+const commandWith = (
+  profile: Profile,
+  overrides: Partial<typeof settings> & { p2pInEnvironment?: boolean; apiKeyInEnvironment?: string } = {},
+) =>
   Effect.map(Path.Path, (path) => {
-    const { p2pInEnvironment: p2p = false, ...own } = overrides;
+    const { p2pInEnvironment: p2p = false, apiKeyInEnvironment: key = null, ...own } = overrides;
     return commandOf({
       profile,
       settings: { ...settings, ...own },
       home: HOME,
       cwd: CWD,
       p2pInEnvironment: p2p,
+      apiKeyInEnvironment: key,
       path,
     });
   });
@@ -211,7 +215,15 @@ layer(Path.layer)('command', (it) => {
     Effect.gen(function* () {
       const path = yield* Path.Path;
       const build = (profile: Profile) =>
-        commandOf({ profile, settings, home: '/home/u', cwd: CWD, p2pInEnvironment: false, path });
+        commandOf({
+          profile,
+          settings,
+          home: '/home/u',
+          cwd: CWD,
+          p2pInEnvironment: false,
+          apiKeyInEnvironment: null,
+          path,
+        });
       const cmd = build(
         p({
           name: 'q',
@@ -237,6 +249,55 @@ layer(Path.layer)('command', (it) => {
       });
       assert.strictEqual(paths.draft, '/home/x/Models/MTP/mtp-m.gguf');
       assert.isNull(profilePaths({ profile: { model: 'm.gguf' }, home: HOME, cwd: CWD, path }).draft);
+    }),
+  );
+
+  it.effect('the API key of the settings goes through the environment, never in the command (#236)', () =>
+    Effect.gen(function* () {
+      const cmd = yield* commandWith(p({ name: 'q', model: 'm' }), { apiKey: 'from-settings' });
+      assert.strictEqual(cmd.apiKey, 'from-settings');
+      assert.deepStrictEqual(cmd.env, { LLAMA_API_KEY: 'from-settings' });
+      assert.notInclude(Arr.join(cmd.argv, ' '), 'from-settings');
+      assert.notInclude(cmd.display, 'from-settings');
+      const none = yield* commandWith(p({ name: 'q', model: 'm' }));
+      assert.isNull(none.apiKey);
+      assert.deepStrictEqual(none.env, {});
+    }),
+  );
+
+  it.effect('the API key of the profile wins: its --api-key, then its LLAMA_API_KEY, the first of a list (#236)', () =>
+    Effect.gen(function* () {
+      const built = (own: Partial<Pick<ProfileInput, 'args' | 'env'>>, overrides: Partial<typeof settings> = {}) =>
+        commandWith(p({ name: 'q', model: 'm', ...own }), {
+          apiKey: 'from-settings',
+          apiKeyInEnvironment: 'inherited',
+          ...overrides,
+        });
+      const byArg = yield* built({ args: ['--api-key', 'arg1,arg2'], env: { LLAMA_API_KEY: 'env' } });
+      assert.strictEqual(byArg.apiKey, 'arg1');
+      const byArgOnly = yield* built({ args: ['--api-key=arg'] });
+      assert.strictEqual(byArgOnly.apiKey, 'arg');
+      // The server takes the profile's key alone, as its host and port replace those of the settings.
+      assert.deepStrictEqual(byArgOnly.env, {});
+      const byEnv = yield* built({ env: { LLAMA_API_KEY: 'env1,env2' } });
+      assert.strictEqual(byEnv.apiKey, 'env1');
+      assert.deepStrictEqual(byEnv.env, { LLAMA_API_KEY: 'env1,env2' });
+      const bySettingsEnv = yield* built({}, { env: { LLAMA_API_KEY: 'global' } });
+      assert.strictEqual(bySettingsEnv.apiKey, 'global');
+      // An empty variable of the profile starts llama-server without a key.
+      const opened = yield* built({ env: { LLAMA_API_KEY: '' } });
+      assert.isNull(opened.apiKey);
+    }),
+  );
+
+  it.effect("LLAMA_API_KEY of llama-webui's own environment, which llama-server inherits, is the last resort", () =>
+    Effect.gen(function* () {
+      const inherited = yield* commandWith(p({ name: 'q', model: 'm' }), { apiKeyInEnvironment: 'inherited,other' });
+      assert.strictEqual(inherited.apiKey, 'inherited');
+      assert.deepStrictEqual(inherited.env, {});
+      const set = yield* apiKeyInEnvironment({ LLAMA_API_KEY: 'k' });
+      const unset = yield* apiKeyInEnvironment({});
+      assert.deepStrictEqual([set, unset], ['k', null]);
     }),
   );
 });

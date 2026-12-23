@@ -16,7 +16,7 @@ import {
 import { HttpClientRequest, HttpClientResponse } from 'effect/http';
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
 import { ERROR_LINE } from 'llamacpp-js/bench';
-import { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { sanitizeLoadProgress, streamModelsSse } from '../llama/modelsSse.ts';
 import { health } from '../llama/probes.ts';
 import { linesOf } from '../logs/lines.ts';
@@ -87,7 +87,7 @@ export const stopGently = Effect.fn('bench.stopGently')(function* (options: {
 /**
  * A llama-server started for the measurement (from llama-tui's `BenchRunner.trial`): `/health` until it loaded, a
  * warm-up, then `r` fixed chat requests (`p` tokens of text and an instruction, `n` generated tokens), every request
- * through `LlamaHttp`. Fails with a readable message (the server's log line when it says why). The server is stopped at
+ * through `LlamaHttp` with the API key of `cmd`. Fails with a readable message (the server's log line when it says why). The server is stopped at
  * the end: SIGTERM, then SIGKILL after `killTimeout` (`say` tells it); an interruption (llama-webui stopping) kills
  * it at once.
  */
@@ -111,7 +111,7 @@ export const runTrial = Effect.fn('trial.runTrial')(function* (options: {
 }): Effect.fn.Return<TrialResult, TrialFailed, LlamaHttp | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> {
   const { cmd } = options;
   const scope = yield* Scope.Scope;
-  const client = yield* LlamaHttp;
+  const client = yield* Effect.map(LlamaHttp, keyed(cmd.apiKey));
   const loadTimeout = Duration.toMillis(Duration.fromInputUnsafe(options.loadTimeout ?? '10 minutes'));
   const requestTimeout = Duration.fromInputUnsafe(options.requestTimeout ?? '10 minutes');
   const healthPoll = options.healthPoll ?? '500 millis';
@@ -196,6 +196,7 @@ export const runTrial = Effect.fn('trial.runTrial')(function* (options: {
     let progress: LoadProgress | null = null;
     for (;;) {
       const outcome = yield* streamModelsSse(target).pipe(
+        Stream.provideService(LlamaHttp, client),
         Stream.takeUntil((ev) => ev.event === 'status_change' && (ev.status === 'loaded' || ev.status === 'unloaded')),
         Stream.tap((ev) =>
           Effect.gen(function* () {

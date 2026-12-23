@@ -21,9 +21,11 @@ import {
   String as Str,
 } from 'effect';
 import type { ChildProcessSpawner } from 'effect/process';
+import * as Db from '../db/Db.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { isAlive } from '../llama/procScan.ts';
 import { LogRing } from '../logs/LogRing.ts';
+import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { buildCommand } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { FAKE, fakeOutside, freePort } from '../testing/llama.ts';
@@ -54,8 +56,9 @@ const RecordingHub = Layer.effect(
 const supervisorOn = (capacity: number) =>
   Supervisor.layerWith({ killTimeout: '2 seconds', healthPoll: '50 millis' }).pipe(
     Layer.provideMerge(Layer.mergeAll(LogRing.layerWith({ capacity }), LlamaHttp.layer)),
-    Layer.provideMerge(RecordingHub),
+    Layer.provideMerge(Layer.mergeAll(RecordingHub, SettingsRepo.layer)),
     Layer.provideMerge(Layer.effect(Published, Ref.make<ReadonlyArray<WsMessage>>([]))),
+    Layer.provideMerge(Db.layerAt(':memory:')),
     Layer.provideMerge(NodeServices.layer),
   );
 

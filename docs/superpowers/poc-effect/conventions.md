@@ -209,6 +209,9 @@ The model is `app/server/supervisor/Supervisor.ts`.
   - It is wrapped in `HttpClient.withScope`, so each request belongs to its caller's scope. A probe is therefore
     `client.get(url).pipe(Effect.map((r) => r.status), Effect.scoped)` under its own timeout, and leaving a streamed
     body aborts its request.
+  - A server may ask for an API key: its caller wraps the request in `Effect.updateService(LlamaHttp, keyed(apiKey))`
+    (or `Stream.updateService`), with the key of `supervisor.apiKey`, or of the command it launched (a trial). A new
+    request that forgets it answers 401 on such a server: test it on the fake with `LLAMA_API_KEY` in its `env`.
   - The probes and `/props` are in `app/server/llama/probes.ts`; `/proc` is read through `FileSystem`
     (`llama/procScan.ts`).
 - **An outside service with its own HTTP client** (`HfHttp`, `app/server/hf/HfHttp.ts`, next to `LlamaHttp`): its

@@ -35,7 +35,8 @@ One Node.js process serves the API, the WebSocket and the web app on one address
 - The WebSocket is `/ws`.
 - Any other path serves the web app (`index.html` for any path that is not a file, so reloading `/chat` works).
 
-There is no authentication and no API key: anyone who can reach the port can call every endpoint. The examples on
+There is no authentication and no API key (that of [Settings](/docs/settings/#general) is `llama-server`'s): anyone who
+can reach the port can call every endpoint. The examples on
 these pages use `http://127.0.0.1:7860`.
 
 ## Channels

@@ -34,7 +34,7 @@ import { Collectors, CollectorsNotApplied, type DiskSource } from '../collectors
 import type { NvmlSystem } from '../collectors/nvml/protocol.ts';
 import { homeDir } from '../config/Home.ts';
 import type { PciIds } from '../hardware/PciIds.ts';
-import type { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { readLlama, type Target } from '../llama/probes.ts';
 import { closeWithin } from '../process/followed.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
@@ -254,6 +254,7 @@ export class Monitor extends Context.Service<
           const { settings } = yield* Ref.get(held);
           const state = yield* supervisor.state;
           const active = activeOf(state);
+          const apiKey = yield* supervisor.apiKey;
           const pid = Option.match(active, { onNone: () => null, onSome: (a) => a.pid });
           const before = yield* Ref.get(memory);
           const begun = beginTick(before, pid, Option.isSome(active));
@@ -272,7 +273,11 @@ export class Monitor extends Context.Service<
                 onSome: (a) =>
                   readLlama(a.target, {
                     slots: (metrics) => slotsPlan(begun, { noSlots: a.noSlots, metrics }) === 'read',
-                  }).pipe(Effect.provideContext(context), fallbackOnDefect('llama', null)),
+                  }).pipe(
+                    Effect.updateService(LlamaHttp, keyed(apiKey)),
+                    Effect.provideContext(context),
+                    fallbackOnDefect('llama', null),
+                  ),
               }),
               gpusOf(collectors, pid, begun.ticksForPid, settings.hiddenGpus).pipe(fallbackOnDefect('gpus', [])),
               pid === null
