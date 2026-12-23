@@ -2,16 +2,44 @@
 # CI"): the `wire` scenario on a hosted runner, no model, figures that do not depend on the machine (requests and
 # bytes each page loads, the body of each API response, the /ws frames at connect).
 #
-# - On a pull request: the base then the pull request, in the same job, when the diff moves the scenario
-#   (`--affected`). The job fails when a figure grows past its threshold (`--fail-on-growth`, exit 3); the check is not
-#   required to merge. The comparison goes to the job's summary and to one comment of the pull request, edited on each
-#   push (not for a pull request from a fork: its token cannot write).
+# - On a pull request: skipped up front when only non-app paths change (`paths-ignore`); otherwise the base then the
+#   pull request, in the same job, when the diff moves the scenario (`--affected`). The job fails when a figure grows
+#   past its threshold (`--fail-on-growth`, exit 3); the check is not required to merge. The HTML report is published
+#   as a Pull Request Artifact (`profiling-wire.html`, embedded_html), and the comparison goes to the job's summary and
+#   to one comment of the pull request edited on each push (not for a pull request from a fork: its token cannot write,
+#   so a fork falls back to an Actions artifact).
 # - Every week and by hand (`gh workflow run profiling-ci.yml --ref master`): master against the last release tag, in
-#   the job's summary only, never red. The sum of the small growths each pull request let through under its threshold.
+#   the job's summary and Actions artifact only, never red.
 name: Profiling (deterministic)
 
 on:
   pull_request:
+    paths-ignore:
+      - "site/**"
+      - "docs/**"
+      - "**/*.md"
+      - "**/*.mdx"
+      - "**/*.test.ts"
+      - "**/*.test.tsx"
+      - "testdata/**"
+      - "**/testdata/**"
+      - ".claude/**"
+      - ".gitignore"
+      - ".git-blame-ignore-revs"
+      - "LICENSE"
+      - "skills-lock.json"
+      - "vitest.config.ts"
+      - "**/oxlint*.ts"
+      - "**/oxfmt.config.ts"
+      - "**/tsconfig*.json"
+      - "app/components.json"
+      - "scripts/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/claude.yml"
+      - ".github/workflows/claude-code-review.yml"
+      - ".github/workflows/profiling.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/site-deploy.yml"
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -38,6 +66,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
       PROFILING_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       # The Hub's routes answer 502 at once instead of waiting on the network.
       LLAMA_WEBUI_TEST_OFFLINE: "1"
@@ -75,10 +104,35 @@ jobs:
             { echo '## Profiling (deterministic)'; echo; echo '```text'; tail -n 20 "$RUNNER_TEMP/profiling.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # One file, not zipped: the download opens in a browser as it is.
+      # Interactive HTML report attached directly to the pull request's Artifacts tab.
+      - name: Publish report as PR artifact
+        id: pr-report
+        if: >-
+          always()
+          && github.event_name == 'pull_request'
+          && env.SAME_REPO == 'true'
+          && steps.measure.outputs.exit != ''
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node scripts/ci/pr-artifact.ts publish \
+            --repo "$GH_REPO" \
+            --pr "$PR" \
+            --name "profiling-wire.html" \
+            --type embedded_html \
+            --file .cache/profiling/ci/report.html \
+            --commit "$SHA" \
+            --if-missing ignore \
+            --github-output url
+
+      # Weekly / manual runs and fork PRs cannot publish PR artifacts: fall back to a non-zipped Actions artifact.
       - name: Upload the report
         id: report
-        if: always() && steps.measure.outputs.exit != ''
+        if: >-
+          always()
+          && (github.event_name != 'pull_request' || env.SAME_REPO != 'true')
+          && steps.measure.outputs.exit != ''
         uses: actions/upload-artifact@v7
         with:
           path: .cache/profiling/ci/report.html
@@ -91,7 +145,7 @@ jobs:
         if: >-
           always()
           && github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name == github.repository
+          && env.SAME_REPO == 'true'
           && steps.measure.outputs.exit != ''
         env:
           PR: ${{ github.event.pull_request.number }}
@@ -101,7 +155,7 @@ jobs:
           PROFILING_SHA: ${{ github.event.pull_request.head.sha }}
           PROFILING_BASE: ${{ github.base_ref }}
           PROFILING_DATA_DIR: ${{ runner.temp }}/data
-          PROFILING_REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+          PROFILING_REPORT_URL: ${{ steps.pr-report.outputs.url || steps.report.outputs.artifact-url }}
         run: |
           node scripts/profiling/comment.ts ci-reply > "$RUNNER_TEMP/reply.md"
           id=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" \

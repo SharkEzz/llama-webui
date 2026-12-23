@@ -1,6 +1,7 @@
 # Quality gate for the whole repo (app + website): oxfmt and oxlint, type check, tests, builds. Parallel jobs: the run
 # lasts as long as its longest one (a test shard, then the coverage merge), and a lint or type error shows within a
-# minute.
+# minute. On pull requests, the `changes` job skips jobs whose inputs were not modified; on `master`, every check runs
+# except Website (`site-deploy.yml` builds and link-checks the website on `master`).
 name: CI
 
 on:
@@ -20,6 +21,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tests: ${{ steps.detect.outputs.tests }}
+      build: ${{ steps.detect.outputs.build }}
+      site: ${{ steps.detect.outputs.site }}
+      llamacpp_node24: ${{ steps.detect.outputs.llamacpp_node24 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Classify changed files
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[].filename' \
+              | node scripts/ci/changes.ts --event pull_request
+          else
+            node scripts/ci/changes.ts --event "$EVENT"
+          fi
+
   lint:
     name: Lint, types, llamacpp-js
     runs-on: ubuntu-latest
@@ -30,21 +63,23 @@ jobs:
       - run: pnpm check
       - run: pnpm --filter llamacpp-js test
 
-  # `pnpm test:unit` (Vitest) in two halves: the suites wait on processes and sockets, the runner's cores are the limit,
-  # not the longest file. Each half makes its own production build (the server project's globalSetup), measures its
-  # coverage and leaves a blob report for the coverage job.
+  # `pnpm test:unit` (Vitest) across four shards: the suites wait on processes and sockets, the runner's cores are the
+  # limit, not the longest file. Each shard makes its own production build (the server project's globalSetup), measures
+  # its coverage and leaves a blob report for the coverage job.
   test:
-    name: Tests (${{ matrix.shard }}/2)
+    name: Tests (${{ matrix.shard }}/4)
+    needs: changes
+    if: ${{ needs.changes.outputs.tests == 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       # The blob reporter comes from vitest.config.ts: a `--reporter` here would replace failOnAsyncLeaks.
-      - run: pnpm test:unit --shard=${{ matrix.shard }}/2 --coverage
+      - run: pnpm test:unit --shard=${{ matrix.shard }}/4 --coverage
         env:
           VITEST_BLOB_REPORT: "1"
       - uses: actions/upload-artifact@v7
@@ -57,21 +92,20 @@ jobs:
           retention-days: 1
           overwrite: true # a job run again uploads under the same name
 
-  # The two halves merged into one report, shown on the pull request: a "Test results" check (each failure annotated on
-  # its line) and two comments edited on each push, the test counts and the coverage (a report, no threshold) against
-  # the last green run of the base branch, with the files the pull request changes. Not for a pull request from a fork:
-  # its token cannot write. Also in the job summary, and the `coverage` artifact (lcov.info, HTML, JSON) that the next
-  # pull requests compare against.
+  # The four shards merged into one report: the test counts and the coverage (a report, no threshold) against the last
+  # green run of the base branch, with the files the pull request changes. On a pull request from this repository, the
+  # combined Markdown report is published as the `tests-and-coverage.md` Pull Request Artifact (not for a fork: its
+  # token cannot write). Also in the job summary, and on `master` (or manual runs) as the `coverage` Actions artifact
+  # (lcov.info, JSON) that subsequent pull requests compare against.
   coverage:
     name: Coverage
-    needs: test
-    if: ${{ !cancelled() }}
+    needs: [changes, test]
+    if: ${{ !cancelled() && needs.changes.outputs.tests == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read # the base branch's coverage, from its last run
-      checks: write # the Test results check
-      pull-requests: write # the comments
+      pull-requests: write # the tests-and-coverage.md PR artifact
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -85,7 +119,7 @@ jobs:
           path: .vitest/blob
           merge-multiple: true
       # Fails when a test did: the steps below still run, to report it.
-      - run: pnpm exec vitest --merge-reports --coverage --reporter=default --reporter=junit --outputFile.junit=junit.xml
+      - run: pnpm exec vitest --merge-reports --coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-results.json"
       - name: Coverage of the base branch
         id: base
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
@@ -97,20 +131,36 @@ jobs:
           if [ -n "$id" ] && gh run download "$id" --name coverage --dir "$RUNNER_TEMP/base"; then
             echo "summary=$RUNNER_TEMP/base/coverage-summary.json" >> "$GITHUB_OUTPUT"
           fi
-      - name: Test results
-        if: ${{ !cancelled() && env.SAME_REPO == 'true' }}
-        uses: EnricoMi/publish-unit-test-result-action/linux@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
-        with:
-          files: junit.xml
-          comment_mode: ${{ github.event_name == 'pull_request' && 'always' || 'off' }}
       - name: Coverage report
         if: ${{ !cancelled() }}
         uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
         with:
           json-summary-compare-path: ${{ steps.base.outputs.summary }}
-          comment-on: ${{ env.SAME_REPO == 'true' && 'pr' || 'none' }}
-      - uses: actions/upload-artifact@v7
+          comment-on: none
+      - name: Build test and coverage report
         if: ${{ !cancelled() }}
+        run: |
+          node scripts/ci/pr-artifact.ts test-coverage-report \
+            --vitest-json "$RUNNER_TEMP/test-results.json" \
+            --coverage-summary "$GITHUB_STEP_SUMMARY" \
+            --out "$RUNNER_TEMP/test-coverage.md" \
+            --prepend-step-summary "$GITHUB_STEP_SUMMARY"
+      - name: Publish PR artifact
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && env.SAME_REPO == 'true' }}
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node scripts/ci/pr-artifact.ts publish \
+            --repo "$GH_REPO" \
+            --pr "$PR" \
+            --name "tests-and-coverage.md" \
+            --type generic \
+            --file "$RUNNER_TEMP/test-coverage.md" \
+            --commit "$SHA" \
+            --if-missing ignore
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         with:
           name: coverage
           path: coverage/
@@ -119,6 +169,8 @@ jobs:
 
   build:
     name: Build and package
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -133,6 +185,8 @@ jobs:
 
   site:
     name: Website
+    needs: changes
+    if: ${{ needs.changes.outputs.site == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -144,6 +198,8 @@ jobs:
   # lowest supported version too.
   llamacpp-js-node24:
     name: llamacpp-js on Node 24
+    needs: changes
+    if: ${{ needs.changes.outputs.llamacpp_node24 == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
