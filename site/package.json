@@ -32,7 +32,7 @@
   "devDependencies": {
     "@mdx-js/rollup": "^3.1.1",
     "@react-router/dev": "^8.5.5",
-    "@shikijs/rehype": "^4.7.0",
+    "@shikijs/rehype": "^4.8.2",
     "@tailwindcss/vite": "catalog:",
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",

@@ -34,7 +34,7 @@
     "shiki": "catalog:",
     "sonner": "^2.0.8",
     "uplot": "^1.6.32",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@effect/tsgo": "catalog:",
@@ -43,7 +43,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "oxlint-plugin-react-doctor": "catalog:",
     "oxlint-tailwindcss": "catalog:",
     "rolldown": "catalog:",
