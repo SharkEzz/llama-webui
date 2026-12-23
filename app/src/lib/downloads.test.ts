@@ -27,6 +27,7 @@ const item = (i: Partial<DownloadItem> & Pick<DownloadItem, 'id'>): DownloadItem
   kind: 'model',
   dir: '/models/org/repo-GGUF',
   files: [{ path: 'repo-Q4_K_M.gguf', size: 1000, sha256: null, done: false }],
+  replaces: false,
   status: 'queued',
   bytesDone: 0,
   totalBytes: 1000,

@@ -236,6 +236,7 @@ const downloading = (dir: string, files: ReadonlyArray<string>): DownloadItem =>
   kind: 'model',
   dir,
   files: Arr.map(files, (path) => ({ path, size: 1, sha256: null, done: false })),
+  replaces: false,
   status: 'downloading',
   bytesDone: 0,
   totalBytes: 1,

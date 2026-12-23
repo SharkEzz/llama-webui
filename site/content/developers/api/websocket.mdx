@@ -269,21 +269,21 @@ item `id`. While bytes arrive it is emitted at most once every `liveEvery` (250 
 `app/server/downloads/Downloads.ts`) for the whole queue: a measure taken sooner waits for the next message, which
 carries every running download; a phase change goes out at once. It is `[]` when no download runs.
 
-| Field        | Type                                         | Description                                              |
-| ------------ | -------------------------------------------- | -------------------------------------------------------- |
-| `id`         | number                                       | The download.                                            |
-| `phase`      | `'downloading' \| 'verifying' \| 'retrying'` | What it is doing.                                        |
-| `file`       | string                                       | The file being downloaded (its path in the repository).  |
-| `bytesDone`  | number                                       | Bytes written so far, for the whole download.            |
-| `totalBytes` | number                                       | Bytes of the whole download.                             |
-| `bps`        | number                                       | Smoothed throughput, bytes per second.                   |
-| `retryAt`    | number \| null                               | For `retrying`: when the next attempt starts (epoch ms). |
+| Field        | Type                                                      | Description                                                                                                  |
+| ------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `id`         | number                                                    | The download.                                                                                                |
+| `phase`      | `'downloading' \| 'verifying' \| 'retrying' \| 'waiting'` | What it is doing; `waiting`: an update, complete, that a benchmark keeps from replacing the version on disk. |
+| `file`       | string                                                    | The file being downloaded (its path in the repository).                                                      |
+| `bytesDone`  | number                                                    | Bytes written so far, for the whole download.                                                                |
+| `totalBytes` | number                                                    | Bytes of the whole download.                                                                                 |
+| `bps`        | number                                                    | Smoothed throughput, bytes per second.                                                                       |
+| `retryAt`    | number \| null                                            | For `retrying`: when the next attempt starts (epoch ms).                                                     |
 
 ### `download`
 
 A whole `DownloadItem` (`packages/webui-shared/src/hf.ts`) on every status change (`queued`, `downloading`, `done`, `error`,
 `canceled`), and when a running item goes to its next file (the files before it have `done: true`): `id`, `repo`,
-`revision`, `key`, `name`, `quant`, `kind`, `dir`, `files`, `status`, `bytesDone`, `totalBytes`, `error`, `code`, `createdAt` and `finishedAt`. See the `DownloadItem` schema in the
+`revision`, `key`, `name`, `quant`, `kind`, `dir`, `files`, `replaces` (an update of a model on disk), `status`, `bytesDone`, `totalBytes`, `error`, `code`, `createdAt` and `finishedAt`. See the `DownloadItem` schema in the
 [HTTP reference](/developers/api/reference/).
 
 ### `download-deleted`

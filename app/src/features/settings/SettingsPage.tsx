@@ -177,6 +177,15 @@ function DownloadsCard({ settings, errors, save }: SectionProps & { errors: Sett
           </p>
         )}
       </div>
+      <div className="mt-5">
+        <SwitchRow
+          id="checkModelUpdates"
+          label="Check models for updates"
+          hint="Asks Hugging Face, when the Models page opens and at most every 6 hours, whether the models downloaded from it have a new version. Off: only the Check for updates button does."
+          checked={settings.checkModelUpdates}
+          onChange={(checkModelUpdates) => void save({ checkModelUpdates })}
+        />
+      </div>
     </GlassCard>
   );
 }

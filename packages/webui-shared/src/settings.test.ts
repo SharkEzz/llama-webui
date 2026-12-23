@@ -22,6 +22,7 @@ test('the defaults are those of the Nitro server', async () => {
     port: 8080,
     modelsDir: '~/models',
     maxConcurrentDownloads: 1,
+    checkModelUpdates: true,
     pollIntervalMs: 1000,
     historySeconds: 300,
     hiddenGpus: [],

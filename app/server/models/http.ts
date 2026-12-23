@@ -1,8 +1,16 @@
-import { Api, type ModelDetail, ModelFileNotFound, type ModelList, ModelUnreadable } from '@llama-webui/shared';
+import {
+  Api,
+  type ModelDetail,
+  ModelFileNotFound,
+  ModelInUse,
+  type ModelList,
+  ModelUnreadable,
+} from '@llama-webui/shared';
 import { Clock, Effect, FileSystem, Option, type Path, String as Str } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { homeDir } from '../config/Home.ts';
 import { withoutTrailingSlash } from '../config/paths.ts';
+import { Downloads } from '../downloads/Downloads.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import type { SettingsRepo } from '../settings/SettingsRepo.ts';
 import type { Supervisor } from '../supervisor/Supervisor.ts';
@@ -11,9 +19,11 @@ import type { ActiveWrites } from './ActiveWrites.ts';
 import { checkModelPath } from './allowedPath.ts';
 import { GgufReader } from './GgufReader.ts';
 import type { ModelCacheRepo } from './ModelCacheRepo.ts';
+import type { ModelSourcesRepo } from './ModelSourcesRepo.ts';
+import { ModelUpdates } from './ModelUpdates.ts';
 import { scanModels, toSummary } from './scan.ts';
 import { modelWeights } from './sizes.ts';
-import { deleteModel, modelUsage } from './usage.ts';
+import { benchUses, deleteModel, modelUsage } from './usage.ts';
 
 /** `path` relative to `dir` when it is inside it, else as it is (absolute). */
 const relativeTo = (path: string, dir: string): string => {
@@ -21,13 +31,18 @@ const relativeTo = (path: string, dir: string): string => {
   return Str.startsWith(`${base}/`)(path) ? Str.slice(base.length + 1)(path) : path;
 };
 
-/** The endpoints of `/api/models`: the models folder scanned on each call, a GGUF's detail, a model's usage and deletion. */
+/**
+ * The endpoints of `/api/models`: the models folder scanned on each call, a GGUF's detail, a model's usage and
+ * deletion, its updates from Hugging Face.
+ */
 export const ModelsHandlers = HttpApiBuilder.group(
   Api,
   'models',
   Effect.fn(function* (handlers) {
     const fs = yield* FileSystem.FileSystem;
     const reader = yield* GgufReader;
+    const updates = yield* ModelUpdates;
+    const downloads = yield* Downloads;
     // Taken when the routes are built: a handler then needs nothing from the request.
     const services = yield* Effect.context<
       | SettingsRepo
@@ -36,6 +51,7 @@ export const ModelsHandlers = HttpApiBuilder.group(
       | ActiveWrites
       | GgufReader
       | ModelCacheRepo
+      | ModelSourcesRepo
       | FileSystem.FileSystem
       | Path.Path
     >();
@@ -89,10 +105,24 @@ export const ModelsHandlers = HttpApiBuilder.group(
       return detail;
     });
 
+    /** The files that changed queued, to replace those on disk; refused while a benchmark opens the model. */
+    const update = Effect.fn('ModelsHandlers.update')(function* (path: string) {
+      const { entry, input } = yield* updates.input(path);
+      if (yield* benchUses(entry.files)) {
+        return yield* ModelInUse.make({ message: 'A benchmark in progress uses it' });
+      }
+      return { items: yield* downloads.enqueue([input]) };
+    });
+
     return handlers
       .handle('list', () => Effect.provideContext(list, services))
       .handle('remove', ({ payload }) => Effect.provideContext(remove(payload.path, payload.deleteProfiles), services))
       .handle('info', ({ query }) => Effect.provideContext(info(query.path), services))
-      .handle('usage', ({ query }) => Effect.provideContext(usage(query.path), services));
+      .handle('usage', ({ query }) => Effect.provideContext(usage(query.path), services))
+      .handle('updates', () => updates.list)
+      .handle('checkUpdates', () => updates.check)
+      .handle('commits', ({ query }) => updates.commits(query.path))
+      .handle('verify', ({ payload }) => updates.verify(payload.path))
+      .handle('update', ({ payload }) => Effect.provideContext(update(payload.path), services));
   }),
 );

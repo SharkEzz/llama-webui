@@ -17,16 +17,24 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Facts } from '@/features/system/Facts';
 import { call, errorMessage } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
+import { downloadPath, useDownloads } from '@/lib/downloads';
 import { formatBytes, formatInt, formatParams } from '@/lib/format';
+import { useModelUpdates } from '@/lib/modelUpdates';
 import { DeleteModelPopover } from './DeleteModelPopover';
+import { ModelUpdateSection } from './ModelUpdateSection';
 
 const yesNo = (b: boolean) => (b ? 'yes' : 'no');
 
-/** GGUF details: header, weight breakdown, files; creates a prefilled profile, deletes the model. */
+/** GGUF details: its updates, header, weight breakdown, files; creates a prefilled profile, deletes the model. */
 export function ModelDetailDialog({ path, onClose }: { path: string | null; onClose: () => void }) {
   const [detail, setDetail] = useState<ModelDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const update = useModelUpdates((s) => s.updates?.models.find((m) => m.path === path));
+  // The last update of this model that ended: the file is another one, its header is read again.
+  const updated = useDownloads(
+    (s) => s.items.findLast((i) => i.replaces && i.status === 'done' && downloadPath(i) === path)?.id,
+  );
   // Another path: the previous one's details go, in the render that sees it
   const [shownPath, setShownPath] = useState(path);
   if (path !== shownPath) {
@@ -43,12 +51,13 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
       (e: unknown) => !ac.signal.aborted && setError(errorMessage(e)),
     );
     return () => ac.abort();
-  }, [path]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- updated is a trigger: the file was replaced.
+  }, [path, updated]);
 
   const w = detail?.weights;
   return (
     <Dialog open={path !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-mono text-sm break-all">{detail?.relPath ?? path}</DialogTitle>
           <DialogDescription>{detail?.name || 'GGUF header'}</DialogDescription>
@@ -61,6 +70,11 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
           <Skeleton className="h-64" />
         ) : (
           <div className="grid gap-6 sm:grid-cols-2">
+            {update && (
+              <div className="sm:col-span-2">
+                <ModelUpdateSection update={update} fileBytes={detail.fileBytes} />
+              </div>
+            )}
             <Facts
               rows={[
                 ['Architecture', detail.arch],

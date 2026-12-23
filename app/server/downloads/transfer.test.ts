@@ -22,6 +22,8 @@ import {
 import { TestClock } from 'effect/testing';
 import { partPath, sizeOf } from '../hf/paths.ts';
 import type { NewDownload } from '../hf/repo.ts';
+import { ModelSourcesRepo } from '../models/ModelSourcesRepo.ts';
+import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { type FakeHub, fakeHub } from '../testing/hub.ts';
 import { ServicesWithoutQueue } from '../testing/services.ts';
@@ -810,6 +812,163 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
         Arr.some(all, (entries) => Arr.some(entries, (live) => live.phase === 'verifying' && live.bytesDone === left)),
       );
     }),
+  );
+});
+
+/** Writes `body` in place at `file`, as an earlier download did. */
+const writePlaced = Effect.fnUntraced(function* (file: string, body: Uint8Array) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dest = yield* destOf(file);
+  yield* fs.makeDirectory(path.dirname(dest), { recursive: true });
+  yield* fs.writeFile(dest, body);
+}, Effect.orDie);
+
+/** The sha256 of the file in place at `file`. */
+const placedHex = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const dest = yield* destOf(file);
+  const bytes = yield* fs.readFile(dest);
+  return hexOf(bytes);
+}, Effect.orDie);
+
+layer(Base, { excludeTestServices: true, buildPerTest: true })('an update (replaces)', (it) => {
+  /** A split model of two parts on disk, and its next version, of the same sizes, on the Hub. */
+  const split = Effect.gen(function* () {
+    const parts = ['Q8/m-00001-of-00002.gguf', 'Q8/m-00002-of-00002.gguf'] as const;
+    const old = [data(3000, 1), data(2000, 2)] as const;
+    const next = [data(3000, 3), data(2000, 4)] as const;
+    yield* writePlaced(parts[0], old[0]);
+    yield* writePlaced(parts[1], old[1]);
+    const files: Files = [
+      [parts[0], next[0]],
+      [parts[1], next[1]],
+    ];
+    yield* serve(files);
+    const update: NewDownload = { ...(yield* input(parts[0], files)), replaces: true };
+    return { parts, old, next, update };
+  });
+
+  it.effect('replaces files of the same size, and records where each comes from', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const hub = yield* Hub;
+        const sources = yield* ModelSourcesRepo;
+        const { parts, next, update } = yield* split;
+        const item = yield* download(update);
+        assert.strictEqual(item.status, 'done');
+        assert.isTrue(item.replaces);
+        assert.strictEqual(item.bytesDone, 5000);
+        yield* expectPlaced(parts[0], next[0]);
+        yield* expectPlaced(parts[1], next[1]);
+        const all = yield* sources.all;
+        assert.deepStrictEqual(
+          Arr.map(all, (source) => [source.repo, source.revision, source.repoPath, source.size, source.sha256]),
+          [
+            ['o/r', hub.shaOf('o/r'), parts[0], 3000, hexOf(next[0])],
+            ['o/r', hub.shaOf('o/r'), parts[1], 2000, hexOf(next[1])],
+          ],
+        );
+        assert.isTrue(Arr.every(all, (source) => source.mtime !== null));
+      }),
+    ),
+  );
+
+  it.effect('a part that fails its checksum leaves every part of the old version in place', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const { parts, old, update } = yield* split;
+        const [first, second] = update.files;
+        if (first === undefined || second === undefined) return assert.fail('two files expected');
+        const item = yield* download({ ...update, files: [first, { ...second, sha256: hexOf(data(1)) }] });
+        assert.strictEqual(item.code, 'checksum-mismatch');
+        yield* expectEqual(placedHex(parts[0]), hexOf(old[0]));
+        yield* expectEqual(placedHex(parts[1]), hexOf(old[1]));
+      }),
+    ),
+  );
+
+  it.effect('a cancel between two parts keeps the old version and deletes the .part files', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const downloads = yield* Downloads;
+        const repo = yield* DownloadsRepo;
+        const { parts, old, update } = yield* split;
+        // The download it replaces is still in the list.
+        const before = yield* repo.create({ ...update, replaces: false });
+        yield* repo.setStatus(before.id, 'done');
+        yield* failOn('cdn', { pass: true });
+        yield* failOn('cdn', { stall: 500 });
+        const item = yield* enqueue(update);
+        yield* partSize(parts[1]).pipe(
+          Effect.map((size) => size === 500),
+          eventually,
+        );
+        yield* expectEqual(partSize(parts[0]), 3000);
+        yield* downloads.remove(item.id);
+        yield* reaches(item.id, 'canceled');
+        yield* expectEqual(partSize(parts[0]), -1);
+        yield* expectEqual(partSize(parts[1]), -1);
+        yield* expectEqual(placedHex(parts[0]), hexOf(old[0]));
+        yield* expectEqual(placedHex(parts[1]), hexOf(old[1]));
+      }),
+    ),
+  );
+
+  it.effect('stopped between two parts, the next start resumes the .part files and replaces both', () =>
+    Effect.gen(function* () {
+      const { parts, old, next, update } = yield* split;
+      yield* failOn('cdn', { pass: true });
+      yield* failOn('cdn', { stall: 500 });
+      const id = yield* withQueue(
+        Effect.gen(function* () {
+          const item = yield* enqueue(update);
+          yield* partSize(parts[1]).pipe(
+            Effect.map((size) => size === 500),
+            eventually,
+          );
+          return item.id;
+        }),
+      );
+      yield* expectEqual(placedHex(parts[0]), hexOf(old[0]));
+      yield* withQueue(reaches(id, 'done'));
+      yield* expectPlaced(parts[0], next[0]);
+      yield* expectPlaced(parts[1], next[1]);
+      // The first part is not downloaded again.
+      yield* expectEqual(ranges, [undefined, undefined, 'bytes=500-']);
+    }),
+  );
+
+  it.effect('a .part left by a download of an older version is not resumed', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const { parts, next, update } = yield* split;
+        yield* writePart(parts[0], data(100, 9));
+        const item = yield* download(update);
+        assert.strictEqual(item.status, 'done');
+        yield* expectPlaced(parts[0], next[0]);
+      }),
+    ),
+  );
+
+  it.effect('waits for the benchmark in progress before it touches the files', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const lock = yield* ServerLock;
+        const busy = yield* Ref.make(true);
+        yield* lock.registerBench(Ref.get(busy));
+        const { parts, old, next, update } = yield* split;
+        const item = yield* enqueue(update);
+        yield* lives.pipe(
+          Effect.map((all) => Arr.some(all, (entries) => Arr.some(entries, (live) => live.phase === 'waiting'))),
+          eventually,
+        );
+        yield* expectEqual(placedHex(parts[0]), hexOf(old[0]));
+        yield* Ref.set(busy, false);
+        yield* reaches(item.id, 'done');
+        yield* expectPlaced(parts[0], next[0]);
+      }),
+    ),
   );
 });
 

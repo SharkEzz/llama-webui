@@ -49,6 +49,7 @@ const DEFAULTS = {
   port: 8080,
   modelsDir: '~/models',
   maxConcurrentDownloads: 1,
+  checkModelUpdates: true,
   pollIntervalMs: 1000,
   historySeconds: 300,
   hiddenGpus: [] as ReadonlyArray<string>,
@@ -80,6 +81,10 @@ export const Settings = Schema.Struct({
       description: 'Maximum number of simultaneous model downloads (1–5, default: 1).',
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.maxConcurrentDownloads))),
+  checkModelUpdates: Schema.Boolean.annotate({
+    description:
+      'Look for new versions of the local models on Hugging Face when the Models page opens (default: true).',
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.checkModelUpdates))),
   pollIntervalMs: IntBetween(250, 60_000, 'Between 250 and 60000 ms')
     .annotate({ description: 'Monitoring polling interval in milliseconds (250–60000, default: 1000).' })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.pollIntervalMs))),

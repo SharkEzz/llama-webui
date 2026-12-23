@@ -1,6 +1,10 @@
 import { Schema } from 'effect';
-import { HttpApiEndpoint, HttpApiGroup, OpenApi } from 'effect/http-api';
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
+import { DownloadItem } from '../hf.ts';
 import { ModelDelete, ModelDeleted, ModelDetail, ModelList, ModelUsage } from '../models.ts';
+import { ModelCommits, ModelPathRequest, ModelUpdate, ModelUpdates } from '../modelUpdates.ts';
+import { AlreadyQueued, DiskFull } from './DownloadsApi.ts';
+import { HubErrors } from './HfApi.ts';
 import { ProfileRunning } from './ProfilesApi.ts';
 
 /** No model of the models folder has this path: `Model not found`. */
@@ -59,6 +63,27 @@ export class ModelInUse extends Schema.TaggedError<ModelInUse, { readonly ModelI
   },
 ) {}
 
+/** The app knows no Hugging Face repository for this model: `No Hugging Face repository is known for this model`. */
+export class ModelUntracked extends Schema.TaggedError<ModelUntracked, { readonly ModelUntracked: unique symbol }>()(
+  'ModelUntracked',
+  { message: Schema.String },
+  {
+    httpApiStatus: 404,
+    description:
+      'ModelUntracked: The model was not downloaded by the app and its folder does not name its Hugging Face repository.',
+  },
+) {}
+
+/** An update with nothing to download: `Already up to date`, or `No longer in <repo>`. */
+export class ModelUpToDate extends Schema.TaggedError<ModelUpToDate, { readonly ModelUpToDate: unique symbol }>()(
+  'ModelUpToDate',
+  { message: Schema.String },
+  {
+    httpApiStatus: 409,
+    description: 'ModelUpToDate: Hugging Face has no other version of this model.',
+  },
+) {}
+
 /** A path of the query: `path required` when it is missing or empty. */
 const RequiredPath = Schema.String.check(Schema.isMinLength(1, { message: 'path required' })).pipe(
   Schema.annotateKey({ messageMissingKey: 'path required' }),
@@ -113,10 +138,58 @@ export class ModelsApi extends HttpApiGroup.make('models')
           'Lists every shard file, every referencing profile, and any active blocker (running server, download or benchmark) for a model in `modelsDir`.',
       }),
     ),
+    HttpApiEndpoint.get('updates', '/api/models/updates', { success: ModelUpdates }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'List model updates',
+        description:
+          'Compares the local models with their Hugging Face repositories by SHA-256. A repository not read for 6 hours is read again, unless the `checkModelUpdates` setting is off. Only repositories a model was downloaded from or verified against are read: a repository guessed from the folder of a model (`<modelsDir>/<org>/<name>`) is read by `POST /api/models/updates/check` only.',
+      }),
+    ),
+    HttpApiEndpoint.post('checkUpdates', '/api/models/updates/check', { success: ModelUpdates }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Check for model updates now',
+        description:
+          'Reads every repository of the local models again, whatever `checkModelUpdates` says, and returns the comparison. For a model the app did not download, the first two folders of its path (`<org>/<name>`) are sent to Hugging Face as a repository id.',
+      }),
+    ),
+    HttpApiEndpoint.get('commits', '/api/models/commits', {
+      query: { path: RequiredPath },
+      success: ModelCommits,
+      error: [ModelNotFound, ModelUntracked, ...HubErrors],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'List commits since a model was downloaded',
+        description:
+          'Lists the commits of the repository after the one the model was downloaded at (or after its date when that commit is unknown), newest first, 100 at most, marking the last one that changed its files.',
+      }),
+    ),
+    HttpApiEndpoint.post('verify', '/api/models/verify', {
+      payload: ModelPathRequest,
+      success: ModelUpdate,
+      error: [ModelNotFound, ModelUntracked, ...HubErrors],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Verify a model against Hugging Face',
+        description:
+          'Reads the files of the model whose content is unknown, computes their SHA-256 and remembers it, then compares the model with its repository. Takes as long as reading the files does.',
+      }),
+    ),
+    HttpApiEndpoint.post('update', '/api/models/update', {
+      payload: ModelPathRequest,
+      success: Schema.Struct({ items: Schema.Array(DownloadItem) }).pipe(HttpApiSchema.status(202)),
+      error: [ModelNotFound, ModelUntracked, ModelUpToDate, ModelInUse, ...HubErrors, AlreadyQueued, DiskFull],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Update a model from Hugging Face',
+        description:
+          'Queues the files that changed (`202 Accepted`) at the last commit of the repository. They replace the version on disk together, once all are downloaded and checked; until then, and after a cancel, that version stays in place. Refused while a benchmark uses the model.',
+      }),
+    ),
   )
   .annotateMerge(
     OpenApi.annotations({
       title: 'Models',
-      description: 'Local GGUF discovery, tensor/weight inspection, reference tracking, and safe deletion.',
+      description:
+        'Local GGUF discovery, tensor/weight inspection, reference tracking, updates from Hugging Face, and safe deletion.',
     }),
   ) {}

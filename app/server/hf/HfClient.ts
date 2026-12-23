@@ -42,6 +42,19 @@ export interface RepoFiles {
   readonly files: ReadonlyArray<HfFile>;
 }
 
+/** A commit of a repository, as its history lists it. */
+export interface HubCommit {
+  readonly id: string;
+  readonly title: string;
+  /** The account of its first author; null when the Hub gives none. */
+  readonly author: string | null;
+  /** ISO date. */
+  readonly date: string;
+}
+
+/** How many commits `commits` asks for. */
+export const COMMITS_LIMIT = 100;
+
 /** How long a call to the Hub's API may take, its redirects followed and its body read. */
 const API_TIMEOUT = '10 seconds';
 
@@ -62,7 +75,7 @@ const sameOrigin = (location: string | undefined, from: string, origin: string):
 
 /**
  * The error of a Hub answer that is not a success: its `x-error-code` first (a private or missing repository answers
- * 401 `RepoNotFound` without a token), then its status. `repo` names what was asked for; without a token, the messages
+ * 401 without a token, with `RepoNotFound` or with no code), then its status. `repo` names what was asked for; without a token, the messages
  * say where to set one.
  */
 export const hubError: {
@@ -86,7 +99,15 @@ export const hubError: {
     if (code === 'GatedRepo' || response.status === 403) {
       return HfGated.make({ message: `${what} is gated: accept its license on Hugging Face${login}` });
     }
-    if (code === 'RepoNotFound' || code === 'RevisionNotFound' || code === 'EntryNotFound' || response.status === 404) {
+    // No token was sent, so none was rejected: the Hub says so of a repository that does not exist.
+    const anonymous = response.status === 401 && !options.hasToken;
+    if (
+      code === 'RepoNotFound' ||
+      code === 'RevisionNotFound' ||
+      code === 'EntryNotFound' ||
+      response.status === 404 ||
+      anonymous
+    ) {
       return HfNotFound.make({ message: `${what} not found on Hugging Face (or private${login})` });
     }
     if (response.status === 401) return HfUnauthorized.make({ message: 'Hugging Face rejected the token' });
@@ -147,6 +168,23 @@ const RepoInfo = Schema.Struct({
   }).pipe(Schema.Array, Schema.optionalKey),
 });
 
+const CommitRow = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(HF_COMMIT_RE)),
+  title: Schema.String,
+  authors: Schema.Struct({ user: Schema.optionalKey(Schema.String) }).pipe(Schema.Array, Schema.optionalKey),
+  date: Schema.String,
+});
+
+/** What `paths-info` tells of a path, with `expand`: the last commit that changed it. */
+const PathInfo = Schema.Struct({
+  path: Schema.String,
+  lastCommit: Schema.Struct({ id: Schema.String }).pipe(Schema.NullOr, Schema.optionalKey),
+});
+
+const encodePaths = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Struct({ paths: Schema.Array(Schema.String), expand: Schema.Boolean })),
+);
+
 const WhoAmI = Schema.Struct({ name: Schema.optionalKey(Schema.String) });
 
 /** The account of a token, as `whoami` told it: `invalid` when the Hub rejected the token. */
@@ -165,6 +203,13 @@ export class HfClient extends Context.Service<
     readonly search: (q: string) => Effect.Effect<ReadonlyArray<HfSearchHit>, HubError>;
     /** The files of repository `id` at `revision` (a branch, a tag or a commit), and the commit it resolved to. */
     readonly repoFiles: (id: string, revision: string) => Effect.Effect<RepoFiles, HubError>;
+    /** The last commits of the default branch of repository `id`, newest first (`COMMITS_LIMIT` at most). */
+    readonly commits: (id: string) => Effect.Effect<ReadonlyArray<HubCommit>, HubError>;
+    /**
+     * The ids of the last commit that changed each of `paths` on the default branch of `id` (a path not there has
+     * none). `id` must be the repository's current name (`RepoFiles.id`): a POST does not follow a rename.
+     */
+    readonly lastCommits: (id: string, paths: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>, HubError>;
   }
 >()('@llama-webui/app/server/hf/HfClient') {
   /**
@@ -203,7 +248,10 @@ export class HfClient extends Context.Service<
           });
         });
 
-      /** A GET of the API at `path` (its same-origin redirects followed), its 200 decoded with `schema`. */
+      /**
+       * A GET of the API at `path` (its same-origin redirects followed), or a POST of the JSON text `body`, its 200
+       * decoded with `schema`.
+       */
       const api = <A, I>(
         path: string,
         schema: Schema.Codec<A, I>,
@@ -211,16 +259,22 @@ export class HfClient extends Context.Service<
           readonly token: string | null;
           readonly repo?: string | undefined;
           readonly urlParams?: UrlParams.Input;
+          readonly body?: string;
         },
       ): Effect.Effect<A, HubError> =>
         Effect.gen(function* () {
           const endpoint = yield* hfEndpoint;
-          const request = HttpClientRequest.get(`${endpoint}${path}`, {
-            headers: hubHeaders(options.token),
-            urlParams: options.urlParams ?? [],
-          });
+          const to = { headers: hubHeaders(options.token), urlParams: options.urlParams ?? [] };
           const origin = Option.map(Option.fromNullishOr(URL.parse(endpoint)), (url) => url.origin);
-          const response = yield* follow(request, origin, 0).pipe(Effect.mapError(unreachable));
+          const answer =
+            options.body === undefined
+              ? follow(HttpClientRequest.get(`${endpoint}${path}`, to), origin, 0)
+              : http.execute(
+                  HttpClientRequest.post(`${endpoint}${path}`, to).pipe(
+                    HttpClientRequest.bodyText(options.body, 'application/json'),
+                  ),
+                );
+          const response = yield* answer.pipe(Effect.mapError(unreachable));
           if (response.status < 200 || response.status >= 300) {
             return yield* hubError(response, { repo: options.repo, hasToken: options.token !== null });
           }
@@ -339,7 +393,32 @@ export class HfClient extends Context.Service<
         } satisfies RepoFiles;
       }, Effect.provideContext(context));
 
-      return HfClient.of({ status, search, repoFiles });
+      const commits = Effect.fn('HfClient.commits')(function* (id: string) {
+        const { token } = yield* hfToken;
+        const rows = yield* api(`/api/models/${id}/commits/main`, Schema.Array(CommitRow), {
+          token,
+          repo: id,
+          urlParams: [['limit', String(COMMITS_LIMIT)]],
+        });
+        return Arr.map(rows, (row): HubCommit => ({
+          id: row.id,
+          title: row.title,
+          author: Arr.head(row.authors ?? []).pipe(
+            Option.flatMapNullishOr((author) => author.user),
+            Option.getOrNull,
+          ),
+          date: row.date,
+        }));
+      }, Effect.provideContext(context));
+
+      const lastCommits = Effect.fn('HfClient.lastCommits')(function* (id: string, paths: ReadonlyArray<string>) {
+        const { token } = yield* hfToken;
+        const body = yield* Effect.orDie(encodePaths({ paths, expand: true }));
+        const rows = yield* api(`/api/models/${id}/paths-info/main`, Schema.Array(PathInfo), { token, repo: id, body });
+        return Arr.dedupe(Arr.getSomes(Arr.map(rows, (row) => Option.fromNullishOr(row.lastCommit?.id))));
+      }, Effect.provideContext(context));
+
+      return HfClient.of({ status, search, repoFiles, commits, lastCommits });
     }),
   );
 }

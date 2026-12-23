@@ -23,6 +23,8 @@ import { LogRing } from './logs/LogRing.ts';
 import { ActiveWrites } from './models/ActiveWrites.ts';
 import { GgufReader } from './models/GgufReader.ts';
 import { ModelCacheRepo } from './models/ModelCacheRepo.ts';
+import { ModelSourcesRepo } from './models/ModelSourcesRepo.ts';
+import { ModelUpdates } from './models/ModelUpdates.ts';
 import { Monitor } from './monitor/Monitor.ts';
 import { Placement } from './monitor/Placement.ts';
 import { ProfilesRepo } from './profiles/ProfilesRepo.ts';
@@ -64,7 +66,14 @@ import { WsHub } from './ws/WsHub.ts';
 const Services = ExternalWatch.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(BenchRunner.layer, TuningHardware.layer, TuningMemo.layer)),
   Layer.provideMerge(
-    Layer.mergeAll(Monitor.layer, Placement.layer, ChatRuns.layer, QualityRunner.layer, Downloads.layer),
+    Layer.mergeAll(
+      Monitor.layer,
+      Placement.layer,
+      ChatRuns.layer,
+      QualityRunner.layer,
+      Downloads.layer,
+      ModelUpdates.layer,
+    ),
   ),
   Layer.provideMerge(Supervisor.layer),
   Layer.provideMerge(Layer.mergeAll(Flags.layer, BenchHardware.layer)),
@@ -86,6 +95,7 @@ const Services = ExternalWatch.layer.pipe(
       ProfilesRepo.layer,
       ConversationsRepo.layer,
       ModelCacheRepo.layer,
+      ModelSourcesRepo.layer,
       GgufReader.layer,
       ActiveWrites.layer.pipe(Layer.provideMerge(DownloadsRepo.layer)),
       BenchRunsRepo.layer,

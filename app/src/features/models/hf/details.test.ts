@@ -28,6 +28,7 @@ const item = (i: Partial<DownloadItem>): DownloadItem => ({
     { path: 'Q8_0/repo-Q8_0-00002-of-00003.gguf', size: 100, sha256: null, done: false },
     { path: 'Q8_0/repo-Q8_0-00003-of-00003.gguf', size: 50, sha256: null, done: false },
   ],
+  replaces: false,
   status: 'downloading',
   bytesDone: 100,
   totalBytes: 250,
@@ -61,6 +62,19 @@ test('queueParts: the parts written, the one being written with its own bytes, t
   // Queued: nothing is being written; finished: every part is written.
   expect(queueParts(item({ status: 'queued' }), null).map((p) => p.state)).toEqual(['done', 'waiting', 'waiting']);
   expect(queueParts(item({ status: 'done' }), null).map((p) => p.state)).toEqual(['done', 'done', 'done']);
+});
+
+test('queueParts: the parts of an update are staged until they replace the version on disk together', () => {
+  const files = item({}).files.map((f) => ({ path: f.path, size: f.size, sha256: f.sha256, done: false }));
+  const update = item({ replaces: true, files });
+  const second = live({ bytesDone: 140 });
+  expect(queueParts(update, second).map((p) => [p.state, p.bytes])).toEqual([
+    ['staged', 100],
+    ['current', 40],
+    ['waiting', 0],
+  ]);
+  const waiting = live({ phase: 'waiting', file: files[2]?.path ?? '', bytesDone: 250 });
+  expect(queueParts(update, waiting).map((p) => p.state)).toEqual(['staged', 'staged', 'staged']);
 });
 
 test('queueParts: an item that ended has no part waiting, and a canceled one none written', () => {

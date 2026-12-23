@@ -1,5 +1,5 @@
 import { BenchRunning, QualityRunning } from '@llama-webui/shared';
-import { Context, Effect, Layer, Ref, Semaphore } from 'effect';
+import { Context, Effect, Layer, type Option, Ref, Semaphore } from 'effect';
 
 interface State {
   /** A quality run holds llama-server. */
@@ -27,6 +27,11 @@ export class ServerLock extends Context.Service<
     readonly takeForQuality: Effect.Effect<void, QualityRunning | BenchRunning>;
     readonly releaseQuality: Effect.Effect<void>;
     readonly qualityRunning: Effect.Effect<boolean>;
+    /**
+     * `step` run under the permit, so that no benchmark starts meanwhile; none, without running it, while the bench is
+     * busy (its runs load the model again and again: its files must not change between two of them).
+     */
+    readonly outsideBench: <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<Option.Option<A>, E, R>;
   }
 >()('@llama-webui/app/server/runtime/ServerLock') {
   static readonly layer: Layer.Layer<ServerLock> = Layer.effect(
@@ -57,12 +62,20 @@ export class ServerLock extends Context.Service<
 
       const isQualityRunning = Ref.get(state).pipe(Effect.map((s) => s.quality));
 
+      const outsideBench = <A, E, R>(step: Effect.Effect<A, E, R>): Effect.Effect<Option.Option<A>, E, R> =>
+        Ref.get(state).pipe(
+          Effect.flatMap((s) => s.bench),
+          Effect.flatMap((busy) => (busy ? Effect.succeedNone : Effect.asSome(step))),
+          serial,
+        );
+
       return ServerLock.of({
         registerBench,
         forBench,
         takeForQuality,
         releaseQuality,
         qualityRunning: isQualityRunning,
+        outsideBench,
       });
     }),
   );

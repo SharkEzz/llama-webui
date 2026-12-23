@@ -31,7 +31,6 @@ import {
   Semaphore,
   SynchronizedRef,
 } from 'effect';
-import type { HfHttp } from '../hf/HfHttp.ts';
 import { fileDest, partPath, sizeOf } from '../hf/paths.ts';
 import type { NewDownload } from '../hf/repo.ts';
 import { removeEmptyFolders } from '../models/usage.ts';
@@ -47,6 +46,7 @@ import {
   type Transfer,
   type TransferFailed,
   type TransferProgress,
+  type TransferServices,
   transferWith,
 } from './transfer.ts';
 
@@ -158,11 +158,7 @@ export class Downloads extends Context.Service<
     readonly stall?: Duration.Input;
     readonly liveEvery?: Duration.Input;
     readonly transfer?: Transfer;
-  }): Layer.Layer<
-    Downloads,
-    never,
-    DownloadsRepo | SettingsRepo | HfHttp | WsHub | FileSystem.FileSystem | Path.Path | Shutdown
-  > =>
+  }): Layer.Layer<Downloads, never, TransferServices | SettingsRepo | WsHub | Shutdown> =>
     Layer.effect(
       Downloads,
       Effect.gen(function* () {
@@ -172,7 +168,7 @@ export class Downloads extends Context.Service<
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const shutdown = yield* Shutdown;
-        const context = yield* Effect.context<HfHttp | FileSystem.FileSystem | Path.Path | DownloadsRepo>();
+        const context = yield* Effect.context<TransferServices>();
         const scope = yield* Effect.scope;
         const freeBytes =
           options.freeBytes ?? ((dir: string) => freeBytesOf(dir).pipe(Effect.provideService(Path.Path, path)));
@@ -230,10 +226,14 @@ export class Downloads extends Context.Service<
           return false;
         };
 
-        /** The files of `files` not in place yet (same size), and the bytes they still need (a `.part` counts). */
+        /**
+         * The files of `files` not in place yet (same size; all of them for an update, which `replaces` those on disk),
+         * and the bytes they still need (a `.part` counts).
+         */
         const remaining = Effect.fnUntraced(function* <F extends { readonly path: string; readonly size: number }>(
           dir: string,
           files: ReadonlyArray<F>,
+          replaces: boolean,
         ) {
           const left: Array<F> = [];
           let bytes = 0;
@@ -241,7 +241,7 @@ export class Downloads extends Context.Service<
             // Checked when the variant was read from the Hub: a path that leaves the folder never gets here.
             const dest = yield* Effect.orDie(fileDest(dir, file.path));
             const placed = yield* sizeAt(dest);
-            if (Option.contains(placed, file.size)) continue;
+            if (!replaces && Option.contains(placed, file.size)) continue;
             left.push(file);
             const part = yield* sizeAt(partPath(dest));
             bytes +=
@@ -280,17 +280,45 @@ export class Downloads extends Context.Service<
         });
 
         /**
+         * Deletes the `.part` files an update would resume that are of another version (a download that failed at an
+         * older commit): resumed, they would end in a checksum mismatch. One that an active item writes stays.
+         */
+        const dropStaleParts = Effect.fnUntraced(function* (input: NewDownload) {
+          const all = yield* repo.list;
+          for (const file of input.files) {
+            const named = Arr.some(
+              all,
+              (item) =>
+                item.dir === input.dir &&
+                Arr.some(
+                  item.files,
+                  (other) =>
+                    other.path === file.path &&
+                    (isDownloadActive(item.status) || (item.status === 'error' && other.sha256 === file.sha256)),
+                ),
+            );
+            if (named) continue;
+            const dest = yield* Effect.orDie(fileDest(input.dir, file.path));
+            yield* Effect.orDie(fs.remove(partPath(dest), { force: true }));
+          }
+        });
+
+        /**
          * Deletes what an item wrote: the `.part` files, the files it put in place itself (`placedFiles`: not one it
          * found in place, which another download placed, even one cleared from the list since), then the folders left
          * empty. A file another item of the list names too (queued, running, done or failed; not a canceled one, whose
          * files are gone) is left as it is, its `.part` included: two variants of a repository share their projector,
          * and the copy the first one placed, or the `.part` the next one resumes, is not this item's to delete.
+         *
+         * An update deletes its `.part` files only: what it put in place is the model. A done item that names them is
+         * the download it replaces, which resumes nothing.
          */
         const discard = Effect.fnUntraced(function* (item: DownloadItem) {
           const all = yield* repo.list;
           const others = Arr.filter(all, (other) => other.id !== item.id && other.status !== 'canceled');
           const shared = new Set<string>();
           for (const other of others) {
+            if (item.replaces && other.status === 'done') continue;
             for (const file of other.files) {
               const dest = yield* Effect.option(fileDest(other.dir, file.path));
               if (Option.isSome(dest)) shared.add(dest.value);
@@ -304,7 +332,7 @@ export class Downloads extends Context.Service<
             dests.push(dest);
             if (shared.has(dest)) continue;
             yield* fs.remove(partPath(dest), { force: true });
-            if (placed.has(file.path)) yield* fs.remove(dest, { force: true });
+            if (placed.has(file.path) && !item.replaces) yield* fs.remove(dest, { force: true });
           }
           // Up to the models folder, `<models>/<org>/<name>` being the item's.
           yield* removeEmptyFolders(path.dirname(path.dirname(item.dir)), dests).pipe(
@@ -579,7 +607,8 @@ export class Downloads extends Context.Service<
               const todo: Array<NewDownload> = [];
               let need = 0;
               for (const input of inputs) {
-                const left = yield* remaining(input.dir, input.files);
+                if (input.replaces === true) yield* dropStaleParts(input);
+                const left = yield* remaining(input.dir, input.files, input.replaces === true);
                 need += left.bytes;
                 if (Arr.isReadonlyArrayNonEmpty(left.files)) todo.push({ ...input, files: left.files });
               }
@@ -609,7 +638,7 @@ export class Downloads extends Context.Service<
                 return yield* NotFinished.make({ message: 'Only a failed or canceled download can be retried' });
               }
               yield* refuseQueued(item);
-              const left = yield* remaining(item.dir, item.files);
+              const left = yield* remaining(item.dir, item.files, item.replaces);
               yield* checkSpace(item.dir, left.bytes);
               return yield* SynchronizedRef.modifyEffect(state, (s) =>
                 Effect.gen(function* () {

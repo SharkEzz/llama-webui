@@ -253,6 +253,11 @@ export const DownloadItem = Schema.Struct({
   dir: Schema.String,
   /** Files to download (those already present were left out when it was queued). */
   files: Schema.Array(DownloadFile),
+  /**
+   * An update: the files on disk are of another version, whatever their size. The new ones are put in place together,
+   * once all of them are downloaded and checked; a cancel leaves the version on disk as it is.
+   */
+  replaces: Schema.Boolean,
   status: DownloadStatus,
   /** Bytes of the finished files (live progress: DownloadLive). */
   bytesDone: Schema.Int,
@@ -271,7 +276,8 @@ export type DownloadItem = typeof DownloadItem.Type;
 /** Live progress of a running download. */
 export const DownloadLive = Schema.Struct({
   id: Schema.Int,
-  phase: Schema.Literals(['downloading', 'verifying', 'retrying']),
+  /** `waiting`: an update downloaded and checked, put in place once the benchmark in progress ends. */
+  phase: Schema.Literals(['downloading', 'verifying', 'retrying', 'waiting']),
   /** File being downloaded (path in the repo). */
   file: Schema.String,
   bytesDone: Schema.Int,

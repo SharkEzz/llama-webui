@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import { errorMessage, call as webCall } from './api';
 import { debugStore } from './debug/stores';
 import { useModels } from './models';
+import { useModelUpdates } from './modelUpdates';
 import { onWs, useWs } from './ws';
 
 /**
@@ -37,6 +38,8 @@ interface DownloadsState {
   load: () => Promise<void>;
   /** Queues variants of a repo (pinned to `revision`) and adds those not listed yet; false if refused (message shown). */
   enqueue: (repo: string, revision: string, keys: ReadonlyArray<string>) => Promise<boolean>;
+  /** Queues the last version of the model at `path`, to replace the one on disk; false if refused (message shown). */
+  update: (path: string) => Promise<boolean>;
   cancel: (id: number) => Promise<void>;
   retry: (id: number) => Promise<void>;
   remove: (id: number) => Promise<void>;
@@ -175,6 +178,17 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
       }
     },
 
+    async update(path) {
+      try {
+        const { reply, touched } = await during(() => call((api) => api.models.update({ payload: { path } })));
+        set({ items: addReplied(get().items, reply.items, touched) });
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+    },
+
     async cancel(id) {
       await call((api) => api.downloads.remove({ params: { id } })).catch(fail);
     },
@@ -215,12 +229,14 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
           const label = item.quant ? `${item.name} (${item.quant})` : item.name;
           if (item.status === 'done') {
             downloaded?.(item);
-            toast.success(`${label} downloaded`, {
+            toast.success(`${label} ${item.replaces ? 'updated' : 'downloaded'}`, {
               description: item.repo,
               action: { label: 'Details', onClick: () => navigate?.(modelPage(downloadPath(item))) },
             });
           } else if (item.status === 'error') {
-            toast.error(`Download of ${label} failed`, { description: item.error ?? undefined });
+            toast.error(`${item.replaces ? 'Update' : 'Download'} of ${label} failed`, {
+              description: item.error ?? undefined,
+            });
           }
         }
       }
@@ -243,10 +259,13 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
 /** How the app goes to a page: the router's, given to `startDownloadsSync` by `main.tsx` (no import of the pages). */
 let navigateTo: ((to: string) => void) | undefined;
 
-/** A finished download rescans the models. */
+/** A finished download rescans the models, and compares them again with their repositories. */
 export const useDownloads = makeDownloadsStore({
   call: webCall,
-  downloaded: () => void useModels.getState().refresh(),
+  downloaded: () => {
+    void useModels.getState().refresh();
+    void useModelUpdates.getState().load();
+  },
   navigate: (to) => navigateTo?.(to),
 });
 

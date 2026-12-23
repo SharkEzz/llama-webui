@@ -1,5 +1,6 @@
 // A fake Hugging Face Hub on loopback, for the tests of the Hub client, of its routes and of the downloads: the API
-// (`/api/models?…`, `/api/models/<id>/revision/<rev>?blobs=true`, `/api/whoami-v2`), the downloads
+// (`/api/models?…`, `/api/models/<id>/revision/<rev>?blobs=true`, `/api/models/<id>/commits/main`,
+// `POST /api/models/<id>/paths-info/main`, `/api/whoami-v2`), the downloads
 // (`/<repo>/resolve/<rev>/<path>`, redirected to a second "CDN" server that honours `Range`), failures and silences to
 // order, and the requests it saw with their headers. Plain Node: it drives the client from outside. Runnable on its own
 // for a look at the app against it: `node app/server/testing/hub.ts --port <n> --dir <folder>` (the repositories are
@@ -25,6 +26,15 @@ export type HubFile =
   | Uint8Array
   | { readonly body: string | Uint8Array; readonly lfs?: boolean; readonly sha256?: string };
 
+/** A commit of a repository: the files it changed make it their last commit when it is the newest that did. */
+export interface HubCommitSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly author?: string;
+  readonly date: string;
+  readonly files?: ReadonlyArray<string>;
+}
+
 /** A repository of the fake Hub. */
 export interface HubRepo {
   readonly id: string;
@@ -36,10 +46,12 @@ export interface HubRepo {
   readonly likes?: number;
   readonly lastModified?: string;
   readonly files: Readonly<Record<string, HubFile>>;
+  /** Its history, newest first (empty by default). */
+  readonly commits?: ReadonlyArray<HubCommitSpec>;
 }
 
 /** The routes a failure can be ordered on. */
-export type HubRoute = 'search' | 'repo' | 'whoami' | 'resolve' | 'cdn';
+export type HubRoute = 'search' | 'repo' | 'commits' | 'paths' | 'whoami' | 'resolve' | 'cdn';
 
 /**
  * What a request gets instead of its answer: a status (headers and body as given); `silence`, no answer at all (until
@@ -309,6 +321,44 @@ export async function startHub(options: HubOptions = {}): Promise<FakeHub & { re
           : { rfilename: path, size: file.body.length, blobId: sha1(path), lfs: { ...file.lfs, pointerSize: 134 } },
       );
       answer(res, fault, ok({ id: entry.repo.id, sha: entry.sha, gated: entry.repo.gated ?? false, siblings }));
+      return;
+    }
+    // /api/models/<org>/<name>/commits/main
+    if (parts[0] === 'api' && parts[1] === 'models' && parts[4] === 'commits' && parts.length === 6) {
+      const fault = track('hub', 'commits', req, res);
+      const entry = repos.get(`${parts[2]}/${parts[3]}`);
+      if (entry === undefined) {
+        answer(res, fault, notFound('RepoNotFound', 'Repository not found'));
+        return;
+      }
+      const limit = Number(url.searchParams.get('limit') ?? '50');
+      const rows = (entry.repo.commits ?? []).slice(0, limit).map(({ id, title, author, date }) => ({
+        id,
+        title,
+        message: '',
+        authors: author === undefined ? [] : [{ user: author, avatar: '' }],
+        date,
+      }));
+      answer(res, fault, ok(rows));
+      return;
+    }
+    // POST /api/models/<org>/<name>/paths-info/main
+    if (parts[0] === 'api' && parts[1] === 'models' && parts[4] === 'paths-info' && parts.length === 6) {
+      const fault = track('hub', 'paths', req, res);
+      const entry = repos.get(`${parts[2]}/${parts[3]}`);
+      const chunks: Array<Buffer> = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const { paths } = JSON.parse(Buffer.concat(chunks).toString()) as { paths: ReadonlyArray<string> };
+        const rows = paths
+          .filter((path) => entry?.files.has(path) === true)
+          .map((path) => {
+            const last = entry?.repo.commits?.find((commit) => commit.files?.includes(path) === true);
+            const lastCommit = last && { id: last.id, title: last.title, date: last.date };
+            return { type: 'file', path, lastCommit };
+          });
+        answer(res, fault, ok(rows));
+      });
       return;
     }
     // /<org>/<name>/resolve/<rev>/<path…>

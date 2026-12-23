@@ -1,6 +1,6 @@
 import { NodeFileSystem } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { HfRateLimited, type HfStatus, HfUnreachable, type HubErrors } from '@llama-webui/shared';
+import { HfNotFound, HfRateLimited, type HfStatus, HfUnreachable, type HubErrors } from '@llama-webui/shared';
 import { Array as Arr, ConfigProvider, Context, Effect, Fiber, FileSystem, Layer, String as Str } from 'effect';
 import { HttpClient } from 'effect/http';
 import { TestClock } from 'effect/testing';
@@ -175,6 +175,8 @@ layer(NodeFileSystem.layer, { excludeTestServices: true })('HfClient', (it) => {
         `o/r is gated: accept its license on Hugging Face${login}`,
       ]);
       yield* equals(failing(404, {}, anonymous), ['HfNotFound', `o/r not found on Hugging Face (or private${login})`]);
+      // A repository that does not exist: 401 with no code, while no token was there to reject.
+      yield* equals(failing(401, {}, anonymous), ['HfNotFound', `o/r not found on Hugging Face (or private${login})`]);
       // A search names no repository.
       hub.fail('search', { status: 404 });
       yield* equals(client.search('o').pipe(Effect.flip, Effect.map(told)), [
@@ -436,6 +438,39 @@ layer(NodeFileSystem.layer)('HfClient timeout', (it) => {
       // A failure that is not a rejection is not kept: the next status asks again, and the Hub answers.
       yield* equals(client.status, { ...unchecked, user: 'alice' });
       assert.strictEqual(Arr.filter(hub.requests(), (r) => r.route === 'whoami').length, 2);
+    }),
+  );
+});
+
+layer(NodeFileSystem.layer, { excludeTestServices: true })('HfClient history', (it) => {
+  const [A, B] = [Str.repeat(40)('a'), Str.repeat(40)('b')];
+
+  it.effect('the commits of a repository, and the last one that changed each path', () =>
+    Effect.gen(function* () {
+      const hub = yield* fakeHub({
+        repos: [
+          {
+            id: 'o/r',
+            files: { 'm.gguf': 'm', 'n.gguf': 'n' },
+            commits: [
+              { id: B, title: 'Update README', date: '2026-02-01T00:00:00.000Z' },
+              { id: A, title: 'Add files', author: 'alice', date: '2026-01-01T00:00:00.000Z', files: ['m.gguf'] },
+            ],
+          },
+        ],
+      });
+      const client = yield* clientOn(hub);
+      yield* equals(client.commits('o/r'), [
+        { id: B, title: 'Update README', author: null, date: '2026-02-01T00:00:00.000Z' },
+        { id: A, title: 'Add files', author: 'alice', date: '2026-01-01T00:00:00.000Z' },
+      ]);
+      yield* equals(client.lastCommits('o/r', ['m.gguf', 'n.gguf', 'gone.gguf']), [A]);
+      const last = hub.requests().at(-1);
+      assert.deepStrictEqual([last?.method, last?.headers['content-type']], ['POST', 'application/json']);
+      yield* failsWith(
+        client.commits('o/none'),
+        HfNotFound.make({ message: 'o/none not found on Hugging Face (or private)' }),
+      );
     }),
   );
 });
