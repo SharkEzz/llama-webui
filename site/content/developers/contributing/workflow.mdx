@@ -254,18 +254,21 @@ When the change touches `site/`, including its pages, also run `pnpm site:build`
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `master` (or by hand, `workflow_dispatch`, when
 a push did not start it), on Ubuntu with Node.js and pnpm. Its jobs run in parallel, each on its own runner: the
-run lasts as long as the longest one (a half of the tests, then the coverage merge), and a lint or type error shows within a minute.
+run lasts as long as the longest one (a test shard, then the coverage merge), and a lint or type error shows within a minute. On a pull request, a lightweight `changes` job (`scripts/ci/changes.ts`) inspects the modified paths and skips
+the conditional jobs whose inputs were not touched; on `master`, every check runs except Website (`site-deploy.yml`
+builds and link-checks the website on `master`).
 
-| Job                      | Commands                                                                                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lint, types, llamacpp-js | `pnpm lint`, `pnpm check`, `pnpm --filter llamacpp-js test`                                                                                                                                                                                                                     |
-| Tests (1/2) and (2/2)    | `pnpm test:unit --shard=1/2` and `--shard=2/2`: each half of the Vitest files, with its own production build and coverage (`--coverage`)                                                                                                                                        |
-| Coverage                 | After both halves: `vitest --merge-reports --coverage` merges their blob reports, then reports them on the pull request: a Test results check and two comments (tests, coverage against the base branch), the figures in the job summary, the report in the `coverage` artifact |
-| Build and package        | `pnpm build`, `node scripts/smoke.ts` (help, version, UI, WebSocket), `node scripts/smoke.ts --tarball` (the same, on the package installed from its tarball)                                                                                                                   |
-| Website                  | `pnpm site:build`, `pnpm --dir site check-links`                                                                                                                                                                                                                                |
-| llamacpp-js on Node 24   | The tests of `packages/llamacpp-js/` on Node.js 24, the lowest version it supports, without any install                                                                                                                                                                         |
+| Job                      | Commands                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Detect changed paths     | On pull requests, classifies modified files (`scripts/ci/changes.ts`) so `Tests`, `Build and package`, `Website` and `llamacpp-js on Node 24` only run when their inputs change                                                                                                                            |
+| Lint, types, llamacpp-js | `pnpm lint`, `pnpm check`, `pnpm --filter llamacpp-js test`                                                                                                                                                                                                                                                |
+| Tests (1/4) to (4/4)     | `pnpm test:unit --shard=1/4` through `4/4`: four parallel shards of the Vitest files, each with its own production build and coverage (`--coverage`)                                                                                                                                                       |
+| Coverage                 | After all shards: `vitest --merge-reports --coverage` merges their blob reports into a JSON test summary and coverage report (compared against the base branch). Publishes `tests-and-coverage.md` as a Pull Request Artifact on same-repo PRs, writes the job summary, and uploads `coverage` on `master` |
+| Build and package        | `pnpm build`, `node scripts/smoke.ts` (help, version, UI, WebSocket), `node scripts/smoke.ts --tarball` (the same, on the package installed from its tarball)                                                                                                                                              |
+| Website                  | `pnpm site:build`, `pnpm --dir site check-links` (on pull requests that touch the site or its dependencies, and on `workflow_dispatch`)                                                                                                                                                                    |
+| llamacpp-js on Node 24   | The tests of `packages/llamacpp-js/` on Node.js 24, the lowest version it supports, without any install                                                                                                                                                                                                    |
 
-Every job except the Node 24 check uses `.github/actions/setup`. The action reads the Node.js version from
+Every job except `Detect changed paths` and the Node 24 check uses `.github/actions/setup`. The action reads the Node.js version from
 `.node-version` and the pnpm version from `packageManager` in the root `package.json`. It caches the pnpm store
 by default and runs `pnpm install --frozen-lockfile` for the whole workspace. Commit `pnpm-lock.yaml` with any
 dependency change. The release and self-hosted profiling workflows disable the cache with `cache-pnpm: "false"`.
@@ -273,7 +276,7 @@ dependency change. The release and self-hosted profiling workflows disable the c
 Only the build job fetches the whole history, for the version `git describe` gives the build. A new push to a pull
 request cancels its run still going; the runs on `master` all go to their end.
 
-`.github/workflows/site-deploy.yml` publishes `site/dist/` to GitHub Pages: on every push to `master` that changes
+`.github/workflows/site-deploy.yml` builds, link-checks (`pnpm --dir site check-links`) and publishes `site/dist/` to GitHub Pages: on every push to `master` that changes
 `site/`, the shared theme it imports (`packages/webui-theme/`), the shared OpenAPI contract
 (`packages/webui-shared/`, `app/build/siteOpenApi.ts`, `app/server/http/OpenApiDocs.ts`), the workflow, its shared
 setup action, `.node-version`, `pnpm-lock.yaml` or `pnpm-workspace.yaml`, and
@@ -281,13 +284,14 @@ when started by hand from the Actions tab (`workflow_dispatch`). A pull request 
 brings go live when it is merged.
 
 `.github/workflows/profiling.yml` answers a `/profiling` comment on a pull request: it measures the pull request
-against its base on a self-hosted runner with GPUs and posts the comparison.
+against its base on a self-hosted runner with GPUs, publishes `report.html` as a Pull Request Artifact (`profiling.html`) and posts the comparison.
 [Profiling](/developers/contributing/profiling/#measure-a-pull-request-from-a-comment) has the command, its rules and
 the runner's setup. No other workflow runs on that runner.
 
-`.github/workflows/profiling-ci.yml` runs the deterministic profiling check on every pull request whose diff moves
-it, on a hosted runner: the requests and bytes each page loads against the base, red when one grows, not required to
-merge; weekly, `master` against the last release.
+`.github/workflows/profiling-ci.yml` runs the deterministic profiling check on pull requests whose diff touches
+app-relevant paths (`paths-ignore` skips docs, site, tests and scripts up front), on a hosted runner: the requests and
+bytes each page loads against the base, red when one grows, not required to merge, with `report.html` published as a
+Pull Request Artifact (`profiling-wire.html`); weekly, `master` against the last release.
 [Profiling](/developers/contributing/profiling/#deterministic-checks-in-ci) has what it measures and its thresholds.
 
 ## Releases
