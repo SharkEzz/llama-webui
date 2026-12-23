@@ -13,8 +13,8 @@ const PAGES: AppPage[] = [{ label: 'Tuning', icon: Wand2, doc: '/docs/tuning/' }
  * RX 9070 XT on Vulkan, 61 GiB of RAM. -b / -ub (default) left out.
  */
 const ROWS = [
-  ['-ngl', '43', '43 of 48 layers fit, the rest in RAM'],
-  ['-dev', 'CUDA0,CUDA1,Vulkan3', '3 cards, CUDA0 gets the compute buffers'],
+  ['-ngl', '43', 'the output and 42 of 48 layers fit, the rest in RAM'],
+  ['-dev', 'CUDA0,CUDA1,Vulkan3', '3 cards, each with its own compute buffers'],
   ['-ts', '55,58,59', 'split by the usable VRAM of each card'],
   ['-c', '32768', '72.2 GiB estimated in total, f16 KV cache included, margin kept'],
   ['-fa', 'on', 'faster attention, smaller compute buffers'],
@@ -63,7 +63,7 @@ function Recommendation() {
         <h3 className="text-[1.0625rem] font-semibold tracking-tight">Every flag comes with a reason</h3>
         <p className="mt-1.5 max-w-[66ch] text-sm leading-relaxed text-pretty text-muted-foreground">
           Responsive chat for a 70.6 GiB model on an RTX 5070 Ti, an RTX 5060 Ti and a Radeon RX 9070 XT. The estimator
-          keeps 5 of 48 layers in RAM and flags the cards with a thin margin.
+          keeps 6 of 48 layers in RAM and flags the cards with a thin margin.
         </p>
       </div>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">

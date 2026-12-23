@@ -144,9 +144,9 @@ model** skips the search, uses every card at once and keeps MoE experts in RAM.
 Tuning starts from the model and from the profile's other flags; the profile's own `-dev`, `-ts` and `-sm` are not
 reused. Pin `-dev` and `-ts` (below) to keep them, and add `-sm` back to the created profile if you used one.
 
-With several cards, `-dev` lists them in that order (`2 cards, CUDA0 gets the compute buffers`), and `-ts` is
-proportional to each card's usable VRAM, its total minus a margin of 512 MiB plus 4 %, with the compute buffers taken
-off the first card: `split by the usable VRAM of each card`. Tuning does not set `-sm` or `-mg`: the profile keeps
+With several cards, `-dev` lists them in that order (`2 cards, each with its own compute buffers`), and `-ts` is
+proportional to each card's usable VRAM, its total minus a margin of 512 MiB plus 4 %, with its own compute buffers
+taken off: `split by the usable VRAM of each card`. Tuning does not set `-sm` or `-mg`: the profile keeps
 llama.cpp's default `layer` split.
 
 To force a choice, click the pencil next to the `-dev` value, type the devices (`CUDA0,ROCm0`) and click **Pin**: the

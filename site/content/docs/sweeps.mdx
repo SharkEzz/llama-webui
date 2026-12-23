@@ -83,7 +83,9 @@ the plan says how many were affected.
 
 The verdict uses the sweep's context: the `-c` among the **Other server flags**, otherwise the preset's minimum context
 (16,384 for **Agent & RAG**, 8,192 for the others). Since llama-bench does not allocate that context, the estimator is
-what keeps configurations that would not fit in daily use out of the sweep.
+what keeps configurations that would not fit in daily use out of the sweep. It also checks the llama-bench run itself,
+which holds the logits of a whole micro-batch (2 GiB with `-ub 2048` on a 262,144-token vocabulary), and keeps the worse
+of the two verdicts.
 
 ## Run the sweep
 

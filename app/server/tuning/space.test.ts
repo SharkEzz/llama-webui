@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest';
 import { SweepSpec, type SweepSpecInput, sweepCtx } from '@llama-webui/shared';
-import { Effect, Schema } from 'effect';
+import { Array as Arr, Effect, Schema } from 'effect';
 import { fakeModel, hw3 } from '../testing/tuning.ts';
 import { fitOf } from './placement.ts';
 import { planSweep } from './space.ts';
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
-const moe = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 300 * MiB, otherBytesPerLayer: 30 * MiB });
+const moe = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 310 * MiB, otherBytesPerLayer: 30 * MiB });
 const specOf = (input: SweepSpecInput) => Schema.decodeEffect(SweepSpec)(input).pipe(Effect.orDie);
 
 describe('planSweep', () => {
@@ -96,6 +96,28 @@ describe('planSweep', () => {
       const plan = { model, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 };
       assert.strictEqual(planSweep(plan).excluded, 1);
       assert.strictEqual(planSweep({ ...plan, spec: { ...spec, serverArgs: [] } }).excluded, 0);
+    }),
+  );
+
+  it.effect('counts the logits that llama-bench keeps for the whole micro-batch, which llama-server does not', () =>
+    Effect.gen(function* () {
+      const model = { ...fakeModel({ layers: 36, otherBytesPerLayer: 358 * MiB }), vocabSize: 262144 };
+      const spec = yield* specOf({
+        name: 's',
+        modelPath: '/m/fake.gguf',
+        preset: 'chat',
+        p: 2048,
+        base: { ngl: 'all', dev: ['CUDA0'] },
+        space: { ub: [512, 2048] },
+      });
+      const plan = planSweep({ model, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 });
+      // -ub 2048: 2 GiB of logits on the card. The prompt of a -p 512 run never fills such a micro-batch.
+      assert.deepStrictEqual(
+        Arr.map(plan.items, (i) => i.params.ub),
+        [512],
+      );
+      const short = planSweep({ model, hw: hw3(), spec: { ...spec, p: 512 }, mmprojBytes: 0, draftBytes: 0 });
+      assert.strictEqual(short.excluded, 0);
     }),
   );
 

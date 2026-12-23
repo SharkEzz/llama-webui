@@ -82,9 +82,9 @@ and the recurrent state are computed the way `llama-server` sizes them, and matc
 were checked on (a sliding-window model and two hybrid models). The totals still stay below what a load really takes,
 because they do not count:
 
-- **Compute buffers**: 200 to 400 MiB per GPU up to 32,768 tokens. They grow with the context: about 2 GiB per GPU
-  at 1,048,576 tokens.
-- **The driver's own memory** for the process: 150 to 300 MiB per GPU.
+- **Compute buffers**: 200 to 400 MiB per GPU up to 32,768 tokens. They grow with the context: 2 GiB per GPU or
+  more at 1,048,576 tokens.
+- **The driver's own memory** for the process: 150 to 300 MiB per GPU once loaded, up to 470 MiB after a long prompt.
 - **A projector or a draft model** loaded with the model.
 - **The split between GPUs**: the total is compared with the sum of the VRAM of your GPUs, while a layer goes whole
   on one card. A model that fits in the sum can still fail to fit card by card.

@@ -70,6 +70,9 @@ export const fakeModel = (o: FakeModel = {}): ModelInfo => {
     recurrentLayers: Array.from({ length: layers }, () => false),
     ssmStateBytesPerSeq: 0,
     indexerWidth: 0,
+    indexerPool: 0,
+    feedForwardFloats: 3 * 12288,
+    streams: 1,
     tensors,
   };
 };

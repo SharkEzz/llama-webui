@@ -152,10 +152,13 @@ function EstimateHelp({ slots }: { slots: number }) {
         <p className="font-medium">Not counted</p>
         <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
           <li>
-            Compute buffers: 200 to 400 MiB per GPU up to 32,768 tokens, then more with the context (about 2 GiB per GPU
-            at 1,048,576 tokens).
+            Compute buffers: 200 to 400 MiB per GPU up to 32,768 tokens, then more with the context (2 GiB per GPU or
+            more at 1,048,576 tokens).
           </li>
-          <li>The memory the driver holds for the process: 150 to 300 MiB per GPU.</li>
+          <li>
+            The memory the driver holds for the process: 150 to 300 MiB per GPU once loaded, up to 470 MiB after a long
+            prompt.
+          </li>
           <li>A projector or a draft model loaded with the model.</li>
           <li>
             The split between GPUs: the total is compared with the sum of their VRAM, while a layer goes whole on one
