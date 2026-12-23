@@ -247,7 +247,7 @@ the end: the output first, then layers `L + 1 − ngl` to `L − 1`. With `-ngl 
 
 The offloaded layers, output included, are cut into contiguous slices, in `-dev` order, in proportion to `-ts` when it has one value per device
 and one of them is positive, otherwise to each device's free memory (`freeMib`, or `totalMib` when it is 0), as
-llama.cpp does. With `-sm none` or a single device, every GPU layer goes to the first device.
+llama.cpp does. With `-sm none` or a single device, every GPU layer and the output go to the first device.
 
   </Step>
   <Step title="Place every tensor">
@@ -267,7 +267,8 @@ applies wins:
 2. An expert tensor (`EXPERTS`) of a layer below `-ncmoe`: RAM.
 3. The token embeddings (`token_embd.*`) and a per-layer embedding table that is not read on demand: RAM.
 4. A layer tensor: the device of its layer.
-5. Anything else (output, output norm): the last device when `-ngl` is not 0, otherwise RAM.
+5. Anything else (output, output norm): the device of layer `L` in the split above when `-ngl` is not 0, otherwise RAM.
+   That is the last device, unless its share of `-ts` is too small to reach the output, or with `-sm none`.
 
   </Step>
   <Step title="Add the rest">

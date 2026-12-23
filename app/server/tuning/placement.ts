@@ -212,10 +212,8 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   };
   const layerDevice: Array<string> = [];
   for (let i = 0; i < L; i++) layerDevice.push(deviceAt(i));
-  const lastDevice = Arr.last(used).pipe(
-    Option.map((d) => d.id),
-    Option.getOrElse(() => CPU),
-  );
+  // Split like the layers before it (`dev_output` in `load_tensors`): not always on the last device.
+  const outputDevice = outputOnGpu ? deviceAt(L) : CPU;
   const rules = overrides(params, new Set(byId.keys()), issues);
   const ncmoe = params.ncmoe ?? 0;
 
@@ -233,7 +231,6 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   let gpuWeights = 0;
   /** The largest layer tensor in RAM: the first card copies them one at a time. */
   let copiedBytes = 0;
-  const offOutput = outputOnGpu ? lastDevice : CPU;
   const onDemand = new Set(onDemandTensors(model, input.lazy ?? 'auto'));
   for (const t of model.tensors) {
     if (onDemand.has(t)) continue;
@@ -246,8 +243,8 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
         : isInputTensor(t.name)
           ? CPU
           : Option.isSome(layer)
-            ? (layerDevice[layer.value] ?? offOutput)
-            : offOutput;
+            ? (layerDevice[layer.value] ?? outputDevice)
+            : outputDevice;
     if (target === CPU) {
       ram += t.bytes;
       cpuWeights += t.bytes;
@@ -280,7 +277,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
         const load = {
           first,
           // Left in RAM, the output is computed by the first card.
-          output: outputOnGpu ? id === lastDevice : first,
+          output: outputOnGpu ? id === outputDevice : first,
           copiedBytes: copied,
           cpuLayers: first && start > 0,
         };

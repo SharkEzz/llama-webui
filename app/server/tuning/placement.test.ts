@@ -231,6 +231,22 @@ describe('the compute buffers of a placement', () => {
     assert.closeTo(mib(all, 'CUDA1'), 7788, 20);
   });
 
+  it('the output follows the split like any layer: on the last card only when its share reaches it', () => {
+    const alone = onPair({ ctx: 32768, params: { ...pair, dev: ['CUDA0'], ts: [1] } });
+    const none = onPair({ ctx: 32768, params: { ...pair, sm: 'none' } });
+    assert.deepStrictEqual([...none.vram], [...alone.vram, ['CUDA1', 0]]);
+    const zero = onPair({ ctx: 32768, params: { ...pair, ts: [1, 0] } });
+    assert.strictEqual(mib(zero, 'CUDA1'), 0);
+    assert.strictEqual(zero.gpuWeights, alone.gpuWeights);
+    // 3 layers on the cards, output included: at 0, 1/3 and 2/3 of a split that gives the first card 3/4.
+    const few = onPair({ ctx: 32768, params: { ...pair, ts: [3, 1], ngl: 3 } });
+    assert.strictEqual(mib(few, 'CUDA1'), 0);
+    assert.isAbove(mib(few, 'CUDA0'), 2 * 259.7 + 720.4);
+    // At -ngl 0 nothing is offloaded, the output included.
+    const cpu = onPair({ ctx: 32768, params: { ...pair, ngl: 0 } });
+    assert.strictEqual(cpu.gpuWeights, 0);
+  });
+
   it('each card gets its own, in a pipeline when every layer is on the cards', () => {
     const m = onPair({ ctx: 32768 });
     assert.strictEqual(m.pipeline, 'on');

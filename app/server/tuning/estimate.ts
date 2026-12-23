@@ -190,6 +190,7 @@ export const estimate = (input: EstimateInput): Estimate => {
         const compute = cardComputeBytes(model, {
           ...sizing,
           first,
+          // Where the output goes unless the last share is tiny; `measurePlacement` then places it from the split.
           output: i === cards.length - 1,
           copiedBytes: first ? copiedOf[name] : 0,
           cpuLayers: first && name === 'partial',

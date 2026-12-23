@@ -153,7 +153,8 @@ of these fit.
   those tables. Gemma 3n keeps its table resident. A sweep counts the table if either exploration or validation
   needs it, in RAM or on the device selected by `-ot`. Layers
   are split in order across the cards, in proportion to `-ts`. The output counts as one more layer, the last: it goes
-  on the last card, and `-ngl N` offloads it first, then the last N − 1 layers.
+  on the last card (on an earlier one when the last card's share is too small, on the first with `-sm none`), and
+  `-ngl N` offloads it first, then the last N − 1 layers.
 - **KV cache.** For each layer, at the chosen context and cache types, on the device that holds the layer, sized the
   way `llama-server` allocates it for its 4 default slots. Sliding-window layers keep the window of each slot plus a
   micro-batch; recurrent layers and MTP layers have no KV cache; a sparse-attention model (Qwen4, NemoChonk) adds its
