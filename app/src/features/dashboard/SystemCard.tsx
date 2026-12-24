@@ -17,7 +17,8 @@ const round = (v: number | null | undefined) => (v == null || !Number.isFinite(v
 /**
  * Load of the machine: CPU, RAM, VRAM of the server's GPUs (every GPU read when no server) and the reads of the
  * model's disk. One meter per resource; the grid fits as many columns as the card is wide, so the same card is a
- * row under the "stopped" notice and a column beside the Dashboard charts.
+ * row under the "stopped" notice and a column beside the Dashboard charts. From three columns (42rem), the meters of
+ * the last row share its width: a single one would leave most of the row empty.
  */
 export function SystemCard({ snapshot, className }: { snapshot: Snapshot | null; className?: string }) {
   const sys = snapshot?.system;
@@ -43,9 +44,9 @@ export function SystemCard({ snapshot, className }: { snapshot: Snapshot | null;
         </Link>
       }
       className={className}
-      contentClassName="flex flex-1 flex-col gap-3"
+      contentClassName="@container flex flex-1 flex-col gap-3"
     >
-      <div className="grid flex-1 grid-cols-[repeat(auto-fit,minmax(13.5rem,1fr))] gap-3">
+      <div className="grid flex-1 grid-cols-[repeat(auto-fit,minmax(13.5rem,1fr))] gap-3 @2xl:flex @2xl:flex-wrap @2xl:*:grow @2xl:*:basis-54">
         <Meter
           label="CPU"
           value={round(sys?.cpuPct)}
