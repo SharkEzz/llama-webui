@@ -324,7 +324,12 @@ status stays **Disconnected**, and the API answers `Host not allowed`.
 
 **What you see:** `llama-webui` (or `pnpm start` from a clone) stops with `llama-webui: cannot listen on 127.0.0.1:7860: the port is already in use`.
 
-**Cause:** another program, often a second llama-webui, already listens on that port.
+**Cause:** another program, often a second llama-webui, already listens on that port: for example the
+[service](/docs/getting-started/installation/#run-it-as-a-service), when you start llama-webui from a terminal.
 
-**Fix:** stop it, or start llama-webui on another port with `--port 7861`. See
-[Launch options](/docs/configuration/).
+**Fix:** stop it (`systemctl --user stop llama-webui` for the service), or start llama-webui on another port with
+`--port 7861`. See [Launch options](/docs/configuration/).
+
+For the service, `journalctl --user -u llama-webui -n 20` shows the same message. After 5 failed starts in a minute, a
+service made by `scripts/install.sh` stays stopped: once the port is free, start it with
+`systemctl --user restart llama-webui`.
