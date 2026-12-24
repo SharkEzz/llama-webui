@@ -78,7 +78,7 @@ export function ConversationList({ onNew, onDeleted }: { onNew: () => void; onDe
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      className="mr-1 opacity-0 group-hover:opacity-100 data-popup-open:opacity-100"
+                      className="mr-1 opacity-0 group-hover:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
                     />
                   }
                   aria-label={`Actions for ${c.title}`}
