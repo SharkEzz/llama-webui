@@ -42,6 +42,7 @@ export function ConversationList({ onNew, onDeleted }: { onNew: () => void; onDe
           renaming?.id === c.id ? (
             <Input
               key={c.id}
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- Rename was just chosen: the field replaces the title, typing goes to it
               autoFocus
               value={renaming.title}
               onChange={(e) => setRenaming({ id: c.id, title: e.target.value })}

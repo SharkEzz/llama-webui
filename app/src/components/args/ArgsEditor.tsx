@@ -92,7 +92,7 @@ export function ArgsEditor({
           fixed={fixed}
           placeholder={placeholder}
           aria-invalid={!Array.isArray(parsed) || problems.refused.length > 0}
-          // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- aria-controls is written by useListAria, from the id cmdk gives its list
+          // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props, jsx-a11y/prefer-tag-over-role -- aria-controls is written by useListAria, from the id cmdk gives its list; an <input> holds one line, a <select> no free text
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={open}

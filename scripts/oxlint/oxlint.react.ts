@@ -39,14 +39,12 @@ export const react: OxlintConfig = {
     'react-doctor/react-router-require-root-error-boundary': 'error',
     'react-doctor/rerender-state-only-in-handlers': 'error',
 
-    // Accessibility is out of scope for now: the jsx-a11y rules that report on today's code are off
-    // 7 reports: an element carries its role on purpose (`meter` on an <svg>, `combobox`, `status`)
-    'jsx-a11y/prefer-tag-over-role': 'off',
-    // 3 reports: the field a click just opened (rename, a search, an edit) takes the focus on purpose
-    'jsx-a11y/no-autofocus': 'off',
-    // 3 reports: not a parity rule; a `Button` rendered as a link (`render={<a … />}`) is labelled by its text
-    'jsx-a11y/control-has-associated-label': 'off',
-    // 2 reports: not a parity rule; the logs' scrolling area and the per-core list handle keys and the pointer
-    'jsx-a11y/no-noninteractive-element-interactions': 'off',
+    // jsx-a11y: `correctness` turns its rules on. An `<a>` given to a `Button` (`render={<a … />}`) is labelled by the
+    // text of the `Button`, which the rule does not see: `a` joins the rule's default list (an empty `<a>` anywhere
+    // else is reported by `jsx-a11y/anchor-has-content`)
+    'jsx-a11y/control-has-associated-label': [
+      'error',
+      { ignoreElements: ['a', 'audio', 'canvas', 'embed', 'input', 'textarea', 'tr', 'video'] },
+    ],
   },
 };

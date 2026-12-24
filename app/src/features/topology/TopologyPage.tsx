@@ -66,10 +66,9 @@ export function TopologyPage() {
       <div className="grid grid-cols-[minmax(0,1fr)] grid-rows-[2.5rem_calc(100dvh-5.5rem-3.25rem)_auto] gap-3 @[60rem]:h-[calc(100dvh-5.5rem)] @[60rem]:grid-cols-[minmax(0,1fr)_20rem] @[60rem]:grid-rows-[2.5rem_minmax(0,1fr)] @[60rem]:gap-x-4">
         <header className="flex items-center justify-between gap-3 @[60rem]:col-start-2 @[60rem]:row-start-1">
           <h1 className="text-base font-semibold tracking-tight">Topology</h1>
-          <div
-            role="group"
+          <fieldset
             aria-label="View"
-            className="inline-flex gap-0.5 rounded-lg bg-well p-0.5 inset-shadow-well"
+            className="inline-flex min-w-0 gap-0.5 rounded-lg bg-well p-0.5 inset-shadow-well"
           >
             {VIEWS.map((v) => (
               <button
@@ -92,7 +91,7 @@ export function TopologyPage() {
                 {v.label}
               </button>
             ))}
-          </div>
+          </fieldset>
         </header>
 
         <div className="min-h-0 @[60rem]:col-start-1 @[60rem]:row-span-2 @[60rem]:row-start-1">

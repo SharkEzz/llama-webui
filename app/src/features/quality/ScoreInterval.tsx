@@ -28,6 +28,7 @@ export function ScoreInterval({ score, low, high, min = 0, max = 1, zero = false
   const from = low === null ? null : axisPct(low, min, max);
   const to = high === null ? null : axisPct(high, min, max);
   return (
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a drawing made of elements: an <img> has no children
     <div role="img" aria-label={label} className={cn('relative h-5 w-full', className)}>
       {/* The axis: a hairline with its quarters, so bands of different rows can be read against each other. */}
       <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border" />

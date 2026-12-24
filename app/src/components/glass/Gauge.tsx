@@ -25,12 +25,12 @@ export function Gauge({ value, max = 100, label, unit = '%', size = 96, tone = '
   return (
     <figure className="inline-flex shrink-0 flex-col items-center gap-1.5" style={{ width: size }}>
       <div className="relative" style={{ width: size, height: size }}>
-        {/* SVG gauge: <meter> cannot apply to an <svg> */}
         <svg
           width={size}
           height={size}
           viewBox={`0 0 ${size} ${size}`}
           className="rotate-135"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the gauge is drawn in SVG, a <meter> cannot be
           role="meter"
           aria-label={label}
           aria-valuemin={0}

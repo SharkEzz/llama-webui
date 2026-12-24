@@ -39,12 +39,12 @@ export function QuestionList(props: QuestionListProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by outcome">
+      <fieldset className="flex min-w-0 flex-wrap gap-1.5" aria-label="Filter by outcome">
         {chip('all', 'All')}
         {OUTCOMES.map((o) =>
           counts[o] === 0 && o !== 'wrong' ? null : chip(o, OUTCOME_LOOK[o].label, OUTCOME_LOOK[o].dot),
         )}
-      </div>
+      </fieldset>
       {subjects.length > 0 && (
         <Select
           items={[{ value: ANY, label: 'All subjects' }, ...subjects.map((s) => ({ value: s, label: s }))]}

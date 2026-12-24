@@ -135,7 +135,7 @@ export function ComparePage() {
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[330px_minmax(0,1fr)]">
             <div className="flex min-w-0 flex-col gap-3">
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by difference">
+              <fieldset className="flex min-w-0 flex-wrap gap-1.5" aria-label="Filter by difference">
                 {FILTERS.map((f) => (
                   <FilterChip
                     key={f.value}
@@ -145,7 +145,7 @@ export function ComparePage() {
                     count={counts[f.value]}
                   />
                 ))}
-              </div>
+              </fieldset>
               <RowList
                 rows={shown}
                 keyOf={(row) => row.questionId}

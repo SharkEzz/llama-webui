@@ -13,7 +13,7 @@ export function CoreHeatmap({ cores }: { cores: readonly number[] }) {
   const list = useRef<HTMLUListElement>(null);
   const current = Math.min(active, Math.max(0, cores.length - 1));
 
-  const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     const last = cores.length - 1;
     let next: number;
     if (e.key === 'Home') next = 0;
@@ -26,12 +26,7 @@ export function CoreHeatmap({ cores }: { cores: readonly number[] }) {
   };
 
   return (
-    <ul
-      ref={list}
-      className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1"
-      aria-label="Load per core"
-      onKeyDown={onKeyDown}
-    >
+    <ul ref={list} className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1" aria-label="Load per core">
       {cores.map((pct, i) => (
         // oxlint-disable-next-line react/no-array-index-key -- one cell per core, the index is the core's identity
         <li key={i}>
@@ -39,6 +34,7 @@ export function CoreHeatmap({ cores }: { cores: readonly number[] }) {
             <TooltipTrigger
               tabIndex={i === current ? 0 : -1}
               onFocus={() => setActive(i)}
+              onKeyDown={onKeyDown}
               className="relative flex h-9 w-full items-center justify-center overflow-hidden rounded-md border border-border num text-[0.65rem] text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               aria-label={`Core ${i}: ${formatPct(pct)}`}
             >

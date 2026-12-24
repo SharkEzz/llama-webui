@@ -190,7 +190,7 @@ Each file of the lint configuration holds a part of the rules; `--print-config` 
 | `app/src/oxlint.config.ts`               | The web app: `base`, the React, Vitest and Tailwind rules (its stylesheet: `index.css`), with `no-console` on and its import bans                                                                                                                                                                                     |
 | `site/oxlint.config.ts`                  | The website: `base`, the React, Vitest and Tailwind rules (its stylesheet: `src/styles/app.css`), with its import bans                                                                                                                                                                                                |
 | `packages/webui-shared/oxlint.config.ts` | `@llama-webui/shared`: `base` and the Vitest rules, with its import bans                                                                                                                                                                                                                                              |
-| `oxlint.react.ts`                        | The React fragment: the `react` and `jsx-a11y` plugins, and the `react-doctor` JS plugin with nine of its rules (the site config adds the tenth). Accessibility is limited to the rules that pass today; the others of `jsx-a11y` are off by name                                                                     |
+| `oxlint.react.ts`                        | The React fragment: the `react` and `jsx-a11y` plugins, and the `react-doctor` JS plugin with nine of its rules (the site config adds the tenth). No `jsx-a11y` rule is off; one has an option (see [Accessibility](#accessibility))                                                                                  |
 | `oxlint.tests.ts`                        | The Vitest fragment: an override for `**/*.test.ts` and `**/*.test.tsx` with the `vitest` plugin                                                                                                                                                                                                                      |
 | `oxlint.tailwind.ts`                     | The Tailwind fragment: the `oxlint-tailwindcss` JS plugin with its recommended rules (see [Tailwind classes](#tailwind-classes)); each project that extends it sets its stylesheet in `settings.tailwindcss.entryPoint`, relative to its config                                                                       |
 | `scripts/oxlint/directives.ts`           | The local plugin of `directives/require-reason` (see [Never disable a rule](#never-disable-a-rule)), tested by `scripts/oxlint/directives.test.ts`                                                                                                                                                                    |
@@ -239,6 +239,26 @@ well, on its output: `app/server/build.test.ts` and `scripts/package.test.ts`.
 
 A relative `../server/…` between two folders of `app/src/` would be refused too: inside `app/` and `site/`, a file
 imports another of its `src/` through `@/`.
+
+### Accessibility
+
+`jsx-a11y` lints the web app and the site, with every rule of its `correctness` category on. What a report asks for:
+
+- **A role with a tag of its own** (`prefer-tag-over-role`): the tag. A group of buttons is a `<fieldset>` with an
+  `aria-label` and `min-w-0` (a fieldset does not shrink below its content by default); a status is an `<output>`,
+  which holds text: next to skeletons, an `<output className="sr-only">` says what loads. A drawing made of elements
+  or of SVG keeps its `role="img"` or `role="meter"` under a suppression.
+- **`autoFocus`** (`no-autofocus`): nothing in a popover or a sheet, since Base UI focuses its first field when it
+  opens (a popover whose trigger is tapped takes the focus itself, so that no touch keyboard covers it);
+  `initialFocus` picks another element.
+- **Keys and pointer on a list or a section** (`no-noninteractive-element-interactions`): the handler goes on the
+  button or the field that has the focus.
+- **A control without a label** (`control-has-associated-label`): a text or an `aria-label`. The rule skips `<a>`,
+  because the link given to a `Button` (`render={<a … />}`) takes the text of the `Button`; `anchor-has-content`
+  reports an empty link anywhere else.
+
+No rule checks these two: a field has a `<Label>` or an `aria-label` (a placeholder is not a name), and an `<svg>`
+written by hand has an `aria-label` or `aria-hidden="true"`.
 
 ### Tailwind classes
 

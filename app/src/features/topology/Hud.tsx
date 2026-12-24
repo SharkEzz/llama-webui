@@ -107,6 +107,7 @@ export function Hud({ phase, loadProgress = null, snapshot, graph, placement, to
           <>
             <div
               className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-well"
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a bar made of elements: an <img> has no children
               role="img"
               aria-label="Model share per device"
             >

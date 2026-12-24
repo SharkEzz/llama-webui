@@ -165,6 +165,7 @@ export function TimeSeriesChart({
   return (
     <div
       ref={host}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- uPlot draws in this element: an <img> has no children
       role="img"
       // contain-inline-size: the plot is sized from the host's width, so it must not count in that width (inside a
       // flex row or a fit-content ancestor, a plot rounded up by a fraction of a pixel would widen its own host).

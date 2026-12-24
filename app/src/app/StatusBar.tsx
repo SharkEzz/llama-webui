@@ -31,12 +31,12 @@ export function StatusBar() {
           {'profile' in server && <span className="truncate text-muted-foreground">{server.profile}</span>}
         </Link>
       )}
-      <div className="flex items-center gap-2" role="status" aria-live="polite">
+      <output className="flex items-center gap-2" aria-live="polite">
         <span className={cn('size-2 rounded-full', DOT[ui.tone])} aria-hidden="true" />
         <span className={cn('max-[25rem]:sr-only', ui.tone === 'down' ? 'text-destructive' : 'text-muted-foreground')}>
           {ui.label}
         </span>
-      </div>
+      </output>
       {version && (
         <span className="text-muted-foreground max-sm:sr-only">
           API <span className="num text-foreground/80">{version}</span>
