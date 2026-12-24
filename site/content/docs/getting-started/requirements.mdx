@@ -9,18 +9,18 @@ your machine. The install steps themselves are on the [Installation](/docs/getti
 
 ## At a glance
 
-| Piece                                | Required | What it gives you                                               | Without it                                           |
-| ------------------------------------ | -------- | --------------------------------------------------------------- | ---------------------------------------------------- |
-| Linux, with `/proc` and `/sys`       | Yes      | Hardware discovery and telemetry                                | llama-webui does not run                             |
-| `setpriv` (util-linux)               | Yes      | Ties every `llama-server` and `llama-bench` to llama-webui      | Nothing can be started                               |
-| Node.js 26.13 or later               | Yes      | Runs llama-webui (npm, which comes with it, installs a release) | llama-webui does not run                             |
-| `llama-server`                       | Yes      | Runs your models                                                | The setup checklist cannot be finished               |
-| GGUF models                          | Yes      | Something to run                                                | Nothing to start: download some from the Models page |
-| `llama-bench`                        | No       | llama-bench benchmarks, sweeps, Tuning's view of your GPUs      | Only real-server benchmarks; no sweeps               |
-| NVIDIA driver                        | No       | NVIDIA telemetry through NVML (or `nvidia-smi`)                 | No readings for NVIDIA cards                         |
-| `amdgpu` driver                      | No       | AMD telemetry through sysfs                                     | No readings for AMD cards                            |
-| `perf`, on an AMD Zen 4 or Zen 5 CPU | No       | DRAM bandwidth, for the machine and for `llama-server`          | CPU activity is shown instead                        |
-| Hugging Face token                   | No       | Gated and private repositories, higher rate limits              | Public models only                                   |
+| Piece                                                            | Required | What it gives you                                               | Without it                                           |
+| ---------------------------------------------------------------- | -------- | --------------------------------------------------------------- | ---------------------------------------------------- |
+| Linux, with `/proc` and `/sys`                                   | Yes      | Hardware discovery and telemetry                                | llama-webui does not run                             |
+| `setpriv` (util-linux)                                           | Yes      | Ties every `llama-server` and `llama-bench` to llama-webui      | Nothing can be started                               |
+| Node.js 26.13 or later                                           | Yes      | Runs llama-webui (npm, which comes with it, installs a release) | llama-webui does not run                             |
+| `llama-server`                                                   | Yes      | Runs your models                                                | The setup checklist cannot be finished               |
+| GGUF models                                                      | Yes      | Something to run                                                | Nothing to start: download some from the Models page |
+| `llama-bench`                                                    | No       | llama-bench benchmarks, sweeps, Tuning's view of your GPUs      | Only real-server benchmarks; no sweeps               |
+| NVIDIA driver                                                    | No       | NVIDIA telemetry through NVML (or `nvidia-smi`)                 | No readings for NVIDIA cards                         |
+| `amdgpu` driver                                                  | No       | AMD telemetry through sysfs                                     | No readings for AMD cards                            |
+| `perf` and the `amd_uncore` module, on an AMD Zen 4 or Zen 5 CPU | No       | DRAM bandwidth, for the machine and for `llama-server`          | CPU activity is shown instead                        |
+| Hugging Face token                                               | No       | Gated and private repositories, higher rate limits              | Public models only                                   |
 
 ## Linux
 
@@ -138,13 +138,25 @@ To stop reading a card, for example an integrated GPU you do not use for models,
 ## DRAM bandwidth with perf
 
 The [System](/docs/system/) and [Topology](/docs/topology/) pages can show how many bytes per second go through
-system memory, for the whole machine and for `llama-server` alone. This needs three things:
+system memory, for the whole machine and for `llama-server` alone. This needs four things:
 
 - **`perf`** in the `PATH` (the `perf` or `linux-tools` package, depending on your distribution);
 - an **AMD Zen 4 or Zen 5 CPU**: llama-webui reads the memory controller events `umc_cas_cmd.rd` and
   `umc_cas_cmd.wr`, and the core event `ls_any_fills_from_sys.dram_io_all` for `llama-server`'s own traffic;
+- the **`amd_uncore` kernel module**, loaded: `perf` only has the memory controller events with it, and Linux does not
+  load it by itself when it is built as a module;
 - **permission** to read these events without root: `kernel.perf_event_paranoid` set to `0` or lower, or the
   `cap_perfmon` capability on the `perf` binary.
+
+To load the module:
+
+```bash title="Terminal"
+# Until the next reboot
+sudo modprobe amd_uncore
+
+# At every boot
+echo amd_uncore | sudo tee /etc/modules-load.d/amd_uncore.conf
+```
 
 To lower `perf_event_paranoid`, use one of the commands the setup checklist suggests:
 
@@ -163,8 +175,8 @@ sudo setcap cap_perfmon=ep "$(command -v perf)"
 ```
 
 When the measurement is not available, llama-webui shows CPU activity instead. After a failure it tries again about
-once a minute, so a permission change is picked up without restarting llama-webui. DRAM bandwidth follows the
-**CPU and memory** collector in Settings: turning it off also stops `perf`. The
+once a minute, so a permission change or a newly loaded module is picked up without restarting llama-webui. DRAM
+bandwidth follows the **CPU and memory** collector in Settings: turning it off also stops `perf`. The
 [Monitor DRAM bandwidth](/docs/guides/dram-bandwidth/) guide goes further.
 
 ## Hugging Face access

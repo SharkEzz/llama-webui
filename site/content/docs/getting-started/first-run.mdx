@@ -90,8 +90,9 @@ arrives.
   [Settings](/docs/settings/#monitoring).
 - **DRAM bandwidth.** "Measured with perf." when it works. When `perf` is present but not allowed to read the memory
   controller, the card shows the current `kernel.perf_event_paranoid` value and two commands to copy: one valid until
-  the next reboot, one permanent. Otherwise it explains that the measurement needs `perf` and an AMD Zen 4 or Zen 5 CPU.
-  Without it, CPU activity is shown instead.
+  the next reboot, one permanent. Otherwise it explains that the measurement needs `perf`, an AMD Zen 4 or Zen 5 CPU
+  and the `amd_uncore` kernel module, with the command that loads the module. Without the measurement,
+  CPU activity is shown instead.
 
 The step is marked **To improve** only when `perf` is blocked by `kernel.perf_event_paranoid`. The details are on the
 [Requirements](/docs/getting-started/requirements/#dram-bandwidth-with-perf) page.

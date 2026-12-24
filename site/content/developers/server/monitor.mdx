@@ -311,8 +311,9 @@ network mount must never block a tick. The model path is the profile's, from `pr
 The DRAM bandwidth sampler (`membw.ts`) runs two `perf stat -I <interval> -x , --log-fd 1` processes:
 
 - machine-wide, `-a -e umc_cas_cmd.rd,umc_cas_cmd.wr`: the AMD memory controller's CAS commands, which count every
-  access to DRAM (CPU, GPU DMA over PCIe, NVMe);
-- for `llama-server`, `-p <pid> -e ls_any_fills_from_sys.dram_io_all`: cache lines the process fetched from DRAM.
+  access to DRAM (CPU, GPU DMA over PCIe, NVMe). These events exist only while the `amd_uncore` kernel module is loaded;
+- for `llama-server`, `-p <pid> -e ls_any_fills_from_sys.dram_io_all`: cache lines the process fetched from DRAM. It
+  is an event of the CPU cores, which does not need the module.
 
 Each event counts 64 bytes (`BYTES_PER_EVENT`). It works without root when `perf_event_paranoid` is at most 0, or with
 `CAP_PERFMON` on `perf`. When `perf` is missing, refuses the event, or exits, the figure becomes unknown and the

@@ -149,6 +149,7 @@ export function ModelsStep({ report, settings, errors, save }: StepProps) {
 
 const PERF_SESSION = 'sudo sysctl kernel.perf_event_paranoid=0';
 const PERF_PERMANENT = "echo 'kernel.perf_event_paranoid = 0' | sudo tee /etc/sysctl.d/99-perf.conf";
+const UNCORE_MODULE = 'sudo modprobe amd_uncore';
 
 export function GpuStep({ report, settings, save }: StepProps) {
   const gpus = useMonitor((s) => s.snapshot?.allGpus);
@@ -207,9 +208,13 @@ export function GpuStep({ report, settings, save }: StepProps) {
                 <Command>{PERF_PERMANENT}</Command>
               </>
             ) : (
-              <p className="text-muted-foreground">
-                Not measured: it needs <Path>perf</Path> and an AMD Zen 4/5 CPU. CPU activity is shown instead.
-              </p>
+              <>
+                <p className="text-muted-foreground">
+                  Not measured: it needs <Path>perf</Path>, an AMD Zen 4/5 CPU and the <Path>amd_uncore</Path> kernel
+                  module. CPU activity is shown instead. On such a CPU, load the module:
+                </p>
+                <Command>{UNCORE_MODULE}</Command>
+              </>
             )}
           </div>
         </>
