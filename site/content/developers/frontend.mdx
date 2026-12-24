@@ -27,7 +27,7 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `router.tsx` routes, each page lazy-loaded
       - `routes.ts` sidebar entries (path, label, icon, group)
       - `AppLayout.tsx` layout: sidebar, status bar, page outlet, toasts
-      - `Sidebar.tsx`, `StatusBar.tsx`, `ThemeToggle.tsx`, `PageSkeleton.tsx`
+      - `Sidebar.tsx`, `NavDrawer.tsx` (the navigation on a phone), `StatusBar.tsx`, `ThemeToggle.tsx`, `PageSkeleton.tsx`
       - `RouteError.tsx` the root route's error element
       - `sections.ts` page tabs and section links
       - `sidebarPrefs.ts` sidebar width and folded groups, kept by the browser
@@ -120,12 +120,27 @@ in `library`, `monitor` and `tune`, each with a heading from `GROUP_LABELS`. **S
 group without overwriting that preference, and without the height transition of a fold, so the current row can be scrolled into view as it mounts; a group folded on a page stays folded until another page opens. A group opened by its heading grows from zero height (at once with reduced motion), and its current row is scrolled into view when the transition ends. Compact mode shows all page icons regardless of the folded groups.
 
 The sidebar collapses to its icons. `app/src/app/sidebarPrefs.ts` holds the choice in a zustand store, saved in the
-browser's `localStorage` under `llama-webui:sidebar` (`collapsed` or `expanded`), and `useSidebarLayout()` gives what
-the layout shows: below Tailwind's `md` width the sidebar is collapsed whatever the choice, and its **Collapse**
-button is not rendered. `AppLayout` only changes the width of the sidebar's grid column, with a transition. The rows
+browser's `localStorage` under `llama-webui:sidebar` (`collapsed` or `expanded`). `AppLayout` only changes the
+width of the sidebar's grid column, with a transition. The rows
 keep their labels in the DOM: collapsed, the sidebar is exactly as wide as a row's padding and icon, so the label is
 clipped, the icons do not move, and the label stays the link's accessible name. A tooltip on the right gives the name
 of a row while the sidebar is collapsed.
+
+### Phones and very wide windows
+
+Below Tailwind's `md` width (768 px), `useNarrow()` is true: `AppLayout` renders no sidebar, and the status bar shows
+`NavDrawer`, a left `Sheet` with the same `Navigation` as the sidebar, labels included. `useDrawer()` (`lib/useDrawer.ts`)
+holds the open state of a drawer that leads to other pages: any navigation closes it. The conversations of the Chat page
+use it too. A page must fit a 360 px window without scrolling sideways:
+
+- a grid with columns from a breakpoint also declares its base column (`grid grid-cols-1 lg:grid-cols-2`): without it,
+  the only column is as wide as its longest unbreakable content;
+- a wide table scrolls inside its card, or hides its secondary columns with `max-md:hidden` when they can be read
+  elsewhere, as on the Models page;
+- a control shown on hover also shows with `pointer-coarse:`.
+
+On a very wide window, `<main>` is centered and stops at 120rem. `isFullWidth()` in `routes.ts` lists the pages that keep
+the whole width: Chat, Topology and Logs.
 
 ## State: zustand stores
 
