@@ -11,7 +11,6 @@ import {
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { errorMessage, call as webCall } from './api';
-import { debugStore } from './debug/stores';
 import { useModels } from './models';
 import { useModelUpdates } from './modelUpdates';
 import { onWs, useWs } from './ws';
@@ -296,5 +295,3 @@ export function queueProgress(items: ReadonlyArray<DownloadItem>, live: Readonly
   const done = active.reduce((a, i) => a + (liveById.get(i.id)?.bytesDone ?? i.bytesDone), 0);
   return total > 0 ? done / total : 0;
 }
-
-debugStore('downloads', useDownloads);

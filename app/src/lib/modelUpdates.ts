@@ -2,7 +2,6 @@ import { defer, type ModelCommits, type ModelEntry, type ModelUpdate, type Model
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { errorMessage, call as webCall } from './api';
-import { debugStore } from './debug/stores';
 
 interface ModelUpdatesState {
   /** What the server last said; null before its first reply. */
@@ -80,5 +79,3 @@ export function outdatedPaths(models: ReadonlyArray<ModelEntry>, updates: ModelU
     (updates?.models ?? []).filter((u) => u.status === 'outdated' && listed.has(u.path)).map((u) => u.path),
   );
 }
-
-debugStore('modelUpdates', useModelUpdates);

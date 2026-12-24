@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { debugStore } from '@/lib/debug/stores';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { type FoldableGroup, GROUP_LABELS } from './routes';
 
@@ -55,5 +54,3 @@ export const useSidebar = create<SidebarState>((set, get) => ({
 export function useNarrow(): boolean {
   return !useMediaQuery('(min-width: 48rem)');
 }
-
-debugStore('sidebar', useSidebar);
