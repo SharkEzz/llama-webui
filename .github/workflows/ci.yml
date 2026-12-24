@@ -61,7 +61,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm check
 
-  # `pnpm test:unit` (Vitest) across four shards: the suites wait on processes and sockets, the runner's cores are the
+  # `pnpm test` (Vitest) across four shards: the suites wait on processes and sockets, the runner's cores are the
   # limit, not the longest file. Each shard makes its own production build (the server project's globalSetup), measures
   # its coverage and leaves a blob report for the coverage job.
   test:
