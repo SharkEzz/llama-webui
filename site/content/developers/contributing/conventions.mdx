@@ -113,8 +113,7 @@ name) and a selection of other rules picked by name, all in `error`. The type-aw
 carries a one-line comment with its reason in the config: that is where to read why. What the rules ask of the code,
 and which config holds them, is in [What the linter enforces](#what-the-linter-enforces).
 
-The root and five projects (`app/server`, `app/src`, `site`, `packages/llamacpp-js`, `packages/webui-shared`) each
-have an `oxlint.config.ts`, and a file takes the nearest one above it. That config replaces the root one instead of
+The root and four projects (`app/server`, `app/src`, `site`, `packages/webui-shared`) each have an `oxlint.config.ts`, and a file takes the nearest one above it. That config replaces the root one instead of
 adding to it, so a project config extends `base` and the fragments it needs. A project config is short (here its
 default export, without the imports and the ban patterns above it):
 
@@ -126,16 +125,13 @@ export default defineConfig({
   rules: {
     // The page logs nothing to the console but what it cannot show (a suppression says which)
     'no-console': 'error',
-    'no-restricted-imports': [
-      'error',
-      { patterns: [server, llamacppNode, { ...nodeBuiltins, message: web }] },
-    ],
+    ...bans([server, { ...nodeBuiltins, message: web }]),
   },
   overrides: [
     {
-      // A test may use Node (its modules, `llamacpp-js/node`)
+      // A test may use Node's modules
       files: ['**/*.test.ts', '**/*.test.tsx'],
-      rules: { 'no-restricted-imports': ['error', { patterns: [server] }] },
+      rules: bans([server]),
     },
   ],
   // shadcn components keep their default code
@@ -193,7 +189,6 @@ Each file of the lint configuration holds a part of the rules; `--print-config` 
 | `app/server/oxlint.config.ts`            | The server: `base` and the Vitest rules, with `require-yield` off (a generator of `Effect.gen` or `Effect.fn` does not always yield) and `no-console` on (a log goes through `Effect.log*`), and its import bans                                                                                                      |
 | `app/src/oxlint.config.ts`               | The web app: `base`, the React, Vitest and Tailwind rules (its stylesheet: `index.css`), with `no-console` on and its import bans                                                                                                                                                                                     |
 | `site/oxlint.config.ts`                  | The website: `base`, the React, Vitest and Tailwind rules (its stylesheet: `src/styles/app.css`), with its import bans                                                                                                                                                                                                |
-| `packages/llamacpp-js/oxlint.config.ts`  | `llamacpp-js`: `base` alone, since its tests run on `node:test`, with its import bans                                                                                                                                                                                                                                 |
 | `packages/webui-shared/oxlint.config.ts` | `@llama-webui/shared`: `base` and the Vitest rules, with its import bans                                                                                                                                                                                                                                              |
 | `oxlint.react.ts`                        | The React fragment: the `react` and `jsx-a11y` plugins, and the `react-doctor` JS plugin with nine of its rules (the site config adds the tenth). Accessibility is limited to the rules that pass today; the others of `jsx-a11y` are off by name                                                                     |
 | `oxlint.tests.ts`                        | The Vitest fragment: an override for `**/*.test.ts` and `**/*.test.tsx` with the `vitest` plugin                                                                                                                                                                                                                      |
@@ -226,25 +221,21 @@ expressions, a variable, any other expression) cannot be checked: the rule refus
 the path is safe (the Pagefind index of `site/src/components/SearchDialog.tsx`, a URL of the published site). A type
 written `import('…').T` or `typeof import('…')` is refused by `typescript/consistent-type-imports` whatever the path.
 
-| Config                                              | Refused                                                                                                                                      | Message                                                                    |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `app/src/oxlint.config.ts`                          | `app/server/` (`@llama-webui/app/server/…`, `../server/…`, `../../app/server/…`); `node:*`                                                   | the web talks to the server through `@llama-webui/shared` and `lib/api.ts` |
-| `site/oxlint.config.ts`                             | Anything of `app/` (`@llama-webui/app`, `../../app/…`); `@llama-webui/shared` (`../../packages/webui-shared/…`), which the site does not use | the site copies what it reuses; tokens come from `@llama-webui/theme`      |
-| `packages/llamacpp-js/oxlint.config.ts`             | `@llama-webui/*` and the relative paths into the other packages and `app/`; `effect`, `@effect/*`; `node:*` outside `src/node.ts`            | the package has no dependency; Node APIs live behind `llamacpp-js/node`    |
-| `packages/webui-shared/oxlint.config.ts`            | `app/` (`@llama-webui/app`, `../../../app/…`); `node:*`                                                                                      | shared code runs in the browser                                            |
-| `llamacppNode` (`app/src`, `packages/webui-shared`) | `llamacpp-js/node` and the relative paths to `packages/llamacpp-js/src/node.ts`                                                              | browser code: llamacpp-js/node needs Node                                  |
-| `app/server/oxlint.config.ts`                       | `better-sqlite3`, `bun:*`; `node:sqlite` outside `db/`                                                                                       | SQLite goes through `SqlClient` (`app/server/db/Db.ts`)                    |
+| Config                                   | Refused                                                                                                                                      | Message                                                                    |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `app/src/oxlint.config.ts`               | `app/server/` (`@llama-webui/app/server/…`, `../server/…`, `../../app/server/…`); `node:*`                                                   | the web talks to the server through `@llama-webui/shared` and `lib/api.ts` |
+| `site/oxlint.config.ts`                  | Anything of `app/` (`@llama-webui/app`, `../../app/…`); `@llama-webui/shared` (`../../packages/webui-shared/…`), which the site does not use | the site copies what it reuses; tokens come from `@llama-webui/theme`      |
+| `packages/webui-shared/oxlint.config.ts` | `app/` (`@llama-webui/app`, `../../../app/…`); `node:*`                                                                                      | shared code runs in the browser                                            |
+| `app/server/oxlint.config.ts`            | `better-sqlite3`, `bun:*`; `node:sqlite` outside `db/`                                                                                       | SQLite goes through `SqlClient` (`app/server/db/Db.ts`)                    |
 
 `base` sets no ban: each project config sets both rules with its own, through `bans([…])` of `oxlint.config.ts`, which
 returns the two entries with the same patterns (`scripts/oxlint/imports.test.ts` checks that every project, and every
-override of its tests, sets them alike). `llamacppNode` is
-in `oxlint.config.ts`, for the two projects whose code runs in the browser. A ban of `node:*` or of `llamacpp-js/node`
-is for source files: the tests (`**/*.test.ts`, `**/*.test.tsx`, `packages/llamacpp-js/tests/`) are exempt, and so are
+override of its tests, sets them alike). A ban of `node:*`
+is for source files: the tests (`**/*.test.ts`, `**/*.test.tsx`) are exempt, and so are
 `app/server/testing/` and the server's tests from the `node:sqlite` ban (`lifecycle.test.ts` reads the database of the
 build it runs). The other bans apply to tests too. In `app/server`, every other `node:*` import is the
 business of the Effect diagnostics (see [The platform and Effect](#the-platform-and-effect)). The build is checked as
-well, on its output: `app/server/build.test.ts`, `scripts/package.test.ts` and
-`packages/llamacpp-js/tests/package.test.ts`.
+well, on its output: `app/server/build.test.ts` and `scripts/package.test.ts`.
 
 A relative `../server/…` between two folders of `app/src/` would be refused too: inside `app/` and `site/`, a file
 imports another of its `src/` through `@/`.
@@ -421,7 +412,7 @@ than through `node:*` or other npm packages:
 | Configuration            | `Config` (`AppConfig`), `.env` parsed by `parseEnv()` of `node:util`                                                   | `app/server/config/`                                                                |
 | Pauses and repeats       | `Effect.sleep`, `Schedule`, `Effect.timeout`                                                                           | Everywhere: never a timer                                                           |
 | Front end, server bundle | Vite (`vite dev`, `vite build`), Rolldown for the server and the NVML sampler                                          | `app/vite.config.ts`, `app/build/server.ts`                                         |
-| Tests                    | Vitest, `@effect/vitest` for effects                                                                                   | Every `*.test.ts` but those of `packages/llamacpp-js/`                              |
+| Tests                    | Vitest, `@effect/vitest` for effects                                                                                   | Every `*.test.ts`                                                                   |
 
 The language service of Effect enforces it: `pnpm check` refuses a `node:*` import, `fetch`, a timer, `JSON` or
 `process.env` in the server ([Effect diagnostics](/developers/contributing/testing/#effect-diagnostics)). Four `node:*`
@@ -429,9 +420,7 @@ imports remain, each with a directive and its reason: `node:http` (the server fa
 `node:crypto` (a model's hash as it streams), and `node:fs/promises` twice (`statfs` and `rmdir`, which `FileSystem`
 lacks). There is no Express, Hono, `better-sqlite3` (refused by the lint, see [Import bans](#import-bans)), `execa`,
 `dotenv` or zod, and no Jest. The build bundles every package the server imports: it needs no `node_modules` at run
-time. Two exceptions: `site/` is built with Vite and React Router (its scripts, run by Node, use `node:*`);
-`packages/llamacpp-js/` targets Node 24 or later, so its sources use only web and `node:*` APIs (`fetch`,
-`node:child_process`, `node:fs/promises`), and its tests use `node:test` with no dependency ([llamacpp-js](/developers/llamacpp-js/#rules-of-the-package)).
+time. One exception: `site/` is built with Vite and React Router (its scripts, run by Node, use `node:*`).
 
 ### Code idioms
 
@@ -449,7 +438,7 @@ time. Two exceptions: `site/` is built with Vite and React Router (its scripts, 
 - **Inputs are schemas.** A handler never reads a body, a parameter or a query itself: the endpoint declares them, and
   `Api` decodes them strictly. A number is `Schema.Finite` or `Schema.Int`, never `Schema.Number`.
 - **`packages/webui-shared/` stays portable.** The browser bundle imports it, so its modules import nothing but
-  `effect`, the browser-safe modules of `llamacpp-js` and each other: no Node API. The server and the web import it
+  `effect` and each other: no Node API. The server and the web import it
   as `@llama-webui/shared`; inside `app/` and `site/`, `@/` points to their own `src/`. What each may not import is
   in [Import bans](#import-bans).
 - **Cleanup with `using` in the web app.** `defer(fn)` (`packages/webui-shared/src/dispose.ts`) returns a

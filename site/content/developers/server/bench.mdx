@@ -25,8 +25,8 @@ and its API groups in `packages/webui-shared/src/api/BenchApi.ts` and `SweepsApi
 | `app/server/bench/BenchRunsRepo.ts`, `SweepsRepo.ts` | The `bench_runs` table (one-off runs and sweep items) and the `sweeps` table                                                                |
 | `app/server/bench/http.ts`                           | `BenchHandlers` and `SweepsHandlers`                                                                                                        |
 | `app/server/tuning/space.ts`                         | `planSweep()`: a sweep's items, each with the estimator's verdict                                                                           |
-| `llamacpp-js/bench`                                  | `llama-bench` JSON, `--progress` lines, `--list-devices`, failure lines ([llamacpp-js](/developers/llamacpp-js/))                           |
-| `llamacpp-js/node`                                   | `benchBinary()`: `llama-bench` next to `llama-server`                                                                                       |
+| `packages/webui-shared/src/llama/bench.ts`           | `llama-bench` JSON, `--progress` lines, `--list-devices`, failure lines ([llama.cpp formats](/developers/shared/#llamacpp-formats))         |
+| `packages/webui-shared/src/llama/process.ts`         | `benchBinary()`: `llama-bench` next to `llama-server`                                                                                       |
 | `packages/webui-shared/src/bench.ts`                 | `BenchSpec`, `BenchParams`, `BenchRun`, `BenchLive`, flag translation for both tools                                                        |
 | `packages/webui-shared/src/sweep.ts`                 | `SweepSpec`, `Sweep`, `SweepLive`, `expandSpace()`, `rankRuns()`, `sweepCtx()`                                                              |
 
@@ -540,7 +540,7 @@ A client that connects late reads the current state over HTTP: `GET /api/bench/r
 - `gate.test.ts`, `execute.test.ts`, `trial.test.ts`, `vram.test.ts`, `BenchHardware.test.ts`, `prompt.test.ts`,
   `which.test.ts`, `BenchRunsRepo.test.ts`, `SweepsRepo.test.ts` and `http.test.ts` cover each part;
   `packages/webui-shared/src/sweep.test.ts` the ranking and the space.
-- `packages/llamacpp-js/tests/bench.test.ts` parses outputs captured from real runs in `testdata/llama-bench/`
+- `packages/webui-shared/src/llama/bench.test.ts` parses outputs captured from real runs in `testdata/llama-bench/`
   (`ok.json`, `oom-stdout.json`, `oom-stderr.txt`, `list-devices.txt`); `app/server/bench/parse.test.ts` words an
   out-of-memory failure from them.
 - `app/server/lifecycle.test.ts`: `SIGTERM` during a benchmark ends it `interrupted`, tells the open page

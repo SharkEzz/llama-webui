@@ -15,7 +15,7 @@ lives in `app/server/monitor/`, the readers of each data source in `app/server/c
 | `app/server/monitor/History.ts`                                            | `History` (named rings plus timestamps), `Ring` and `historyPoints()`.                                                                            |
 | `app/server/monitor/Placement.ts`, `placementLog.ts`, `placementMemory.ts` | `Placement`, `parsePlacement()` and `placementFromMemory()`: how the model is split across devices, from logs with `/models/sse` memory fallback. |
 | `app/server/llama/probes.ts`                                               | `readLlama()`: `/health`, `/slots` and `/metrics` of a `llama-server`, through `LlamaHttp`.                                                       |
-| `llamacpp-js/metrics`                                                      | `parseSlots()`, `parsePrometheus()` and the math on `/slots` and `/metrics` ([llamacpp-js](/developers/llamacpp-js/)).                            |
+| `packages/webui-shared/src/llama/metrics.ts`                               | `parseSlots()`, `parsePrometheus()` and the math on `/slots` and `/metrics` ([llama.cpp formats](/developers/shared/#llamacpp-formats)).          |
 | `app/server/collectors/Collectors.ts`                                      | `Collectors`: builds the readers and follows the settings.                                                                                        |
 | `app/server/collectors/gpu.ts`                                             | `GpuNeeds`, `selectUsedGpus()`, `identityReading()`, `normalizeBusId()`.                                                                          |
 | `app/server/collectors/nvml/`                                              | NVIDIA through NVML (`node:ffi`), in a program of its own (`worker.ts`, `sampling.ts`, `Nvml.ts`, `protocol.ts`).                                 |
@@ -178,7 +178,7 @@ figure.
 
 `readLlama(target, { slots })` (`app/server/llama/probes.ts`) requests `/health` through `LlamaHttp`, then, when it
 answered `200`, `/metrics`, then `/slots` when its caller says so of the metrics just read, each with a timeout of
-800 ms. `parseSlots()` (`llamacpp-js/metrics`) maps the `/slots` JSON to `SlotView`. `parsePrometheus()` reads the
+800 ms. `parseSlots()` (`packages/webui-shared/src/llama/metrics.ts`) maps the `/slots` JSON to `SlotView`. `parsePrometheus()` reads the
 `/metrics` text format into a `Map` keyed by the metric name with its labels verbatim (for example
 `llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"}`), skipping comments and non-numeric values. The
 managed server always has these endpoints, since `buildCommand()` adds `--metrics` and `--slots` (see

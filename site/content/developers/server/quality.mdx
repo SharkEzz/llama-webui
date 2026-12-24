@@ -160,7 +160,7 @@ asked in parallel, `concurrency` at a time: the request's (1 to 64, the bounds o
 the server's queue, its wait counted against the item's deadline). The run stores the concurrency it uses, and a resume
 keeps it. Requests go
 through `streamChat()` (`app/server/llama/chatStream.ts`), the answer gathered; the choice-level `finish_reason` is read
-by `readChatChunk()` of [llamacpp-js](/developers/llamacpp-js/).
+by `readChatChunk()` ([llama.cpp formats](/developers/shared/#llamacpp-formats)).
 
 ## The run's record
 

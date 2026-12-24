@@ -249,7 +249,7 @@ pnpm install       # the whole workspace (site/ included), one pnpm-lock.yaml
 pnpm dev           # vite dev in app/: UI with HMR, the server under node --watch, one port
 pnpm start         # build, then node app/.output/llama-webui.mjs
 pnpm check         # type check every package (tsc), in parallel
-pnpm test          # Vitest, then the llamacpp-js tests (node --test)
+pnpm test          # Vitest, after one production build
 pnpm lint          # oxfmt --check, then oxlint (read-only, a warning fails)
 pnpm lint:fix      # apply oxlint's safe fixes, then format with oxfmt
 pnpm format        # format with oxfmt only
@@ -296,8 +296,7 @@ flowchart LR
 | **BenchRunner** (`app/server/bench/`)              | Runs one benchmark at a time (`llama-bench -o json` or a temporary `llama-server`). The **bench gate** stops the managed server for the duration and restarts it afterwards. Sweeps are a queue stored in SQLite: one left running at startup is marked interrupted, and Resume continues it.               |
 | **Tuning** (`app/server/tuning/`)                  | Memory estimator (GGUF header + devices), presets, sweep search space and system checks.                                                                                                                                                                                                                    |
 | **SQLite** (`app/server/db/`)                      | `SqlClient` of `@effect/sql-sqlite-node`, on `node:sqlite`; migrations in `migrations.ts`, the repositories live in their domains (`ProfilesRepo`, `SettingsRepo`, `ConversationsRepo`, `DownloadsRepo`, `ModelCacheRepo`, `BenchRunsRepo`, `SweepsRepo`). Metrics and logs are never persisted.            |
-| `packages/webui-shared/`                           | Effect schemas, the API definition (`src/api/`: one group per domain, with the errors of each endpoint) and pure functions (parsers, phase) used by both sides.                                                                                                                                             |
-| `packages/llamacpp-js/`                            | The llama.cpp client: `llama-server` HTTP API, metrics, `--help` flags, `llama-bench` output. No app dependency, Node ≥ 24, tree-shakeable.                                                                                                                                                                 |
+| `packages/webui-shared/`                           | Effect schemas, the API definition (`src/api/`: one group per domain, with the errors of each endpoint) the readers of llama.cpp's formats (`src/llama/`: HTTP API, metrics, `--help`, `llama-bench` output) and the pure functions both sides use.                                                         |
 | `app/src/`                                         | React 19 SPA. One folder per page in `features/`, lazy-loaded by the router; the typed API client (`lib/api.ts`, which calls the `Api` of `@llama-webui/shared`) and zustand stores per domain in `lib/`; shared glass components in `components/glass/`.                                                   |
 
 Every `/api/*` route and `/ws` go through the guard of `app/server/http/Guard.ts` (Host header, Origin, JSON-only

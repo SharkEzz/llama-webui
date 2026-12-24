@@ -1,11 +1,9 @@
 ---
 title: Testing
-description: Run the tests (Vitest, @effect/vitest, node:test) and the type check (tsc and the Effect diagnostics), write a test, and use the captured outputs, fake llama-server and llama-bench, fixtures, the contract suite and site checks.
+description: Run the tests (Vitest, @effect/vitest) and the type check (tsc and the Effect diagnostics), write a test, and use the captured outputs, fake llama-server and llama-bench, fixtures, the contract suite and site checks.
 ---
 
-Tests run on Node with [Vitest](https://vitest.dev) and sit next to the code they test, except those of
-[llamacpp-js](/developers/llamacpp-js/), which use Node's own runner, `node:test`
-([Tests of llamacpp-js](#tests-of-llamacpp-js)). The server's tests are effects, run by
+Tests run on Node with [Vitest](https://vitest.dev) and sit next to the code they test. The server's tests are effects, run by
 [`@effect/vitest`](https://effect.website) on the services of the app with an in-memory database. They cover logic
 rather than screens: parsers fed with real captured outputs from `testdata/`, the estimator, the repositories on
 SQLite, the endpoints over HTTP, the supervisor and the benchmark runner driving fake `llama-server` and `llama-bench`
@@ -19,12 +17,8 @@ From the root of the repository:
 pnpm test
 ```
 
-It runs two suites one after the other, and is the command CI runs:
-
-| Script                  | Command                         | Runs                                                                                                                    |
-| ----------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `test:unit`             | `vitest run`                    | Every `*.test.ts` of `app/server/`, `app/build/`, `scripts/`, `packages/webui-shared/`, `app/src/` and `site/`, on Node |
-| `test` of `llamacpp-js` | `node --test 'tests/*.test.ts'` | The tests of `packages/llamacpp-js/`, on Node                                                                           |
+It is `vitest run`, the command CI runs in four shards: every `*.test.ts` of `app/server/`, `app/build/`, `scripts/`,
+`packages/webui-shared/`, `app/src/` and `site/`, on Node.
 
 `vitest.config.ts` at the root defines one Vitest project per code base: `server` (`app/server/`, `app/build/` and
 `scripts/`), `shared`, `web` (`app/src/`, with the `@/` alias to it) and `site` (with its own `@/` alias). Imports are
@@ -66,7 +60,7 @@ A test has 5 seconds by default. The tests that start `vite dev` pass a longer t
 `pnpm test:coverage` (`vitest run --coverage`) runs every Vitest file and measures their coverage with V8
 (`@vitest/coverage-v8`, `coverage` in `vitest.config.ts`): a summary at the end of the report, `coverage/lcov.info`
 and its HTML pages in `coverage/lcov-report/`. Every source file of the Vitest projects is listed, at 0 % when no test
-loads it; `llamacpp-js`, tested under `node:test`, is left out. Only what runs in Vitest's workers is measured: the
+loads it. Only what runs in Vitest's workers is measured: the
 production build that the contract, lifecycle and build suites start in its own process counts for nothing, which
 leaves `main.ts`, `App.ts` and the launcher low although these suites run them.
 
@@ -87,16 +81,13 @@ the pull request diff (Vitest's `github-actions` reporter, on by default in GitH
 ## Where tests live
 
 A test file sits next to its module: `app/server/bench/parse.test.ts` tests `app/server/bench/parse.ts`, and
-`app/server/<domain>/http.test.ts` the endpoints of a domain. The library `llamacpp-js` keeps its tests apart, in
-`packages/llamacpp-js/tests/` (`tests/metrics.test.ts` tests `src/metrics.ts`), so that `src/` holds only what a
-published package ships.
+`app/server/<domain>/http.test.ts` the endpoints of a domain.
 
 | Folder                   | What the tests cover                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app/server/`            | Parsers (`nvidia-smi`, AMD sysfs and fdinfo, `perf`, startup logs, PCI topology), GGUF reading and the model scan, `llama-server` command lines, the supervisor and external-server detection, tuning, repositories and migrations, the bench runner and gate, chat runs, Hugging Face downloads, the guard, OpenAPI/Scalar routes, proxy configuration, OTLP export and request errors, the configuration and command line, the setup report, the endpoints of each domain, the HTTP contract, the production build, shutdown and the development loop |
 | `app/build/`             | The build scripts: `THIRD-PARTY-LICENSES.md` generation including vendored bundle headers (`licenses.test.ts`), the site OpenAPI/Scalar generator (`siteOpenApi.test.ts`), and the Vite dev server proxy (`devServer.test.ts`)                                                                                                                                                                                                                                                                                                                          |
-| `packages/webui-shared/` | Pure logic used on both sides: benchmark parameters, profile import, sweeps, chat stats and titles, logs, topology, models, setup checks, Hugging Face inputs, `defer`; the schemas (settings, profiles, the messages of `/ws`); and OpenAPI documentation completeness (`api/openapi.test.ts`)                                                                                                                                                                                                                                                         |
-| `packages/llamacpp-js/`  | The llama.cpp client: flags from `--help`, the SSE parser, `/metrics` and `/slots`, `llama-bench` output, the health probes, `/props` and the streamed chat completion, `/proc` discovery, and the package's own contract (`tests/package.test.ts`: no app import, `.ts` import paths, one export per module, tree-shaking)                                                                                                                                                                                                                             |
+| `packages/webui-shared/` | Pure logic used on both sides: the readers of llama.cpp's formats (`llama/`: flags from `--help`, `/metrics` and `/slots`, `llama-bench` output, the streamed chat completion, `/models/sse`, errors, command lines), benchmark parameters, profile import, sweeps, chat stats and titles, logs, topology, models, setup checks, Hugging Face inputs, `defer`; the schemas (settings, profiles, the messages of `/ws`); and OpenAPI documentation completeness (`api/openapi.test.ts`)                                                                  |
 | `app/src/`               | Pure UI logic: the typed client (`app/src/lib/api.ts`), the Topology page's flows, geometry, placements, streaks and view preference (`app/src/features/topology/`), the benchmark form mapping (`app/src/lib/bench.ts`), the profile draft, the error texts of a page and the chat's Markdown rendered by blocks (`features/chat/Markdown.test.ts`, with `react-dom/server`)                                                                                                                                                                           |
 | `site/`                  | The link checker helpers, the sidebar and content routes, the landing page's telemetry simulation                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
@@ -226,57 +217,25 @@ tests:
   (`serverLink()`): it waits for a server that starts, keeps one connection instead of one per request, drops with the
   server, and gives up after its wait when nothing listens.
 
-### Tests of llamacpp-js
-
-[llamacpp-js](/developers/llamacpp-js/) targets Node 24 or later, so its tests are written with Node's
-own runner, `node:test` and `node:assert/strict`, with no dependency: `pnpm --filter llamacpp-js test`
-(`node --test 'tests/*.test.ts'`) runs them on the TypeScript sources as they are. CI runs them on Node 26 in the main
-job and on Node 24, the lowest supported version, in a job without any install.
-
-```ts title="packages/llamacpp-js/tests/metrics.test.ts"
-import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
-import { parseSlots } from '../src/metrics.ts';
-import { fixture } from './helpers.ts';
-
-describe('parseSlots', () => {
-  test('idle slot', async () => {
-    const s = parseSlots(JSON.parse(await fixture('slots-idle.json')))[0]!;
-    assert.equal(s.processing, false);
-    assert.equal(s.nDecoded, 0);
-    assert.equal(s.idTask, null);
-  });
-});
-```
-
-- They use web and `node:*` APIs only: a local server comes from `serve(handler)` (`node:http`), a file from
-  `fixture()`, the directory from `import.meta.dirname`. The package's project (`tsconfig.json`, sources and tests)
-  has the Node types only, so any other runtime's API does not type check.
-- `tests/helpers.ts` adds the two assertions `node:assert` lacks: `closeTo(actual, expected, digits)` and
-  `matchObject(actual, expected)` (the properties of `expected`, deeply equal).
-- The bundling checks of `tests/package.test.ts` bundle an import of the package with Rolldown (a devDependency of
-  `llamacpp-js`) for the browser: tree-shaking keeps only what one function needs, and the browser-safe modules pull no
-  Node built-in. Without an install, as in the Node 24 job, they pass `{ skip }` and Node reports them as skipped.
-
 ## Captured outputs
 
 `testdata/` holds real outputs captured from `llama-server`, `llama-bench`, `nvidia-smi` and the kernel. Parsers are
 tested against them rather than against hand-written strings. oxfmt and oxlint do not check this folder.
 
-| File                                                                                                                  | What it is                                                                    | Read by                                                                                              |
-| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `llama-server-help.txt`                                                                                               | `llama-server --help`                                                         | `packages/llamacpp-js/tests/flags.test.ts`, `node.test.ts`                                           |
-| `llama-server-load.txt`, `llama-server-load-mtp.txt`, `llama-server-load-mtp-lv5.txt`, `llama-server-load-tensor.txt` | Startup logs (with MTP, at `-lv 5`, and the `Meta()` buffers of `-sm tensor`) | `app/server/monitor/placementLog.test.ts`, `Placement.test.ts`                                       |
-| `llama-server-load-mtp-shared.txt`                                                                                    | Startup log of an MTP context that shares the compute buffers of its parent   | `app/server/monitor/placementLog.test.ts`                                                            |
-| `metrics-idle.txt`, `metrics-after.txt`                                                                               | Prometheus `/metrics`, idle and after generating tokens                       | `packages/llamacpp-js/tests/metrics.test.ts`                                                         |
-| `slots-idle.json`, `slots-busy.json`                                                                                  | `/slots`, idle and busy                                                       | `packages/llamacpp-js/tests/metrics.test.ts`                                                         |
-| `nvidia-gpu.csv`, `nvidia-apps.csv`                                                                                   | `nvidia-smi` CSV queries (GPUs, compute apps)                                 | `app/server/collectors/nvidia.test.ts`                                                               |
-| `fdinfo-amd-vram.txt`, `fdinfo-amd-igpu.txt`, `fdinfo-other.txt`                                                      | `/proc/<pid>/fdinfo` entries (AMD card, AMD iGPU, another driver)             | `app/server/collectors/amdgpu.test.ts`                                                               |
-| `hip-bundle-v2.ccob`, `hip-bundle-v3.ccob`                                                                            | Offload bundles from `clang-offload-bundler --compress` (formats 2 and 3)     | `app/server/tuning/sysinfo.test.ts`                                                                  |
-| `llama-tui-config.json`                                                                                               | A file of profiles with other top-level keys, to import                       | `packages/webui-shared/src/profile.test.ts`                                                          |
-| `llama-bench/ok.json`, `oom-stdout.json`, `oom-stderr.txt`                                                            | `llama-bench -o json` output, and an out-of-memory failure                    | `packages/llamacpp-js/tests/bench.test.ts`, `app/server/bench/parse.test.ts`, the fake `llama-bench` |
-| `llama-bench/list-devices.txt`                                                                                        | `llama-bench --list-devices`                                                  | `packages/llamacpp-js/tests/bench.test.ts`, the fake `llama-bench`                                   |
-| `fake/`                                                                                                               | The fake binaries and the files they serve                                    | See below                                                                                            |
+| File                                                                                                                  | What it is                                                                    | Read by                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `llama-server-help.txt`                                                                                               | `llama-server --help`                                                         | `packages/webui-shared/src/llama/flags.test.ts`                                                           |
+| `llama-server-load.txt`, `llama-server-load-mtp.txt`, `llama-server-load-mtp-lv5.txt`, `llama-server-load-tensor.txt` | Startup logs (with MTP, at `-lv 5`, and the `Meta()` buffers of `-sm tensor`) | `app/server/monitor/placementLog.test.ts`, `Placement.test.ts`                                            |
+| `llama-server-load-mtp-shared.txt`                                                                                    | Startup log of an MTP context that shares the compute buffers of its parent   | `app/server/monitor/placementLog.test.ts`                                                                 |
+| `metrics-idle.txt`, `metrics-after.txt`                                                                               | Prometheus `/metrics`, idle and after generating tokens                       | `packages/webui-shared/src/llama/metrics.test.ts`                                                         |
+| `slots-idle.json`, `slots-busy.json`                                                                                  | `/slots`, idle and busy                                                       | `packages/webui-shared/src/llama/metrics.test.ts`                                                         |
+| `nvidia-gpu.csv`, `nvidia-apps.csv`                                                                                   | `nvidia-smi` CSV queries (GPUs, compute apps)                                 | `app/server/collectors/nvidia.test.ts`                                                                    |
+| `fdinfo-amd-vram.txt`, `fdinfo-amd-igpu.txt`, `fdinfo-other.txt`                                                      | `/proc/<pid>/fdinfo` entries (AMD card, AMD iGPU, another driver)             | `app/server/collectors/amdgpu.test.ts`                                                                    |
+| `hip-bundle-v2.ccob`, `hip-bundle-v3.ccob`                                                                            | Offload bundles from `clang-offload-bundler --compress` (formats 2 and 3)     | `app/server/tuning/sysinfo.test.ts`                                                                       |
+| `llama-tui-config.json`                                                                                               | A file of profiles with other top-level keys, to import                       | `packages/webui-shared/src/profile.test.ts`                                                               |
+| `llama-bench/ok.json`, `oom-stdout.json`, `oom-stderr.txt`                                                            | `llama-bench -o json` output, and an out-of-memory failure                    | `packages/webui-shared/src/llama/bench.test.ts`, `app/server/bench/parse.test.ts`, the fake `llama-bench` |
+| `llama-bench/list-devices.txt`                                                                                        | `llama-bench --list-devices`                                                  | `packages/webui-shared/src/llama/bench.test.ts`, the fake `llama-bench`                                   |
+| `fake/`                                                                                                               | The fake binaries and the files they serve                                    | See below                                                                                                 |
 
 Tests read these files relative to their own location:
 
@@ -288,8 +247,8 @@ const fx = Effect.fnUntraced(function* (name: string) {
 });
 ```
 
-The tests of `llamacpp-js` call `fixture(path)` from `packages/llamacpp-js/tests/helpers.ts`, which does the same
-relative to `testdata/`.
+The tests of `packages/webui-shared/` run without Effect services: theirs is a `readFile()` of `node:fs/promises` on the
+same path.
 
 ## Fake binaries
 
@@ -355,7 +314,7 @@ Environment variables shape its behavior:
 ### Fake llama-bench
 
 `fake-llama-bench` sits next to the fake server, as `llama-bench` sits next to `llama-server`: `benchBinary()`
-(`llamacpp-js/node`) turns `testdata/fake/fake-llama-server` into `testdata/fake/fake-llama-bench`. It prints
+(`packages/webui-shared/src/llama/process.ts`) turns `testdata/fake/fake-llama-server` into `testdata/fake/fake-llama-bench`. It prints
 `llama-bench`'s progress lines on stderr and the JSON of `testdata/llama-bench/ok.json` on stdout, and answers
 `--list-devices` with `list-devices.txt`.
 
@@ -526,19 +485,17 @@ There is no TypeScript project reference: each code base has its own `tsconfig.j
 its types and its files. The root `tsconfig.json` covers the config files of the root only (`./*.config.ts`,
 `./oxlint.*.ts`), with options of its own, and the root `typecheck` runs it before `scripts/`.
 
-| Project                               | Covers                                                                                                                        | Types                                             |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `packages/llamacpp-js/tsconfig.json`  | The library's sources and its tests (`tests/`), as a Node user compiles them: NodeNext resolution                             | Node only (no DOM): a browser-only API fails here |
-| `packages/webui-shared/tsconfig.json` | `@llama-webui/shared` and its tests, with the Effect diagnostics                                                              | Node, no DOM: a browser-only API fails here       |
-| `app/server/tsconfig.json`            | `app/server/` and its tests, with the Effect diagnostics                                                                      | Node                                              |
-| `tsconfig.json` (root)                | The root config files: `./*.config.ts` and `./oxlint.*.ts` (oxfmt, Vitest, oxlint and its fragments)                          | Node                                              |
-| `scripts/tsconfig.json`               | `scripts/`                                                                                                                    | Node                                              |
-| `app/tsconfig.json`                   | `app/src/` (tests included), `app/build/` and `app/vite.config.ts`                                                            | DOM and Node                                      |
-| `site/tsconfig.json`                  | `site/src/`, `site/content/nav.ts`, `site/scripts/` and the config files, after `react-router typegen` writes the route types | DOM and Node                                      |
+| Project                               | Covers                                                                                                                        | Types                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `packages/webui-shared/tsconfig.json` | `@llama-webui/shared` and its tests, with the Effect diagnostics                                                              | Node, no DOM: a browser-only API fails here |
+| `app/server/tsconfig.json`            | `app/server/` and its tests, with the Effect diagnostics                                                                      | Node                                        |
+| `tsconfig.json` (root)                | The root config files: `./*.config.ts` and `./oxlint.*.ts` (oxfmt, Vitest, oxlint and its fragments)                          | Node                                        |
+| `scripts/tsconfig.json`               | `scripts/`                                                                                                                    | Node                                        |
+| `app/tsconfig.json`                   | `app/src/` (tests included), `app/build/` and `app/vite.config.ts`                                                            | DOM and Node                                |
+| `site/tsconfig.json`                  | `site/src/`, `site/content/nav.ts`, `site/scripts/` and the config files, after `react-router typegen` writes the route types | DOM and Node                                |
 
-A project that imports another package checks the sources it reaches with its own options: the server those of
-`llamacpp-js` and `webui-shared`, and `app/tsconfig.json` those of `webui-shared`, whose API definition the typed
-client is derived from (the client never imports server code), and those `app/vite.config.ts` imports. That is why
+A project that imports another package checks the sources it reaches with its own options: the server and
+`app/tsconfig.json` those of `webui-shared`, whose API definition the typed client is derived from (the client never imports server code), and those `app/vite.config.ts` imports. That is why
 the client project has Node's types next to the DOM's. The production build test (`app/server/build.test.ts`) checks
 that no chunk of the client bundle imports a `node:` module. The projects do not enable the same options:
 
