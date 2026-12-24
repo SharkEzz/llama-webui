@@ -51,14 +51,9 @@ export const useSidebar = create<SidebarState>((set, get) => ({
   },
 }));
 
-/**
- * `narrow`: below Tailwind's md, where the labels do not fit and the sidebar is icons only whatever the choice.
- * `collapsed`: what the layout shows.
- */
-export function useSidebarLayout(): { collapsed: boolean; narrow: boolean } {
-  const chosen = useSidebar((s) => s.collapsed);
-  const narrow = !useMediaQuery('(min-width: 48rem)');
-  return { collapsed: chosen || narrow, narrow };
+/** Below Tailwind's md (a phone) there is no room for a sidebar: the status bar opens the navigation in a drawer. */
+export function useNarrow(): boolean {
+  return !useMediaQuery('(min-width: 48rem)');
 }
 
 debugStore('sidebar', useSidebar);
