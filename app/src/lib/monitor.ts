@@ -1,7 +1,6 @@
 import { defer, type HistoryDump, type Snapshot } from '@llama-webui/shared';
 import { create } from 'zustand';
 import { call as webCall } from './api';
-import { debugStore } from './debug/stores';
 import { onWs, useWs, type WsStatus } from './ws';
 
 /**
@@ -149,5 +148,3 @@ export function startMonitorSync(): void {
   onWs('snapshot', ({ payload }) => monitor.snapshot(payload));
   onWs('hello', ({ payload }) => monitor.hello(payload.bootId));
 }
-
-debugStore('monitor', useMonitor);

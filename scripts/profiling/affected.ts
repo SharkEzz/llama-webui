@@ -32,7 +32,6 @@ export const AFFECTED: readonly Entry[] = [
     path: 'app/src/features/dashboard/',
     moves: ['load', 'wire', 'launch', 'dashboard', 'soak', 'aurora', 'generation'],
   },
-  { path: 'app/src/features/debug/', moves: ['wire', 'pages'] },
   { path: 'app/src/features/home/', moves: ['load', 'wire', 'pages'] },
   { path: 'app/src/features/logs/', moves: ['wire', 'pages'] },
   { path: 'app/src/features/models/', moves: ['wire', 'pages'] },
