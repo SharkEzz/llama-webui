@@ -94,7 +94,7 @@ describe('every project sets both rules with the same bans (#122)', () => {
     rules: Rules;
     overrides?: Array<{ files: string[]; rules?: Rules }>;
   }
-  const projects = ['app/server', 'app/src', 'site', 'packages/llamacpp-js', 'packages/webui-shared'];
+  const projects = ['app/server', 'app/src', 'site', 'packages/webui-shared'];
 
   test.each(projects)('%s', (project) => {
     const run = spawnSync(oxlint, ['-c', join(project, 'oxlint.config.ts'), '--print-config'], {

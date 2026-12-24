@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type SseEvent, SseParser } from '@llama-webui/shared';
 import { afterAll, expect, test } from 'vitest';
 import { writeGguf } from './testing/gguf.ts';
 import { startHub } from './testing/hub.ts';
@@ -15,6 +14,7 @@ import { freePort, LAUNCHER, launch, userEnv } from './testing/launch.ts';
 import { FAKE, FAKE_BENCH, startFakeThrough } from './testing/llama.ts';
 import { orAfter } from './testing/orAfter.ts';
 import { seedWatchPort } from './testing/seed.ts';
+import { type SseEvent, SseParser } from './testing/SseParser.ts';
 import { tempDir } from './testing/tempDir.ts';
 import { ofType, openWs } from './testing/ws.ts';
 

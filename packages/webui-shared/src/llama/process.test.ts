@@ -1,0 +1,30 @@
+import { expect, test } from 'vitest';
+import { benchBinary, isLlamaServerOn, parseCmdline } from './process.ts';
+
+test('benchBinary sits next to the server binary', () => {
+  expect(benchBinary('/x/bin/llama-server')).toBe('/x/bin/llama-bench');
+  expect(benchBinary('llama-server')).toBe('llama-bench');
+  expect(benchBinary('testdata/fake/fake-llama-server')).toBe('testdata/fake/fake-llama-bench');
+  // Not a bare name: it stays in the current directory instead of being looked up in the PATH
+  expect(benchBinary('./llama-server')).toBe('./llama-bench');
+  // Only the name changes, not a folder named like the binary
+  expect(benchBinary('/opt/llama-server/llama-server')).toBe('/opt/llama-server/llama-bench');
+});
+
+test('parseCmdline reads a /proc cmdline', () => {
+  expect(parseCmdline('llama-server\0-m\0a.gguf\0--port\x009090\0')).toStrictEqual([
+    'llama-server',
+    '-m',
+    'a.gguf',
+    '--port',
+    '9090',
+  ]);
+});
+
+test('isLlamaServerOn names a llama-server program on that port (#116)', () => {
+  expect(isLlamaServerOn(['/opt/bin/llama-server', '--port', '9090'], 9090)).toBe(true);
+  expect(isLlamaServerOn(['llama-server'], 8080)).toBe(true);
+  expect(isLlamaServerOn(['llama-server', '--port=9090'], 8080)).toBe(false);
+  expect(isLlamaServerOn(['/opt/bin/llama-bench', '--port', '9090'], 9090)).toBe(false);
+  expect(isLlamaServerOn([], 8080)).toBe(false);
+});

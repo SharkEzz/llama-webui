@@ -1,7 +1,3 @@
-// llama.cpp's own formats, part of the API both sides share (flags of GET /api/flags, the chat SSE stream).
-export * from 'llamacpp-js/flags';
-export { DRAFT_TYPES, draftTypeOf, specTypeChoices, specTypeFor } from 'llamacpp-js/drafts';
-export { type SseEvent, SseParser } from 'llamacpp-js/sse';
 // The HTTP API (Effect `HttpApi`): served by the server, its client derived by the web.
 export { Api } from './api/Api.ts';
 export {
@@ -45,7 +41,7 @@ export {
   RouteNotFound,
   requestInvalid,
 } from './api/errors.ts';
-export { FlagsApi, FlagsUnavailable } from './api/FlagsApi.ts';
+export { type Flag, FlagsApi, FlagsUnavailable } from './api/FlagsApi.ts';
 export { HealthApi } from './api/HealthApi.ts';
 export {
   HfApi,
@@ -131,6 +127,16 @@ export * from './compat.ts';
 export * from './dispose.ts';
 export * from './format.ts';
 export * from './hf.ts';
+// llama.cpp's own formats: what its programs print and its HTTP API answers.
+export * from './llama/bench.ts';
+export * from './llama/chat.ts';
+export { DRAFT_TYPES, draftTypeOf, specTypeChoices, specTypeFor } from './llama/drafts.ts';
+export * from './llama/errors.ts';
+export * from './llama/flags.ts';
+export * from './llama/health.ts';
+export * from './llama/metrics.ts';
+export * from './llama/models.ts';
+export * from './llama/process.ts';
 export * from './logs.ts';
 export * from './models.ts';
 export * from './modelUpdates.ts';

@@ -4,17 +4,7 @@
  * when the names and value are too long for that, on the next line; the help's other lines indented by 40.
  * The catalogue only helps typing (completion, a description, a warning): nothing is refused on its word.
  */
-
-export interface Flag {
-  /** As listed: the short form first when there is one, `--no-…` forms included. */
-  names: string[];
-  /** The value's placeholder (`N`, `FNAME`, `[on|off|auto]`…); none for a switch. */
-  value?: string;
-  /** The help on one line. */
-  help: string;
-  /** The help section it is listed in (`common params`, `sampling params`…). */
-  section: string;
-}
+import type { Flag } from '../api/FlagsApi.ts';
 
 export interface FlagCatalog {
   flags: Flag[];

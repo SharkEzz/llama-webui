@@ -6,7 +6,7 @@ import {
   type ConversationNotFound,
   EmptyMessage,
   isDefaultTitle,
-  type LlamaTimingsSchema,
+  type LlamaTimings,
   MessageStats,
   type MessageStatus,
   NoReplyInProgress,
@@ -292,7 +292,7 @@ export class ChatRuns extends Context.Service<
         const consume = (run: Run, to: ChatTarget, body: unknown, started: number) =>
           Effect.gen(function* () {
             const ttft = yield* Ref.make(Option.none<number>());
-            const timings = yield* Ref.make(Option.none<LlamaTimingsSchema>());
+            const timings = yield* Ref.make(Option.none<LlamaTimings>());
             const outcome = yield* streamChat(baseUrlOf(to), body).pipe(
               Stream.updateService(LlamaHttp, keyed(to.apiKey)),
               Stream.runForEach((chunk) =>

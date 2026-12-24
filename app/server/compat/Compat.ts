@@ -1,9 +1,12 @@
 import {
+  benchBinary,
   type CompatCheck,
   type CompatGroup,
   type CompatReport,
   compatReport,
   PARAM_FLAGS,
+  parseBenchHelp,
+  parsePrometheus,
   sameBuild,
   ServerProps,
   type ServerState,
@@ -11,9 +14,6 @@ import {
 import { Array as Arr, Effect, Option, Result, Schema, String as Str } from 'effect';
 import type { HttpClientResponse } from 'effect/http';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
-import { parseBenchHelp } from 'llamacpp-js/bench';
-import { parsePrometheus } from 'llamacpp-js/metrics';
-import { benchBinary } from 'llamacpp-js/node';
 import { BenchHardware } from '../bench/BenchHardware.ts';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { which } from '../bench/which.ts';

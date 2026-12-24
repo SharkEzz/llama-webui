@@ -268,10 +268,6 @@ snapshots:
 					"specifier": "^4.0.1",
 					"version": "4.0.1",
 				},
-				"rolldown": {
-					"specifier": "^1.6.0",
-					"version": "1.6.0",
-				},
 				"shadcn": {
 					"specifier": "^4.24.1",
 					"version": "4.24.1",
@@ -352,7 +348,6 @@ snapshots:
 				"cmdk": "catalog:",
 				"cn": "catalog:",
 				"effect": "catalog:",
-				"llamacpp-js": "workspace:*",
 				"lucide-react": "catalog:",
 				"react": "catalog:",
 				"react-dom": "catalog:",
@@ -389,7 +384,10 @@ snapshots:
 				},
 				"oxlint-plugin-react-doctor": "catalog:",
 				"oxlint-tailwindcss": "catalog:",
-				"rolldown": "catalog:",
+				"rolldown": {
+					"specifier": "^1.6.0",
+					"version": "1.6.0",
+				},
 				"shadcn": "catalog:",
 				"tailwindcss": "catalog:",
 				"tw-animate-css": "catalog:",
@@ -398,20 +396,10 @@ snapshots:
 			},
 		},
 
-		"packages/llamacpp-js": {
-			"name": "llamacpp-js",
-			"devDependencies": {
-				"@types/node": "catalog:",
-				"rolldown": "catalog:",
-				"typescript": "catalog:",
-			},
-		},
-
 		"packages/webui-shared": {
 			"name": "@llama-webui/shared",
 			"dependencies": {
 				"effect": "catalog:",
-				"llamacpp-js": "workspace:*",
 			},
 			"devDependencies": {
 				"typescript": "catalog:",

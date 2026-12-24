@@ -73,8 +73,9 @@ export const AFFECTED: readonly Entry[] = [
   { path: 'app/server/tuning/', moves: ['wire', 'pages', 'api'] },
   { path: 'app/server/ws/', moves: ['idle', 'wire', 'launch', 'dashboard', 'soak'] },
   // The packages
-  { path: 'packages/llamacpp-js/', moves: ['launch', 'dashboard', 'tps', 'collectors'] },
   { path: 'packages/webui-shared/', moves: ['load', 'wire', 'dashboard', 'chat', 'pages', 'api'] },
+  // The parsers of llama.cpp's formats: mostly the server's
+  { path: 'packages/webui-shared/src/llama/', moves: ['launch', 'dashboard', 'tps', 'collectors'] },
   { path: 'packages/webui-theme/', moves: ['load', 'wire', 'dashboard', 'aurora', 'pages'] },
   // The runtime, build and dependencies can move every scenario.
   { path: '.node-version', moves: 'all' },

@@ -2,7 +2,6 @@
  * Inventory of every Vitest test, with the milestone of the Effect POC that ports it: the list the final report counts
  * tests against (ported, rewritten, dropped).
  * - `node scripts/poc/inventory.ts --out <file.json>`: lists the tests (`vitest list`) and writes the inventory.
- * The tests of `packages/llamacpp-js` (`node:test`) are not listed: the package does not change.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

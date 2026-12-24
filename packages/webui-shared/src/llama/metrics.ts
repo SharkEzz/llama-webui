@@ -2,53 +2,14 @@
  * llama-server's monitoring endpoints: `/slots` (one entry per slot) and `/metrics` (Prometheus text, `--metrics`),
  * and the figures derived from two successive reads (live rates, per-request stats, speculative decoding).
  */
-
-export interface SlotView {
-  id: number;
-  nCtx: number;
-  processing: boolean;
-  idTask: number | null;
-  nPromptTokens: number;
-  nPromptProcessed: number;
-  nDecoded: number;
-  nRemain: number | null;
-}
-
-/**
- * Tokens used in a slot's context. `n_prompt_tokens` is already the whole context: the prompt plus the tokens generated
- * so far (kept in cache once the request is done). Adding `n_decoded` would count the output twice.
- */
-export const slotContextTokens = (s: SlotView): number => s.nPromptTokens;
-
-/** `/health`: 200 → `ok`, 503 → `loading`, another status → `error`, no answer → `down`. */
-export type Health = 'ok' | 'loading' | 'error' | 'down';
-
-export interface RequestStats {
-  genTps: number | null;
-  ppTps: number | null;
-  specAccept: number | null;
-}
-
-export interface SpecStats {
-  acceptCum: number | null;
-  drafts: number;
-  draftTokens: number;
-  accepted: number;
-  meanAcceptedPerDraft: number | null;
-  perPos: number[];
-}
-
-export interface RequestRecord {
-  at: number;
-  promptTokens: number;
-  cachedTokens: number;
-  genTokens: number;
-  promptSec: number | null;
-  genSec: number | null;
-  ppTps: number | null;
-  genTps: number | null;
-  specAccept: number | null;
-}
+import {
+  type Health,
+  type RequestRecord,
+  type RequestStats,
+  type SlotView,
+  slotContextTokens,
+  type SpecStats,
+} from '../monitor.ts';
 
 /** One read of a server: when, its health, and (once loaded) its slots and metrics. */
 export interface LlamaRaw {

@@ -15,7 +15,6 @@ export interface ChangedJobs {
   tests: boolean;
   build: boolean;
   site: boolean;
-  llamacpp_node24: boolean;
 }
 
 /** GitHub's `/pulls/{n}/files` endpoint caps at 3000 files: above that, run everything rather than miss a change. */
@@ -47,16 +46,15 @@ export function classifyChanges(files: readonly string[], eventName: string): Ch
       tests: true,
       build: true,
       site: eventName === 'workflow_dispatch',
-      llamacpp_node24: true,
     };
   }
 
   const normalized = files.map((line) => line.trim()).filter((line) => line !== '');
   if (normalized.length === 0 || normalized.length >= MAX_PR_FILES) {
-    return { tests: true, build: true, site: true, llamacpp_node24: true };
+    return { tests: true, build: true, site: true };
   }
 
-  const jobs: ChangedJobs = { tests: false, build: false, site: false, llamacpp_node24: false };
+  const jobs: ChangedJobs = { tests: false, build: false, site: false };
 
   for (const file of normalized) {
     if (isSharedInfra(file)) {
@@ -96,10 +94,6 @@ export function classifyChanges(files: readonly string[], eventName: string): Ch
     ) {
       jobs.site = true;
     }
-
-    if (file.startsWith('packages/llamacpp-js/') || file === '.github/workflows/ci.yml') {
-      jobs.llamacpp_node24 = true;
-    }
   }
 
   return jobs;
@@ -107,12 +101,7 @@ export function classifyChanges(files: readonly string[], eventName: string): Ch
 
 /** Formats `jobs` as GitHub Actions step outputs (`key=true|false`). */
 export function formatGithubOutputs(jobs: ChangedJobs): string {
-  const lines = [
-    `tests=${String(jobs.tests)}`,
-    `build=${String(jobs.build)}`,
-    `site=${String(jobs.site)}`,
-    `llamacpp_node24=${String(jobs.llamacpp_node24)}`,
-  ];
+  const lines = [`tests=${String(jobs.tests)}`, `build=${String(jobs.build)}`, `site=${String(jobs.site)}`];
   return `${lines.join('\n')}\n`;
 }
 

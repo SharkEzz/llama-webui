@@ -32,13 +32,6 @@ export const bans = (patterns: Ban[]): Record<'no-restricted-imports' | 'imports
 // Node's built-in modules (`unicorn/prefer-node-protocol` leaves `node:` as their only spelling)
 export const nodeBuiltins = { regex: '^node:' };
 
-// The Node half of llamacpp-js, for the browser code (webui-shared, app/src): its `./node` export, or a relative path to
-// `packages/llamacpp-js/src/node.ts` (with or without `@/`)
-export const llamacppNode = {
-  regex: '^(llamacpp-js/node|(@/)?(\\.\\./)+(packages/)?llamacpp-js/src/node)([./]|$)',
-  message: 'browser code: llamacpp-js/node needs Node',
-};
-
 export const base = defineConfig({
   plugins: ['eslint', 'typescript', 'unicorn', 'oxc', 'import', 'promise'],
   // An absolute path: oxlint refuses a relative plugin path in a config that another one `extends`
@@ -174,14 +167,8 @@ export const base = defineConfig({
     'typescript/no-unsafe-type-assertion': 'error',
     'typescript/use-unknown-in-catch-callback-variable': 'error',
     'typescript/no-base-to-string': 'error',
-    // A promise is awaited, returned, handled or discarded on purpose (`void`); the test functions of `node:test`
-    // (llamacpp-js) return a promise the runner handles
-    'typescript/no-floating-promises': [
-      'error',
-      {
-        allowForKnownSafeCalls: [{ from: 'package', name: ['test', 'it', 'describe', 'suite'], package: 'node:test' }],
-      },
-    ],
+    // A promise is awaited, returned, handled or discarded on purpose (`void`)
+    'typescript/no-floating-promises': 'error',
     // A function that returns a promise is not passed where a `void` callback is expected (an event handler)
     'typescript/no-misused-promises': 'error',
     // A `void` value is not used as a value; `() => f()` and `void f()` say the result is discarded

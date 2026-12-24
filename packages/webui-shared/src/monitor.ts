@@ -11,7 +11,7 @@ export const Health = Schema.Literals(['ok', 'loading', 'error', 'down']).annota
 });
 export type Health = typeof Health.Type;
 
-/** One slot of llama-server's `/slots` (the `SlotView` of `llamacpp-js/metrics`). */
+/** One slot of llama-server's `/slots` (`parseSlots`). */
 export const SlotView = Schema.Struct({
   id: Schema.Int,
   nCtx: Schema.Int,
@@ -24,7 +24,13 @@ export const SlotView = Schema.Struct({
 }).annotate({ identifier: 'SlotView', description: 'One inference slot read from llama-server /slots.' });
 export type SlotView = typeof SlotView.Type;
 
-/** The rates of the last request, from the `/metrics` counters (the `RequestStats` of `llamacpp-js/metrics`). */
+/**
+ * Tokens used in a slot's context. `n_prompt_tokens` is already the whole context: the prompt plus the tokens generated
+ * so far (kept in cache once the request is done). Adding `n_decoded` would count the output twice.
+ */
+export const slotContextTokens = (s: SlotView): number => s.nPromptTokens;
+
+/** The rates of the last request, from the `/metrics` counters (`lastRequestStats`). */
 export const RequestStats = Schema.Struct({
   genTps: Schema.NullOr(Schema.Finite),
   ppTps: Schema.NullOr(Schema.Finite),
@@ -35,7 +41,7 @@ export const RequestStats = Schema.Struct({
 });
 export type RequestStats = typeof RequestStats.Type;
 
-/** Speculative decoding since the start (the `SpecStats` of `llamacpp-js/metrics`). */
+/** Speculative decoding since the start (`specStats`). */
 export const SpecStats = Schema.Struct({
   acceptCum: Schema.NullOr(Schema.Finite),
   drafts: Schema.Finite,
@@ -47,7 +53,7 @@ export const SpecStats = Schema.Struct({
 }).annotate({ identifier: 'SpecStats', description: 'Cumulative speculative decoding acceptance statistics.' });
 export type SpecStats = typeof SpecStats.Type;
 
-/** One tick's worth of `/metrics` counter deltas (the `RequestRecord` of `llamacpp-js/metrics`). */
+/** One tick's worth of `/metrics` counter deltas (`requestDelta`). */
 export const RequestRecord = Schema.Struct({
   at: Schema.Int,
   promptTokens: Schema.Finite,
@@ -63,8 +69,6 @@ export const RequestRecord = Schema.Struct({
   description: 'Token counts and speeds recorded for one completed request.',
 });
 export type RequestRecord = typeof RequestRecord.Type;
-
-export { slotContextTokens } from 'llamacpp-js/metrics';
 
 /** A detailed reading: missing or null = unknown (not provided by this vendor or card). */
 const Detail = Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey);

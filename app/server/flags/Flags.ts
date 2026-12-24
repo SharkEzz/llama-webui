@@ -1,7 +1,6 @@
-import { FlagsUnavailable } from '@llama-webui/shared';
+import { catalogOfHelp, type FlagCatalog, FlagsUnavailable } from '@llama-webui/shared';
 import { Cache, Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
-import { catalogOfHelp, type FlagCatalog } from 'llamacpp-js/flags';
 import { which } from '../bench/which.ts';
 import { expandHome } from '../config/Home.ts';
 import { boundedText } from '../process/bounded.ts';

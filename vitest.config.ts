@@ -1,5 +1,4 @@
-// Tests on Node (Vitest), one project per code base; the app's own runtime. llamacpp-js keeps node:test
-// (`pnpm --filter llamacpp-js test`).
+// Tests on Node (Vitest), one project per code base; the app's own runtime.
 import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 import type { Reporter } from 'vitest/node';
@@ -43,7 +42,7 @@ export default defineConfig({
     reporters: [...configDefaults.reporters, failOnAsyncLeaks(), ...(process.env.VITEST_BLOB_REPORT ? ['blob'] : [])],
     // Off unless asked (`pnpm test:coverage`, `--coverage`). Every source file is listed, at 0 % when no test loads it.
     // Only what runs in the Vitest workers is measured: the build that lifecycle, contract and build tests start in
-    // their own process is not. llamacpp-js is left out: node:test runs its tests.
+    // their own process is not.
     coverage: {
       provider: 'v8',
       include: [

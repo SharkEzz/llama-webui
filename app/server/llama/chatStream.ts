@@ -1,14 +1,13 @@
+import { type ChatCompletionChunk, parseLlamaError, readChatEvent } from '@llama-webui/shared';
 import { Effect, Filter, Option, Predicate, Schema, Stream } from 'effect';
 import { Sse } from 'effect/encoding';
 import { dual, identity } from 'effect/Function';
 import { type HttpClientError, HttpClientRequest } from 'effect/http';
-import { type ChatCompletionChunk, readChatEvent } from 'llamacpp-js/client';
-import { parseLlamaError } from 'llamacpp-js/errors';
 import { LlamaHttp } from './LlamaHttp.ts';
 
 /**
  * The `error` object llama-server sends, in an HTTP error body or in a stream event, as the failures below carry it:
- * `LlamaError` of `llamacpp-js/errors`, which reads it field by field (`readLlamaError`).
+ * the `LlamaError` of `@llama-webui/shared`, read field by field by `readLlamaError`.
  */
 export const LlamaError = Schema.Struct({
   code: Schema.optionalKey(Schema.Finite),
@@ -47,8 +46,8 @@ export class LlamaUnreachable extends Schema.TaggedError<
 export type ChatStreamFailure = LlamaHttpFailed | LlamaStreamFailed | LlamaStreamCut | LlamaUnreachable;
 
 /**
- * One chunk of `/v1/chat/completions`, read field by field by `readChatChunk` of `llamacpp-js/client`: a field of
- * another type is left out, the others are kept (the delta survives timings that are not ones).
+ * One chunk of `/v1/chat/completions`, read field by field by `readChatChunk`: a field of another type
+ * is left out, the others are kept (the delta survives timings that are not ones).
  */
 export type ChatChunk = ChatCompletionChunk;
 

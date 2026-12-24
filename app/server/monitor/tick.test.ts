@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
-import { type GpuSample, SERIES, Snapshot, type SystemSample } from '@llama-webui/shared';
+import { type GpuSample, type LlamaRaw, SERIES, type SlotView, Snapshot, type SystemSample } from '@llama-webui/shared';
 import { Array as Arr, Effect, Option, Order, Record as Rec, Schema } from 'effect';
-import type { LlamaRaw, SlotView } from 'llamacpp-js/metrics';
 import { History } from './History.ts';
 import { beginTick, endTick, initialMemory, slotsPlan, type TickMemory, type TickReading } from './tick.ts';
 

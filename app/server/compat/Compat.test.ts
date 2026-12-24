@@ -1,8 +1,7 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { type CompatCheck, PARAM_FLAGS, type Profile } from '@llama-webui/shared';
+import { type CompatCheck, PARAM_FLAGS, parseBenchHelp, type Profile } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Path, Record as Rec, String as Str } from 'effect';
-import { parseBenchHelp } from 'llamacpp-js/bench';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { commandOf } from '../supervisor/command.ts';
 import { httpStub } from '../testing/llama.ts';

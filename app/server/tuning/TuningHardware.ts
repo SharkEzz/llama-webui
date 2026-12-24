@@ -1,6 +1,5 @@
-import type { TuningHardware as Hardware } from '@llama-webui/shared';
+import { benchBinary, type TuningHardware as Hardware } from '@llama-webui/shared';
 import { Context, Effect, FileSystem, Layer, Path } from 'effect';
-import { benchBinary } from 'llamacpp-js/node';
 import { BenchHardware } from '../bench/BenchHardware.ts';
 import { readText } from '../collectors/read.ts';
 import { parseMeminfo } from '../collectors/system.ts';

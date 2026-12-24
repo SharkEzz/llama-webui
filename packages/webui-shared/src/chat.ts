@@ -1,6 +1,5 @@
 import { Array as Arr, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import type { LlamaTimings } from 'llamacpp-js/client';
 
 /** A number in `[minimum, maximum]`: `Expected a number` when it is none, `<label>: between <min> and <max>` out of it. */
 const Between = (minimum: number, maximum: number, label: string) =>
@@ -199,7 +198,7 @@ export const LlamaTimingsSchema = Schema.Struct({
   draft_n: Schema.optionalKey(Schema.Finite),
   draft_n_accepted: Schema.optionalKey(Schema.Finite),
 });
-export type LlamaTimingsSchema = typeof LlamaTimingsSchema.Type;
+export type LlamaTimings = typeof LlamaTimingsSchema.Type;
 
 /** The stats of a reply from the `timings` of the last chunk of a llama-server stream, its ttft and its duration. */
 export const statsFromTimings: {

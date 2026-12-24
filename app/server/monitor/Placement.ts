@@ -1,6 +1,5 @@
-import type { ModelPlacement, ServerState } from '@llama-webui/shared';
+import type { ModelMemory, ModelPlacement, ServerState } from '@llama-webui/shared';
 import { Array as Arr, Context, Effect, Equal, type FileSystem, Layer, Option, type Path, Ref, Stream } from 'effect';
-import type { ModelMemory } from 'llamacpp-js/models';
 import { LogRing } from '../logs/LogRing.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';

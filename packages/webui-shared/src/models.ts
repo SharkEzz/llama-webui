@@ -1,6 +1,6 @@
 import { Effect, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import { DRAFT_TYPES } from 'llamacpp-js/drafts';
+import { DRAFT_TYPES } from './llama/drafts.ts';
 
 export const ModelKind = Schema.Literals(['model', 'mmproj']).annotate({
   identifier: 'ModelKind',

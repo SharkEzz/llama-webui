@@ -1,6 +1,5 @@
-import { OOM_ERROR } from '@llama-webui/shared';
+import { ERROR_LINE, OOM_ERROR, OOM_LINE } from '@llama-webui/shared';
 import { Array as Arr, Option, String as Str } from 'effect';
-import { ERROR_LINE, OOM_LINE } from 'llamacpp-js/bench';
 
 /** Why a run failed, from the tool's last lines and how it ended. */
 export const benchFailure = (failure: {

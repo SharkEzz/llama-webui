@@ -1,10 +1,7 @@
 /**
- * Client and parser for llama-server's `GET /models/sse` real-time event stream (router mode and single-model mode
- * since llama.cpp PR #32398). Uses only `fetch` (injectable for tests), so it runs in Node and browsers.
+ * The events of llama-server's `GET /models/sse` (router mode, and single-model mode since llama.cpp PR #32398), read
+ * field by field.
  */
-import type { RequestOptions } from './client.ts';
-import { LlamaHttpError, LlamaReplyError, LlamaStreamCutError } from './errors.ts';
-import { SseParser } from './sse.ts';
 
 /** Model lifecycle status emitted by `status_change` events on `/models/sse`. */
 export type ModelsSseStatus =
@@ -204,64 +201,4 @@ export function parseModelsSseEvent(raw: unknown): ModelsSseEvent | null {
   if (event === 'models_reload') return { event: 'models_reload', model };
 
   return null;
-}
-
-/**
- * Streams `GET <baseUrl>/models/sse`: yields each recognized event until the server closes the stream (clean EOF) or
- * `signal` aborts it: an abort ends the generator without an error, before the headers as during the stream, and
- * stops the request. Throws the `fetch` error when nothing answers, `LlamaHttpError` on a non-2xx status (e.g. 404 or
- * 503 on older builds without single-model `/models/sse`), `LlamaReplyError` when a 2xx has no body or the body is
- * not bytes, and `LlamaStreamCutError` when reading the body fails mid-stream. Leaving the loop cancels the stream.
- */
-export async function* streamModelsSse(
-  baseUrl: string,
-  o: RequestOptions = {},
-): AsyncGenerator<ModelsSseEvent, void, undefined> {
-  let res: Response;
-  try {
-    res = await (o.fetch ?? fetch)(`${baseUrl}/models/sse`, {
-      method: 'GET',
-      headers: { accept: 'text/event-stream' },
-      ...(o.signal ? { signal: o.signal } : {}),
-    });
-  } catch (cause) {
-    // Aborted before the headers: the caller stopped following
-    if (o.signal?.aborted) return;
-    throw cause;
-  }
-  if (!res.ok) throw new LlamaHttpError(res.status, await res.text().catch(() => ''));
-  if (!res.body) throw new LlamaReplyError('the stream has no body');
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  const parser = new SseParser();
-  let ended = false;
-  try {
-    for (;;) {
-      let chunk: Awaited<ReturnType<typeof reader.read>>;
-      try {
-        chunk = await reader.read();
-      } catch (cause) {
-        // The caller stopped following: the end of the stream, not a failure
-        if (o.signal?.aborted) return;
-        throw new LlamaStreamCutError('the stream broke', { cause });
-      }
-      if (chunk.done) {
-        ended = true;
-        return;
-      }
-      if (!(chunk.value instanceof Uint8Array)) throw new LlamaReplyError('the stream is not bytes');
-      for (const ev of parser.push(decoder.decode(chunk.value, { stream: true }))) {
-        let j: unknown;
-        try {
-          j = JSON.parse(ev.data);
-        } catch {
-          continue;
-        }
-        const parsed = parseModelsSseEvent(j);
-        if (parsed !== null) yield parsed;
-      }
-    }
-  } finally {
-    if (!ended) reader.cancel().catch(() => {});
-  }
 }

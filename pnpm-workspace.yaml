@@ -24,7 +24,6 @@ catalog:
   "@effect/tsgo": 0.79.0
   "oxlint-plugin-react-doctor": ^0.9.23
   "oxlint-tailwindcss": ^1.18.0
-  rolldown: ^1.6.0
   lucide-react: ^1.96.0
   # The app and the site: the shadcn components and what they build on, the fonts, React Router's Node runtime
   "@base-ui/react": ^1.10.0

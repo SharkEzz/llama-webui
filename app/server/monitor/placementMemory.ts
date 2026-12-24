@@ -1,6 +1,12 @@
-import type { ModelPlacement, P2pStatus, PlacementBuffer, TopologyNode } from '@llama-webui/shared';
+import type {
+  ModelMemory,
+  ModelMemoryDevice,
+  ModelPlacement,
+  P2pStatus,
+  PlacementBuffer,
+  TopologyNode,
+} from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Path, String as Str } from 'effect';
-import type { ModelMemory, ModelMemoryDevice } from 'llamacpp-js/models';
 import { readTrimmed } from '../collectors/read.ts';
 import { finite } from './finite.ts';
 

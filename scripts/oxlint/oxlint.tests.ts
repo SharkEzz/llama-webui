@@ -1,4 +1,4 @@
-// Vitest rules, for the Vitest test files of the projects that extend this fragment (not llamacpp-js: node:test).
+// Vitest rules, for the Vitest test files of the projects that extend this fragment.
 import type { OxlintConfig } from 'oxlint';
 
 export const tests: OxlintConfig = {

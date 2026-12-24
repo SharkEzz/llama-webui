@@ -1,6 +1,5 @@
 import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import type { BenchMeasure, BenchDevice as LlamaBenchDevice } from 'llamacpp-js/bench';
 import { reservedFlag, reservedFlagMessage, SpecType } from './profile.ts';
 import { LoadProgress } from './server.ts';
 import { EnvVars } from './settings.ts';
@@ -299,7 +298,7 @@ export const StoredBenchSpec = Schema.Struct({
   description: 'Stored specification recorded with a benchmark run.',
 }) satisfies Schema.Decoder<BenchSpec>;
 
-/** A pp or tg measure of a run. */
+/** A pp or tg measure of a run: mean tokens/s, its standard deviation, and the tokens per run. */
 export const Measure = Schema.Struct({
   tps: Schema.Finite,
   stddev: Schema.Finite,
@@ -307,7 +306,7 @@ export const Measure = Schema.Struct({
 }).annotate({
   identifier: 'BenchMeasure',
   description: 'Measured prompt processing (pp) or token generation (tg) throughput with standard deviation.',
-}) satisfies Schema.Codec<BenchMeasure>;
+});
 export type Measure = typeof Measure.Type;
 
 /** The machine a run ran on, frozen at its start. */
@@ -396,7 +395,7 @@ export const BenchDevice = Schema.Struct({
 }).annotate({
   identifier: 'BenchDevice',
   description: 'Compute device reported by llama-bench --list-devices, enriched with live VRAM usage in MiB.',
-}) satisfies Schema.Codec<LlamaBenchDevice & { readonly otherUsedMib?: number }>;
+});
 export type BenchDevice = typeof BenchDevice.Type;
 
 /**
