@@ -53,7 +53,7 @@ export function CompatCard() {
       title="Compatibility"
       icon={ListChecks}
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {report && (
             <Button
               variant="ghost"
@@ -105,7 +105,7 @@ function Report({ report }: { report: CompatReport }) {
           <span className="text-xs text-muted-foreground">{versions(report)}</span>
         </div>
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Column title="Compatible" icon={CircleCheck} tone="text-success" checks={pass} empty="No check passes." />
         <Column title="Incompatible" icon={CircleX} tone="text-destructive" checks={fail} empty="No check fails." />
       </div>

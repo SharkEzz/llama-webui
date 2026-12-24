@@ -118,7 +118,7 @@ export function ComparePage() {
           <ArrowLeftRight /> Swap A and B
         </Button>
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_1fr_1.25fr]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_1fr_1.25fr]">
         <RunSummary side="A" run={runA.run} />
         <RunSummary side="B" run={runB.run} />
         <CompareVerdict comparison={value} counts={counts} />
@@ -133,7 +133,7 @@ export function ComparePage() {
         {rows === null || counts === null ? (
           <Skeleton className="h-64" />
         ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-[330px_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[330px_minmax(0,1fr)]">
             <div className="flex min-w-0 flex-col gap-3">
               <fieldset className="flex min-w-0 flex-wrap gap-1.5" aria-label="Filter by difference">
                 {FILTERS.map((f) => (
@@ -297,7 +297,7 @@ function CompareQuestion({ a, b, row }: { a: QualityRun; b: QualityRun; row: Com
       ) : (
         <QuestionText question={question} picks={picks} />
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {[
           { label: 'A', view: viewA.view, sample: sampleA, tab: tabA, onTab: setTabA },
           { label: 'B', view: viewB.view, sample: sampleB, tab: tabB, onTab: setTabB },

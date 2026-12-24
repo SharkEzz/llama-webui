@@ -61,7 +61,7 @@ export function RunPage() {
       <h1 className="text-3xl font-semibold tracking-tight">
         {QUALITY_CATALOGUE[run.benchmark].label} · {formatInt(run.size)} {plural(run.size, 'question')}
       </h1>
-      <div className="grid items-start gap-4 lg:grid-cols-[1.1fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.1fr_1fr]">
         <RunHeader run={run} />
         <RunConfig run={run} />
       </div>
@@ -75,7 +75,7 @@ export function RunPage() {
         ) : rows.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">No question answered yet.</p>
         ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-[330px_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[330px_minmax(0,1fr)]">
             <QuestionList
               rows={rows}
               shown={shown}

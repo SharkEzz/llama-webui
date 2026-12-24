@@ -44,7 +44,7 @@ export function SettingsPage() {
         <Skeleton className="h-72" />
       ) : (
         <Tabs defaultValue="general">
-          <TabsList className={cn(GLASS, 'h-9 p-1 *:px-3')}>
+          <TabsList className={cn(GLASS, 'h-9 max-w-full scrollbar-none justify-start overflow-x-auto p-1 *:px-3')}>
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="monitoring">Monitoring</TabsTrigger>
             <TabsTrigger value="appearance">Appearance</TabsTrigger>
@@ -94,7 +94,7 @@ function General({ settings, errors, save }: SectionProps & { errors: SettingsEr
 function Server({ settings, errors, save }: SectionProps & { errors: SettingsErrors }) {
   return (
     <GlassCard title="llama-server">
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <TextField
           id="binary"
           label="Binary"
@@ -209,7 +209,7 @@ function Monitoring({ settings, save }: SectionProps) {
   const c = settings.collectors;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <GlassCard title="Collection">
         <div className="flex flex-col gap-5">
           <SwitchRow

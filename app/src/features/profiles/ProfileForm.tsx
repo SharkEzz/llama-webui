@@ -156,7 +156,7 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
         void save();
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {field('name', 'Name')}
         {field('cwd', 'Working directory', {
           placeholder: '~/models',

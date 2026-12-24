@@ -140,7 +140,7 @@ export function SweepCard() {
             </Button>
           )}
           {!running && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select items={VALIDATE_ITEMS} value={n} onValueChange={(v) => v && setN(v)}>
                 <SelectTrigger size="sm" className="w-36" aria-label="Number of configurations to validate">
                   <SelectValue />

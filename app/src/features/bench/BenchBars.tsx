@@ -22,7 +22,7 @@ export function BenchBars({ runs }: { runs: BenchRun[] }) {
           </li>
         ))}
       </ul>
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Panel title="Prompt (tok/s)" runs={runs} pick={(r) => r.pp} />
         <Panel title="Generation (tok/s)" runs={runs} pick={(r) => r.tg} />
       </div>

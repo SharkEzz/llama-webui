@@ -59,7 +59,7 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
     <Dialog open={path !== null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="font-mono text-sm break-all">{detail?.relPath ?? path}</DialogTitle>
+          <DialogTitle className="pr-6 font-mono text-sm break-all">{detail?.relPath ?? path}</DialogTitle>
           <DialogDescription>{detail?.name || 'GGUF header'}</DialogDescription>
         </DialogHeader>
         {error ? (
@@ -69,7 +69,7 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
         ) : !detail || !w ? (
           <Skeleton className="h-64" />
         ) : (
-          <div className="grid gap-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             {update && (
               <div className="sm:col-span-2">
                 <ModelUpdateSection update={update} fileBytes={detail.fileBytes} />

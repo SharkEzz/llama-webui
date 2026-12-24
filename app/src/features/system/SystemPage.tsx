@@ -27,19 +27,19 @@ export function SystemPage() {
         )}
       </header>
       {!snapshot ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-64" />
           ))}
         </div>
       ) : (
         <>
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {snapshot.allGpus.map((g) => (
               <GpuCard key={g.key} gpu={g} />
             ))}
           </div>
-          <div className="grid gap-4 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
             <CpuCard info={info?.cpu ?? null} sample={snapshot.system} />
             <MemoryCard sample={snapshot.system} />
             <DiskCard sample={snapshot.disk} />

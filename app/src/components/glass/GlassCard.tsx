@@ -58,7 +58,9 @@ export function GlassCard({ title, icon: Icon, tone, actions, className, content
             )}
             {title && <h2>{title}</h2>}
           </CardTitle>
-          {actions && <CardAction className="row-span-1 flex items-center gap-2">{actions}</CardAction>}
+          {actions && (
+            <CardAction className="row-span-1 flex flex-wrap items-center justify-end gap-2">{actions}</CardAction>
+          )}
         </CardHeader>
       )}
       <CardContent className={contentClassName}>{children}</CardContent>

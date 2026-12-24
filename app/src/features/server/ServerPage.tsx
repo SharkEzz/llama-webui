@@ -72,7 +72,7 @@ export function ServerPage() {
         <ServerStateBadge state={state} className="text-base" />
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <GlassCard title="llama-server" icon={Server}>
           <StateDetails />
           <div className="mt-5 flex flex-col gap-3 border-t border-border pt-5">
