@@ -145,13 +145,14 @@ export function ModelsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>File</TableHead>
-                    <TableHead>Arch</TableHead>
+                    {/* On a phone: file, quantization and size; a tap on the row opens the rest. */}
+                    <TableHead className="max-md:hidden">Arch</TableHead>
                     <TableHead>Quant</TableHead>
                     <TableHead className="text-right">Size</TableHead>
-                    <TableHead className="text-right">Parameters</TableHead>
-                    <TableHead className="text-right">Layers</TableHead>
-                    <TableHead className="text-right">Context</TableHead>
-                    <TableHead className="text-right">Experts</TableHead>
+                    <TableHead className="text-right max-md:hidden">Parameters</TableHead>
+                    <TableHead className="text-right max-md:hidden">Layers</TableHead>
+                    <TableHead className="text-right max-md:hidden">Context</TableHead>
+                    <TableHead className="text-right max-md:hidden">Experts</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -161,7 +162,7 @@ export function ModelsPage() {
                       className={cn(m.ok && 'cursor-pointer')}
                       onClick={() => m.ok && setOpen(m.path)}
                     >
-                      <TableCell className="max-w-md">
+                      <TableCell className="max-w-md max-md:w-full max-md:max-w-0">
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="truncate font-mono text-xs">{m.relPath}</span>
                           {outdated.has(m.path) && (
@@ -171,21 +172,25 @@ export function ModelsPage() {
                           )}
                           {m.ok && m.draftType !== null && <Badge variant="outline">{m.draftType}</Badge>}
                         </div>
-                        {m.ok && m.name && <div className="truncate text-xs text-muted-foreground">{m.name}</div>}
+                        {m.ok && m.name && (
+                          <div className="truncate text-xs text-muted-foreground max-md:whitespace-normal">
+                            {m.name}
+                          </div>
+                        )}
                       </TableCell>
                       {m.ok ? (
                         <>
-                          <TableCell>{m.arch}</TableCell>
+                          <TableCell className="max-md:hidden">{m.arch}</TableCell>
                           <TableCell>
                             <Badge variant="secondary">{m.quant}</Badge>
                           </TableCell>
                           <TableCell className="text-right num">{formatBytes(m.fileBytes)}</TableCell>
-                          <TableCell className="text-right num">{formatParams(m.params)}</TableCell>
-                          <TableCell className="text-right num">{formatInt(m.blockCount)}</TableCell>
-                          <TableCell className="text-right num">
+                          <TableCell className="text-right num max-md:hidden">{formatParams(m.params)}</TableCell>
+                          <TableCell className="text-right num max-md:hidden">{formatInt(m.blockCount)}</TableCell>
+                          <TableCell className="text-right num max-md:hidden">
                             {m.contextLength > 0 ? formatInt(m.contextLength) : '—'}
                           </TableCell>
-                          <TableCell className="text-right num">
+                          <TableCell className="text-right num max-md:hidden">
                             {m.expertCount > 0 ? `${m.expertCount} / ${m.expertUsedCount}` : '—'}
                           </TableCell>
                         </>

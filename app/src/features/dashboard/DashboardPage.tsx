@@ -27,8 +27,8 @@ export function DashboardPage() {
   return (
     <div className="flex flex-col gap-4">
       {/* Above the fold: with a server, this block fills the viewport (p-4 + status bar + gap-4 = 5.5rem, see
-          AppLayout) and the charts take the height the tiles leave. Slots and recent requests come below it. */}
-      <div className={cn('flex flex-col gap-4', active && 'xl:min-h-[calc(100dvh-5.5rem)]')}>
+          AppLayout) up to 60rem, and the charts take the height the tiles leave. Slots and recent requests come below it. */}
+      <div className={cn('flex flex-col gap-4', active && 'xl:min-h-[min(calc(100dvh-5.5rem),60rem)]')}>
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">Dashboard</h1>
           {state && <ServerStateBadge state={state} className="text-base" />}
@@ -48,7 +48,7 @@ export function DashboardPage() {
             </AlertAction>
           </Alert>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
             <StatTile label="Generation" value={rate(snapshot.rates.genTps)} unit="tok/s" tone="blue" />
             <StatTile label="Prompt" value={rate(snapshot.rates.ppTps)} unit="tok/s" tone="teal" />
             {spec && spec.drafts > 0 && (
@@ -74,9 +74,11 @@ export function DashboardPage() {
 
         {/* The system card sits beside the charts from xl, never narrower than two of its meters side by side
             (30.5rem), or it would outgrow the charts; alone (no server) or stacked below, it takes the row. */}
-        <div className={cn('grid gap-4', active && 'flex-1 xl:grid-cols-[minmax(0,3fr)_minmax(30.5rem,2fr)]')}>
+        <div
+          className={cn('grid grid-cols-1 gap-4', active && 'flex-1 xl:grid-cols-[minmax(0,3fr)_minmax(30.5rem,2fr)]')}
+        >
           {active && (
-            <div className="grid gap-4 xl:grid-rows-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-rows-2">
               <ThroughputCard metric="generation" />
               <ThroughputCard metric="prompt" />
             </div>

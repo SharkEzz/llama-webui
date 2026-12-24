@@ -9,7 +9,7 @@ import { fmt } from '@/lib/format';
  */
 export function RankBars({ ranked }: { ranked: Ranked[] }) {
   return (
-    <div className="grid gap-6 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
       <Panel title="Generation (tok/s)" ranked={ranked} pick={(r) => r.run.tg} />
       <Panel title="Prompt (tok/s)" ranked={ranked} pick={(r) => r.run.pp} />
     </div>

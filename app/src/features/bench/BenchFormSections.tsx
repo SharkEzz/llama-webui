@@ -66,7 +66,7 @@ export function SourceFields({
     ...profiles.map((p) => ({ value: String(p.id), label: p.name })),
   ];
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       <div className="flex flex-col gap-1.5">
         <Label>Start from a profile</Label>
         <Select
@@ -204,7 +204,7 @@ export function DeviceFields({
           No devices read (llama-bench not found?): the choice stays automatic.
         </p>
       ) : (
-        <div className="grid gap-x-6 gap-y-2 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-2 md:grid-cols-2">
           {shown.map((d) => {
             const on = form.dev.includes(d.id);
             return (

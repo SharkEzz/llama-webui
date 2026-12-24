@@ -1,11 +1,11 @@
 import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { type ComponentProps, type TransitionEvent, useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, type TransitionEvent, useLayoutEffect, useRef, useState } from 'react';
 import { matchPath, NavLink, useLocation } from 'react-router';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { type AppRoute, type FoldableGroup, GROUP_LABELS, navGroups, ROUTES } from './routes';
-import { useSidebar, useSidebarLayout } from './sidebarPrefs';
+import { useSidebar } from './sidebarPrefs';
 
 const overview = ROUTES.filter((r) => r.group === 'overview');
 const main = navGroups(ROUTES.filter((r) => r.group !== 'settings' && r.group !== 'overview'));
@@ -17,7 +17,7 @@ const settings = ROUTES.find((r) => r.group === 'settings')!;
  * rather than removed. It stays the row's accessible name and is revealed as the sidebar widens.
  */
 const ROW =
-  'group relative flex h-9 md:h-[clamp(2rem,4.15dvh,2.25rem)] w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-sm transition-colors text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring';
+  'group relative flex h-10 md:h-[clamp(2rem,4.15dvh,2.25rem)] w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-sm transition-colors text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring';
 const LABEL = 'overflow-hidden whitespace-nowrap';
 
 /** The row's name beside the sidebar, only while its label is clipped. */
@@ -144,14 +144,10 @@ function Group({ id, routes, collapsed }: { id: FoldableGroup; routes: AppRoute[
   );
 }
 
-export function Sidebar() {
-  const { collapsed, narrow } = useSidebarLayout();
-  const toggle = useSidebar((s) => s.toggle);
-  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
-  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
-
+/** What the sidebar and the phone's drawer (NavDrawer) share: the pages by group, `footer` above Settings. */
+export function Navigation({ collapsed, footer }: { collapsed: boolean; footer?: ReactNode }) {
   return (
-    <aside className="sticky top-4 m-4 mr-0 flex h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-xl border border-surface-border-bright/70 bg-sidebar p-3 text-sidebar-foreground shadow-surface inset-shadow-highlight backdrop-blur-(--surface-blur) backdrop-saturate-150">
+    <>
       <div className="flex h-10 shrink-0 items-center gap-2.5 overflow-hidden px-2.5">
         <LlamaMark />
         <span className={cn(LABEL, 'text-[0.9375rem] font-semibold tracking-tight')}>llama-webui</span>
@@ -173,8 +169,24 @@ export function Sidebar() {
         </div>
       </nav>
       <div className="flex max-h-[40dvh] shrink-0 scrollbar-thin flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-t border-sidebar-border pt-1.5 *:shrink-0">
-        {/* A narrow window has no room for the labels: nothing to expand to. */}
-        {!narrow && (
+        {footer}
+        <Item route={settings} collapsed={collapsed} />
+      </div>
+    </>
+  );
+}
+
+export function Sidebar() {
+  const collapsed = useSidebar((s) => s.collapsed);
+  const toggle = useSidebar((s) => s.toggle);
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+
+  return (
+    <aside className="sticky top-4 m-4 mr-0 flex h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-xl border border-surface-border-bright/70 bg-sidebar p-3 text-sidebar-foreground shadow-surface inset-shadow-highlight backdrop-blur-(--surface-blur) backdrop-saturate-150">
+      <Navigation
+        collapsed={collapsed}
+        footer={
           <RowTooltip label={toggleLabel} show={collapsed}>
             <button
               type="button"
@@ -188,9 +200,8 @@ export function Sidebar() {
               <span className={LABEL}>Collapse</span>
             </button>
           </RowTooltip>
-        )}
-        <Item route={settings} collapsed={collapsed} />
-      </div>
+        }
+      />
     </aside>
   );
 }

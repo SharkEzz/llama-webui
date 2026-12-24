@@ -112,7 +112,7 @@ export function TopologyPage() {
           )}
         </div>
 
-        <div className="grid min-h-0 items-start gap-3 @2xl:grid-cols-2 @[60rem]:col-start-2 @[60rem]:row-start-2 @[60rem]:-m-1 @[60rem]:flex @[60rem]:flex-col @[60rem]:items-stretch @[60rem]:overflow-y-auto @[60rem]:p-1">
+        <div className="grid min-h-0 grid-cols-1 items-start gap-3 @2xl:grid-cols-2 @[60rem]:col-start-2 @[60rem]:row-start-2 @[60rem]:-m-1 @[60rem]:flex @[60rem]:flex-col @[60rem]:items-stretch @[60rem]:overflow-y-auto @[60rem]:p-1">
           <Hud
             phase={phase}
             loadProgress={stateLoadProgress(state)}

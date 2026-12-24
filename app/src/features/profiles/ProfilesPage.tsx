@@ -128,7 +128,7 @@ export function ProfilesPage() {
           </AlertDescription>
         </Alert>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
           <nav aria-label="Profiles" className={cn(GLASS, 'flex flex-col gap-0.5 p-2')}>
             {!loaded && [0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
             {creating && <div className="rounded-md bg-accent px-3 py-2 text-sm font-medium">New profile</div>}

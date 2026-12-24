@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { navGroups, ROUTES } from './routes';
+import { isFullWidth, navGroups, ROUTES } from './routes';
 
 test('navGroups splits consecutive entries of the same group', () => {
   const routes = [
@@ -20,6 +20,13 @@ test('each sidebar group is contiguous, so it renders once', () => {
 test('Settings is the only entry of the settings group, and the last one', () => {
   expect(ROUTES.filter((r) => r.group === 'settings').map((r) => r.path)).toEqual(['/settings']);
   expect(ROUTES.at(-1)!.path).toBe('/settings');
+});
+
+test('only chat, a conversation, the topology and the logs take the full width of a very wide window', () => {
+  expect(ROUTES.filter((r) => isFullWidth(r.path)).map((r) => r.path)).toEqual(['/chat', '/topology', '/logs']);
+  expect(isFullWidth('/chat/12')).toBe(true);
+  expect(isFullWidth('/chats')).toBe(false);
+  expect(isFullWidth('/quality/runs/1')).toBe(false);
 });
 
 test('keeps quick links first and every page in exactly one group', () => {

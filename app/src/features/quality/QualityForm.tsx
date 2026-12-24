@@ -140,7 +140,12 @@ function BenchmarkTiles(props: {
 }) {
   const group = useId();
   return (
-    <div role="radiogroup" aria-label="Benchmark" id="quality-benchmark" className="grid gap-2 sm:grid-cols-2">
+    <div
+      role="radiogroup"
+      aria-label="Benchmark"
+      id="quality-benchmark"
+      className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+    >
       {props.entries.map((e) => {
         const active = e.id === props.value;
         return (
@@ -281,7 +286,7 @@ function Advanced(props: {
         Advanced
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="grid gap-3 pt-2 sm:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-4">
           {field('concurrency', 'Concurrency', slots === undefined ? 'Server’s slots' : `${slots} (slots)`, 'numeric')}
           {field('maxTokens', 'Max tokens', formatInt(QUALITY_CATALOGUE[props.benchmark].maxTokens), 'numeric')}
           {field(

@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Wand2,
 } from 'lucide-react';
+import { matchPath } from 'react-router';
 
 /** The first three links stay visible. The remaining groups can be folded independently. */
 export const GROUP_LABELS = {
@@ -38,6 +39,13 @@ export const ROUTES = [
 
 export type AppRoute = (typeof ROUTES)[number];
 export type NavGroup = AppRoute['group'];
+
+/** Pages that use every pixel of a very wide window; the content of the others stops growing (see AppLayout). */
+const FULL_WIDTH = ['/chat', '/topology', '/logs'] satisfies AppRoute['path'][];
+
+export function isFullWidth(pathname: string): boolean {
+  return FULL_WIDTH.some((path) => matchPath({ path, end: false }, pathname) !== null);
+}
 
 /** Consecutive entries of the same group, in order. */
 export function navGroups<R extends { group: string }>(routes: readonly R[]): R[][] {
