@@ -148,7 +148,7 @@ export function DownloadSheet({
               <Search />
             </InputGroupAddon>
             <InputGroupInput
-              autoFocus
+              aria-label="Search Hugging Face"
               value={input}
               onChange={(e) => {
                 setInput(e.target.value);

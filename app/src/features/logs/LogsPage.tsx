@@ -137,6 +137,7 @@ export function LogsPage() {
       </div>
 
       <div className={cn(GLASS, 'relative min-h-0 flex-1 overflow-hidden')}>
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the handlers only tell a scroll by the user from one by the page */}
         <section
           ref={scroller}
           aria-label="Logs"

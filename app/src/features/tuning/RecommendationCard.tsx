@@ -234,7 +234,7 @@ function PinEditor({ pin, flag, initial }: { pin: PinKey; flag: string; initial:
             Pin <span className="font-mono">{pin === 'ub' ? '-ub' : flag}</span>
           </span>
           <Input
-            autoFocus
+            aria-label={`Value for ${pin === 'ub' ? '-ub' : flag}`}
             value={text}
             onChange={(e) => {
               setText(e.target.value);

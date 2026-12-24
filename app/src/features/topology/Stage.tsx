@@ -283,7 +283,7 @@ function PeerChips({
 function ZoomButtons({ camera }: { camera: StageCamera }) {
   const { scale } = camera.camera;
   return (
-    <div role="group" aria-label="Zoom" className="absolute right-3 bottom-3 flex flex-col gap-1">
+    <fieldset aria-label="Zoom" className="absolute right-3 bottom-3 flex min-w-0 flex-col gap-1">
       <Button
         variant="secondary"
         size="icon-sm"
@@ -317,6 +317,6 @@ function ZoomButtons({ camera }: { camera: StageCamera }) {
       >
         <ZoomOut aria-hidden="true" />
       </Button>
-    </div>
+    </fieldset>
   );
 }

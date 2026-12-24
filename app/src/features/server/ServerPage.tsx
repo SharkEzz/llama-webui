@@ -301,7 +301,8 @@ function PropsCard() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : !props ? (
-        <div className="flex flex-col gap-3" role="status" aria-label="Reading /props…">
+        <div className="flex flex-col gap-3">
+          <output className="sr-only">Reading /props…</output>
           {[0, 1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-5 w-full" />
           ))}
