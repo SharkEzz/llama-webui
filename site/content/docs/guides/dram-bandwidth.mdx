@@ -1,17 +1,19 @@
 ---
 title: Monitor DRAM bandwidth
-description: Let llama-webui measure your memory bandwidth with perf on AMD Zen 4 and Zen 5 CPUs. Install perf, grant it access, and check the result.
+description: Let llama-webui measure your memory bandwidth with perf on AMD Zen 4 and Zen 5 CPUs. Install perf, load the amd_uncore kernel module, grant perf access, and check the result.
 ---
 
 When part of a model runs from system RAM, generation speed depends on how fast the memory can feed the CPU. llama-webui
 can show the machine's real DRAM traffic, read from the memory controller through `perf`. This guide installs `perf`,
-gives it the permission it needs, and checks that the figures show up.
+loads the kernel module behind the events, gives `perf` the permission it needs, and checks that the figures show up.
 
 ## What you need
 
 - **An AMD Zen 4 or Zen 5 CPU.** llama-webui asks `perf` for the memory controller events `umc_cas_cmd.rd` and
   `umc_cas_cmd.wr`, which these CPUs provide. It does not check the CPU model: if `perf` knows the events, the
   measurement works; on other CPUs, Intel included, `perf` refuses them and llama-webui shows CPU activity instead.
+- **The `amd_uncore` kernel module**, loaded: it is the driver that gives `perf` these events. Linux does not load it by
+  itself when it is built as a module.
 - **`perf`**, on the `PATH` llama-webui runs with.
 - **Permission to read system-wide counters**: by default, Linux reserves them to root.
 - **The CPU and memory collector**, on the **Monitoring** tab of [Settings](/docs/settings/). It is on by default, and
@@ -73,15 +75,36 @@ sudo zypper install perf
 </Tabs>
 
   </Step>
-  <Step title="Check that your CPU has the events">
+  <Step title="Load the amd_uncore module">
+
+The memory controller events come from the `amd_uncore` kernel module. Until it is loaded, `perf` does not know them,
+even on a supported CPU. Load it for the current session, then at every boot:
+
+```bash title="Terminal"
+sudo modprobe amd_uncore
+echo amd_uncore | sudo tee /etc/modules-load.d/amd_uncore.conf
+```
+
+If your kernel has the driver built in, there is nothing to load, and `modprobe` changes nothing.
+
+  </Step>
+  <Step title="Check that perf has the events">
 
 ```bash title="Terminal"
 perf list 2>/dev/null | grep umc_cas_cmd
 ```
 
-The output must include `umc_cas_cmd.rd` and `umc_cas_cmd.wr`. If it is empty, either the CPU does not have these
-events, or the kernel or `perf` is too old to know them: the memory controller then has no `amd_umc` entry in
-`/sys/bus/event_source/devices/`. Without the events, llama-webui cannot measure DRAM bandwidth on this machine.
+The output must include `umc_cas_cmd.rd` and `umc_cas_cmd.wr`. If it is empty, look for the memory controller:
+
+```bash title="Terminal"
+ls -d /sys/bus/event_source/devices/amd_umc*
+```
+
+- **No `amd_umc` entry**: the `amd_uncore` module is not loaded (see the previous step), the CPU does not have these
+  events, or the kernel is too old to know them.
+- **At least one entry**: the kernel has the events, but `perf` is too old to know their names.
+
+Without the events, llama-webui cannot measure the machine's DRAM bandwidth.
 
   </Step>
   <Step title="Allow perf to read the memory controller">
@@ -138,8 +161,8 @@ perf stat -a -e umc_cas_cmd.rd,umc_cas_cmd.wr -- sleep 1
 ```
 
 `perf` prints a count for each event over one second; multiplied by 64, they give the bytes read and written. A
-permission error means the previous step did not take effect. An error about the event names means the CPU or `perf`
-does not support them (see the second step).
+permission error means the previous step did not take effect. An error about the event names means the `amd_uncore`
+module is not loaded, or the CPU or `perf` does not support them (see the second and third steps).
 
   </Step>
   <Step title="Check in llama-webui">
@@ -168,8 +191,8 @@ Topology page (see below), restart the server.
 
 ## Without perf
 
-When the measurement is not available, because `perf` is missing, lacks permission or the CPU has no such events,
-llama-webui keeps working and says so:
+When the measurement is not available, because `perf` is missing or lacks permission, the `amd_uncore` module is
+not loaded, or the CPU has no such events, llama-webui keeps working and says so:
 
 - The **DRAM bandwidth** row of the System page reads **not measured (perf)**, and the bandwidth chart is not shown.
 - On the Topology page, the link between the CPU and memory follows the CPU activity instead, without streaks: the
@@ -177,7 +200,8 @@ llama-webui keeps working and says so:
   (perf).** The **Memory** details read **Bandwidth: not measured (perf): the link shows CPU activity**, without
   **Read** and **Write**.
 - The first-run checklist explains why. When `kernel.perf_event_paranoid` is above 0, it shows the two commands of the
-  first option; otherwise it says the measurement needs `perf` and an AMD Zen 4/5 CPU.
+  first option; otherwise it says the measurement needs `perf`, an AMD Zen 4/5 CPU and the `amd_uncore` module, with the
+  command that loads it.
 
 ## Read the numbers
 

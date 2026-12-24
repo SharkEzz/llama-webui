@@ -7,10 +7,11 @@ import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/follo
 /*
  * DRAM bandwidth through `perf stat`, without root when perf_event_paranoid ≤ 0 (or CAP_PERFMON on perf):
  * - whole system: AMD memory controller PMU (`umc_cas_cmd.rd/wr`, one CAS command = 64 bytes), which sees everything
- *   that touches DRAM (CPU, GPU DMA over PCIe, NVMe);
+ *   that touches DRAM (CPU, GPU DMA over PCIe, NVMe); its events need the `amd_uncore` kernel module loaded;
  * - llama-server alone: core event `ls_any_fills_from_sys.dram_io_all` (64-byte lines fetched from DRAM),
  *   attached to its PID.
- * Any failure (perf missing, event unknown on this CPU, insufficient permissions) degrades to “unknown”.
+ * Any failure (perf missing, event unknown on this CPU, module not loaded, insufficient permissions) degrades to
+ * “unknown”.
  */
 
 export const SYSTEM_EVENTS = { read: 'umc_cas_cmd.rd', write: 'umc_cas_cmd.wr' } as const;

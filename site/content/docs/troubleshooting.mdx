@@ -104,22 +104,25 @@ environment variables.
 
 **What you see:** the Topology legend says `CPU ↔ memory: the link follows the CPU activity, without streaks, for lack of a DRAM
 measurement (perf).`,
-and the setup checklist says either `Not measured: it needs perf and an AMD Zen 4/5 CPU.` or that `perf is not allowed
-to read the memory controller`.
+and the setup checklist says either `Not measured: it needs perf, an AMD Zen 4/5 CPU and the amd_uncore kernel module.`
+or that `perf is not allowed to read the memory controller`.
 
-**Cause:** DRAM bandwidth comes from `perf`, on AMD Zen 4 and Zen 5 processors only, and the kernel must allow it
-(`kernel.perf_event_paranoid` at 0 or below, or `perf` with the `cap_perfmon` capability). The **CPU and memory**
+**Cause:** DRAM bandwidth comes from `perf`, on AMD Zen 4 and Zen 5 processors only. The `amd_uncore` kernel module
+must be loaded, otherwise `perf` does not have the memory controller events, and the kernel must allow `perf` to read
+them (`kernel.perf_event_paranoid` at 0 or below, or `perf` with the `cap_perfmon` capability). The **CPU and memory**
 switch on the **Monitoring** tab of Settings must also be on.
 
-**Fix:** install `perf`, then allow it until the next reboot:
+**Fix:** install `perf`, then load the module and allow `perf` until the next reboot:
 
 ```bash title="Terminal"
+sudo modprobe amd_uncore
 sudo sysctl kernel.perf_event_paranoid=0
 ```
 
 or permanently:
 
 ```bash title="Terminal"
+echo amd_uncore | sudo tee /etc/modules-load.d/amd_uncore.conf
 echo 'kernel.perf_event_paranoid = 0' | sudo tee /etc/sysctl.d/99-perf.conf
 ```
 
