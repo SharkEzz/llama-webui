@@ -194,6 +194,9 @@ pnpm install
 pnpm start
 ```
 
+From the clone, `./scripts/install.sh` builds and installs it in your home instead (the command in `~/.local/bin`), with a
+systemd user service that keeps it running and restarts it after a crash; run it again to update.
+
 Then open **<http://127.0.0.1:7860>**. The status bar shows the running version: the release tag or commit hash of the
 build, `dev` in development. The [installation guide](https://sharkezz.github.io/llama-webui/docs/getting-started/installation/)
 also covers the npm prefix, a systemd service, updates and uninstalling.

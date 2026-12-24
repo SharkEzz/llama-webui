@@ -218,7 +218,7 @@ more scripts of its own (`check-links`, `demo-seed`, `screenshots`, `og`, `typec
 - `testdata/` captured outputs used by the tests
   - `fake/` stand-ins for `llama-server` and `llama-bench`, with their fixtures
   - `llama-bench/` `llama-bench` JSON, stderr and `--list-devices` captures
-- `scripts/` `smoke.ts` (the build and the tarball smoke tests), `prepack.ts` (no pack without a build), `release.ts` (versions), `oxlint/directives.ts` (the local oxlint plugin), and the tests of the package and the repository
+- `scripts/` `smoke.ts` (the build and the tarball smoke tests), `prepack.ts` (no pack without a build), `install.sh` (builds and installs a clone, with its systemd user service), `release.ts` (versions), `oxlint/directives.ts` (the local oxlint plugin), and the tests of the package and the repository
 - `docs/` README assets and design plans
 - `package.json` the published package (`bin`, `files`, no dependencies) and the scripts
 - `pnpm-workspace.yaml` the workspace, its `catalog:` and pnpm's settings

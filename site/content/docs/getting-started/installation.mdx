@@ -134,6 +134,9 @@ cd llama-webui
 pnpm install
 ```
 
+To install what you cloned, with a service that keeps it running, run `./scripts/install.sh` instead of the next step:
+see [Install from a clone](#install-from-a-clone).
+
   </Tab>
 </Tabs>
 
@@ -191,8 +194,43 @@ lists them, and [Launch options](/docs/configuration/) describes each one.
 
 ## Run it as a service
 
-A systemd user service starts llama-webui with your session and restarts it if it stops. It runs as your user, so
-`llama-server` can read your models and GPUs as it does from a terminal.
+A systemd user service starts llama-webui with your session and restarts it if it crashes. It runs as your user, so
+`llama-server` can read your models and GPUs as it does from a terminal. From a clone, a script sets it up; with a
+release, you write the unit yourself.
+
+### Install from a clone
+
+`scripts/install.sh` builds llama-webui, installs it in your home, then starts the service and waits until it is
+ready. It needs Node.js and pnpm, and no root access:
+
+```bash title="Terminal"
+./scripts/install.sh
+```
+
+| Installed                                    | What it is                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------------- |
+| `~/.local/bin/llama-webui`                   | The command, which runs the build with the Node.js that installed it         |
+| `~/.local/lib/llama-webui`                   | The build: the service no longer needs the clone, which you keep for updates |
+| `~/.config/systemd/user/llama-webui.service` | The service, enabled and started                                             |
+
+| Option             | Effect                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| `--bin-dir <dir>`  | Puts the command in another folder                                                            |
+| `--host <address>` | Listen address of the service, `127.0.0.1` by default                                         |
+| `--port <port>`    | Port of the service, `7860` by default                                                        |
+| `--linger`         | Keeps your user services running when you log out                                             |
+| `--no-service`     | Installs the command only                                                                     |
+| `--uninstall`      | Removes the service, the command and the build, and keeps your data ([Uninstall](#uninstall)) |
+
+The script remembers `--host` and `--port` for its next runs. It rewrites the unit each time, so put your other changes
+in a drop-in ([Launch options](/docs/configuration/#in-a-systemd-service)). It stops without changing anything if it
+finds a `llama-webui` command or service that it did not write: remove that one first.
+
+The service restarts 2 seconds after a crash and gives up after 5 failed starts in a minute, for example when another
+program holds the port. If the system runs out of memory and kills `llama-server`, llama-webui keeps running and
+reports the crash. If you remove the Node.js version it was installed with, run the script again.
+
+### With a release
 
 A service does not get the `PATH` of your terminal, so the unit names Node.js and llama-webui by their full paths.
 This command writes it with the paths of your installation filled in:
@@ -207,6 +245,8 @@ Description=llama-webui
 WorkingDirectory=%h
 ExecStart=$(realpath "$(command -v node)") $(npm prefix -g)/bin/llama-webui
 Restart=on-failure
+KillMode=mixed
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -217,26 +257,35 @@ The `ExecStart` line then reads, for example,
 `ExecStart=/usr/bin/node /home/you/.local/bin/llama-webui`. If you later move to another Node.js version with a
 version manager, install llama-webui again with it and write the unit again.
 
-The missing `PATH` matters for `llama-server` too: if the **Binary** setting is a bare `llama-server` that your
-terminal finds through a `PATH` set in `~/.bashrc` or `~/.profile`, the service cannot start it. Give its absolute path
-on the **General** tab of [Settings](/docs/settings/), for example `~/llama.cpp/build/bin/llama-server`.
+`KillMode=mixed` lets llama-webui save what is running and stop `llama-server` itself when the service stops, and
+`OOMPolicy=continue` keeps llama-webui running if the system kills `llama-server` for lack of memory.
 
 `WorkingDirectory=%h` starts llama-webui in your home folder, and llama-webui loads the `.env` file of the folder it
 starts from ([Launch options](/docs/configuration/#precedence)): a `~/.env` written for another tool would feed its
 options too. If you keep one there, point `WorkingDirectory` at a folder without one, such as the data folder
 (`%h/.local/share/llama-webui`, created by the first start).
 
-From source, build once with `pnpm build`, point `WorkingDirectory` at the clone (`%h/llama-webui`) and start the
-built launcher: `ExecStart=/usr/bin/node %h/llama-webui/app/.output/llama-webui.mjs`, with the path of your `node`.
+Then load the unit and start it:
 
 ```bash title="Terminal"
 systemctl --user daemon-reload
 systemctl --user enable --now llama-webui
+```
+
+### Use the service
+
+```bash title="Terminal"
+systemctl --user status llama-webui
+systemctl --user restart llama-webui
 journalctl --user -u llama-webui -f   # follow its output
 ```
 
+The service does not get the `PATH` of your terminal: if the **Binary** setting is a bare `llama-server` that your
+terminal finds through a `PATH` set in `~/.bashrc` or `~/.profile`, the service cannot start it. Give its absolute path
+on the **General** tab of [Settings](/docs/settings/), for example `/home/you/llama.cpp/build/bin/llama-server`.
+
 User services stop when you log out. To keep llama-webui running without a session, for example on a headless
-server, enable lingering once:
+server, enable lingering once (`./scripts/install.sh --linger` does it too):
 
 ```bash
 loginctl enable-linger "$USER"
@@ -259,11 +308,12 @@ source:
 ```bash title="Terminal"
 cd llama-webui
 git pull
-pnpm install
-pnpm build   # for the service; pnpm start builds by itself
+pnpm install             # then pnpm start, which builds by itself
+./scripts/install.sh     # or this, if you installed it with the script: it builds and restarts the service
 ```
 
-Then restart llama-webui (`systemctl --user restart llama-webui` for the service). The database is migrated on
+Otherwise, restart llama-webui yourself (`systemctl --user restart llama-webui` for the service). Either way, a restart
+stops the loaded model. The database is migrated on
 startup: profiles, conversations, benchmark runs and settings are kept.
 
 ## Uninstall
@@ -271,6 +321,15 @@ startup: profiles, conversations, benchmark runs and settings are kept.
 Stop llama-webui (and remove its service, if you made one), then remove the package (or delete the clone) and the
 data folder (`$XDG_DATA_HOME/llama-webui`, by default `~/.local/share/llama-webui`). Your models and your llama.cpp
 build are never touched.
+
+If you installed it with `scripts/install.sh`, run it from the clone, with the same `--bin-dir` if you gave one:
+
+```bash title="Terminal"
+./scripts/install.sh --uninstall
+rm -rf ~/.local/share/llama-webui   # your data
+```
+
+Otherwise:
 
 ```bash title="Terminal"
 # Only if you made the service

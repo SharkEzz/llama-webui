@@ -133,7 +133,19 @@ and restarts the server when a server file changes (which stops `llama-server`).
 
 ### In a systemd service
 
-With the user service from [Installation](/docs/getting-started/installation/#run-it-as-a-service), add flags to
+If `scripts/install.sh` made the service ([Install from a clone](/docs/getting-started/installation/#install-from-a-clone)),
+set the address with its `--host` and `--port` options, and other variables in a drop-in that updates keep:
+`systemctl --user edit llama-webui`, then for example
+
+```ini title="~/.config/systemd/user/llama-webui.service.d/override.conf"
+[Service]
+Environment=HF_ENDPOINT=https://hf-mirror.example
+```
+
+and `systemctl --user restart llama-webui`. Do not edit the unit itself, nor put a `.env` file in its folder: the next
+run of the script replaces both.
+
+With a unit you [wrote yourself](/docs/getting-started/installation/#with-a-release), add flags to
 `ExecStart`, or set variables with `Environment=` lines (a `.env` file in its `WorkingDirectory` is loaded too):
 
 ```ini title="~/.config/systemd/user/llama-webui.service"
