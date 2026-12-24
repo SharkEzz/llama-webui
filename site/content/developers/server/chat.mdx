@@ -50,7 +50,7 @@ uninterruptibly, before writing anything:
 server that takes requests (`servesRequests()`: `ready`, `sleeping`, or `starting` with `waking`) gives its `--host`,
 port, profile and model path (from `resolveProfilePaths()`, `null` when the profile is gone), an `external` server
 gives its port on loopback with no profile or model path, both with the server's
-[API key](/developers/server/supervisor/#api-key), and every other state gives none. A request sent to a
+[API key](/developers/server/supervisor/#api-key) and whether it speaks [HTTPS](/developers/server/supervisor/#https) (`https`), and every other state gives none. A request sent to a
 sleeping server wakes it, and one sent during a wakeup waits in `llama-server` until the model is back.
 
 Then:
@@ -62,7 +62,8 @@ Then:
    after it (`deleteFrom()`). The new run has no user message.
 3. **`begin()`** records the target's model on the conversation if it has none yet (a conversation keeps the model it
    started with), reads the history, inserts an empty assistant message with status `streaming` and the target's
-   model path, and forks the run against `http://<host>:<port>/v1/chat/completions`, in a root span `ChatRuns.reply`.
+   model path, and forks the run against `/v1/chat/completions` of the target (`baseUrlOf()`: `https://` when the server
+   speaks HTTPS, else `http://`), in a root span `ChatRuns.reply`.
 4. The run consumes the reply, then saves the final message and publishes `done`. It leaves the map before its
    `done`, so a client that sends again on `done` finds no reply in progress.
 

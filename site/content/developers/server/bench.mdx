@@ -260,7 +260,7 @@ The run is `ok` when the JSON gives at least one of the two measures, `failed` o
 <Steps>
   <Step title="Check the port">
 
-If something already answers `/health` on the port, the run fails with `port N is used by another server`.
+If something already answers `/health` on the port, in HTTP or HTTPS (`locate()`), the run fails with `port N is used by another server`.
 
   </Step>
   <Step title="Load">

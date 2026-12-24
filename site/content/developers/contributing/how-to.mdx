@@ -234,7 +234,8 @@ registers its finalizers and its shutdown step.
 ```
 
 Never `node:child_process`, `fetch`, `JSON` or a timer in a service: a program runs through `effect/process`
-(`followProgram()` when it lasts), a request to llama-server through `LlamaHttp`, one to Hugging Face through `HfHttp`,
+(`followProgram()` when it lasts), a request to llama-server through `LlamaHttp`, one to Hugging Face through `HfHttp`
+(a client for another service is made with `ownClient()` of `app/server/http/ownClient.ts`, so that it keeps its own options),
 a file through `FileSystem`, and a wait through `Effect.sleep` or a `Schedule`.
 
   </Step>

@@ -163,9 +163,9 @@ describe('SettingsRepo', () => {
 - **`/proc` and `/sys` readers** take the root to read from, so a test writes a small tree in a temporary folder:
   `readProcAmdVram(pid, { procRoot, skipNodes })` reads `<procRoot>/<pid>/fdinfo/*`.
 - **Programs and HTTP peers**: `app/server/testing/llama.ts` gives the paths of the fake binaries (`FAKE`,
-  `FAKE_BENCH`), `freePort`, `pidAlive(pid)`, `httpStub` (a `node:http` server that answers what the test says),
+  `FAKE_BENCH`), `freePort`, `pidAlive(pid)`, `httpStub` (a `node:http` server that answers what the test says, over HTTPS with `{ https: true }`),
   `chatStub` (a fake `llama-server` stream the test feeds chunk by chunk) and `fakeOutside` (a `llama-server` started
-  by someone else). `app/server/testing/hub.ts` is a fake Hugging Face Hub and CDN, with `Range` support and scripted
+  by someone else, with a certificate when given `https: true`). `app/server/testing/hub.ts` is a fake Hugging Face Hub and CDN, with `Range` support and scripted
   faults, and `app/server/testing/proxy.ts`'s `connectStub` a proxy that records each `CONNECT` and refuses the
   tunnel. A test that starts a process checks that it is dead at the end.
 - **Ports**: a test takes a free port, never 7860, 7861 or 8080 (where the user's own app and `llama-server` run):

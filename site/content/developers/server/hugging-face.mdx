@@ -372,8 +372,8 @@ and the start of the repository page link (`HfRepo.url`). See
 
 Every request to Hugging Face goes through `HfHttp`, whose agents carry the proxy of the environment: the proxy
 variables that are set (`HTTP_PROXY`, `HTTPS_PROXY`, an empty one counting as unset), and `NO_PROXY` with
-`localhost`, `127.0.0.1` and `::1` always added. The requests to `llama-server` go through `LlamaHttp`, which uses
-no proxy. With `LLAMA_WEBUI_TEST_OFFLINE=1` (the exact value), nothing leaves the machine: every request fails with
+`localhost`, `127.0.0.1` and `::1` always added. It verifies the certificate of the Hub. The requests to `llama-server` go through `LlamaHttp`, which uses
+no proxy and [verifies no certificate](/developers/server/supervisor/#https): `ownClient()` (`app/server/http/ownClient.ts`) keeps the options of the two clients apart. With `LLAMA_WEBUI_TEST_OFFLINE=1` (the exact value), nothing leaves the machine: every request fails with
 `fetch failed`, which the contract suite relies on.
 
 ## WebSocket messages
@@ -394,7 +394,8 @@ late reads `GET /api/downloads`, which returns the items and `live`.
 
 - `app/server/hf/*.test.ts`: the token and its file (`token.test.ts`), the endpoint, destination paths and path
   safety (`paths.test.ts`), `groupRepoFiles()` (`variants.test.ts`), `describeRepo()` and `downloadInputs()`
-  (`repo.test.ts`), `HfHttp` and its proxy (`HfHttp.test.ts`), `HfClient` against a stub Hub (pinned commit,
+  (`repo.test.ts`), `HfHttp`, its proxy and its refusal of a self-signed certificate (`HfHttp.test.ts`, and
+  `app/server/http/ownClient.test.ts` next to `LlamaHttp`), `HfClient` against a stub Hub (pinned commit,
   search parameters, error tags, `status`), and `GET /api/hf/gguf` (`http.test.ts`: range requests through the fake
   CDN, a header over several ranges, a split model, a projector, a variant on disk, the cache, a CDN that ignores the
   range, a gated repository).
