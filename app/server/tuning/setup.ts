@@ -1,7 +1,6 @@
-import { Api, isLoopback, type SetupReport } from '@llama-webui/shared';
+import { Api, benchBinary, isLoopback, type SetupReport } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Number as Num, Option } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
-import { benchBinary } from 'llamacpp-js/node';
 import { BenchHardware } from '../bench/BenchHardware.ts';
 import { which } from '../bench/which.ts';
 import { readTrimmed } from '../collectors/read.ts';

@@ -1,23 +1,7 @@
 import { Effect, Exit, Schema } from 'effect';
-import type * as Metrics from 'llamacpp-js/metrics';
-import { expect, expectTypeOf, test } from 'vitest';
-import {
-  type Health,
-  type RequestRecord,
-  type RequestStats,
-  type SlotView,
-  Snapshot,
-  type SpecStats,
-} from './monitor.ts';
+import { expect, test } from 'vitest';
+import { Snapshot } from './monitor.ts';
 import { WsMessage } from './ws.ts';
-
-test('the metrics schemas take what llamacpp-js produces', () => {
-  expectTypeOf<Metrics.SlotView>().toExtend<SlotView>();
-  expectTypeOf<Metrics.RequestStats>().toExtend<RequestStats>();
-  expectTypeOf<Metrics.SpecStats>().toExtend<SpecStats>();
-  expectTypeOf<Metrics.RequestRecord>().toExtend<RequestRecord>();
-  expectTypeOf<Metrics.Health>().toExtend<Health>();
-});
 
 const snapshot: Snapshot = {
   at: 1_700_000_000_000,

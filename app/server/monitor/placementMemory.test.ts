@@ -1,5 +1,5 @@
+import type { ModelMemory } from '@llama-webui/shared';
 import { Array as Arr } from 'effect';
-import type { ModelMemory } from 'llamacpp-js/models';
 import { describe, expect, test } from 'vitest';
 import { placementFromMemory } from './placementMemory.ts';
 

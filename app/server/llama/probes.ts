@@ -1,8 +1,17 @@
-import { PropsUnavailable, ServerProps, type ServerState, stateHost } from '@llama-webui/shared';
+import {
+  healthOf,
+  isLlamaHealthBody,
+  type LlamaRaw,
+  parsePrometheus,
+  parseSlots,
+  probeUrl,
+  PropsUnavailable,
+  ServerProps,
+  type ServerState,
+  stateHost,
+} from '@llama-webui/shared';
 import { Clock, Effect, Option, Schema } from 'effect';
 import type { HttpClientResponse } from 'effect/http';
-import { healthOf, isLlamaHealthBody, probeUrl } from 'llamacpp-js/client';
-import { type LlamaRaw, parsePrometheus, parseSlots } from 'llamacpp-js/metrics';
 import { LlamaHttp } from './LlamaHttp.ts';
 
 /** How long a probe of `/health` waits for its answer. */

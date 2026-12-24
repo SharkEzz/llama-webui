@@ -93,8 +93,9 @@ export function serverOrigins(bundlePath: string): (frame: CallFrame) => Origin 
       if (pkg === 'effect') return { fn, module: short(module), line, group: effectFamily(pkgPath(module)) };
       if (pkg?.startsWith('@effect/') === true) return { fn, module: short(module), line, group: 'effect: platform' };
       if (pkg !== null) return { fn, module: short(module), line, group: `lib: ${pkg}` };
+      if (module.startsWith('packages/webui-shared/src/llama/'))
+        return { fn, module, line, group: 'app: llama.cpp parsers' };
       if (module.startsWith('packages/webui-shared')) return { fn, module, line, group: 'app: shared schemas' };
-      if (module.startsWith('packages/llamacpp-js')) return { fn, module, line, group: 'app: llamacpp-js' };
       const d = /^server\/([^/]+)\//.exec(module)?.[1];
       return { fn, module, line, group: d === undefined ? 'app: root' : `app: ${d}` };
     }

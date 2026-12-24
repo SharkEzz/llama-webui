@@ -1,4 +1,4 @@
-import type { BenchDevice, BenchHardware as Hardware } from '@llama-webui/shared';
+import { type BenchDevice, type BenchHardware as Hardware, parseDeviceList } from '@llama-webui/shared';
 import {
   Array as Arr,
   Cache,
@@ -17,7 +17,6 @@ import {
   type Stream,
 } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
-import { parseDeviceList } from 'llamacpp-js/bench';
 import { expandHome } from '../config/Home.ts';
 import { CpuInfo } from '../hardware/CpuInfo.ts';
 import { boundedText, OutputTooLarge } from '../process/bounded.ts';

@@ -1,5 +1,5 @@
+import { isLlamaServerOn, parseCmdline } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Option, Path } from 'effect';
-import { isLlamaServerOn, parseCmdline } from 'llamacpp-js/node';
 
 /**
  * The pid of the `llama-server` listening on `port`, read from `/proc` (Linux; `root` for a test): the first process

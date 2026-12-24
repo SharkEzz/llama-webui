@@ -1,5 +1,6 @@
 import {
   Api,
+  benchBinary,
   NothingToRun,
   RunNotFound,
   RunStillRunning,
@@ -10,7 +11,6 @@ import {
 import { Array as Arr, Effect, type FileSystem, type Path } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { SqlClient } from 'effect/sql';
-import { benchBinary } from 'llamacpp-js/node';
 import { expandHome } from '../config/Home.ts';
 import { checkModelPaths } from '../models/allowedPath.ts';
 import type { GgufReader } from '../models/GgufReader.ts';

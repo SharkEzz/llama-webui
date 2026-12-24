@@ -1,10 +1,12 @@
 import {
+  type ModelMemory,
+  type ModelsSseEvent,
   OperationInProgress,
   PortInUse,
   ServerAlreadyRunning,
   type ServerState,
-  type ServerView,
   serverView,
+  type ServerView,
   stateLoadProgress,
 } from '@llama-webui/shared';
 import {
@@ -30,7 +32,6 @@ import {
   SynchronizedRef,
 } from 'effect';
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
-import type { ModelMemory, ModelsSseEvent } from 'llamacpp-js/models';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { sanitizeLoadProgress, streamModelsSse } from '../llama/modelsSse.ts';
 import { baseUrlOf, health, type Located, locate, readProps, refusesKey, targetOf } from '../llama/probes.ts';

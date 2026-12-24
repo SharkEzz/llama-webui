@@ -1,26 +1,24 @@
 import {
   type DiskSample,
+  foldRecent,
   type GpuSample,
+  kvUsage,
+  lastRequestStats,
+  liveRates,
+  type LlamaRaw,
   type MemBandwidth,
+  mergeRequestStats,
+  requestDelta,
+  type RequestRecord,
+  type RequestStats,
   SERIES,
   type Snapshot,
+  specStats,
+  type SpecStats,
   type SystemSample,
 } from '@llama-webui/shared';
 import { Array as Arr, Option } from 'effect';
 import { dual } from 'effect/Function';
-import {
-  foldRecent,
-  kvUsage,
-  type LlamaRaw,
-  lastRequestStats,
-  liveRates,
-  mergeRequestStats,
-  type RequestRecord,
-  type RequestStats,
-  requestDelta,
-  type SpecStats,
-  specStats,
-} from 'llamacpp-js/metrics';
 import { selectUsedGpus } from '../collectors/gpu.ts';
 import {
   finite,

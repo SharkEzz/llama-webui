@@ -1,6 +1,7 @@
-import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
-import { fetchLlama } from '../src/client.ts';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import type { RequestRecord, SlotView } from '../monitor.ts';
 import {
   foldRecent,
   kvUsage,
@@ -10,37 +11,33 @@ import {
   mergeRequestStats,
   parsePrometheus,
   parseSlots,
-  type RequestRecord,
   requestDelta,
-  type SlotView,
   specStats,
-} from '../src/metrics.ts';
-import { closeTo, fixture, matchObject } from './helpers.ts';
+} from './metrics.ts';
+
+const fixture = (path: string) => readFile(join(import.meta.dirname, '../../../../testdata', path), 'utf8');
 
 const after = parsePrometheus(await fixture('metrics-after.txt'));
 const idle = parsePrometheus(await fixture('metrics-idle.txt'));
 
 describe('parsePrometheus', () => {
   test('reads plain and labelled series', () => {
-    assert.equal(after.get('llamacpp:tokens_predicted_total'), 300);
-    assert.equal(after.get('llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"}'), 102);
-    assert.equal(after.has('# HELP'), false);
+    expect(after.get('llamacpp:tokens_predicted_total')).toBe(300);
+    expect(after.get('llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"}')).toBe(102);
+    expect(after.has('# HELP')).toBe(false);
   });
   test('skips garbage', () => {
     const m = parsePrometheus('a 1\nb notanumber\n\n# c\nd 2.5');
-    assert.deepEqual(
-      [...m.entries()],
-      [
-        ['a', 1],
-        ['d', 2.5],
-      ],
-    );
+    expect([...m.entries()]).toStrictEqual([
+      ['a', 1],
+      ['d', 2.5],
+    ]);
   });
 });
 
 describe('parseSlots', () => {
   test('busy slot', async () => {
-    assert.deepEqual(parseSlots(JSON.parse(await fixture('slots-busy.json')))[0], {
+    expect(parseSlots(JSON.parse(await fixture('slots-busy.json')))[0]).toStrictEqual({
       id: 0,
       nCtx: 40192,
       processing: true,
@@ -53,16 +50,16 @@ describe('parseSlots', () => {
   });
   test('idle slot', async () => {
     const s = parseSlots(JSON.parse(await fixture('slots-idle.json')))[0]!;
-    assert.equal(s.processing, false);
-    assert.equal(s.nDecoded, 0);
-    assert.equal(s.idTask, null);
+    expect(s.processing).toBe(false);
+    expect(s.nDecoded).toBe(0);
+    expect(s.idTask).toBe(null);
   });
   test('garbage', () => {
-    assert.deepEqual(parseSlots({}), []);
-    assert.deepEqual(parseSlots([null, 3]), []);
+    expect(parseSlots({})).toStrictEqual([]);
+    expect(parseSlots([null, 3])).toStrictEqual([]);
   });
   test('next_token as object', () => {
-    assert.equal(parseSlots([{ id: 1, is_processing: true, next_token: { n_decoded: 4 } }])[0]!.nDecoded, 4);
+    expect(parseSlots([{ id: 1, is_processing: true, next_token: { n_decoded: 4 } }])[0]!.nDecoded).toBe(4);
   });
 });
 
@@ -81,18 +78,18 @@ const raw = (at: number, slots: SlotView[]): LlamaRaw => ({ at, health: 'ok', sl
 
 describe('liveRates', () => {
   test('same task delta', () => {
-    assert.equal(liveRates(raw(0, [slot({ nDecoded: 21 })]), raw(1000, [slot({ nDecoded: 26 })])).genTps, 5);
+    expect(liveRates(raw(0, [slot({ nDecoded: 21 })]), raw(1000, [slot({ nDecoded: 26 })])).genTps).toBe(5);
   });
   test('task changed → current value', () => {
-    assert.equal(liveRates(raw(0, [slot({ nDecoded: 21 })]), raw(1000, [slot({ idTask: 3, nDecoded: 4 })])).genTps, 4);
+    expect(liveRates(raw(0, [slot({ nDecoded: 21 })]), raw(1000, [slot({ idTask: 3, nDecoded: 4 })])).genTps).toBe(4);
   });
   test('prompt processing rate', () => {
     const r = liveRates(raw(0, [slot({ nPromptProcessed: 10 })]), raw(500, [slot({ nPromptProcessed: 30 })]));
-    assert.equal(r.ppTps, 40);
+    expect(r.ppTps).toBe(40);
   });
   test('no prev or idle → 0', () => {
-    assert.deepEqual(liveRates(null, raw(1000, [slot({ nDecoded: 5 })])), { genTps: 0, ppTps: 0 });
-    assert.deepEqual(liveRates(raw(0, [slot({})]), raw(1000, [slot({ processing: false, nDecoded: 9 })])), {
+    expect(liveRates(null, raw(1000, [slot({ nDecoded: 5 })]))).toStrictEqual({ genTps: 0, ppTps: 0 });
+    expect(liveRates(raw(0, [slot({})]), raw(1000, [slot({ processing: false, nDecoded: 9 })]))).toStrictEqual({
       genTps: 0,
       ppTps: 0,
     });
@@ -102,72 +99,36 @@ describe('liveRates', () => {
 describe('lastRequestStats', () => {
   test('computes per-request rates from counter deltas', () => {
     const s = lastRequestStats(idle, after)!;
-    closeTo(s.genTps!, 300 / 3.00709, 2);
-    closeTo(s.ppTps!, 48 / 0.280905, 2);
-    closeTo(s.specAccept!, 173 / 378, 4);
+    expect(s.genTps!).toBeCloseTo(300 / 3.00709, 2);
+    expect(s.ppTps!).toBeCloseTo(48 / 0.280905, 2);
+    expect(s.specAccept!).toBeCloseTo(173 / 378, 4);
   });
-  test('unchanged → null', () => assert.equal(lastRequestStats(after, after), null));
+  test('unchanged → null', () => expect(lastRequestStats(after, after)).toBe(null));
 });
 
 test('specStats', () => {
   const s = specStats(after);
-  closeTo(s.acceptCum!, 173 / 378, 3);
-  assert.equal(s.drafts, 126);
-  assert.equal(s.draftTokens, 378);
-  assert.equal(s.accepted, 173);
-  closeTo(s.meanAcceptedPerDraft!, 173 / 126, 3);
-  assert.equal(s.perPos.length, 3);
-  closeTo(s.perPos[0]!, 102 / 126, 3);
-  closeTo(s.perPos[1]!, 52 / 126, 3);
-  closeTo(s.perPos[2]!, 19 / 126, 3);
-  assert.equal(specStats(idle).acceptCum, null);
-});
-
-describe('fetchLlama', () => {
-  test('503 → loading, no slots', async () => {
-    const f = (() => Promise.resolve(new Response('', { status: 503 }))) as unknown as typeof fetch;
-    const r = await fetchLlama('http://x', f);
-    assert.equal(r.health, 'loading');
-    assert.equal(r.slots, null);
-  });
-  test('ok → slots and metrics', async () => {
-    const body = {
-      '/health': '{"status":"ok"}',
-      '/slots': await fixture('slots-busy.json'),
-      '/metrics': await fixture('metrics-after.txt'),
-    };
-    const f = ((u: string) =>
-      Promise.resolve(new Response(body[new URL(u).pathname as keyof typeof body]))) as unknown as typeof fetch;
-    const r = await fetchLlama('http://x', f);
-    assert.equal(r.health, 'ok');
-    assert.equal(r.slots?.[0]?.nDecoded, 21);
-    assert.equal(r.metrics?.get('llamacpp:tokens_predicted_total'), 300);
-  });
-  test('hung server → down within timeout', async () => {
-    const f = ((_u: string, init?: RequestInit) =>
-      new Promise((_r, rej) =>
-        init?.signal?.addEventListener('abort', () => rej(new Error('abort'))),
-      )) as unknown as typeof fetch;
-    const t0 = Date.now();
-    const r = await fetchLlama('http://x', f, 50);
-    assert.equal(r.health, 'down');
-    assert.ok(Date.now() - t0 < 200);
-  });
-  test('network error → down', async () => {
-    const f = (() => Promise.reject(new Error('ECONNREFUSED'))) as unknown as typeof fetch;
-    assert.equal((await fetchLlama('http://x', f)).health, 'down');
-  });
+  expect(s.acceptCum!).toBeCloseTo(173 / 378, 3);
+  expect(s.drafts).toBe(126);
+  expect(s.draftTokens).toBe(378);
+  expect(s.accepted).toBe(173);
+  expect(s.meanAcceptedPerDraft!).toBeCloseTo(173 / 126, 3);
+  expect(s.perPos).toHaveLength(3);
+  expect(s.perPos[0]!).toBeCloseTo(102 / 126, 3);
+  expect(s.perPos[1]!).toBeCloseTo(52 / 126, 3);
+  expect(s.perPos[2]!).toBeCloseTo(19 / 126, 3);
+  expect(specStats(idle).acceptCum).toBe(null);
 });
 
 describe('mergeRequestStats (prompt and generation counters land on different ticks)', () => {
   test('generation delta keeps the prompt rate of the same request', () => {
     const afterPrompt = mergeRequestStats(null, { genTps: null, ppTps: 124.6, specAccept: null });
     const afterGen = mergeRequestStats(afterPrompt, { genTps: 44.7, ppTps: null, specAccept: 0.415 });
-    assert.deepEqual(afterGen, { genTps: 44.7, ppTps: 124.6, specAccept: 0.415 });
+    expect(afterGen).toStrictEqual({ genTps: 44.7, ppTps: 124.6, specAccept: 0.415 });
   });
   test('a new prompt starts a new request', () => {
     const prev = { genTps: 44.7, ppTps: 124.6, specAccept: 0.415 };
-    assert.deepEqual(mergeRequestStats(prev, { genTps: null, ppTps: 90, specAccept: null }), {
+    expect(mergeRequestStats(prev, { genTps: null, ppTps: 90, specAccept: null })).toStrictEqual({
       genTps: null,
       ppTps: 90,
       specAccept: null,
@@ -175,11 +136,11 @@ describe('mergeRequestStats (prompt and generation counters land on different ti
   });
   test('both in one delta', () => {
     const d = { genTps: 5, ppTps: 27.8, specAccept: 0.8 };
-    assert.deepEqual(mergeRequestStats({ genTps: 1, ppTps: 1, specAccept: 1 }, d), d);
+    expect(mergeRequestStats({ genTps: 1, ppTps: 1, specAccept: 1 }, d)).toStrictEqual(d);
   });
   test('null delta keeps previous', () => {
     const prev = { genTps: 1, ppTps: 2, specAccept: 0.5 };
-    assert.equal(mergeRequestStats(prev, null), prev);
+    expect(mergeRequestStats(prev, null)).toBe(prev);
   });
 });
 
@@ -197,10 +158,13 @@ describe('context usage and recent requests', () => {
 
   test('kvUsage sums slots; generated tokens are already in n_prompt_tokens', () => {
     // Real slot mid-generation: a 29-token prompt, 1110 generated, n_prompt_tokens 1142.
-    assert.deepEqual(kvUsage([busy(1142, 1110, 64512), busy(0, 0, 64512)]), { usedTokens: 1142, totalTokens: 129024 });
-    assert.equal(kvUsage([]), null);
-    assert.equal(kvUsage(null), null);
-    assert.equal(kvUsage([busy(0, 0, 0)]), null);
+    expect(kvUsage([busy(1142, 1110, 64512), busy(0, 0, 64512)])).toStrictEqual({
+      usedTokens: 1142,
+      totalTokens: 129024,
+    });
+    expect(kvUsage([])).toBe(null);
+    expect(kvUsage(null)).toBe(null);
+    expect(kvUsage([busy(0, 0, 0)])).toBe(null);
   });
 
   const metricsMap = (o: Record<string, number>) => new Map(Object.entries(o).map(([k, v]) => [`llamacpp:${k}`, v]));
@@ -220,7 +184,7 @@ describe('context usage and recent requests', () => {
       tokens_predicted_total: 0,
       tokens_predicted_seconds_total: 0,
     });
-    assert.deepEqual(requestDelta(prev, cur, 5), {
+    expect(requestDelta(prev, cur, 5)).toStrictEqual({
       at: 5,
       promptTokens: 68,
       cachedTokens: 20,
@@ -231,7 +195,7 @@ describe('context usage and recent requests', () => {
       genTps: null,
       specAccept: null,
     });
-    assert.equal(requestDelta(cur, cur, 6), null);
+    expect(requestDelta(cur, cur, 6)).toBe(null);
     const gen = metricsMap({
       prompt_tokens_total: 68,
       prompt_seconds_total: 2,
@@ -240,7 +204,7 @@ describe('context usage and recent requests', () => {
       spec_decode_num_draft_tokens_total: 10,
       spec_decode_num_accepted_tokens_total: 5,
     });
-    matchObject(requestDelta(cur, gen, 7), {
+    expect(requestDelta(cur, gen, 7)).toMatchObject({
       promptTokens: 0,
       genTokens: 300,
       genSec: 60,
@@ -274,25 +238,22 @@ describe('context usage and recent requests', () => {
     };
     const l1 = foldRecent([], p);
     const l2 = foldRecent(l1, g);
-    assert.deepEqual(l2, [{ ...p, genTokens: 300, genSec: 60, genTps: 5, specAccept: 0.5 }]);
-    matchObject(foldRecent(l2, { ...g, genTokens: 100, genSec: 20, specAccept: null })[0], {
+    expect(l2).toStrictEqual([{ ...p, genTokens: 300, genSec: 60, genTps: 5, specAccept: 0.5 }]);
+    expect(foldRecent(l2, { ...g, genTokens: 100, genSec: 20, specAccept: null })[0]).toMatchObject({
       genTokens: 400,
       genSec: 80,
       genTps: 5,
       specAccept: 0.5,
     });
-    assert.deepEqual(
-      foldRecent(l2, { ...p, at: 3 }).map((r) => r.at),
-      [3, 1],
-    );
-    assert.deepEqual(foldRecent([], g), [g]);
-    assert.equal(foldRecent(l2, null), l2);
+    expect(foldRecent(l2, { ...p, at: 3 }).map((r) => r.at)).toStrictEqual([3, 1]);
+    expect(foldRecent([], g)).toStrictEqual([g]);
+    expect(foldRecent(l2, null)).toBe(l2);
     // Kept for wide dashboards, where Recent requests grows to fill its column.
     const many = Array.from({ length: 45 }, (_, i) => ({ ...p, at: i })).reduce<RequestRecord[]>(
       (l, r) => foldRecent(l, r),
       [],
     );
-    assert.equal(many.length, 40);
-    assert.equal(many[0]!.at, 44);
+    expect(many).toHaveLength(40);
+    expect(many[0]!.at).toBe(44);
   });
 });

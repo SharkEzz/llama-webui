@@ -1,4 +1,4 @@
-import type { BenchPhase, LoadProgress, Measure } from '@llama-webui/shared';
+import { type BenchPhase, ERROR_LINE, type LoadProgress, type Measure } from '@llama-webui/shared';
 import {
   Array as Arr,
   Clock,
@@ -15,7 +15,6 @@ import {
 } from 'effect';
 import { HttpClientRequest, HttpClientResponse } from 'effect/http';
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
-import { ERROR_LINE } from 'llamacpp-js/bench';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { sanitizeLoadProgress, streamModelsSse } from '../llama/modelsSse.ts';
 import { baseUrlOf, health, locate } from '../llama/probes.ts';

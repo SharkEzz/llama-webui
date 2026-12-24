@@ -31,7 +31,6 @@ jobs:
       tests: ${{ steps.detect.outputs.tests }}
       build: ${{ steps.detect.outputs.build }}
       site: ${{ steps.detect.outputs.site }}
-      llamacpp_node24: ${{ steps.detect.outputs.llamacpp_node24 }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -54,16 +53,15 @@ jobs:
           fi
 
   lint:
-    name: Lint, types, llamacpp-js
+    name: Lint and types
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: pnpm lint
       - run: pnpm check
-      - run: pnpm --filter llamacpp-js test
 
-  # `pnpm test:unit` (Vitest) across four shards: the suites wait on processes and sockets, the runner's cores are the
+  # `pnpm test` (Vitest) across four shards: the suites wait on processes and sockets, the runner's cores are the
   # limit, not the longest file. Each shard makes its own production build (the server project's globalSetup), measures
   # its coverage and leaves a blob report for the coverage job.
   test:
@@ -79,7 +77,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       # The blob reporter comes from vitest.config.ts: a `--reporter` here would replace failOnAsyncLeaks.
-      - run: pnpm test:unit --shard=${{ matrix.shard }}/4 --coverage
+      - run: pnpm test --shard=${{ matrix.shard }}/4 --coverage
         env:
           VITEST_BLOB_REPORT: "1"
       - uses: actions/upload-artifact@v7
@@ -193,20 +191,3 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm site:build
       - run: pnpm --dir site check-links
-
-  # llamacpp-js still supports Node >= 24, while the workspace needs Node 26: its tests (no dependencies) run on the
-  # lowest supported version too.
-  llamacpp-js-node24:
-    name: llamacpp-js on Node 24
-    needs: changes
-    if: ${{ needs.changes.outputs.llamacpp_node24 == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          # Otherwise setup-node reads `packageManager` and looks for pnpm, which this job does not install.
-          package-manager-cache: false
-      - run: node --test 'tests/*.test.ts'
-        working-directory: packages/llamacpp-js

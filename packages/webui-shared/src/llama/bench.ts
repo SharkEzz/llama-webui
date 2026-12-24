@@ -1,21 +1,5 @@
 /** `llama-bench` output: its JSON report (`-o json`), its `--progress` lines and its `--list-devices` table. */
-
-/** One measure: mean tokens/s, its standard deviation, and the tokens per run. */
-export interface BenchMeasure {
-  tps: number;
-  stddev: number;
-  tokens: number;
-}
-
-/** A device of `--list-devices`. */
-export interface BenchDevice {
-  id: string;
-  name: string;
-  totalMib: number;
-  freeMib: number;
-  /** Letters of the id: "CUDA", "Vulkan", "BLAS"… */
-  backend: string;
-}
+import type { BenchDevice, Measure } from '../bench.ts';
 
 interface BenchJsonEntry {
   n_prompt?: number | undefined;
@@ -48,7 +32,7 @@ function readEntry(e: unknown): BenchJsonEntry {
 /** pp and tg from a `llama-bench -o json` output; null if the JSON is missing or truncated (loading failed). */
 export function parseBenchJson(
   stdout: string,
-): { pp: BenchMeasure | null; tg: BenchMeasure | null; build: string | null } | null {
+): { pp: Measure | null; tg: Measure | null; build: string | null } | null {
   let entries: unknown;
   try {
     entries = JSON.parse(stdout);
@@ -56,14 +40,14 @@ export function parseBenchJson(
     return null;
   }
   if (!Array.isArray(entries) || entries.length === 0) return null;
-  let pp: BenchMeasure | null = null;
-  let tg: BenchMeasure | null = null;
+  let pp: Measure | null = null;
+  let tg: Measure | null = null;
   let build: string | null = null;
   // model_filename is badly encoded by llama-bench (the path's UTF-8 is broken): never read.
   for (const e of Array.from(entries, readEntry)) {
     const np = e.n_prompt ?? 0;
     const ng = e.n_gen ?? 0;
-    const m = (tokens: number): BenchMeasure => ({ tps: e.avg_ts ?? 0, stddev: e.stddev_ts ?? 0, tokens });
+    const m = (tokens: number): Measure => ({ tps: e.avg_ts ?? 0, stddev: e.stddev_ts ?? 0, tokens });
     if (np > 0 && ng === 0) pp = m(np);
     else if (ng > 0 && np === 0) tg = m(ng);
     if (build === null && e.build_number !== undefined)

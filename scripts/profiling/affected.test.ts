@@ -57,7 +57,7 @@ test('tests, docs, the site and the tools move nothing (#108)', () => {
     'CLAUDE.md',
     'scripts/profiling/run.ts',
     'app/server/oxlint.config.ts',
-    'packages/llamacpp-js/tests/package.test.ts',
+    'packages/webui-shared/src/llama/flags.test.ts',
     'app/server/testing/llama.ts',
     '.github/workflows/ci.yml',
   ];

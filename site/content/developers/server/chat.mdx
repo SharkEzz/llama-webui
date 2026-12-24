@@ -95,8 +95,7 @@ The run consumes `streamChat(baseUrl, body)` (`app/server/llama/chatStream.ts`),
 signal. `streamChat` posts the body through `LlamaHttp`, a `node:http` client with no time limit on the headers or the
 body: a long prompt can take minutes before its first token. The request belongs to the stream, so ending or
 interrupting the stream aborts it. The body is decoded with Effect's SSE decoder, each `data:` read by `readChatEvent()`
-of `llamacpp-js/client` (the reader the package's `streamChatCompletion()` uses), and
-its failures are tagged errors that `failureMessage()` words for the conversation:
+(`packages/webui-shared/src/llama/chat.ts`), and its failures are tagged errors that `failureMessage()` words for the conversation:
 
 | Failure             | When                                                                                   | Message                                                                                            |
 | ------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -115,7 +114,7 @@ its failures are tagged errors that `failureMessage()` words for the conversatio
 - The last `timings` object seen is kept for the stats.
 
 A `llama-server` error is worded by `llamaErrorMessage()`: a context overflow (`contextOverflow()` from
-`llamacpp-js/errors` reads its sizes) becomes `Conversation too long for the model's context (<prompt> / <context>
+`packages/webui-shared/src/llama/errors.ts` reads its sizes) becomes `Conversation too long for the model's context (<prompt> / <context>
 tokens): start a new conversation or use a profile with a larger context.`, any other error `llama-server: <message>`.
 
 ## Streaming to subscribers
@@ -187,7 +186,7 @@ deleting the conversation.
 
 ### Stats
 
-`statsFromTimings(timings, ttftMs, durationMs)` maps the `timings` of the last `llama-server` chunk (`LlamaTimings`, from `llamacpp-js/client`) to
+`statsFromTimings(timings, ttftMs, durationMs)` maps the `timings` of the last `llama-server` chunk (`LlamaTimings`) to
 `MessageStats`. `stats` stays `null` when no chunk carried `timings`, for example after a stop, and when a value is
 not finite (a rate divided by zero).
 

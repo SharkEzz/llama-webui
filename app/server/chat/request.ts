@@ -1,7 +1,6 @@
-import { type ChatMessage, type Conversation, fmtInt } from '@llama-webui/shared';
+import { type ChatMessage, contextOverflow, type Conversation, fmtInt } from '@llama-webui/shared';
 import { Array as Arr, Match, Option, Order, Predicate, Record as Rec, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import { contextOverflow } from 'llamacpp-js/errors';
 import type { ChatStreamFailure, LlamaError } from '../llama/chatStream.ts';
 
 /** One message of the request: a system prompt or a turn of the conversation. */
