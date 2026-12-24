@@ -1,6 +1,6 @@
-import { NodeHttpClient } from '@effect/platform-node';
 import { Cause, Clock, Context, Duration, Effect, Exit, Layer, Metric, type Scope, String as Str } from 'effect';
 import { HttpClient, type HttpClientError, HttpClientRequest, type HttpClientResponse } from 'effect/http';
+import { ownClient } from '../http/ownClient.ts';
 import { LlamaHttpMetrics, statusClass } from '../runtime/Metrics.ts';
 
 /** A request counted and timed to its headers by the class of its status, `failed` or `aborted`. */
@@ -27,7 +27,8 @@ const measured = Effect.fnUntraced(function* <E, R>(
  * The HTTP client of every request to a llama-server: `node:http` on its own agent, so always direct (the proxy of the
  * environment is for the outside world), no keep-alive, and no time limit of its own (a model may stay silent for
  * minutes; each caller bounds what it waits for). Each request belongs to the scope of its caller, which aborts it when
- * it closes: a reply whose body is not read holds no socket. Under its own tag: `HttpClient.HttpClient` is another
+ * it closes: a reply whose body is not read holds no socket. The certificate of a llama-server that speaks HTTPS is not
+ * verified: it is the user's own, mostly self-signed, and the server is on this machine, where every request goes. Under its own tag: `HttpClient.HttpClient` is another
  * client's (the test server's in the HTTP tests, Hugging Face's at E6).
  */
 export class LlamaHttp extends Context.Service<
@@ -37,7 +38,7 @@ export class LlamaHttp extends Context.Service<
   static readonly layer: Layer.Layer<LlamaHttp> = HttpClient.HttpClient.pipe(
     Effect.map((client) => HttpClient.withScope(client).pipe(HttpClient.transform(measured))),
     Layer.effect(LlamaHttp),
-    Layer.provide(NodeHttpClient.layerNodeHttpOptions({ keepAlive: false })),
+    Layer.provide(ownClient({ keepAlive: false, rejectUnauthorized: false })),
   );
 }
 

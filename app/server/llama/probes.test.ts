@@ -2,7 +2,7 @@ import { assert, layer } from '@effect/vitest';
 import { Array as Arr, Clock, Effect, Option } from 'effect';
 import { freePort, httpStub, until } from '../testing/llama.ts';
 import { LlamaHttp } from './LlamaHttp.ts';
-import { health, isLlamaServer, props, readLlama } from './probes.ts';
+import { health, locate, props, readLlama } from './probes.ts';
 
 /** A stub that answers every request with `status` and `body`. */
 const answering = (status: number, body: string, type = 'application/json') =>
@@ -32,10 +32,10 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
       const loading = yield* answering(503, '{"error":{"type":"unavailable_error"}}');
       const closed = yield* freePort;
       const silent = yield* httpStub(() => {});
-      const statuses = yield* Effect.forEach([ok.port, loading.port, closed], (port) => health({ port }));
+      const statuses = yield* Effect.forEach([ok.port, loading.port, closed], (port) => health({ port, https: false }));
       assert.deepStrictEqual(statuses, [Option.some(200), Option.some(503), Option.none()]);
       const start = yield* Clock.currentTimeMillis;
-      const none = yield* health({ port: silent.port });
+      const none = yield* health({ port: silent.port, https: false });
       const end = yield* Clock.currentTimeMillis;
       const waited = end - start;
       assert.deepStrictEqual(none, Option.none());
@@ -50,14 +50,14 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
       const ok = yield* answering(200, '{"status":"ok"}');
       // `undefined`: no host at all.
       const statuses = yield* Effect.forEach(['0.0.0.0', '', undefined, null], (host) =>
-        health(host === undefined ? { port: ok.port } : { host, port: ok.port }),
+        health(host === undefined ? { port: ok.port, https: false } : { host, port: ok.port, https: false }),
       );
       assert.deepStrictEqual(statuses, Arr.replicate(Option.some(200), 4));
     }),
   );
 
   it.effect(
-    'isLlamaServer: {"status":"ok"} and an unavailable_error are one, a web page and a JSON array are not (#28)',
+    'locate tells a llama-server: {"status":"ok"} and an unavailable_error are one, a web page and a JSON array are not (#28)',
     () =>
       Effect.gen(function* () {
         const ready = yield* answering(200, '{"status":"ok"}');
@@ -69,9 +69,20 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
         const array = yield* answering(200, '[{"status":"ok"}]');
         const closed = yield* freePort;
         const answers = yield* Effect.forEach([ready.port, loading.port, page.port, array.port, closed], (port) =>
-          isLlamaServer({ port }),
+          Effect.map(
+            locate({ port }),
+            Option.map((found) => found.isLlama),
+          ),
         );
-        assert.deepStrictEqual(answers, [true, true, false, false, false]);
+        assert.deepStrictEqual(answers, [
+          Option.some(true),
+          Option.some(true),
+          Option.some(false),
+          Option.some(false),
+          Option.none(),
+        ]);
+        // One request each: a server that answers once is found.
+        assert.deepStrictEqual([ready.requests(), page.requests()], [1, 1]);
       }),
   );
 
@@ -112,7 +123,7 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
         else res.writeHead(404).end();
       });
       const before = yield* Clock.currentTimeMillis;
-      const raw = yield* readLlama({ host: '0.0.0.0', port: server.port });
+      const raw = yield* readLlama({ host: '0.0.0.0', port: server.port, https: false });
       assert.strictEqual(raw.health, 'ok');
       assert.isAtLeast(raw.at, before);
       assert.deepStrictEqual(raw.slots, [
@@ -144,7 +155,7 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
       });
       const seen: Array<number | undefined> = [];
       const left = yield* readLlama(
-        { port: server.port },
+        { port: server.port, https: false },
         {
           slots: (metrics) => {
             seen.push(metrics?.get('llamacpp:requests_processing'));
@@ -156,7 +167,7 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
       assert.isNull(left.slots);
       assert.strictEqual(left.metrics?.get('llamacpp:tokens_predicted_total'), 300);
       assert.deepStrictEqual(paths, ['/health', '/metrics']);
-      const read = yield* readLlama({ port: server.port }, { slots: () => true });
+      const read = yield* readLlama({ port: server.port, https: false }, { slots: () => true });
       assert.lengthOf(read.slots ?? [], 1);
       assert.deepStrictEqual(paths, ['/health', '/metrics', '/health', '/metrics', '/slots']);
       // The decision is made on the metrics of this read.
@@ -167,11 +178,11 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
   it.effect('readLlama stops at a loading server', () =>
     Effect.gen(function* () {
       const loading = yield* answering(503, '{"error":{"type":"unavailable_error"}}');
-      const raw = yield* readLlama({ port: loading.port });
+      const raw = yield* readLlama({ port: loading.port, https: false });
       assert.deepStrictEqual([raw.health, raw.slots, raw.metrics], ['loading', null, null]);
       assert.strictEqual(loading.requests(), 1);
       const failing = yield* answering(500, 'boom', 'text/plain');
-      const error = yield* readLlama({ port: failing.port });
+      const error = yield* readLlama({ port: failing.port, https: false });
       assert.deepStrictEqual([error.health, error.slots, error.metrics], ['error', null, null]);
     }),
   );
@@ -180,7 +191,7 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
     Effect.gen(function* () {
       const silent = yield* httpStub(() => {});
       const start = yield* Clock.currentTimeMillis;
-      const raw = yield* readLlama({ port: silent.port });
+      const raw = yield* readLlama({ port: silent.port, https: false });
       const waited = (yield* Clock.currentTimeMillis) - start;
       assert.deepStrictEqual([raw.health, raw.slots, raw.metrics], ['down', null, null]);
       assert.isAtLeast(waited, 750);
@@ -190,18 +201,45 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('probes', (it) => {
         if (req.url === '/health') res.writeHead(200).end('{"status":"ok"}');
       });
       const t0 = yield* Clock.currentTimeMillis;
-      const partial = yield* readLlama({ port: halfSilent.port }, { slots: (metrics) => metrics !== null });
+      const partial = yield* readLlama(
+        { port: halfSilent.port, https: false },
+        { slots: (metrics) => metrics !== null },
+      );
       const took = (yield* Clock.currentTimeMillis) - t0;
       assert.deepStrictEqual([partial.health, partial.slots, partial.metrics], ['ok', null, null]);
       assert.isBelow(took, 1500);
       assert.strictEqual(halfSilent.requests(), 2);
       // Without a say, /slots is read after it, within its own 800 ms.
       const t1 = yield* Clock.currentTimeMillis;
-      const both = yield* readLlama({ port: halfSilent.port });
+      const both = yield* readLlama({ port: halfSilent.port, https: false });
       const tookBoth = (yield* Clock.currentTimeMillis) - t1;
       assert.deepStrictEqual([both.health, both.slots, both.metrics], ['ok', null, null]);
       assert.isAtLeast(tookBoth, 1500);
       assert.isBelow(tookBoth, 2300);
+    }),
+  );
+
+  it.effect('locate finds which of HTTP and HTTPS a port speaks, and nothing where nothing listens (#238)', () =>
+    Effect.gen(function* () {
+      const ok: Parameters<typeof httpStub>[0] = (_req, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
+      };
+      const plain = yield* httpStub(ok);
+      const secure = yield* httpStub(ok, { https: true });
+      const silent = yield* freePort;
+      const found = yield* Effect.forEach([plain.port, secure.port, silent], (port) => locate({ port }));
+      assert.deepStrictEqual(Arr.map(found, Option.getOrNull), [
+        { target: { port: plain.port, https: false }, isLlama: true },
+        { target: { port: secure.port, https: true }, isLlama: true },
+        null,
+      ]);
+      // A port that answers in HTTP is never sent a TLS handshake.
+      assert.strictEqual(plain.closes(), 1);
+      const target = { port: secure.port, https: true };
+      const status = yield* health(target);
+      assert.deepStrictEqual(status, Option.some(200));
+      const raw = yield* readLlama(target);
+      assert.strictEqual(raw.health, 'ok');
     }),
   );
 });

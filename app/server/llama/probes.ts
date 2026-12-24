@@ -1,4 +1,4 @@
-import { PropsUnavailable, ServerProps } from '@llama-webui/shared';
+import { PropsUnavailable, ServerProps, type ServerState, stateHost } from '@llama-webui/shared';
 import { Clock, Effect, Option, Schema } from 'effect';
 import type { HttpClientResponse } from 'effect/http';
 import { healthOf, isLlamaHealthBody, probeUrl } from 'llamacpp-js/client';
@@ -10,13 +10,28 @@ const PROBE_TIMEOUT = '800 millis';
 /** How long `/props` may take. */
 const PROPS_TIMEOUT = '2 seconds';
 
-/** Where a llama-server listens: `host` absent, empty or a wildcard means loopback. */
-export interface Target {
+/** An address where a llama-server may listen: `host` absent, empty or a wildcard means loopback. */
+export interface Address {
   readonly host?: string | null;
   readonly port: number;
 }
 
-const urlOf = (target: Target, path: string) => `${probeUrl(target.host, target.port)}${path}`;
+/** Where a llama-server listens, and whether it speaks HTTPS (it then speaks nothing else) or plain HTTP. */
+export interface Target extends Address {
+  readonly https: boolean;
+}
+
+/** Where the llama-server of `state` answers; an external one on loopback. */
+export const targetOf = (state: Extract<ServerState, { readonly port: number }>): Target => ({
+  host: stateHost(state),
+  port: state.port,
+  https: state.https === true,
+});
+
+/** The base URL of the llama-server at `target`. */
+export const baseUrlOf = (target: Target): string => probeUrl(target.host, target.port, { https: target.https });
+
+const urlOf = (target: Target, path: string) => `${baseUrlOf(target)}${path}`;
 const healthUrl = (target: Target) => urlOf(target, '/health');
 
 /** The status `/health` answers (200 once loaded, 503 while loading), none when nothing answers within 800 ms. */
@@ -28,6 +43,37 @@ export const health = Effect.fn('probes.health')(function* (target: Target) {
     Effect.timeoutOption(PROBE_TIMEOUT),
     Effect.orElseSucceed(Option.none<number>),
   );
+});
+
+/** What answers `/health` at an address: how to reach it, and whether it is a llama-server. */
+export interface Located {
+  readonly target: Target;
+  readonly isLlama: boolean;
+}
+
+/** What answers `/health` at `target`, whatever its status, within 800 ms. */
+const locateAt = Effect.fnUntraced(function* (target: Target) {
+  const client = yield* LlamaHttp;
+  const res = yield* client
+    .get(healthUrl(target))
+    .pipe(Effect.timeoutOption(PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
+  if (Option.isNone(res)) return Option.none<Located>();
+  const body = yield* res.value.json.pipe(
+    Effect.timeoutOption(PROBE_TIMEOUT),
+    Effect.orElseSucceed(Option.none<unknown>),
+  );
+  return Option.some<Located>({ target, isLlama: Option.exists(body, isLlamaHealthBody) });
+}, Effect.scoped);
+
+/**
+ * What answers at `address`: asked in plain HTTP, then in HTTPS only when nothing answered (a llama-server started with
+ * a certificate closes a plain connection at once). None when neither does. It is a llama-server when its `/health`
+ * answers JSON, `{"status":"ok"}` once loaded or `{"error":{"type":"unavailable_error",…}}` while loading: any other
+ * HTTP service (a web server, another API) is not one (#28).
+ */
+export const locate = Effect.fn('probes.locate')(function* (address: Address) {
+  const plain = yield* locateAt({ ...address, https: false });
+  return Option.isSome(plain) ? plain : yield* locateAt({ ...address, https: true });
 });
 
 /**
@@ -61,22 +107,6 @@ export const readLlama = Effect.fn('probes.readLlama')(function* (
       ? yield* read('/slots', (res) => Effect.map(res.json, parseSlots))
       : null;
   return { at, health: state, slots, metrics } satisfies LlamaRaw;
-});
-
-/**
- * Whether the service there is a llama-server: its `/health` answers JSON, `{"status":"ok"}` once loaded or
- * `{"error":{"type":"unavailable_error",…}}` while loading, within 800 ms. Any other HTTP service (a web server,
- * another API) is not one (#28).
- */
-export const isLlamaServer = Effect.fn('probes.isLlamaServer')(function* (target: Target) {
-  const client = yield* LlamaHttp;
-  const body = yield* client.get(healthUrl(target)).pipe(
-    Effect.flatMap((res) => res.json),
-    Effect.scoped,
-    Effect.timeoutOption(PROBE_TIMEOUT),
-    Effect.orElseSucceed(Option.none<unknown>),
-  );
-  return Option.exists(body, isLlamaHealthBody);
 });
 
 /** `/props` gave no JSON: nothing answered (`silent`), an error `status`, or a body that is not JSON (`body`). */

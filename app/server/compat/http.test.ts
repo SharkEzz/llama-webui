@@ -295,4 +295,19 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       );
     }),
   );
+
+  it.effect('a running llama-server with a self-signed certificate passes the checks (#238)', () =>
+    Effect.gen(function* () {
+      const supervisor = yield* Supervisor;
+      const port = yield* freePort;
+      yield* fakeOutside({ port, https: true, env: { FAKE_SLOTS_IDLE: '1' } });
+      const detected = yield* supervisor.detectExternal(port);
+      assert.isTrue(detected);
+      const read = statuses((yield* run).checks);
+      assert.deepStrictEqual(
+        [read['server.health'], read['server.metrics'], read['server.props'], read['server.slots']],
+        ['pass', 'pass', 'pass', 'pass'],
+      );
+    }),
+  );
 });

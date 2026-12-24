@@ -160,6 +160,17 @@ that uses `--api-key-file`, which llama-webui does not read.
 is asked again at once. Restart one started from a profile. A profile with its own `--api-key` or `LLAMA_API_KEY`
 needs nothing more.
 
+### The server stays on Starting… with a certificate
+
+**What you see:** a profile with `--ssl-key-file` and `--ssl-cert-file` never becomes **Ready**, although its log says
+`listening on https://…`.
+
+**Cause:** llama-webui talks to it in plain HTTP. Version 0.6.0 and earlier did so with every server; this one does when the
+files come from a configuration file of llama.cpp, which it does not read.
+
+**Fix:** update llama-webui, and give both files in the profile's arguments
+([Serve llama-server over HTTPS](/docs/security/#serve-llama-server-over-https)).
+
 ### The server crashes right after Start
 
 **What you see:** the status goes from **Starting…** to **Crashed**. The **Exit** row of the [Server](/docs/server/)

@@ -1,6 +1,7 @@
 // Imitates llama-server for the bench runner and parser tests. Plain Node script (erasable TypeScript).
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -12,7 +13,7 @@ const exit = async (code: number): Promise<never> => {
 
 /** A fetch-style handler on node:http: the request is aborted when the client goes away, the body is streamed. */
 function serve(port: number, hostname: string, handler: (req: Request) => Response | Promise<Response>) {
-  const server = createServer(async (inc, out) => {
+  const listener: RequestListener = async (inc, out) => {
     const ac = new AbortController();
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     out.on("close", () => {
@@ -38,7 +39,8 @@ function serve(port: number, hostname: string, handler: (req: Request) => Respon
     } catch {
       out.destroy();
     }
-  });
+  };
+  const server = tls === null ? createServer(listener) : createTlsServer(tls, listener);
   server.listen(port, hostname);
   return server;
 }
@@ -64,6 +66,10 @@ const port = Number(valueOf("--port") ?? 8080);
 const host = valueOf("--host") ?? "127.0.0.1";
 // As llama-server does: the keys of LLAMA_API_KEY and of --api-key add up, and any of them opens the server.
 const apiKeys = [process.env.LLAMA_API_KEY, valueOf("--api-key")].flatMap((keys) => (keys ?? "").split(",")).filter(Boolean);
+// As llama-server does: HTTPS only, once it has both files (its flags win over its variables), else plain HTTP.
+const keyFile = valueOf("--ssl-key-file") ?? process.env.LLAMA_ARG_SSL_KEY_FILE ?? "";
+const certFile = valueOf("--ssl-cert-file") ?? process.env.LLAMA_ARG_SSL_CERT_FILE ?? "";
+const tls = keyFile !== "" && certFile !== "" ? { key: await readFile(keyFile), cert: await readFile(certFile) } : null;
 const slow = process.env.FAKE_SLOW_ARG !== undefined && args.includes(process.env.FAKE_SLOW_ARG);
 const loadMs = slow ? Number(process.env.FAKE_SLOW_MS ?? 5000) : Number(process.env.FAKE_LOAD_MS ?? 300);
 const t0 = Date.now();
@@ -370,7 +376,7 @@ async function chat(req: Request): Promise<Response> {
   );
 }
 
-setTimeout(() => log(`srv  main: server is listening on http://${host}:${port}`), loadMs);
+setTimeout(() => log(`srv  main: server is listening on ${tls === null ? "http" : "https"}://${host}:${port}`), loadMs);
 
 process.on("SIGTERM", () => {
   if (process.env.FAKE_IGNORE_TERM === "1") {

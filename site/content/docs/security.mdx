@@ -148,3 +148,19 @@ network, the key only stops the devices that cannot reach llama-webui: keep it o
 a firewall.
 
 </Callout>
+
+### Serve llama-server over HTTPS
+
+With a certificate, `llama-server` encrypts what goes through its port, and stops answering in plain HTTP. Add both files
+to the arguments of a profile, by their full path (`~` is not expanded there):
+
+```bash title="Arguments"
+--ssl-key-file /home/me/certs/key.pem --ssl-cert-file /home/me/certs/cert.pem
+```
+
+There is nothing to set in llama-webui: it sees these arguments (or the variables `LLAMA_ARG_SSL_KEY_FILE` and
+`LLAMA_ARG_SSL_CERT_FILE`), and finds out by itself that an external `llama-server` uses HTTPS. The certificate may be
+self-signed, expired or made out to another name: llama-webui does not verify it, since it only talks to a `llama-server`
+on this machine. The other devices and tools that use the server do verify it.
+
+This covers `llama-server`'s port only. llama-webui itself speaks plain HTTP.

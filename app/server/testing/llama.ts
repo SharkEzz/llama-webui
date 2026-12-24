@@ -2,7 +2,16 @@
 // stubs on loopback, a fake started outside llama-webui, and the proxy of the environment. Plain Node: these drive the
 // platform from outside.
 import { type ChildProcess, spawn } from 'node:child_process';
-import { createServer, type IncomingMessage, type Server, type ServerResponse, setGlobalProxyFromEnv } from 'node:http';
+import { readFileSync } from 'node:fs';
+import {
+  createServer,
+  get as httpGet,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+  setGlobalProxyFromEnv,
+} from 'node:http';
+import { createServer as createTlsServer, get as httpsGet } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { Effect, type Scope } from 'effect';
@@ -13,6 +22,16 @@ export const FAKE = resolve(import.meta.dirname, '../../../testdata/fake/fake-ll
 
 /** `testdata/fake/fake-llama-bench`, the llama-bench beside `FAKE` (see its source for the `FAKE_*` variables). */
 export const FAKE_BENCH = resolve(import.meta.dirname, '../../../testdata/fake/fake-llama-bench');
+
+/**
+ * A private key and its certificate, self-signed, expired and made out to another name: everything a client that
+ * verifies certificates refuses.
+ */
+export const TLS_KEY = resolve(import.meta.dirname, '../../../testdata/fake/tls/key.pem');
+export const TLS_CERT = resolve(import.meta.dirname, '../../../testdata/fake/tls/cert.pem');
+
+/** The arguments that make llama-server (and the fake) speak HTTPS only. */
+export const TLS_ARGS: ReadonlyArray<string> = ['--ssl-key-file', TLS_KEY, '--ssl-cert-file', TLS_CERT];
 
 /** `freePort` of `launch.ts` as an effect: a port nothing listens on, on 127.0.0.1, that no other test gives out. */
 export const freePort: Effect.Effect<number> = Effect.promise(freePortAsync);
@@ -37,25 +56,35 @@ export interface Stub {
 
 /**
  * An HTTP server on 127.0.0.1 and a free port, answering with `handler`, for the life of the scope: every connection
- * is cut when it closes.
+ * is cut when it closes. With `https`, it speaks HTTPS only, under `TLS_CERT`.
  */
 export const httpStub = (
   handler: (req: IncomingMessage, res: ServerResponse) => void,
+  options: { readonly https?: boolean } = {},
 ): Effect.Effect<Stub, never, Scope.Scope> =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       let requests = 0;
       let closes = 0;
-      const server: Server = createServer((req, res) => {
+      const answer = (req: IncomingMessage, res: ServerResponse) => {
         requests++;
         handler(req, res);
-      });
+      };
+      const server =
+        options.https === true
+          ? createTlsServer({ key: readFileSync(TLS_KEY), cert: readFileSync(TLS_CERT) }, answer)
+          : createServer(answer);
       server.on('connection', (socket) => socket.once('close', () => closes++));
       await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
       const { port } = server.address() as AddressInfo;
       return {
         server,
-        stub: { url: `http://127.0.0.1:${port}`, port, requests: () => requests, closes: () => closes },
+        stub: {
+          url: `${options.https === true ? 'https' : 'http'}://127.0.0.1:${port}`,
+          port,
+          requests: () => requests,
+          closes: () => closes,
+        },
       };
     }),
     ({ server }) =>
@@ -280,25 +309,31 @@ export interface Outside {
   readonly child: ChildProcess;
 }
 
+/** The status of `/health` on `port`, whatever its certificate; null when nothing answers. */
+const healthStatus = (port: number, https: boolean): Promise<number | null> =>
+  new Promise((done) => {
+    const answered = (res: IncomingMessage) => {
+      res.resume();
+      res.once('end', () => done(res.statusCode ?? null));
+    };
+    const to = { host: '127.0.0.1', port, path: '/health', agent: false } as const;
+    const req = https ? httpsGet({ ...to, rejectUnauthorized: false }, answered) : httpGet(to, answered);
+    req.once('error', () => done(null));
+  });
+
 /** Starts the fake outside llama-webui and waits until its `/health` answers 200. */
 async function startOutside(options: {
   readonly port: number;
+  readonly https?: boolean;
   readonly env?: Readonly<Record<string, string>>;
 }): Promise<{ child: ChildProcess; exited: Promise<void> }> {
-  const child = spawn(FAKE, ['--port', String(options.port)], {
+  const child = spawn(FAKE, ['--port', String(options.port), ...(options.https === true ? TLS_ARGS : [])], {
     env: { ...process.env, FAKE_LOAD_MS: '0', ...options.env },
     stdio: 'ignore',
   });
   const exited = new Promise<void>((done) => child.once('exit', () => done()));
   for (;;) {
-    const status = await fetch(`http://127.0.0.1:${options.port}/health`).then(
-      // An unread body leaves its stream pending.
-      async (r) => {
-        await r.body?.cancel();
-        return r.status;
-      },
-      () => null,
-    );
+    const status = await healthStatus(options.port, options.https === true);
     if (status === 200) return { child, exited };
     if (child.exitCode !== null) throw new Error('the outside fake llama-server exited before it answered');
     await new Promise((done) => setTimeout(done, 20));
@@ -307,10 +342,11 @@ async function startOutside(options: {
 
 /**
  * The fake llama-server on `port`, run as a process llama-webui did not start, until it answers `/health` with 200;
- * killed (SIGKILL) and awaited when the scope closes.
+ * killed (SIGKILL) and awaited when the scope closes. With `https`, it has `TLS_ARGS`.
  */
 export const fakeOutside = (options: {
   readonly port: number;
+  readonly https?: boolean;
   readonly env?: Readonly<Record<string, string>>;
 }): Effect.Effect<Outside, never, Scope.Scope> =>
   Effect.acquireRelease(

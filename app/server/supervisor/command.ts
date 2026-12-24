@@ -15,6 +15,8 @@ export interface BuiltCommand {
   readonly p2p: boolean;
   /** The API key llama-server asks for, null without one: the requests of llama-webui send it. Never displayed. */
   readonly apiKey: string | null;
+  /** llama-server is given a key and a certificate: it speaks HTTPS, and no longer plain HTTP. */
+  readonly https: boolean;
   readonly host: string;
   readonly port: number;
   readonly profileName: string;
@@ -36,6 +38,15 @@ const P2P_VARIABLE = 'GGML_CUDA_P2P';
 const API_KEY_FLAG = '--api-key';
 const API_KEY_VARIABLE = 'LLAMA_API_KEY';
 
+/** The files that make llama-server speak HTTPS, each null when it is not given. */
+export interface SslFiles {
+  readonly key: string | null;
+  readonly cert: string | null;
+}
+
+const SSL_KEY = { flag: '--ssl-key-file', variable: 'LLAMA_ARG_SSL_KEY_FILE' } as const;
+const SSL_CERT = { flag: '--ssl-cert-file', variable: 'LLAMA_ARG_SSL_CERT_FILE' } as const;
+
 const flagName = (arg: string): string => Arr.headNonEmpty(Str.split(arg, '='));
 
 const setsVerbosity = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>): boolean =>
@@ -51,6 +62,15 @@ const apiKeyOfArgs = (args: ReadonlyArray<string>): Option.Option<string> =>
     if (arg !== API_KEY_FLAG) return firstKey(Str.slice(API_KEY_FLAG.length + 1)(arg));
     return Option.flatMap(Arr.get(args, index + 1), firstKey);
   });
+
+/**
+ * The value llama-server takes for `flag`: that of its last occurrence in `args`, its name written with `-` or `_`. An
+ * empty one is a value too: it takes back what a variable gave.
+ */
+const lastValueOf = (args: ReadonlyArray<string>, flag: string): Option.Option<string> =>
+  Arr.findLastIndex(args, (arg) => Str.replaceAll('_', '-')(arg) === flag).pipe(
+    Option.flatMap((index) => Arr.get(args, index + 1)),
+  );
 
 /** The value of an optional text field of a profile, none when it is absent or empty. */
 const given = (file: string | undefined): string | null =>
@@ -103,7 +123,8 @@ export const resolveProfilePaths = Effect.fnUntraced(function* (
  * binary, the model, the projector and the draft model), relative paths stay relative to its folder. The draft model
  * (`-md`) and the speculative decoding types (`--spec-type`) follow the projector. The API key of the settings is passed
  * as `LLAMA_API_KEY`, which the command does not show, unless the profile has its own `--api-key`; a `LLAMA_API_KEY` of
- * the settings' variables or of the profile's wins over it.
+ * the settings' variables or of the profile's wins over it. `https` is read as llama-server reads it: each file from the
+ * profile's arguments, then the variables, and both are needed.
  */
 export const commandOf = (options: {
   readonly profile: Profile;
@@ -112,6 +133,7 @@ export const commandOf = (options: {
   readonly cwd: string;
   readonly p2pInEnvironment: boolean;
   readonly apiKeyInEnvironment: string | null;
+  readonly sslFilesInEnvironment: SslFiles;
   readonly path: Path.Path;
 }): BuiltCommand => {
   const { profile, settings, home, path } = options;
@@ -132,6 +154,13 @@ export const commandOf = (options: {
     Option.orElse(() => Option.flatMap(inherited, firstKey)),
     Option.getOrNull,
   );
+  const hasFile = ({ flag, variable }: typeof SSL_KEY | typeof SSL_CERT, inEnv: string | null) =>
+    lastValueOf(profile.args, flag).pipe(
+      Option.orElse(() => Record.get(env, variable)),
+      Option.orElse(() => Option.fromNullishOr(inEnv)),
+      Option.exists(Str.isNonEmpty),
+    );
+  const ssl = options.sslFilesInEnvironment;
   const optional = (flag: string, file: string | undefined) => {
     const value = given(file);
     return value === null ? [] : [flag, expandHomeIn(value, home, path)];
@@ -161,6 +190,7 @@ export const commandOf = (options: {
     env,
     p2p: Record.has(env, P2P_VARIABLE) || options.p2pInEnvironment,
     apiKey,
+    https: hasFile(SSL_KEY, ssl.key) && hasFile(SSL_CERT, ssl.cert),
     host,
     port,
     profileName: profile.name,
@@ -188,9 +218,16 @@ export const p2pInEnvironment = (env?: Record<string, string>): Effect.Effect<bo
 export const apiKeyInEnvironment = (env?: Record<string, string>): Effect.Effect<string | null> =>
   Effect.map(inEnvironment(API_KEY_VARIABLE, env), Option.getOrNull);
 
+/** The files `LLAMA_ARG_SSL_KEY_FILE` and `LLAMA_ARG_SSL_CERT_FILE` name in `env`. */
+export const sslFilesInEnvironment = (env?: Record<string, string>): Effect.Effect<SslFiles> =>
+  Effect.all({
+    key: Effect.map(inEnvironment(SSL_KEY.variable, env), Option.getOrNull),
+    cert: Effect.map(inEnvironment(SSL_CERT.variable, env), Option.getOrNull),
+  });
+
 /**
  * The command of a profile, with the home folder, llama-webui's working directory, and what llama-server inherits from
- * llama-webui's environment (`GGML_CUDA_P2P`, `LLAMA_API_KEY`).
+ * llama-webui's environment (`GGML_CUDA_P2P`, `LLAMA_API_KEY`, the files of HTTPS).
  */
 export const buildCommand = Effect.fn('command.buildCommand')(function* (options: {
   readonly profile: Profile;
@@ -200,8 +237,17 @@ export const buildCommand = Effect.fn('command.buildCommand')(function* (options
   const home = yield* homeDir;
   const p2p = yield* p2pInEnvironment();
   const apiKey = yield* apiKeyInEnvironment();
+  const ssl = yield* sslFilesInEnvironment();
   const cwd = path.resolve('.');
-  return commandOf({ ...options, home, cwd, p2pInEnvironment: p2p, apiKeyInEnvironment: apiKey, path });
+  return commandOf({
+    ...options,
+    home,
+    cwd,
+    p2pInEnvironment: p2p,
+    apiKeyInEnvironment: apiKey,
+    sslFilesInEnvironment: ssl,
+    path,
+  });
 });
 
 /**

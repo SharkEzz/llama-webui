@@ -35,7 +35,7 @@ import { isAlive } from '../llama/procScan.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { LlamaMetrics } from '../runtime/Metrics.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
-import { FAKE, fakeOutside, freePort, httpStub, killFromOutside, ownVariable } from '../testing/llama.ts';
+import { FAKE, fakeOutside, freePort, httpStub, killFromOutside, ownVariable, TLS_ARGS } from '../testing/llama.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { type BuiltCommand, buildCommand } from './command.ts';
 import { Supervisor } from './Supervisor.ts';
@@ -102,6 +102,7 @@ interface Launch {
   readonly cwd?: string;
   readonly port?: number;
   readonly name?: string;
+  readonly args?: ReadonlyArray<string>;
 }
 
 /** The command of a profile that runs the fake on a free port, its `env` holding the `FAKE_*` variables. */
@@ -111,7 +112,7 @@ const launchOf = Effect.fnUntraced(function* (options: Launch = {}) {
     id: nextId++,
     name: options.name ?? 'fake',
     model: 'm.gguf',
-    args: [],
+    args: options.args ?? [],
     env: { ...options.env },
     port,
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
@@ -1075,6 +1076,73 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
         ]);
         const key = yield* supervisor.apiKey;
         assert.strictEqual(key, 'right');
+      }),
+    ),
+  );
+
+  it.effect('a managed server with a self-signed certificate turns ready, its memory read over HTTPS (#238)', () =>
+    fresh()(
+      Effect.gen(function* () {
+        const supervisor = yield* Supervisor;
+        yield* startFake({ args: TLS_ARGS, env: { FAKE_SSE: '1', FAKE_LOAD_MS: '200' } });
+        const ready = yield* stateWhen(kindIs('ready'));
+        assert.deepInclude(ready, { kind: 'ready', https: true });
+        // The memory only comes from /models/sse.
+        const memory = yield* supervisor.memory.pipe(
+          Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: (m) => m !== null }),
+          Effect.timeout('2 seconds'),
+        );
+        assert.isNotNull(memory);
+        yield* supervisor.stop;
+      }),
+    ),
+  );
+
+  it.effect('a server over plain HTTP has no https in its state', () =>
+    fresh()(
+      Effect.gen(function* () {
+        yield* startFake();
+        const ready = yield* stateWhen(kindIs('ready'));
+        assert.notProperty(ready, 'https');
+      }),
+    ),
+  );
+
+  it.effect('an external server with a self-signed certificate is detected, followed, and left once gone (#238)', () =>
+    Effect.gen(function* () {
+      const port = yield* freePort;
+      const outside = yield* Scope.make();
+      const env = { FAKE_SSE: '1', FAKE_LOAD_MS: '50' };
+      yield* fakeOutside({ port, https: true, env }).pipe(Scope.provide(outside));
+      // A /proc without llama-server: the pid is unknown, so only the answers of the server say that it is there.
+      const procRoot = yield* procNaming(process.pid, port + 1);
+      yield* fresh({ procRoot })(
+        Effect.gen(function* () {
+          const supervisor = yield* Supervisor;
+          const detected = yield* supervisor.detectExternal(port);
+          assert.isTrue(detected);
+          const followed = yield* stateWhen((s) => s.kind === 'external' && s.status === 'ready');
+          assert.deepStrictEqual(followed, { kind: 'external', pid: null, port, https: true, status: 'ready' });
+          yield* supervisor.recheckExternal;
+          yield* assertState({ kind: 'external', port });
+          const refused = yield* refusedStart();
+          assert.strictEqual(refused._tag, 'PortInUse');
+          yield* Scope.close(outside, Exit.void);
+          yield* supervisor.recheckExternal;
+          yield* assertState({ kind: 'idle' });
+        }),
+      );
+    }),
+  );
+
+  it.effect('a start on the port of an HTTPS llama-server is PortInUse, and that server becomes external (#238)', () =>
+    fresh()(
+      Effect.gen(function* () {
+        const port = yield* freePort;
+        yield* fakeOutside({ port, https: true });
+        const refused = yield* refusedStart({ port });
+        assert.deepInclude(refused, { _tag: 'PortInUse', by: 'llama-server', port });
+        yield* assertState({ kind: 'external', port, https: true });
       }),
     ),
   );

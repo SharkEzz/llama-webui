@@ -35,9 +35,9 @@ import {
   Stream,
   SynchronizedRef,
 } from 'effect';
-import { probeUrl } from 'llamacpp-js/client';
 import { type ChatChunk, streamChat } from '../llama/chatStream.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
+import { baseUrlOf } from '../llama/probes.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ChatMetrics } from '../runtime/Metrics.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
@@ -293,7 +293,7 @@ export class ChatRuns extends Context.Service<
           Effect.gen(function* () {
             const ttft = yield* Ref.make(Option.none<number>());
             const timings = yield* Ref.make(Option.none<LlamaTimingsSchema>());
-            const outcome = yield* streamChat(probeUrl(to.host, to.port), body).pipe(
+            const outcome = yield* streamChat(baseUrlOf(to), body).pipe(
               Stream.updateService(LlamaHttp, keyed(to.apiKey)),
               Stream.runForEach((chunk) =>
                 Effect.gen(function* () {

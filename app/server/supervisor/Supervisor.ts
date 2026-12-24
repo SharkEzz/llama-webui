@@ -30,11 +30,10 @@ import {
   SynchronizedRef,
 } from 'effect';
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
-import { probeUrl } from 'llamacpp-js/client';
 import type { ModelMemory, ModelsSseEvent } from 'llamacpp-js/models';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { sanitizeLoadProgress, streamModelsSse } from '../llama/modelsSse.ts';
-import { health, isLlamaServer, readProps, refusesKey } from '../llama/probes.ts';
+import { baseUrlOf, health, type Located, locate, readProps, refusesKey, targetOf } from '../llama/probes.ts';
 import { findLlamaServerPid, isAlive } from '../llama/procScan.ts';
 import { isIdleNoise, linesOf } from '../logs/lines.ts';
 import { LogRing } from '../logs/LogRing.ts';
@@ -75,9 +74,25 @@ const launchedOf = (cmd: BuiltCommand, pid: number) => ({
   pid,
   host: cmd.host,
   port: cmd.port,
+  ...(cmd.https ? { https: true as const } : {}),
 });
 
-const isSameExternal = (state: ServerState, port: number, pid: number | null): boolean =>
+/** A llama-server llama-webui did not start: its port, whether it speaks HTTPS, and its pid when it is known. */
+interface External {
+  readonly port: number;
+  readonly https: boolean;
+  readonly pid: number | null;
+}
+
+/** The fields of the state of an external server. */
+const externalOf = ({ port, https, pid }: External) => ({
+  kind: 'external' as const,
+  pid,
+  port,
+  ...(https ? { https: true as const } : {}),
+});
+
+const isSameExternal = (state: ServerState, { port, pid }: Pick<External, 'port' | 'pid'>): boolean =>
   state.kind === 'external' && state.port === port && state.pid === pid;
 
 const isServerProps = Schema.is(Schema.Struct({ role: Schema.optionalKey(Schema.String) }));
@@ -297,7 +312,7 @@ export class Supervisor extends Context.Service<
 
         /** Polls independently of SSE during cold startup. A wakeup relies on SSE because /health also answers in sleep. */
         const pollStartup = Effect.fnUntraced(function* (running: Running, startedAt: number) {
-          const target = { host: running.cmd.host, port: running.cmd.port };
+          const target = { host: running.cmd.host, port: running.cmd.port, https: running.cmd.https };
           const isColdStart = (now: Held) =>
             isThis(running)(now) && now.state.kind === 'starting' && now.state.since === startedAt;
           for (;;) {
@@ -388,7 +403,7 @@ export class Supervisor extends Context.Service<
          */
         const watchManaged = (running: Running): Effect.Effect<void> =>
           Effect.gen(function* () {
-            const target = { host: running.cmd.host, port: running.cmd.port };
+            const target = { host: running.cmd.host, port: running.cmd.port, https: running.cmd.https };
             let supported = false;
             /** One connection to the stream: whether to connect again. */
             const round = Effect.gen(function* () {
@@ -422,26 +437,20 @@ export class Supervisor extends Context.Service<
           }).pipe(Effect.provideContext(context));
 
         /** Applies one `/models/sse` event to an external server's state and memory. */
-        const applyExternalEvent = Effect.fnUntraced(function* (
-          port: number,
-          pid: number | null,
-          event: ModelsSseEvent,
-        ) {
+        const applyExternalEvent = Effect.fnUntraced(function* (server: External, event: ModelsSseEvent) {
           if (event.event !== 'status_change') return;
           if (event.status === 'unloaded') {
             yield* recheckExternal;
             return;
           }
           yield* change((now) => {
-            if (!isSameExternal(now.state, port, pid)) return Option.none();
+            if (!isSameExternal(now.state, server)) return Option.none();
             if (event.status === 'loading') {
               const previous = stateLoadProgress(now.state);
               const progress =
                 event.progress === undefined ? previous : sanitizeLoadProgress({ progress: event.progress, previous });
               const nextState: ServerState = {
-                kind: 'external',
-                pid,
-                port,
+                ...externalOf(server),
                 status: 'loading',
                 ...(progress === null ? {} : { progress }),
               };
@@ -451,12 +460,12 @@ export class Supervisor extends Context.Service<
             if (event.status === 'loaded') {
               const lastLoadedMemory = event.memory ?? now.lastLoadedMemory;
               const memory = event.memory ?? now.lastLoadedMemory;
-              const nextState: ServerState = { kind: 'external', pid, port, status: 'ready' };
+              const nextState: ServerState = { ...externalOf(server), status: 'ready' };
               if (Equal.equals(now.state, nextState) && Equal.equals(now.memory, memory)) return Option.none();
               return Option.some({ ...now, memory, lastLoadedMemory, state: nextState });
             }
             if (event.status === 'sleeping') {
-              const nextState: ServerState = { kind: 'external', pid, port, status: 'sleeping' };
+              const nextState: ServerState = { ...externalOf(server), status: 'sleeping' };
               if (Equal.equals(now.state, nextState) && now.memory === null) return Option.none();
               return Option.some({ ...now, memory: null, state: nextState });
             }
@@ -469,15 +478,16 @@ export class Supervisor extends Context.Service<
          * A server that refuses `/props` (401 or 403: started with another API key than that of the settings) would
          * refuse the stream too, and log every try: it is asked again only once the key of the settings changed.
          */
-        const watchExternal = (port: number, pid: number | null): Effect.Effect<void> =>
+        const watchExternal = (server: External): Effect.Effect<void> =>
           Effect.gen(function* () {
+            const target = { port: server.port, https: server.https };
             /** The key the server refused last (null: a request without one), none while it refused nothing. */
             let refused = Option.none<string | null>();
             /** One look at `/props`, then one connection to the stream: whether to try again. */
             const round = Effect.gen(function* () {
               const apiKey = yield* externalKey;
               if (Option.contains(refused, apiKey)) return true;
-              const details = yield* readProps(probeUrl(null, port)).pipe(
+              const details = yield* readProps(baseUrlOf(target)).pipe(
                 Effect.updateService(LlamaHttp, keyed(apiKey)),
                 Effect.result,
               );
@@ -488,14 +498,14 @@ export class Supervisor extends Context.Service<
                 }
                 // A 503 during the first load, a slow or failed answer: tried again while this server is the one
                 // watched. A server gone leaves `external` (the loop ends at its next round).
-                const status = yield* health({ port });
+                const status = yield* health(target);
                 if (Option.isNone(status)) yield* recheckExternal;
                 return true;
               }
               if (!isServerProps(details.success) || details.success.role === 'router') return false;
-              const outcome = yield* streamModelsSse({ port }).pipe(
+              const outcome = yield* streamModelsSse(target).pipe(
                 Stream.updateService(LlamaHttp, keyed(apiKey)),
-                Stream.runForEach((event) => applyExternalEvent(port, pid, event)),
+                Stream.runForEach((event) => applyExternalEvent(server, event)),
                 Effect.result,
               );
               if (outcome._tag === 'Success') yield* recheckExternal;
@@ -508,7 +518,7 @@ export class Supervisor extends Context.Service<
             );
             for (;;) {
               const current = yield* SynchronizedRef.get(held);
-              if (!isSameExternal(current.state, port, pid)) return;
+              if (!isSameExternal(current.state, server)) return;
               const again = yield* round;
               if (!again) return;
               yield* Effect.sleep(options.healthPoll);
@@ -516,7 +526,7 @@ export class Supervisor extends Context.Service<
           }).pipe(Effect.provideContext(context));
 
         /** Transitions `idle` or `crashed` into `external` and starts its scoped `/models/sse` watcher. */
-        const enterExternal = Effect.fnUntraced(function* (port: number, pid: number | null) {
+        const enterExternal = Effect.fnUntraced(function* (server: External) {
           const extScope = yield* Scope.fork(ops);
           const entered = yield* change((now) =>
             Option.isNone(now.proc) && (now.state.kind === 'idle' || now.state.kind === 'crashed')
@@ -525,7 +535,7 @@ export class Supervisor extends Context.Service<
                   memory: null,
                   lastLoadedMemory: null,
                   externalScope: Option.some(extScope),
-                  state: { kind: 'external', pid, port },
+                  state: externalOf(server),
                 })
               : Option.none(),
           );
@@ -533,14 +543,13 @@ export class Supervisor extends Context.Service<
             yield* Scope.close(extScope, Exit.void);
             return false;
           }
-          yield* watchExternal(port, pid).pipe(Effect.forkIn(extScope));
+          yield* watchExternal(server).pipe(Effect.forkIn(extScope));
           return true;
         });
 
         /** The port of `cmd` answers already: whose it is. */
-        const portTaken = Effect.fnUntraced(function* (cmd: BuiltCommand) {
-          const target = { host: cmd.host, port: cmd.port };
-          if (!(yield* isLlamaServer(target))) {
+        const portTaken = Effect.fnUntraced(function* (cmd: BuiltCommand, { target, isLlama }: Located) {
+          if (!isLlama) {
             return PortInUse.make({
               message: `port ${cmd.port} is in use by another service`,
               port: cmd.port,
@@ -549,7 +558,7 @@ export class Supervisor extends Context.Service<
             });
           }
           const pid = yield* findLlamaServerPid({ port: cmd.port, root: procRoot }).pipe(Effect.map(Option.getOrNull));
-          yield* enterExternal(cmd.port, pid);
+          yield* enterExternal({ port: cmd.port, https: target.https, pid });
           return externalError(cmd.port, pid);
         }, Effect.provideContext(context));
 
@@ -566,12 +575,12 @@ export class Supervisor extends Context.Service<
           if (before.state.kind === 'external') {
             const external = before.state;
             // The external server may have been stopped since it was seen.
-            const answers = yield* health({ port: external.port });
+            const answers = yield* health(targetOf(external));
             if (Option.isSome(answers)) {
               return yield* externalError(external.port, external.pid);
             }
             yield* change((now) =>
-              isSameExternal(now.state, external.port, external.pid)
+              isSameExternal(now.state, external)
                 ? Option.some({
                     ...now,
                     memory: null,
@@ -585,9 +594,9 @@ export class Supervisor extends Context.Service<
           if (Option.isSome(before.proc)) {
             return yield* ServerAlreadyRunning.make({ message: 'a server is already running' });
           }
-          const taken = yield* health({ host: cmd.host, port: cmd.port });
+          const taken = yield* locate({ host: cmd.host, port: cmd.port });
           if (Option.isSome(taken)) {
-            const error = yield* portTaken(cmd);
+            const error = yield* portTaken(cmd, taken.value);
             return yield* error;
           }
 
@@ -711,9 +720,10 @@ export class Supervisor extends Context.Service<
         const detectExternal = Effect.fn('Supervisor.detectExternal')(function* (port: number) {
           const before = yield* SynchronizedRef.get(held);
           if (Option.isSome(before.proc)) return false;
-          if (!(yield* isLlamaServer({ port }))) return false;
+          const found = yield* locate({ port });
+          if (Option.isNone(found) || !found.value.isLlama) return false;
           const pid = yield* findLlamaServerPid({ port, root: procRoot }).pipe(Effect.map(Option.getOrNull));
-          return yield* enterExternal(port, pid);
+          return yield* enterExternal({ port, https: found.value.target.https, pid });
         }, Effect.provideContext(context));
 
         const recheckExternal = Effect.gen(function* () {
@@ -721,10 +731,10 @@ export class Supervisor extends Context.Service<
           if (state.kind !== 'external') return;
           // Alive but silent: a hung server, still watched.
           if (state.pid !== null && (yield* isAlive(state.pid))) return;
-          const answers = yield* health({ port: state.port });
+          const answers = yield* health(targetOf(state));
           if (Option.isSome(answers)) return;
           yield* change((now) =>
-            isSameExternal(now.state, state.port, state.pid)
+            isSameExternal(now.state, state)
               ? Option.some({
                   ...now,
                   memory: null,

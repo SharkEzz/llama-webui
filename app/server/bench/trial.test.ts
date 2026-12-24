@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type LoadProgress, type Profile } from '@llama-webui/
 import { Array as Arr, type Duration, Effect, Layer, Option, Ref, type Scope } from 'effect';
 import { health } from '../llama/probes.ts';
 import { buildCommand } from '../supervisor/command.ts';
-import { FAKE, fakeOutside, freePort, pidAlive } from '../testing/llama.ts';
+import { FAKE, fakeOutside, freePort, pidAlive, TLS_ARGS } from '../testing/llama.ts';
 import { ServicesWithoutBench } from '../testing/services.ts';
 import { runTrial } from './trial.ts';
 
@@ -14,12 +14,12 @@ const fresh = <A, E>(test: Effect.Effect<A, E, Layer.Success<typeof ServicesWith
   );
 
 /** The command of the fake on `port`, with these variables. */
-const fakeOn = (port: number, env: Record<string, string>) => {
+const fakeOn = (port: number, env: Record<string, string>, args: ReadonlyArray<string> = []) => {
   const profile: Profile = {
     id: 0,
     name: 'bench',
     model: 'm.gguf',
-    args: [],
+    args,
     env,
     host: '127.0.0.1',
     port,
@@ -83,7 +83,7 @@ describe('trial', () => {
         const failed = yield* Effect.flip(trialOf(cmd));
         assert.strictEqual(failed.message, '/v1/chat/completions responded 400');
         // Stopped at the end.
-        const after = yield* health({ host: '127.0.0.1', port });
+        const after = yield* health({ host: '127.0.0.1', port, https: false });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),
@@ -119,7 +119,7 @@ describe('trial', () => {
         assert.deepInclude(progress, { stages: ['text_model', 'mmproj_model'], current: 'mmproj_model', value: null });
         assert.isAbove(result.pp.tps, 0);
         assert.isAbove(result.tg.tps, 0);
-        const after = yield* health({ host: '127.0.0.1', port });
+        const after = yield* health({ host: '127.0.0.1', port, https: false });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),
@@ -132,7 +132,7 @@ describe('trial', () => {
         const cmd = yield* fakeOn(port, { FAKE_SSE: '1', FAKE_SSE_STALL: 'events', FAKE_LOAD_MS: '50' });
         const measured = yield* trialOf(cmd, { loadTimeout: '1 second' });
         assert.isAbove(measured.tg.tps, 0);
-        const after = yield* health({ port });
+        const after = yield* health({ port, https: false });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),
@@ -173,6 +173,30 @@ describe('trial', () => {
         const result = yield* trialOf(cmd);
         assert.isAbove(result.pp.tps, 0);
         assert.isAbove(result.tg.tps, 0);
+      }),
+    ),
+  );
+
+  it.live('a trial of a server with a self-signed certificate loads and measures over HTTPS (#238)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const port = yield* freePort;
+        const cmd = yield* fakeOn(port, { FAKE_LOAD_MS: '50' }, TLS_ARGS);
+        const result = yield* trialOf(cmd, { loadTimeout: '5 seconds' });
+        assert.isAbove(result.pp.tps, 0);
+        assert.isAbove(result.tg.tps, 0);
+      }),
+    ),
+  );
+
+  it.live('a trial does not start on a port an HTTPS llama-server holds (#238)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const port = yield* freePort;
+        yield* fakeOutside({ port, https: true });
+        const cmd = yield* fakeOn(port, { FAKE_LOAD_MS: '50' });
+        const failed = yield* Effect.flip(trialOf(cmd, { loadTimeout: '2 seconds' }));
+        assert.strictEqual(failed.message, `port ${port} is used by another server`);
       }),
     ),
   );

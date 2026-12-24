@@ -204,8 +204,14 @@ The model is `app/server/supervisor/Supervisor.ts`.
 - **`LlamaHttp`** (`app/server/llama/LlamaHttp.ts`) is the client of every request to a llama-server, under its own
   tag (`Context.Service<LlamaHttp, HttpClient.HttpClient>`). It is not `HttpClient.HttpClient`: in the HTTP tests that
   tag is the test server's client, and Hugging Face gets its own client (E6, with the proxy).
-  - It is `NodeHttpClient.layerNodeHttpOptions({ keepAlive: false })`: no proxy, no limit on the headers or on the
-    body, and a socket of its own per request.
+  - It is `ownClient({ keepAlive: false, rejectUnauthorized: false })`: no proxy, no limit on the headers or on the
+    body, a socket of its own per request, and the certificate of a llama-server over HTTPS not verified (#238).
+  - `ownClient(options)` (`app/server/http/ownClient.ts`) is how every client of the server is made, never
+    `NodeHttpClient.layerNodeHttpOptions` alone: that layer shares one client inside, which the layer graph builds once,
+    so all of them would get the options of the first one built (`http/ownClient.test.ts`).
+  - Its URL comes from `baseUrlOf(target)` with the target of `targetOf(state)` (or of the command it launched), never
+    from a written `http://`: a llama-server with a certificate speaks HTTPS only. Test a new request on the fake with
+    `TLS_ARGS` in its `args`.
   - It is wrapped in `HttpClient.withScope`, so each request belongs to its caller's scope. A probe is therefore
     `client.get(url).pipe(Effect.map((r) => r.status), Effect.scoped)` under its own timeout, and leaving a streamed
     body aborts its request.
@@ -217,7 +223,7 @@ The model is `app/server/supervisor/Supervisor.ts`.
 - **An outside service with its own HTTP client** (`HfHttp`, `app/server/hf/HfHttp.ts`, next to `LlamaHttp`): its
   own tag (`Context.Service<HfHttp, HttpClient.HttpClient.With<HttpClientError, Scope>>`), never the shared
   `HttpClient.HttpClient`.
-  - `NodeHttpClient.layerNodeHttpOptions({ keepAlive: true, proxyEnv })`: HTTP/1.1 on agents of its own, the proxy of
+  - `ownClient({ keepAlive: true, proxyEnv })`: HTTP/1.1 on agents of its own, the proxy of
     the environment read through `Config` and set on those agents (loopback and `NO_PROXY` direct), nothing on the
     global `fetch` or the global agents.
   - An offline switch read by its layer (`LLAMA_WEBUI_TEST_OFFLINE=1`, exact value): a client whose every request

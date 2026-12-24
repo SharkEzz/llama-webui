@@ -1,5 +1,5 @@
 import { assert, layer } from '@effect/vitest';
-import { Effect, Exit, Metric, Option, Stream } from 'effect';
+import { Effect, Exit, Metric, Option, Stream, String as Str } from 'effect';
 import { HttpClientRequest } from 'effect/http';
 import { LlamaHttpMetrics } from '../runtime/Metrics.ts';
 import { freePort, httpStub, later, nodeFetchText, proxiedEnvironment, until } from '../testing/llama.ts';
@@ -213,6 +213,19 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('LlamaHttp', (it) => {
         ['/props', undefined],
         ['/props', undefined],
       ]);
+    }),
+  );
+
+  it.effect('a certificate that is self-signed, expired and of another name does not stop a request (#238)', () =>
+    Effect.gen(function* () {
+      const stub = yield* httpStub((_req, res) => res.end('secure'), { https: true });
+      assert.isTrue(Str.startsWith('https://')(stub.url));
+      const client = yield* LlamaHttp;
+      const text = yield* client.get(stub.url).pipe(
+        Effect.flatMap((res) => res.text),
+        Effect.scoped,
+      );
+      assert.strictEqual(text, 'secure');
     }),
   );
 });

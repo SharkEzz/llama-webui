@@ -23,7 +23,7 @@ import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { ServerTest } from '../testing/http.ts';
-import { FAKE, fakeOutside, freePort, httpStub } from '../testing/llama.ts';
+import { FAKE, fakeOutside, freePort, httpStub, TLS_ARGS } from '../testing/llama.ts';
 import { ServicesTest } from '../testing/services.ts';
 import { Supervisor } from './Supervisor.ts';
 
@@ -436,6 +436,19 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       yield* settings.patch({ apiKey: 'k-outside' });
       const read = yield* send('GET', '/api/server/props');
       assert.strictEqual(read.status, 200);
+    }),
+  );
+
+  it.effect('state and props of a server with a self-signed certificate (#238)', () =>
+    Effect.gen(function* () {
+      const profile = yield* profileOf('secure', { args: [...TLS_ARGS] });
+      const started = yield* launch('start', profile.id);
+      const view = yield* viewOf(started.json);
+      assert.deepInclude(view.state, { kind: 'starting', https: true });
+      yield* stateWhen(kindIs('ready'));
+      const read = yield* send('GET', '/api/server/props');
+      assert.strictEqual(read.status, 200);
+      yield* send('POST', '/api/server/stop');
     }),
   );
 });

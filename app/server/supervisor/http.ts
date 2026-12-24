@@ -5,15 +5,13 @@ import {
   QualityRunning,
   ServerNotReady,
   servesRequests,
-  stateHost,
 } from '@llama-webui/shared';
 import { Effect, type Path } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
-import { probeUrl } from 'llamacpp-js/client';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { AppInfo } from '../config/AppInfo.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
-import { props } from '../llama/probes.ts';
+import { baseUrlOf, props, targetOf } from '../llama/probes.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
@@ -90,7 +88,7 @@ export const ServerHandlers = HttpApiBuilder.group(
         return yield* ServerNotReady.make({ message: 'Server not ready' });
       }
       const apiKey = yield* supervisor.apiKey;
-      return yield* props(probeUrl(stateHost(state), state.port)).pipe(
+      return yield* props(baseUrlOf(targetOf(state))).pipe(
         Effect.updateService(LlamaHttp, keyed(apiKey)),
         Effect.provideContext(services),
       );

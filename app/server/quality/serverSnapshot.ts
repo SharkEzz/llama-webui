@@ -1,10 +1,9 @@
 import { type QualityServer, QualityServerUnsupported, ServerNotReady } from '@llama-webui/shared';
 import { Effect, Equal, Option, type Path, Predicate, Record as Rec } from 'effect';
 import { dual } from 'effect/Function';
-import { probeUrl } from 'llamacpp-js/client';
 import { type ChatTarget, chatTarget } from '../chat/target.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
-import { props } from '../llama/probes.ts';
+import { baseUrlOf, props } from '../llama/probes.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 
@@ -23,7 +22,7 @@ export const snapshotAt = Effect.fn('quality.snapshotAt')(function* (
 ): Effect.fn.Return<QualityServer, ServerNotReady | QualityServerUnsupported, Supervisor | ProfilesRepo | LlamaHttp> {
   const supervisor = yield* Supervisor;
   const profiles = yield* ProfilesRepo;
-  const read = yield* props(probeUrl(target.host, target.port)).pipe(
+  const read = yield* props(baseUrlOf(target)).pipe(
     Effect.updateService(LlamaHttp, keyed(target.apiKey)),
     Effect.mapError(notReady),
   );

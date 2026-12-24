@@ -1,8 +1,8 @@
-import { NodeHttpClient } from '@effect/platform-node';
 import { Array as Arr, Config, Duration, Effect, Layer, Metric, Option, Schema, String as Str } from 'effect';
 import { HttpClient, HttpClientError } from 'effect/http';
 import { OtlpExporter, OtlpMetrics, OtlpSerialization, OtlpTracer } from 'effect/observability';
 import { VERSION } from '../config/AppInfo.ts';
+import { ownClient } from '../http/ownClient.ts';
 import { isTestOffline, offlineClient, proxyEnv } from '../http/proxyEnv.ts';
 
 /** Bound of the final flush on shutdown, below the 2 s shutdown budget even when a collector is unreachable. */
@@ -375,7 +375,7 @@ export const layerWithClient = (client: Layer.Layer<HttpClient.HttpClient>): Lay
 
 /**
  * OTLP/HTTP export of the server's spans and metrics, driven by standard `OTEL_*` environment variables.
- * Uses its own `NodeHttpClient` with proxy support (loopback direct), or `offlineClient` under
+ * Uses an HTTP client of its own (`ownClient`) with proxy support (loopback direct), or `offlineClient` under
  * `LLAMA_WEBUI_TEST_OFFLINE=1`. Returns `Layer.empty` when no endpoint is configured.
  */
 export const layer: Layer.Layer<never, Config.ConfigError> = Layer.unwrap(
@@ -385,7 +385,7 @@ export const layer: Layer.Layer<never, Config.ConfigError> = Layer.unwrap(
     yield* Effect.logInfo(`OpenTelemetry OTLP export enabled (${summaryOf(plan)})`);
     const client = (yield* isTestOffline)
       ? Layer.succeed(HttpClient.HttpClient, offlineClient)
-      : NodeHttpClient.layerNodeHttpOptions({ keepAlive: true, proxyEnv: yield* proxyEnv });
+      : ownClient({ keepAlive: true, proxyEnv: yield* proxyEnv });
     return buildLayers(plan).pipe(Layer.provide(client));
   }),
 );

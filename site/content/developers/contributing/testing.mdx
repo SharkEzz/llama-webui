@@ -317,6 +317,9 @@ it was given:
 - With `LLAMA_API_KEY` in its environment or `--api-key <key>` in its arguments (a comma-separated list each, their keys
   add up), every path but `/health` answers `401` `Invalid API Key` to a request without one of these keys in
   `Authorization: Bearer`, as `llama-server` does.
+- With `--ssl-key-file` and `--ssl-cert-file` (or their `LLAMA_ARG_SSL_…` variables), it speaks HTTPS only. `TLS_ARGS` of
+  `app/server/testing/llama.ts` passes the pair of `testdata/fake/tls/`: a self-signed certificate, expired and made out
+  to another name, so that a client that verifies anything refuses it.
 - `--version` prints a fake build line and exits; `--help` prints a one-flag catalogue and exits.
 
 The supervisor, the bench runner, the profiles' endpoints, the contract suite and the lifecycle tests use it, as the

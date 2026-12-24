@@ -3,10 +3,9 @@ import { Effect, Filter, Number as Num, Option, Predicate, Schema, Stream } from
 import { Sse } from 'effect/encoding';
 import { identity } from 'effect/Function';
 import { type HttpClientError, HttpClientRequest } from 'effect/http';
-import { probeUrl } from 'llamacpp-js/client';
 import { type ModelLoadProgress, type ModelsSseEvent, parseModelsSseEvent } from 'llamacpp-js/models';
 import { LlamaHttp } from './LlamaHttp.ts';
-import type { Target } from './probes.ts';
+import { baseUrlOf, type Target } from './probes.ts';
 
 /**
  * llama-server answered `/models/sse` with a non-2xx status (404 once loaded or 503 while loading on builds before
@@ -72,7 +71,7 @@ export const streamModelsSse = (target: Target): Stream.Stream<ModelsSseEvent, M
   Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* LlamaHttp;
-      const request = HttpClientRequest.get(`${probeUrl(target.host, target.port)}/models/sse`).pipe(
+      const request = HttpClientRequest.get(`${baseUrlOf(target)}/models/sse`).pipe(
         HttpClientRequest.setHeader('accept', 'text/event-stream'),
       );
       const res = yield* client.execute(request).pipe(Effect.mapError(unreachable));

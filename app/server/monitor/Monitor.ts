@@ -6,7 +6,6 @@ import {
   type ServerState,
   type Settings,
   type Snapshot,
-  stateHost,
 } from '@llama-webui/shared';
 import {
   Cause,
@@ -35,7 +34,7 @@ import type { NvmlSystem } from '../collectors/nvml/protocol.ts';
 import { homeDir } from '../config/Home.ts';
 import type { PciIds } from '../hardware/PciIds.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
-import { readLlama, type Target } from '../llama/probes.ts';
+import { readLlama, type Target, targetOf } from '../llama/probes.ts';
 import { closeWithin } from '../process/followed.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { MonitorMetrics } from '../runtime/Metrics.ts';
@@ -72,7 +71,7 @@ const activeOf = (
     case 'sleeping':
     case 'stopping':
       return Option.some({
-        target: { host: stateHost(state), port: state.port },
+        target: targetOf(state),
         pid: state.pid,
         noSlots:
           state.kind === 'sleeping' ||
@@ -81,7 +80,7 @@ const activeOf = (
       });
     case 'external':
       return Option.some({
-        target: { port: state.port },
+        target: targetOf(state),
         pid: state.pid,
         // `loading` once it answers: the reload after a sleep.
         noSlots: isServerSleeping(state) || isServerLoading(state),

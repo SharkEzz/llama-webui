@@ -286,7 +286,7 @@ tokens, at 4 characters per token, the same on every run) followed by an instruc
 asks for exactly `n` tokens (`max_tokens: n`, `ignore_eos: true`) with thinking disabled
 (`chat_template_kwargs: { enable_thinking: false }`). Every request also sends `cache_prompt: false`,
 `temperature: 0`, `seed: 42` and `stream: false`, and times out after 10 minutes (`requestTimeout`). The requests
-go through `LlamaHttp` (`app/server/llama/LlamaHttp.ts`) with the API key of the command, `node:http` without a time limit on the headers or the body:
+go through `LlamaHttp` (`app/server/llama/LlamaHttp.ts`) with the API key of the command, over HTTPS when it has a certificate, `node:http` without a time limit on the headers or the body:
 Node's own `fetch` gives up after 300 s without response headers, well before that timeout, and nothing in Node
 changes it.
 

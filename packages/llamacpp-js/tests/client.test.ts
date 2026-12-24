@@ -26,6 +26,12 @@ test('probeUrl reaches a wildcard address on loopback and a specific one as is (
   assert.equal(probeUrl('[::1]', 8080), 'http://[::1]:8080');
 });
 
+test('probeUrl of a llama-server started with a certificate is https (#238)', () => {
+  assert.equal(probeUrl('0.0.0.0', 8443, { https: true }), 'https://127.0.0.1:8443');
+  assert.equal(probeUrl('::1', 8443, { https: true }), 'https://[::1]:8443');
+  assert.equal(probeUrl(null, 8080, { https: false }), 'http://127.0.0.1:8080');
+});
+
 // One fake server per answer: llama-server loaded, loading, and an unrelated web server.
 const json = (status: number, body: unknown) => (_: unknown, res: ServerResponse) =>
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));

@@ -22,7 +22,9 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('llama/modelsSse', (it) =>
         res.write('data: {bad json\n\n');
         res.end(LOADED_FRAME);
       });
-      const events = yield* streamModelsSse({ host: '127.0.0.1', port: stub.port }).pipe(Stream.runCollect);
+      const events = yield* streamModelsSse({ host: '127.0.0.1', port: stub.port, https: false }).pipe(
+        Stream.runCollect,
+      );
       assert.strictEqual(events.length, 2);
       assert.deepStrictEqual(events[0], {
         event: 'status_change',
@@ -43,8 +45,8 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('llama/modelsSse', (it) =>
     Effect.gen(function* () {
       const s404 = yield* httpStub((_, res) => res.writeHead(404).end());
       const s503 = yield* httpStub((_, res) => res.writeHead(503).end('{"error":"loading"}'));
-      const r404 = yield* streamModelsSse({ port: s404.port }).pipe(Stream.runCollect, Effect.result);
-      const r503 = yield* streamModelsSse({ port: s503.port }).pipe(Stream.runCollect, Effect.result);
+      const r404 = yield* streamModelsSse({ port: s404.port, https: false }).pipe(Stream.runCollect, Effect.result);
+      const r503 = yield* streamModelsSse({ port: s503.port, https: false }).pipe(Stream.runCollect, Effect.result);
       assert.strictEqual(r404._tag, 'Failure');
       if (r404._tag === 'Failure')
         assert.deepStrictEqual(
@@ -63,7 +65,7 @@ layer(LlamaHttp.layer, { excludeTestServices: true })('llama/modelsSse', (it) =>
   it.effect('fails with ModelsSseUnreachable when nothing listens on the port', () =>
     Effect.gen(function* () {
       const port = yield* freePort;
-      const r = yield* streamModelsSse({ port }).pipe(Stream.runCollect, Effect.result);
+      const r = yield* streamModelsSse({ port, https: false }).pipe(Stream.runCollect, Effect.result);
       assert.strictEqual(r._tag, 'Failure');
       if (r._tag === 'Failure') assert.strictEqual(r.failure._tag, 'ModelsSseUnreachable');
     }),

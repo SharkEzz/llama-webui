@@ -75,6 +75,7 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
       const server = yield* snapshotAt({
         host: null,
         port: llama.port,
+        https: false,
         apiKey: null,
         profileId: null,
         modelPath: null,
@@ -96,7 +97,7 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
         reply: () => ({ content: '', finishReason: 'stop', tokens: 0 }),
       });
       const router = yield* Effect.flip(
-        snapshotAt({ host: null, port: llama.port, apiKey: null, profileId: null, modelPath: null }),
+        snapshotAt({ host: null, port: llama.port, https: false, apiKey: null, profileId: null, modelPath: null }),
       );
       assert.deepStrictEqual(
         [router._tag, router.message],
@@ -104,7 +105,7 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
       );
       const port = yield* freePort;
       const silent = yield* Effect.flip(
-        snapshotAt({ host: null, port, apiKey: null, profileId: null, modelPath: null }),
+        snapshotAt({ host: null, port, https: false, apiKey: null, profileId: null, modelPath: null }),
       );
       assert.deepStrictEqual([silent._tag, silent.message], ['ServerNotReady', 'llama-server is not ready']);
       const none = yield* Effect.flip(snapshotOf);
@@ -138,6 +139,7 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
       const other = yield* snapshotAt({
         host: '127.0.0.1',
         port,
+        https: false,
         apiKey: null,
         profileId: profile.id + 1,
         modelPath: '/m.gguf',

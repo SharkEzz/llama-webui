@@ -117,7 +117,7 @@ describe('execute', () => {
         assert.strictEqual(result.tg?.stddev, 0);
         assert.strictEqual(result.draftAcceptPct, 47.5);
         assert.include(command.display, `--port ${port}`);
-        const after = yield* health({ host: '127.0.0.1', port });
+        const after = yield* health({ host: '127.0.0.1', port, https: false });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),
@@ -308,7 +308,7 @@ describe('execute', () => {
         const cancel = yield* Deferred.make<void>();
         const running = yield* Effect.forkChild(executed(spec, { cancel }));
         // Loading: it answers 503.
-        yield* health({ host: '127.0.0.1', port }).pipe(
+        yield* health({ host: '127.0.0.1', port, https: false }).pipe(
           Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: Option.isSome }),
           Effect.timeout('5 seconds'),
         );
@@ -324,7 +324,7 @@ describe('execute', () => {
           '[bench] 0.00.000.000 I srv  main: ignoring SIGTERM',
           '[llama-webui] not stopped after 1000 ms, SIGKILL',
         ]);
-        const after = yield* health({ host: '127.0.0.1', port });
+        const after = yield* health({ host: '127.0.0.1', port, https: false });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),

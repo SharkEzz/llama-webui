@@ -1,6 +1,6 @@
-import { NodeHttpClient } from '@effect/platform-node';
 import { Context, Effect, Layer, type Scope } from 'effect';
 import { HttpClient, type HttpClientError } from 'effect/http';
+import { ownClient } from '../http/ownClient.ts';
 import { isTestOffline, offlineClient, proxyEnv } from '../http/proxyEnv.ts';
 
 /**
@@ -21,7 +21,7 @@ export class HfHttp extends Context.Service<
       return HttpClient.HttpClient.pipe(
         Effect.map(HttpClient.withScope),
         Layer.effect(HfHttp),
-        Layer.provide(NodeHttpClient.layerNodeHttpOptions(agents)),
+        Layer.provide(ownClient(agents)),
       );
     }).pipe(Effect.orDie),
   );

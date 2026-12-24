@@ -18,7 +18,7 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
 import { ERROR_LINE } from 'llamacpp-js/bench';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { sanitizeLoadProgress, streamModelsSse } from '../llama/modelsSse.ts';
-import { health } from '../llama/probes.ts';
+import { baseUrlOf, health, locate } from '../llama/probes.ts';
 import { linesOf } from '../logs/lines.ts';
 import { type Ending, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/followed.ts';
@@ -115,10 +115,10 @@ export const runTrial = Effect.fn('trial.runTrial')(function* (options: {
   const loadTimeout = Duration.toMillis(Duration.fromInputUnsafe(options.loadTimeout ?? '10 minutes'));
   const requestTimeout = Duration.fromInputUnsafe(options.requestTimeout ?? '10 minutes');
   const healthPoll = options.healthPoll ?? '500 millis';
-  const target = { host: '127.0.0.1', port: cmd.port };
+  const target = { host: '127.0.0.1', port: cmd.port, https: cmd.https };
 
   yield* options.onPhase('loading', null);
-  const before = yield* health(target);
+  const before = yield* locate({ host: target.host, port: target.port });
   if (Option.isSome(before)) return yield* TrialFailed.make({ message: `port ${cmd.port} is used by another server` });
 
   const tail = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -160,7 +160,7 @@ export const runTrial = Effect.fn('trial.runTrial')(function* (options: {
   /** A measured request, not streamed: llama-server's timings. */
   const post = Effect.fnUntraced(
     function* (path: string, body: Readonly<Record<string, unknown>>) {
-      const request = yield* HttpClientRequest.post(`http://127.0.0.1:${cmd.port}${path}`).pipe(
+      const request = yield* HttpClientRequest.post(`${baseUrlOf(target)}${path}`).pipe(
         HttpClientRequest.bodyJson({ ...body, cache_prompt: false, temperature: 0, seed: 42, stream: false }),
         Effect.orDie,
       );
