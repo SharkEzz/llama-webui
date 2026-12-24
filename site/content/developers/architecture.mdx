@@ -309,7 +309,8 @@ with its description. They are always recorded in memory (an update is a write t
 ways:
 
 - **OpenTelemetry (OTLP over HTTP)** in both production and development (`app/server/runtime/Otlp.ts`, using Effect's
-  built-in `effect/observability` `OtlpTracer` and `OtlpMetrics` over `NodeHttpClient` with the shared `proxyEnv` of
+  built-in `effect/observability` `OtlpTracer` and `OtlpMetrics` over an HTTP client of its own (`ownClient()` of
+  `app/server/http/ownClient.ts`, like `LlamaHttp` and `HfHttp`) with the shared `proxyEnv` of
   `app/server/http/proxyEnv.ts`): disabled by default, enabled by setting `OTEL_EXPORTER_OTLP_ENDPOINT` (or a
   signal-specific endpoint). Exports spans and metrics only (no logs), enables Effect's runtime metrics
   (`child_fibers_*`) when metrics export is active, and supports standard `OTEL_*` environment variables (see

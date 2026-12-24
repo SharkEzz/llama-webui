@@ -142,7 +142,8 @@ reports `llamaListen: { host, exposed }` for the `host` setting, and the setup c
 Server page's command card warn when it is not loopback. The benchmark's temporary `llama-server` always gets
 `host: '127.0.0.1'` (`app/server/bench/execute.ts`). llama-webui talks to `llama-server` on the address it listens on
 (`probeUrl()` of `llamacpp-js/client`: loopback for a wildcard address), with its
-[API key](/developers/server/supervisor/#api-key) when it has one. That key guards `llama-server`'s port only:
+[API key](/developers/server/supervisor/#api-key) when it has one, and over [HTTPS](/developers/server/supervisor/#https)
+without verifying the certificate when it was started with one. That key guards `llama-server`'s port only:
 llama-webui sends it for any client, and `GET /api/settings` and `GET /api/profiles` return it as stored, as they do
 the environment variables. `ServerView` only says whether there is one (`authenticated`).
 

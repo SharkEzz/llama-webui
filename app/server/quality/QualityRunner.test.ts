@@ -30,7 +30,15 @@ import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { buildCommand } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
-import { FAKE, freePort, pidAlive, type QualityReply, type QualityStub, qualityStub } from '../testing/llama.ts';
+import {
+  FAKE,
+  freePort,
+  pidAlive,
+  type QualityReply,
+  type QualityStub,
+  qualityStub,
+  TLS_ARGS,
+} from '../testing/llama.ts';
 import { ServicesWithoutBench } from '../testing/services.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { PROMPT_VERSION } from './graders/mcq.ts';
@@ -152,6 +160,7 @@ const dyingPutItem = (writes: number) =>
 const targetOf = (stub: QualityStub, profileId: number | null = null): ChatTarget => ({
   host: '127.0.0.1',
   port: stub.port,
+  https: false,
   apiKey: null,
   profileId,
   modelPath: '/m.gguf',
@@ -383,7 +392,14 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       // A port nothing listens on: `/props` does not answer.
       const port = yield* freePort;
       const silent = yield* runnerWith({
-        target: Effect.succeedSome({ host: '127.0.0.1', port, apiKey: null, profileId: null, modelPath: null }),
+        target: Effect.succeedSome({
+          host: '127.0.0.1',
+          port,
+          https: false,
+          apiKey: null,
+          profileId: null,
+          modelPath: null,
+        }),
       });
       const unanswered = yield* Effect.flip(silent.start(REQUEST));
       assert.strictEqual(unanswered._tag, 'ServerNotReady');
@@ -1022,6 +1038,27 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       const port = yield* freePort;
       const env = { FAKE_CHAT_DELAY_MS: '0', FAKE_LOAD_MS: '50', LLAMA_API_KEY: 'k-profile' };
       const input = { name: 'A', model: 'm.gguf', host: '127.0.0.1', port, args: [], env };
+      const profile = yield* profiles.create(input).pipe(Effect.orDie);
+      const cmd = yield* buildCommand({ profile, settings: yield* settings.get });
+      yield* supervisor.start(cmd).pipe(Effect.orDie);
+      yield* readyPid;
+      const runner = yield* runnerWith({ target: null });
+      const run = yield* runner.start(REQUEST);
+      const done = yield* ended(run.id);
+      assert.deepStrictEqual([done.status, done.counts.done, done.counts.error], ['done', 4, 0]);
+      yield* supervisor.stop;
+    }),
+  );
+
+  it.effect('a run on a llama-server with a self-signed certificate asks its questions over HTTPS (#238)', () =>
+    Effect.gen(function* () {
+      const settings = yield* SettingsRepo;
+      const profiles = yield* ProfilesRepo;
+      const supervisor = yield* Supervisor;
+      yield* settings.patch({ binary: FAKE }).pipe(Effect.orDie);
+      const port = yield* freePort;
+      const env = { FAKE_CHAT_DELAY_MS: '0', FAKE_LOAD_MS: '50' };
+      const input = { name: 'A', model: 'm.gguf', host: '127.0.0.1', port, args: TLS_ARGS, env };
       const profile = yield* profiles.create(input).pipe(Effect.orDie);
       const cmd = yield* buildCommand({ profile, settings: yield* settings.get });
       yield* supervisor.start(cmd).pipe(Effect.orDie);

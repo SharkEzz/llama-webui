@@ -30,7 +30,7 @@ import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ServerTest } from '../testing/http.ts';
-import { chatStub, FAKE, freePort, pidAlive, until } from '../testing/llama.ts';
+import { chatStub, FAKE, fakeOutside, freePort, pidAlive, until, TLS_ARGS } from '../testing/llama.ts';
 import { ServicesTest } from '../testing/services.ts';
 import { ChatRuns } from './ChatRuns.ts';
 import { ConversationsRepo } from './ConversationsRepo.ts';
@@ -128,12 +128,15 @@ const stateWhen = Effect.fnUntraced(function* (kind: ServerState['kind']) {
 });
 
 /** The fake llama-server on a profile of its own (model `/m/a.gguf`), started through the API: the profile and pid. */
-const startFake = Effect.fnUntraced(function* (env: Readonly<Record<string, string>> = {}) {
+const startFake = Effect.fnUntraced(function* (
+  env: Readonly<Record<string, string>> = {},
+  args: ReadonlyArray<string> = [],
+) {
   const settings = yield* SettingsRepo;
   const profiles = yield* ProfilesRepo;
   yield* settings.patch({ binary: FAKE });
   const port = yield* freePort;
-  const profile = yield* profiles.create({ name: 'A', model: '/m/a.gguf', port, args: [], env });
+  const profile = yield* profiles.create({ name: 'A', model: '/m/a.gguf', port, args, env });
   const started = yield* send('POST', '/api/server/start', `{"profileId":${profile.id}}`);
   assert.strictEqual(started.status, 202);
   const ready = yield* stateWhen('ready');
@@ -564,6 +567,26 @@ describe('ChatApi', () => {
         assert.deepStrictEqual([message.status, message.error], ['done', null]);
         assert.isTrue(Str.isNonEmpty(message.content));
         yield* stopFake(pid);
+      }),
+    );
+
+    it.effect('a llama-server with a self-signed certificate replies, managed then external (#238)', () =>
+      Effect.gen(function* () {
+        const { pid } = yield* startFake({ FAKE_CHAT_DELAY_MS: '0' }, TLS_ARGS);
+        const id = yield* created;
+        const reply = Effect.gen(function* () {
+          const { events, fiber } = yield* open('POST', `/api/chat/${id}/messages`, '{"content":"Hi"}');
+          yield* Fiber.join(fiber);
+          const message = doneOf(events);
+          assert.deepStrictEqual([message.status, message.error], ['done', null]);
+        });
+        yield* reply;
+        yield* stopFake(pid);
+        const port = yield* freePort;
+        yield* fakeOutside({ port, https: true, env: { FAKE_CHAT_DELAY_MS: '0' } });
+        const detected = yield* Supervisor.use((supervisor) => supervisor.detectExternal(port));
+        assert.isTrue(detected);
+        yield* reply;
       }),
     );
   });

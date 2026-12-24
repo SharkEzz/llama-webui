@@ -40,12 +40,12 @@ import {
   Stream,
   SynchronizedRef,
 } from 'effect';
-import { probeUrl } from 'llamacpp-js/client';
 import { failureMessage } from '../chat/request.ts';
 import { type ChatTarget, chatTarget } from '../chat/target.ts';
 import type { HubError } from '../hf/HfClient.ts';
 import { type ChatStreamFailure, streamChat } from '../llama/chatStream.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
+import { baseUrlOf } from '../llama/probes.ts';
 import type { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { QualityMetrics } from '../runtime/Metrics.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
@@ -406,7 +406,7 @@ export class QualityRunner extends Context.Service<
 
         /** One streamed request: its content gathered, its last `finish_reason` and its generated tokens. */
         const answerOf = (to: ChatTarget, body: unknown): Effect.Effect<Answer, ChatStreamFailure> =>
-          streamChat(probeUrl(to.host, to.port), body).pipe(
+          streamChat(baseUrlOf(to), body).pipe(
             Stream.updateService(LlamaHttp, keyed(to.apiKey)),
             Stream.runFold(
               (): Answer => ({ content: '', finishReason: null, tokens: null }),

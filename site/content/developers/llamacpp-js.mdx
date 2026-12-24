@@ -46,7 +46,7 @@ part through `@llama-webui/shared`, which re-exports the flag catalogue, `SsePar
 ## Using it
 
 Every function that talks to a server takes the server's base URL (`probeUrl(host, port)` builds it: loopback for a
-wildcard address) and accepts a `fetch`, for tests or another transport:
+wildcard address, `https://` with `{ https: true }`) and accepts a `fetch`, for tests or another transport:
 
 ```ts title="Monitoring read"
 import { fetchLlama, kvUsage, probeUrl } from 'llamacpp-js';

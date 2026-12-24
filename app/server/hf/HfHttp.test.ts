@@ -198,4 +198,13 @@ describe('HfHttp', () => {
       assert.strictEqual(stub.requests(), 1);
     }),
   );
+
+  it.live('a self-signed certificate is refused: only llama-server is trusted without a check (#238)', () =>
+    Effect.gen(function* () {
+      const stub = yield* httpStub((_req, res) => res.end('secret'), { https: true });
+      const answer = yield* textOf(stub.url);
+      assert.strictEqual(answer, 'TransportError');
+      assert.strictEqual(stub.requests(), 0);
+    }).pipe(withHfHttp({})),
+  );
 });

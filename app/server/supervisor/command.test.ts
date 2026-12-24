@@ -1,7 +1,15 @@
 import { assert, layer } from '@effect/vitest';
 import { P2P_LOG_LINE, type Profile, type ProfileInput } from '@llama-webui/shared';
 import { Array as Arr, Effect, Path, String as Str } from 'effect';
-import { apiKeyInEnvironment, commandOf, launchLines, p2pInEnvironment, profilePaths } from './command.ts';
+import {
+  apiKeyInEnvironment,
+  commandOf,
+  launchLines,
+  p2pInEnvironment,
+  profilePaths,
+  type SslFiles,
+  sslFilesInEnvironment,
+} from './command.ts';
 
 const settings = { binary: 'llama-server', host: '0.0.0.0', port: 8080, apiKey: '', env: {} };
 const p = (input: Omit<ProfileInput, 'args' | 'env'> & Partial<Pick<ProfileInput, 'args' | 'env'>>): Profile => ({
@@ -15,14 +23,19 @@ const p = (input: Omit<ProfileInput, 'args' | 'env'> & Partial<Pick<ProfileInput
 });
 const HOME = '/home/x';
 const CWD = '/srv/llama-webui';
+const NO_SSL: SslFiles = { key: null, cert: null };
 
 /** `commandOf` with the home and working directory of these tests, and nothing of llama.cpp in the environment. */
 const commandWith = (
   profile: Profile,
-  overrides: Partial<typeof settings> & { p2pInEnvironment?: boolean; apiKeyInEnvironment?: string } = {},
+  overrides: Partial<typeof settings> & {
+    p2pInEnvironment?: boolean;
+    apiKeyInEnvironment?: string;
+    ssl?: SslFiles;
+  } = {},
 ) =>
   Effect.map(Path.Path, (path) => {
-    const { p2pInEnvironment: p2p = false, apiKeyInEnvironment: key = null, ...own } = overrides;
+    const { p2pInEnvironment: p2p = false, apiKeyInEnvironment: key = null, ssl = NO_SSL, ...own } = overrides;
     return commandOf({
       profile,
       settings: { ...settings, ...own },
@@ -30,6 +43,7 @@ const commandWith = (
       cwd: CWD,
       p2pInEnvironment: p2p,
       apiKeyInEnvironment: key,
+      sslFilesInEnvironment: ssl,
       path,
     });
   });
@@ -222,6 +236,7 @@ layer(Path.layer)('command', (it) => {
           cwd: CWD,
           p2pInEnvironment: false,
           apiKeyInEnvironment: null,
+          sslFilesInEnvironment: NO_SSL,
           path,
         });
       const cmd = build(
@@ -298,6 +313,53 @@ layer(Path.layer)('command', (it) => {
       const set = yield* apiKeyInEnvironment({ LLAMA_API_KEY: 'k' });
       const unset = yield* apiKeyInEnvironment({});
       assert.deepStrictEqual([set, unset], ['k', null]);
+    }),
+  );
+
+  it.effect('https: llama-server speaks it once it has both a key and a certificate, as it reads them (#238)', () =>
+    Effect.gen(function* () {
+      const https = (
+        own: Partial<Pick<ProfileInput, 'args' | 'env'>>,
+        overrides: Parameters<typeof commandWith>[1] = {},
+      ) => Effect.map(commandWith(p({ name: 'q', model: 'm', ...own }), overrides), (cmd) => cmd.https);
+      const KEY = 'LLAMA_ARG_SSL_KEY_FILE';
+      const CERT = 'LLAMA_ARG_SSL_CERT_FILE';
+      const both = ['--ssl-key-file', 'k.pem', '--ssl-cert-file', 'c.pem'];
+      const inherited: SslFiles = { key: 'k.pem', cert: 'c.pem' };
+      const answers = yield* Effect.all({
+        none: https({}),
+        flags: https({ args: both }),
+        // llama.cpp reads `_` as `-` in the name of a flag.
+        underscores: https({ args: ['--ssl_key_file', 'k.pem', '--ssl_cert_file', 'c.pem'] }),
+        keyOnly: https({ args: ['--ssl-key-file', 'k.pem'] }),
+        certOnly: https({ args: ['--ssl-cert-file', 'c.pem'] }),
+        noValue: https({ args: ['--ssl-cert-file', 'c.pem', '--ssl-key-file'] }),
+        profile: https({ env: { [KEY]: 'k.pem', [CERT]: 'c.pem' } }),
+        settings: https({}, { env: { [KEY]: 'k.pem', [CERT]: 'c.pem' } }),
+        inherited: https({}, { ssl: inherited }),
+        mixed: https({ args: ['--ssl-key-file', 'k.pem'], env: { [CERT]: 'c.pem' } }),
+        // The last flag wins over the first one and over the variables, an empty value too.
+        lastFlag: https({ args: [...both, '--ssl-key-file', ''] }),
+        flagOverVariable: https({ args: ['--ssl-key-file', ''], env: { [KEY]: 'k.pem', [CERT]: 'c.pem' } }),
+        emptyProfileVariable: https({ env: { [KEY]: '' } }, { ssl: inherited }),
+      });
+      assert.deepStrictEqual(answers, {
+        none: false,
+        flags: true,
+        underscores: true,
+        keyOnly: false,
+        certOnly: false,
+        noValue: false,
+        profile: true,
+        settings: true,
+        inherited: true,
+        mixed: true,
+        lastFlag: false,
+        flagOverVariable: false,
+        emptyProfileVariable: false,
+      });
+      const read = yield* sslFilesInEnvironment({ [KEY]: 'k.pem' });
+      assert.deepStrictEqual(read, { key: 'k.pem', cert: null });
     }),
   );
 });

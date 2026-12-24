@@ -14,7 +14,7 @@ to readiness, stops it, and publishes its state to the rest of the server. It is
 | `app/server/supervisor/ExternalWatch.ts` | `ExternalWatch`: detects a `llama-server` llama-webui did not start.                                                          |
 | `app/server/supervisor/http.ts`          | `ServerHandlers`: the `server` group (start, switch, restart, stop, state, props).                                            |
 | `app/server/process/followed.ts`         | `followProgram()`: a long-running program in a scope of its own, followed until it exits.                                     |
-| `app/server/llama/probes.ts`             | `health()`, `isLlamaServer()`, `props()`, `readProps()`: requests to `llama-server` through `LlamaHttp`.                      |
+| `app/server/llama/probes.ts`             | `health()`, `locate()`, `props()`, `readProps()`: requests to `llama-server` through `LlamaHttp`.                             |
 | `app/server/llama/modelsSse.ts`          | `streamModelsSse()`, `sanitizeLoadProgress()`: `GET /models/sse` stream over `LlamaHttp` (`ModelsSseUnsupported` on 404/503). |
 | `app/server/llama/procScan.ts`           | `findLlamaServerPid()`: the PID of a `llama-server` read from `/proc`.                                                        |
 | `app/server/flags/Flags.ts`              | `Flags`: the flag catalog of the binary, cached per path.                                                                     |
@@ -58,13 +58,15 @@ export const ServerState = Schema.Union([
     kind: Schema.Literal('external'),
     pid: Schema.NullOr(Schema.Int),
     port: Schema.Int,
+    https,
     status: Schema.optionalKey(ExternalStatus),
     progress: Schema.optionalKey(LoadProgress),
   }),
 ]);
 ```
 
-`launched` is `{ profile, profileId, pid, host, port }`. `idle` is shown as **Stopped** in the interface. `since` and
+`launched` is `{ profile, profileId, pid, host, port, https }`. `https` is `true` for a server that speaks
+[HTTPS](#https), and absent over plain HTTP. `idle` is shown as **Stopped** in the interface. `since` and
 `at` are times in milliseconds, read from Effect's `Clock`. `message` is only set when the launch itself failed (the
 process never ran).
 
@@ -96,7 +98,7 @@ there is one.
 `buildCommand({ profile, settings })` in `command.ts` reads the home folder, llama-webui's working folder and whether
 `GGML_CUDA_P2P` is in its environment (`p2pInEnvironment()`: whatever its value, an empty one too, since llama.cpp
 only looks for the variable and `llama-server` inherits it) and the `LLAMA_API_KEY` of that environment
-(`apiKeyInEnvironment()`), then `commandOf()` turns the profile and the settings (`binary`, `host`, `port`, `apiKey`,
+(`apiKeyInEnvironment()`) and its two files of HTTPS (`sslFilesInEnvironment()`), then `commandOf()` turns the profile and the settings (`binary`, `host`, `port`, `apiKey`,
 `env`) into a `BuiltCommand`:
 
 ```ts title="app/server/supervisor/command.ts"
@@ -112,6 +114,8 @@ export interface BuiltCommand {
   readonly p2p: boolean;
   /** The API key llama-server asks for, null without one: the requests of llama-webui send it. Never displayed. */
   readonly apiKey: string | null;
+  /** llama-server is given a key and a certificate: it speaks HTTPS, and no longer plain HTTP. */
+  readonly https: boolean;
   readonly host: string;
   readonly port: number;
   readonly profileName: string;
@@ -196,6 +200,23 @@ from `ServerState`, which goes to the clients. Every request to `llama-server` s
 `Stream.updateService`. `/health` is asked without the key: `llama-server` leaves it open, and it is also asked of
 services that may not be a `llama-server`.
 
+### HTTPS
+
+Given both `--ssl-key-file` and `--ssl-cert-file`, `llama-server` speaks HTTPS and closes any plain HTTP connection; with
+only one of them, it stays on HTTP. `BuiltCommand.https` says which, read as `llama-server` reads its options: for each
+file, the last flag of the profile's arguments, else `LLAMA_ARG_SSL_KEY_FILE` or `LLAMA_ARG_SSL_CERT_FILE` in the
+environment it is launched with. An empty value gives no file. Files set in a configuration file of llama.cpp are not
+seen.
+
+An external server is asked in HTTP, then in HTTPS when nothing answered (`locate()`). Either way the state carries the
+answer (`https: true`), and every request goes to `baseUrlOf(targetOf(state))` (`app/server/llama/probes.ts`): `https`
+is a required field of `Target`, so a caller that builds one by hand cannot forget it.
+
+`LlamaHttp` does not verify the certificate. It is the user's own, mostly self-signed, and may be expired or name another
+host; the server is on this machine, so no request to it crosses the network. This holds for `LlamaHttp` alone: each client is an
+`ownClient()` (`app/server/http/ownClient.ts`), without which the clients of one app would share the options of the first
+one built, and requests to Hugging Face would go unverified too (`ownClient.test.ts`).
+
 ## Starting and readiness
 
 `start(cmd)` runs `doStart` as [one operation](#one-operation-at-a-time):
@@ -203,7 +224,7 @@ services that may not be a `llama-server`.
 1. If the state is `external`, it probes that port again. If it still answers, it fails with `PortInUse`
    `port in use by an external server (PID …)`; otherwise it goes back to `idle`.
 2. If it already has a process, it fails with `ServerAlreadyRunning` `a server is already running`.
-3. If something answers on `cmd.host`:`cmd.port`: when it is a `llama-server` (`isLlamaServer()`), it switches to
+3. If something answers on `cmd.host`:`cmd.port`: in HTTP or HTTPS (`locate()`): when it is a `llama-server`, it switches to
    `external` and fails with the same `PortInUse`; any other service fails with `PortInUse`
    `port <port> is in use by another service`, the state unchanged. All three are `409`.
 4. It records `cmd` as the last command and checks that `cmd.cwd` exists, then starts the program with
@@ -239,12 +260,12 @@ Stage-only SSE announcements, such as the start of projector loading, reuse the 
 `start` returns once the process is spawned, not once it is ready: the endpoints answer `202` and the client follows
 the state over the WebSocket.
 
-`health(target)` (`app/server/llama/probes.ts`) sends `GET <probeUrl(host, port)>/health` through `LlamaHttp` with a
+`health(target)` (`app/server/llama/probes.ts`) sends `GET <baseUrlOf(target)>/health` through `LlamaHttp` with a
 timeout of 800 ms and gives the status code, or none when nothing answers in time. `probeUrl()` reaches the address
 the server listens on: loopback for a wildcard (`0.0.0.0` → `127.0.0.1`, `::` → `[::1]`) or no host, the address
 itself otherwise (a LAN address refuses loopback connections), with brackets for IPv6. The `starting`, `ready` and
 `stopping` states carry the `host`, so the monitor, `/api/server/props` and chat reach the server the same way
-(`stateHost()`); an external server is reached on loopback. `llama-server` answers `503` while it loads and `200`
+(`targetOf()`); an external server is reached on loopback. `llama-server` answers `503` while it loads and `200`
 once the model is loaded. The first `200` during the process's cold startup sets `ready` and ends the poll. Wakeup
 uses SSE because `/health` also answers `200` during sleep. A wakeup is a `starting` with `waking: true`:
 `llama-server` already answers and queues requests until its model is back, so `servesRequests(state)` (chat target,
@@ -313,7 +334,7 @@ server a run measures is not changed under it.
 ## External servers
 
 An external server is a `llama-server` that answers on a port llama-webui would use, while llama-webui has no process
-of its own. `isLlamaServer(target)` tells it apart from any other HTTP service: its `/health` answers JSON,
+of its own. `locate({ port })` finds it, in HTTP or [HTTPS](#https), and tells it apart from any other service: its `/health` answers JSON,
 `{"status":"ok"}` once loaded or `{"error":{"type":"unavailable_error",…}}` while loading, within 800 ms.
 
 `ExternalWatch` (`ExternalWatch.ts`) is a fiber of its layer's scope that looks once as soon as it is built, without
@@ -449,7 +470,7 @@ port). The gate (`app/server/bench/gate.ts`), made by the `BenchRunner`, coordin
 - `app/server/supervisor/Supervisor.test.ts`: the transitions against the fake programs of `testdata/fake/` (a
   `llama-server` that loads then answers, one that crashes, one that ignores `SIGTERM`), the port checks, the launch
   failures, one operation at a time, the finalizer, and the external states.
-- `command.test.ts`: the argument order, the verbosity, `~`, the environment, the API key, `profilePaths()` and `launchLines()`.
+- `command.test.ts`: the argument order, the verbosity, `~`, the environment, the API key, HTTPS, `profilePaths()` and `launchLines()`.
 - `ExternalWatch.test.ts`: detection on both ports, the recheck, the pause during a benchmark, a look that dies.
 - `app/server/process/followed.test.ts`: the drain of the output, the exit handled once, the bounded close.
 - `app/server/supervisor/http.test.ts`: the endpoints and their errors.

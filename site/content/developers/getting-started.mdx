@@ -173,7 +173,7 @@ more scripts of its own (`check-links`, `demo-seed`, `screenshots`, `og`, `typec
     - `tsconfig.json` the server project (Node types, Effect's language service)
     - `config/` `.env`, command line and configuration, version and boot id, `~` expansion
     - `runtime/` `runApp` (signals, exit codes) and `Shutdown` (the shutdown steps)
-    - `http/` the HTTP server: routes, guard, trailing slash, request errors, static files, SSE, the address check
+    - `http/` the HTTP server: routes, guard, trailing slash, request errors, static files, SSE, the address check, and `ownClient()`, what each outgoing HTTP client is made with
     - `db/` the SQLite connection and the migrations
     - `ws/` the `/ws` hub
     - `process/` `followProgram()`: a program that lasts, its lines and its end

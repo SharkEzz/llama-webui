@@ -1,5 +1,8 @@
 import { Array as Arr, Effect, Number as Num, Option, Record as Rec, Schema } from 'effect';
 
+/** Present when the server speaks HTTPS (it was started with a certificate), absent when it speaks plain HTTP. */
+const https = Schema.optionalKey(Schema.Literal(true));
+
 /** The fields of a server llama-webui launched: its profile, its process, and the `--host` and port it listens on. */
 const launched = {
   profile: Schema.String,
@@ -7,6 +10,7 @@ const launched = {
   pid: Schema.Int,
   host: Schema.String,
   port: Schema.Int,
+  https,
 };
 
 /** Live model-loading progress from llama-server's `/models/sse` (single-model mode, llama.cpp PR #32398). */
@@ -63,6 +67,7 @@ export const ServerState = Schema.Union([
     kind: Schema.Literal('external'),
     pid: Schema.NullOr(Schema.Int),
     port: Schema.Int,
+    https,
     status: Schema.optionalKey(ExternalStatus),
     progress: Schema.optionalKey(LoadProgress),
   }),

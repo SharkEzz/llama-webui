@@ -12,7 +12,6 @@ import { Array as Arr, Effect, Option, Result, Schema, String as Str } from 'eff
 import type { HttpClientResponse } from 'effect/http';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { parseBenchHelp } from 'llamacpp-js/bench';
-import { probeUrl } from 'llamacpp-js/client';
 import { parsePrometheus } from 'llamacpp-js/metrics';
 import { benchBinary } from 'llamacpp-js/node';
 import { BenchHardware } from '../bench/BenchHardware.ts';
@@ -22,7 +21,7 @@ import { AppInfo } from '../config/AppInfo.ts';
 import { expandHome, homeDir } from '../config/Home.ts';
 import { Flags } from '../flags/Flags.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
-import { readProps } from '../llama/probes.ts';
+import { baseUrlOf, readProps, targetOf } from '../llama/probes.ts';
 import { boundedText } from '../process/bounded.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
@@ -345,10 +344,10 @@ const reach = (
     case 'external':
       return state.status === 'loading'
         ? { skip: 'llama-server is loading its model' }
-        : { baseUrl: probeUrl(null, state.port), asleep: state.status === 'sleeping' };
+        : { baseUrl: baseUrlOf(targetOf(state)), asleep: state.status === 'sleeping' };
     case 'ready':
     case 'sleeping':
-      return { baseUrl: probeUrl(state.host, state.port), asleep: state.kind === 'sleeping' };
+      return { baseUrl: baseUrlOf(targetOf(state)), asleep: state.kind === 'sleeping' };
   }
 };
 

@@ -43,7 +43,7 @@ import { MonitorMetrics } from '../runtime/Metrics.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { buildCommand } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
-import { FAKE, freePort, httpStub } from '../testing/llama.ts';
+import { FAKE, freePort, httpStub, TLS_ARGS } from '../testing/llama.ts';
 import { stuckRelease } from '../testing/stuckRelease.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { Monitor } from './Monitor.ts';
@@ -174,11 +174,14 @@ const next = (within: Duration.Input = '2 seconds') =>
 const drain = Published.use((published) => Effect.asVoid(Queue.clear(published)));
 
 /** A profile of the fake on a free port, with `env` (its `FAKE_*` variables), started by the supervisor and loaded: its pid. */
-const startFakeWith = Effect.fnUntraced(function* (env: Readonly<Record<string, string>>) {
+const startFakeWith = Effect.fnUntraced(function* (
+  env: Readonly<Record<string, string>>,
+  args: ReadonlyArray<string> = [],
+) {
   const supervisor = yield* Supervisor;
   const profiles = yield* ProfilesRepo;
   const port = yield* freePort;
-  const profile = yield* profiles.create({ name: 'fake', model: 'm.gguf', port, args: [], env });
+  const profile = yield* profiles.create({ name: 'fake', model: 'm.gguf', port, args, env });
   const settings = { ...DEFAULT_SETTINGS, binary: FAKE, host: '127.0.0.1' };
   const cmd = yield* buildCommand({ profile, settings });
   yield* supervisor.start(cmd);
@@ -294,7 +297,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
             [null, null],
           );
           // A `/slots` would have woken it: the stream would then replay `loading` or `loaded`.
-          const last = yield* streamModelsSse({ port }).pipe(Stream.runHead);
+          const last = yield* streamModelsSse({ port, https: false }).pipe(Stream.runHead);
           assert.strictEqual(
             Option.match(last, {
               onNone: () => 'none',
@@ -748,6 +751,21 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
   it.effect('a llama-server with an API key gives its slots and its metrics (#236)', () =>
     Effect.gen(function* () {
       const pid = yield* startFakeWith({ LLAMA_API_KEY: 'k-profile' });
+      yield* withMonitor({}, () =>
+        Effect.gen(function* () {
+          const first = yield* next();
+          assert.strictEqual(first.health, 'ok');
+          assert.lengthOf(first.slots ?? [], 1);
+          assert.isNotNull(first.kv);
+        }),
+      );
+      yield* stopFake(pid);
+    }),
+  );
+
+  it.effect('a llama-server with a self-signed certificate gives its slots and its metrics (#238)', () =>
+    Effect.gen(function* () {
+      const pid = yield* startFakeWith({}, TLS_ARGS);
       yield* withMonitor({}, () =>
         Effect.gen(function* () {
           const first = yield* next();

@@ -235,6 +235,7 @@ layer(NodeServices.layer)('Compat flags', (it) => {
         cwd: '/srv',
         p2pInEnvironment: false,
         apiKeyInEnvironment: null,
+        sslFilesInEnvironment: { key: null, cert: null },
         path,
       });
       // Past `setpriv … --` and the binary: every flag of a command that sets everything a profile can.

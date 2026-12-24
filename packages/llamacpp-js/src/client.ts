@@ -18,12 +18,13 @@ const PROBE_TIMEOUT_MS = 800;
 /**
  * Base URL to reach a llama-server listening on `host`:`port` from this machine. A wildcard address (`0.0.0.0`, `::`)
  * or none means loopback; a specific address (a LAN IP) is used as is, since llama-server then refuses loopback
- * connections (#28). IPv6 addresses get their brackets.
+ * connections (#28). IPv6 addresses get their brackets. `https` for a llama-server started with `--ssl-key-file` and
+ * `--ssl-cert-file`, which then refuses plain HTTP.
  */
-export function probeUrl(host: string | null | undefined, port: number): string {
+export function probeUrl(host: string | null | undefined, port: number, o: { https?: boolean } = {}): string {
   const h = (host ?? '').trim().replaceAll(/^\[|\]$/g, '');
   const target = h === '' || h === '0.0.0.0' ? '127.0.0.1' : h === '::' ? '::1' : h;
-  return `http://${target.includes(':') ? `[${target}]` : target}:${port}`;
+  return `${o.https ? 'https' : 'http'}://${target.includes(':') ? `[${target}]` : target}:${port}`;
 }
 
 /**
