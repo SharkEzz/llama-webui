@@ -21,7 +21,7 @@ catalog:
   "@effect/platform-node": 4.2.2
   "@effect/sql-sqlite-node": 4.2.2
   "@effect/vitest": 4.2.2
-  "@effect/tsgo": 0.79.0
+  "@effect/tsgo": 0.80.0
   "oxlint-plugin-react-doctor": ^0.9.23
   "oxlint-tailwindcss": ^1.18.0
   lucide-react: ^1.96.0
