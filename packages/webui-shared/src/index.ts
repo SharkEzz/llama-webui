@@ -55,6 +55,7 @@ export {
   HubErrors,
 } from './api/HfApi.ts';
 export { LogsApi } from './api/LogsApi.ts';
+export { MemoryApi, NoMemoryMap } from './api/MemoryApi.ts';
 export {
   ModelFileNotFound,
   ModelInUse,
@@ -130,14 +131,17 @@ export * from './hf.ts';
 // llama.cpp's own formats: what its programs print and its HTTP API answers.
 export * from './llama/bench.ts';
 export * from './llama/chat.ts';
+export * from './llama/dryRun.ts';
 export { DRAFT_TYPES, draftTypeOf, specTypeChoices, specTypeFor } from './llama/drafts.ts';
 export * from './llama/errors.ts';
+export * from './llama/fitLog.ts';
 export * from './llama/flags.ts';
 export * from './llama/health.ts';
 export * from './llama/metrics.ts';
 export * from './llama/models.ts';
 export * from './llama/process.ts';
 export * from './logs.ts';
+export * from './memoryMap.ts';
 export * from './models.ts';
 export * from './modelUpdates.ts';
 export * from './monitor.ts';

@@ -260,6 +260,41 @@
       "placement"
     ]
   },
+  "GET /api/memory-map (no model)": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": null
+  },
+  "GET /api/memory-map/tensors (no model)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "NoMemoryMap",
+      "message": "No model is loaded"
+    }
+  },
+  "GET /api/memory-map/tensors?layer=x (not a layer)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a string matching the RegExp ^\\d{1,6}$ (layer)",
+      "issues": [
+        {
+          "path": [
+            "layer"
+          ],
+          "message": "Expected a string matching the RegExp ^\\d{1,6}$"
+        }
+      ]
+    }
+  },
   "GET /api/health (foreign Origin)": {
     "status": 403,
     "headers": {
@@ -3105,6 +3140,98 @@
     }
   },
   "DELETE /api/topology (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/memory-map (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/memory-map (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/memory-map (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/memory-map (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/memory-map (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/memory-map/tensors (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/memory-map/tensors (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/memory-map/tensors (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/memory-map/tensors (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/memory-map/tensors (not an endpoint)": {
     "status": 404,
     "headers": {
       "content-type": "application/json"

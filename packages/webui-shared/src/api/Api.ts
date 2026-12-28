@@ -8,6 +8,7 @@ import { FlagsApi } from './FlagsApi.ts';
 import { HealthApi } from './HealthApi.ts';
 import { HfApi } from './HfApi.ts';
 import { LogsApi } from './LogsApi.ts';
+import { MemoryApi } from './MemoryApi.ts';
 import { ModelsApi } from './ModelsApi.ts';
 import { MonitorApi } from './MonitorApi.ts';
 import { ProfilesApi } from './ProfilesApi.ts';
@@ -47,6 +48,7 @@ export class Api extends HttpApi.make('llama-webui')
   .add(LogsApi)
   .add(ServerApi)
   .add(MonitorApi)
+  .add(MemoryApi)
   .add(ChatApi)
   .add(ModelsApi)
   .add(HfApi)

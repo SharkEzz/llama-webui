@@ -20,6 +20,8 @@ import { HfHttp } from './hf/HfHttp.ts';
 import { HttpLive } from './http/HttpLive.ts';
 import { LlamaHttp } from './llama/LlamaHttp.ts';
 import { LogRing } from './logs/LogRing.ts';
+import { DryRuns } from './memory/DryRuns.ts';
+import { Memory } from './memory/Memory.ts';
 import { ActiveWrites } from './models/ActiveWrites.ts';
 import { GgufReader } from './models/GgufReader.ts';
 import { ModelCacheRepo } from './models/ModelCacheRepo.ts';
@@ -61,10 +63,11 @@ import { WsHub } from './ws/WsHub.ts';
  * repositories, under both. The quality runner sits beside the chat's replies, over the supervisor and the server it
  * asks: its shutdown step saves the run in progress `interrupted` and stops it while llama-server still answers, before
  * the supervisor stops it. Its datasets (`QualityDatasets`, downloaded from the Hub through `HfHttp` into the data folder)
- * sit beside the Hub's client.
+ * sit beside the Hub's client. The dry runs of the models (`DryRuns`) are under the supervisor, which asks for one before
+ * each launch; the memory map (`Memory`) is over the placement it is checked against.
  */
 const Services = ExternalWatch.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(BenchRunner.layer, TuningHardware.layer, TuningMemo.layer)),
+  Layer.provideMerge(Layer.mergeAll(BenchRunner.layer, TuningHardware.layer, TuningMemo.layer, Memory.layer)),
   Layer.provideMerge(
     Layer.mergeAll(
       Monitor.layer,
@@ -76,7 +79,7 @@ const Services = ExternalWatch.layer.pipe(
     ),
   ),
   Layer.provideMerge(Supervisor.layer),
-  Layer.provideMerge(Layer.mergeAll(Flags.layer, BenchHardware.layer)),
+  Layer.provideMerge(Layer.mergeAll(Flags.layer, BenchHardware.layer, DryRuns.layer)),
   Layer.provideMerge(
     Layer.mergeAll(
       LogRing.layer,

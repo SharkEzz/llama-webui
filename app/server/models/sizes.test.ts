@@ -15,6 +15,11 @@ describe('weightSizes', () => {
     assert.deepStrictEqual(sizes.layers[0], { index: 0, expertsBytes: 70, otherBytes: 10 });
   });
 
+  it('counts merged gate and up experts as experts, as --n-cpu-moe does', () => {
+    const sizes = weightSizes([t('blk.0.ffn_gate_up_exps.weight', 40), t('blk.0.ffn_down_exps.weight', 20)]);
+    assert.deepStrictEqual(sizes.layers[0], { index: 0, expertsBytes: 60, otherBytes: 0 });
+  });
+
   it('groups tensors by layer, experts apart', () => {
     const tensors = [
       t('token_embd.weight', 100),

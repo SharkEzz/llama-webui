@@ -33,6 +33,7 @@ import * as Db from '../db/Db.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { isAlive } from '../llama/procScan.ts';
 import { LogRing } from '../logs/LogRing.ts';
+import { DryRuns } from '../memory/DryRuns.ts';
 import { LlamaMetrics } from '../runtime/Metrics.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { FAKE, fakeOutside, freePort, httpStub, killFromOutside, ownVariable, TLS_ARGS } from '../testing/llama.ts';
@@ -66,7 +67,7 @@ interface Options {
 /** The supervisor with a short poll, on a ring, the client, a recording hub and the Node platform. */
 const supervisorWith = (options: Options) =>
   Supervisor.layerWith({ killTimeout: '2 seconds', healthPoll: '50 millis', ...options }).pipe(
-    Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer)),
+    Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer, DryRuns.layerNone)),
     Layer.provideMerge(Layer.mergeAll(RecordingHub, SettingsRepo.layer)),
     Layer.provideMerge(Layer.effect(Published, Ref.make<ReadonlyArray<WsMessage>>([]))),
     Layer.provideMerge(Db.layerAt(':memory:')),

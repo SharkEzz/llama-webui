@@ -1,0 +1,398 @@
+load_tensors: layer   0 assigned to device CUDA0, is_swa = 0
+load_tensors: layer   1 assigned to device CUDA0, is_swa = 0
+load_tensors: layer   3 assigned to device CUDA0, is_swa = 0
+load_tensors: layer  39 assigned to device CUDA2, is_swa = 0
+load_tensors: layer  40 assigned to device CUDA2, is_swa = 0
+create_tensor: loading tensor token_embd.weight
+create_tensor: loading tensor output_hc_norm.weight
+create_tensor: loading tensor output_hc_down.weight
+create_tensor: loading tensor output_hc_up.weight
+create_tensor: loading tensor output.weight
+create_tensor: loading tensor per_layer_token_embd.weight
+create_tensor: loading tensor per_layer_token_embd.scale
+create_tensor: loading tensor blk.0.hc_attn_norm.weight
+create_tensor: loading tensor blk.0.hc_attn_up.weight
+create_tensor: loading tensor blk.0.hc_attn_down_inject.weight
+create_tensor: loading tensor blk.0.hc_ffn_norm.weight
+create_tensor: loading tensor blk.0.hc_ffn_up.weight
+create_tensor: loading tensor blk.0.hc_ffn_down_inject.weight
+create_tensor: loading tensor blk.0.attn_qkv_gate.weight
+create_tensor: loading tensor blk.0.ssm_conv1d.weight
+create_tensor: loading tensor blk.0.ssm_dt.bias
+create_tensor: loading tensor blk.0.ssm_a
+create_tensor: loading tensor blk.0.ssm_beta_alpha.weight
+create_tensor: loading tensor blk.0.ssm_norm.weight
+create_tensor: loading tensor blk.0.ssm_out.weight
+create_tensor: loading tensor blk.0.ffn_gate_inp.weight
+create_tensor: loading tensor blk.0.ffn_down_exps.weight
+create_tensor: loading tensor blk.0.ffn_gate_up_exps.weight
+create_tensor: loading tensor blk.0.ffn_gate_exps.weight
+create_tensor: loading tensor blk.0.ffn_up_exps.weight
+create_tensor: loading tensor blk.0.ffn_gate_inp_shexp.weight
+create_tensor: loading tensor blk.0.ffn_gate_shexp.weight
+create_tensor: loading tensor blk.0.ffn_up_shexp.weight
+create_tensor: loading tensor blk.0.ffn_down_shexp.weight
+create_tensor: loading tensor blk.1.hc_attn_norm.weight
+create_tensor: loading tensor blk.1.hc_attn_up.weight
+create_tensor: loading tensor blk.1.hc_attn_down_inject.weight
+create_tensor: loading tensor blk.1.hc_ffn_norm.weight
+create_tensor: loading tensor blk.1.hc_ffn_up.weight
+create_tensor: loading tensor blk.1.hc_ffn_down_inject.weight
+create_tensor: loading tensor blk.1.attn_qkv_gate.weight
+create_tensor: loading tensor blk.1.ssm_conv1d.weight
+create_tensor: loading tensor blk.1.ssm_dt.bias
+create_tensor: loading tensor blk.1.ssm_a
+create_tensor: loading tensor blk.1.ssm_beta_alpha.weight
+create_tensor: loading tensor blk.1.ssm_norm.weight
+create_tensor: loading tensor blk.1.ssm_out.weight
+create_tensor: loading tensor blk.1.ple_key.weight
+create_tensor: loading tensor blk.1.ple_value.weight
+create_tensor: loading tensor blk.1.ple_norm_key.weight
+create_tensor: loading tensor blk.1.ple_norm_query.weight
+create_tensor: loading tensor blk.1.ple_norm_conv.weight
+create_tensor: loading tensor blk.1.ple_conv1d.weight
+create_tensor: loading tensor blk.1.ffn_gate_inp.weight
+create_tensor: loading tensor blk.1.ffn_down_exps.weight
+create_tensor: loading tensor blk.1.ffn_gate_up_exps.weight
+create_tensor: loading tensor blk.1.ffn_gate_exps.weight
+create_tensor: loading tensor blk.1.ffn_up_exps.weight
+create_tensor: loading tensor blk.1.ffn_gate_inp_shexp.weight
+create_tensor: loading tensor blk.1.ffn_gate_shexp.weight
+create_tensor: loading tensor blk.1.ffn_up_shexp.weight
+create_tensor: loading tensor blk.1.ffn_down_shexp.weight
+create_tensor: loading tensor blk.3.hc_attn_norm.weight
+create_tensor: loading tensor blk.3.hc_attn_up.weight
+create_tensor: loading tensor blk.3.hc_attn_down_inject.weight
+create_tensor: loading tensor blk.3.hc_ffn_norm.weight
+create_tensor: loading tensor blk.3.hc_ffn_up.weight
+create_tensor: loading tensor blk.3.hc_ffn_down_inject.weight
+create_tensor: loading tensor blk.3.attn_qkv.weight
+create_tensor: loading tensor blk.3.attn_q.weight
+create_tensor: loading tensor blk.3.attn_k.weight
+create_tensor: loading tensor blk.3.attn_v.weight
+create_tensor: loading tensor blk.3.attn_q.bias
+create_tensor: loading tensor blk.3.attn_k.bias
+create_tensor: loading tensor blk.3.attn_v.bias
+create_tensor: loading tensor blk.3.attn_output.weight
+create_tensor: loading tensor blk.3.attn_q_norm.weight
+create_tensor: loading tensor blk.3.attn_k_norm.weight
+create_tensor: loading tensor blk.3.indexer.q_proj.weight
+create_tensor: loading tensor blk.3.indexer.k_proj.weight
+create_tensor: loading tensor blk.3.indexer.q_norm.weight
+create_tensor: loading tensor blk.3.indexer.k_norm.weight
+create_tensor: loading tensor blk.3.ffn_gate_inp.weight
+create_tensor: loading tensor blk.3.ffn_down_exps.weight
+create_tensor: loading tensor blk.3.ffn_gate_up_exps.weight
+create_tensor: loading tensor blk.3.ffn_gate_exps.weight
+create_tensor: loading tensor blk.3.ffn_up_exps.weight
+create_tensor: loading tensor blk.3.ffn_gate_inp_shexp.weight
+create_tensor: loading tensor blk.3.ffn_gate_shexp.weight
+create_tensor: loading tensor blk.3.ffn_up_shexp.weight
+create_tensor: loading tensor blk.3.ffn_down_shexp.weight
+create_tensor: loading tensor blk.39.hc_attn_norm.weight
+create_tensor: loading tensor blk.39.hc_attn_up.weight
+create_tensor: loading tensor blk.39.hc_attn_down_inject.weight
+create_tensor: loading tensor blk.39.hc_ffn_norm.weight
+create_tensor: loading tensor blk.39.hc_ffn_up.weight
+create_tensor: loading tensor blk.39.hc_ffn_down_inject.weight
+create_tensor: loading tensor blk.39.attn_qkv.weight
+create_tensor: loading tensor blk.39.attn_q.weight
+create_tensor: loading tensor blk.39.attn_k.weight
+create_tensor: loading tensor blk.39.attn_v.weight
+create_tensor: loading tensor blk.39.attn_q.bias
+create_tensor: loading tensor blk.39.attn_k.bias
+create_tensor: loading tensor blk.39.attn_v.bias
+create_tensor: loading tensor blk.39.attn_output.weight
+create_tensor: loading tensor blk.39.attn_q_norm.weight
+create_tensor: loading tensor blk.39.attn_k_norm.weight
+create_tensor: loading tensor blk.39.indexer.q_proj.weight
+create_tensor: loading tensor blk.39.indexer.k_proj.weight
+create_tensor: loading tensor blk.39.indexer.q_norm.weight
+create_tensor: loading tensor blk.39.indexer.k_norm.weight
+create_tensor: loading tensor blk.39.ffn_gate_inp.weight
+create_tensor: loading tensor blk.39.ffn_down_exps.weight
+create_tensor: loading tensor blk.39.ffn_gate_up_exps.weight
+create_tensor: loading tensor blk.39.ffn_gate_exps.weight
+create_tensor: loading tensor blk.39.ffn_up_exps.weight
+create_tensor: loading tensor blk.39.ffn_gate_inp_shexp.weight
+create_tensor: loading tensor blk.39.ffn_gate_shexp.weight
+create_tensor: loading tensor blk.39.ffn_up_shexp.weight
+create_tensor: loading tensor blk.39.ffn_down_shexp.weight
+create_tensor: loading tensor blk.40.hc_attn_norm.weight
+model has unused tensor blk.40.hc_attn_norm.weight (size = 32768 bytes) -- ignoring
+create_tensor: loading tensor blk.40.hc_attn_up.weight
+model has unused tensor blk.40.hc_attn_up.weight (size = 1720320 bytes) -- ignoring
+create_tensor: loading tensor blk.40.hc_attn_down_inject.weight
+model has unused tensor blk.40.hc_attn_down_inject.weight (size = 1747200 bytes) -- ignoring
+create_tensor: loading tensor blk.40.hc_attn_down.weight
+create_tensor: loading tensor blk.40.hc_attn_inject.weight
+create_tensor: loading tensor blk.40.hc_ffn_norm.weight
+model has unused tensor blk.40.hc_ffn_norm.weight (size = 32768 bytes) -- ignoring
+create_tensor: loading tensor blk.40.hc_ffn_up.weight
+model has unused tensor blk.40.hc_ffn_up.weight (size = 1720320 bytes) -- ignoring
+create_tensor: loading tensor blk.40.hc_ffn_down_inject.weight
+model has unused tensor blk.40.hc_ffn_down_inject.weight (size = 1747200 bytes) -- ignoring
+create_tensor: loading tensor blk.40.hc_ffn_down.weight
+create_tensor: loading tensor blk.40.hc_ffn_inject.weight
+create_tensor: loading tensor blk.40.attn_qkv.weight
+create_tensor: loading tensor blk.40.attn_qkv.bias
+create_tensor: loading tensor blk.40.attn_q.weight
+model has unused tensor blk.40.attn_q.weight (size = 13762560 bytes) -- ignoring
+create_tensor: loading tensor blk.40.attn_k.weight
+model has unused tensor blk.40.attn_k.weight (size = 860160 bytes) -- ignoring
+create_tensor: loading tensor blk.40.attn_v.weight
+model has unused tensor blk.40.attn_v.weight (size = 860160 bytes) -- ignoring
+create_tensor: loading tensor blk.40.attn_q.bias
+create_tensor: loading tensor blk.40.attn_k.bias
+create_tensor: loading tensor blk.40.attn_v.bias
+create_tensor: loading tensor blk.40.attn_output.weight
+model has unused tensor blk.40.attn_output.weight (size = 6881280 bytes) -- ignoring
+create_tensor: loading tensor blk.40.attn_q_norm.weight
+model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+create_tensor: loading tensor blk.40.attn_k_norm.weight
+model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+create_tensor: loading tensor blk.40.indexer.q_proj.weight
+model has unused tensor blk.40.indexer.q_proj.weight (size = 2097152 bytes) -- ignoring
+create_tensor: loading tensor blk.40.indexer.k_proj.weight
+model has unused tensor blk.40.indexer.k_proj.weight (size = 524288 bytes) -- ignoring
+create_tensor: loading tensor blk.40.indexer.q_norm.weight
+model has unused tensor blk.40.indexer.q_norm.weight (size = 512 bytes) -- ignoring
+create_tensor: loading tensor blk.40.indexer.k_norm.weight
+model has unused tensor blk.40.indexer.k_norm.weight (size = 512 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_gate_inp.weight
+model has unused tensor blk.40.ffn_gate_inp.weight (size = 2097152 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_down_exps.weight
+model has unused tensor blk.40.ffn_down_exps.weight (size = 220200960 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_gate_up_exps.weight
+create_tensor: loading tensor blk.40.ffn_gate_exps.weight
+model has unused tensor blk.40.ffn_gate_exps.weight (size = 220200960 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_up_exps.weight
+model has unused tensor blk.40.ffn_up_exps.weight (size = 220200960 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_gate_inp_shexp.weight
+model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 8192 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_gate_shexp.weight
+model has unused tensor blk.40.ffn_gate_shexp.weight (size = 860160 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_up_shexp.weight
+model has unused tensor blk.40.ffn_up_shexp.weight (size = 860160 bytes) -- ignoring
+create_tensor: loading tensor blk.40.ffn_down_shexp.weight
+model has unused tensor blk.40.ffn_down_shexp.weight (size = 860160 bytes) -- ignoring
+create_tensor: loading tensor blk.40.nextn.eh_proj.weight
+model has unused tensor blk.40.nextn.eh_proj.weight (size = 6881280 bytes) -- ignoring
+create_tensor: loading tensor blk.40.nextn.enorm.weight
+model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+create_tensor: loading tensor blk.40.nextn.hnorm.weight
+model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+create_tensor: loading tensor blk.40.nextn.hc_head_norm.weight
+model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+create_tensor: loading tensor blk.40.nextn.hc_head_down.weight
+model has unused tensor blk.40.nextn.hc_head_down.weight (size = 1720320 bytes) -- ignoring
+create_tensor: loading tensor blk.40.nextn.hc_head_up.weight
+model has unused tensor blk.40.nextn.hc_head_up.weight (size = 1720320 bytes) -- ignoring
+create_tensor: loading tensor blk.0.attn_k.k_scale
+create_tensor: loading tensor blk.0.attn_v.v_scale
+create_tensor: loading tensor blk.1.attn_k.k_scale
+create_tensor: loading tensor blk.1.attn_v.v_scale
+create_tensor: loading tensor blk.3.attn_k.k_scale
+create_tensor: loading tensor blk.3.attn_v.v_scale
+create_tensor: loading tensor blk.39.attn_k.k_scale
+create_tensor: loading tensor blk.39.attn_v.v_scale
+create_tensor: loading tensor blk.40.attn_k.k_scale
+create_tensor: loading tensor blk.40.attn_v.v_scale
+load_tensors: offloaded 42/42 layers to GPU
+llama_context: constructing llama_context
+llama_kv_cache: layer   0: filtered
+llama_kv_cache: layer   1: filtered
+llama_kv_cache: layer   3: dev = CUDA0
+llama_kv_cache: layer  39: dev = CUDA2
+llama_kv_cache: layer  40: filtered
+llama_memory_recurrent, layer   0: dev = CUDA0
+llama_memory_recurrent, layer   1: dev = CUDA0
+llama_memory_recurrent: layer   3: skipped
+llama_memory_recurrent: layer  39: skipped
+llama_kv_cache: layer   0: filtered
+llama_kv_cache: layer   1: filtered
+llama_kv_cache: layer   3: dev = CUDA0
+llama_kv_cache: layer  39: dev = CUDA2
+llama_kv_cache: layer  40: filtered
+sched_reserve: reserving ...
+sched_reserve: reserving full memory module
+## SPLIT #0: CPU # 0 inputs
+node #  0 (  GET_ROWS):               node_0 (   8K) [  CPU         ] use=1,c=1: per_layer_token_embd (14648) [  CPU         ]               leaf_1 (   0K) [  CPU         ]
+node #  2 (  GET_ROWS):    model.input_embed (   8K) [  CPU         ] use=1,c=1:    token_embd.weight ( 333M) [  CPU         ]           inp_tokens (   0K) [  CPU         ]
+node #  3 (  GET_ROWS):               node_3 (   8K) [  CPU         ] use=1,c=0:    token_embd.weight ( 333M) [  CPU         ]     inp_mixed_tokens (   0K) [  CPU         ]
+node #  4 (       DUP):               node_4 (   8K) [  CPU         ] use=1,c=0:       inp_mixed_embd (   8K) [  CPU         ]
+
+## SPLIT #1: CUDA0 # 14 inputs: [model.input_embed (reshaped) (   8K)] [rs_s_copy (view) (   0K)] [ple_embd (   8K)] [at
+node #  9 (       MUL):               node_9 (  32K) [CUDA0         ] use=1,c=1:               norm-0 (  32K) [CUDA0         ] blk.0.hc_attn_norm.w (  32K) [CUDA0         ]
+node # 12 (   MUL_MAT):              node_12 (   1K) [CUDA0         ] use=1,c=1: blk.0.hc_attn_down_i (   2M) [CUDA0         ]            hc_norm-0 (  32K) [CUDA0         ]
+node # 16 (   MUL_MAT):            hc_gate-0 (  32K) [CUDA0         ] use=1,c=1: blk.0.hc_attn_up.wei (   2M) [CUDA0         ]              node_15 (   1K) [CUDA0         ]
+node # 21 (      FILL): cache_r_l0 (reshaped (  96K) [CUDA0         ] use=0,c=1: cache_r_l0 (reshaped (  96K) [CUDA0         ]
+node # 23 (  GET_ROWS):              node_23 (  96K) [CUDA0         ] use=2,c=1: cache_r_l0 (reshaped (  96K) [CUDA0         ] CUDA0#rs_s_copy (vie (   0K) [ NULL         ]
+node # 26 (       CPY): cache_r_l0 (reshaped (  96K) [CUDA0         ] use=0,c=1:               (view) (  96K) [CUDA0         ] cache_r_l0 (reshaped (  96K) [CUDA0         ]
+node # 30 (       CPY): cache_r_l0 (view) (c (   0K) [CUDA0         ] use=0,c=1:       node_23 (view) (   0K) [CUDA0         ]    cache_r_l0 (view) (   0K) [CUDA0         ]
+node # 32 (   MUL_MAT):   linear_attn_qkvz-0 (  48K) [CUDA0         ] use=2,c=1: blk.0.attn_qkv_gate. (  19M) [CUDA0         ]           hc_mixed-0 (   8K) [CUDA0         ]
+node # 38 (       CPY): cache_r_l0 (view) (c (  96K) [CUDA0         ] use=0,c=1:               (view) ( 127K) [CUDA0         ]    cache_r_l0 (view) (  96K) [CUDA0         ]
+node # 41 (      FILL): cache_s_l0 (reshaped (   2M) [CUDA0         ] use=0,c=1: cache_s_l0 (reshaped (   2M) [CUDA0         ]
+node # 42 (  GET_ROWS):              node_42 (   2M) [CUDA0         ] use=2,c=1: cache_s_l0 (reshaped (   2M) [CUDA0         ] CUDA0#rs_s_copy (vie (   0K) [ NULL         ]
+node # 45 (       CPY): cache_s_l0 (reshaped (   2M) [CUDA0         ] use=0,c=1:               (view) (   2M) [CUDA0         ] cache_s_l0 (reshaped (   2M) [CUDA0         ]
+node # 49 (       CPY): cache_s_l0 (view) (c (   0K) [CUDA0         ] use=0,c=1:       node_42 (view) (   0K) [CUDA0         ]    cache_s_l0 (view) (   0K) [CUDA0         ]
+node # 50 (  SSM_CONV):    conv_output_raw-0 (  32K) [CUDA0         ] use=1,c=1:              node_35 ( 128K) [CUDA0         ] blk.0.ssm_conv1d.wei ( 128K) [CUDA0         ]
+node # 51 (      SILU):   conv_output_silu-0 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-0 (  32K) [CUDA0         ]
+node # 59 (   MUL_MAT):         beta_alpha-0 (   0K) [CUDA0         ] use=2,c=1: blk.0.ssm_beta_alpha ( 136K) [CUDA0         ]           hc_mixed-0 (   8K) [CUDA0         ]
+node # 61 (       ADD):              node_61 (   0K) [CUDA0         ] use=1,c=1:              alpha-0 (   0K) [CUDA0         ]    blk.0.ssm_dt.bias (   0K) [CUDA0         ]
+node # 63 (       MUL):               gate-0 (   0K) [CUDA0         ] use=1,c=1:         a_softplus-0 (   0K) [CUDA0         ]          blk.0.ssm_a (   0K) [CUDA0         ]
+node # 71 (       CPY): cache_s_l0 (view) (c (   2M) [CUDA0         ] use=0,c=1:          new_state-0 (   2M) [CUDA0         ]    cache_s_l0 (view) (   2M) [CUDA0         ]
+node # 73 (  RMS_NORM):               norm-0 (  16K) [CUDA0         ] use=1,c=1:        attn_output-0 (  16K) [CUDA0         ]
+node # 74 (       MUL):              node_74 (  16K) [CUDA0         ] use=1,c=1:               norm-0 (  16K) [CUDA0         ] blk.0.ssm_norm.weigh (   0K) [CUDA0         ]
+node # 80 (   MUL_MAT):    linear_attn_out-0 (   8K) [CUDA0         ] use=1,c=1: blk.0.ssm_out.weight (   8M) [CUDA0         ]       final_output-0 (  16K) [CUDA0         ]
+node # 86 (       MUL):              node_86 (  32K) [CUDA0         ] use=1,c=1:               norm-0 (  32K) [CUDA0         ] blk.0.hc_ffn_norm.we (  32K) [CUDA0         ]
+node # 89 (   MUL_MAT):              node_89 (   1K) [CUDA0         ] use=1,c=1: blk.0.hc_ffn_down_in (   2M) [CUDA0         ]            hc_norm-0 (  32K) [CUDA0         ]
+node # 93 (   MUL_MAT):            hc_gate-0 (  32K) [CUDA0         ] use=1,c=1: blk.0.hc_ffn_up.weig (   2M) [CUDA0         ]              node_92 (   1K) [CUDA0         ]
+node # 96 (   MUL_MAT):     ffn_moe_logits-0 (   1K) [CUDA0         ] use=1,c=1: blk.0.ffn_gate_inp.w (   2M) [CUDA0         ]           hc_mixed-0 (   8K) [CUDA0         ]
+node #108 (MUL_MAT_ID):       ffn_moe_gate-0 (  16K) [CUDA0         ] use=1,c=1: blk.0.ffn_gate_exps. ( 176M) [CUDA0         ] hc_mixed-0 (reshaped (   8K) [CUDA0         ]       ffn_moe_topk-0 (   0K) [CUDA0         ]
+node #109 (MUL_MAT_ID):         ffn_moe_up-0 (  16K) [CUDA0         ] use=1,c=1: blk.0.ffn_up_exps.we ( 176M) [CUDA0         ] hc_mixed-0 (reshaped (   8K) [CUDA0         ]       ffn_moe_topk-0 (   0K) [CUDA0         ]
+node #111 (MUL_MAT_ID):       ffn_moe_down-0 (  64K) [CUDA0         ] use=1,c=1: blk.0.ffn_down_exps. ( 210M) [CUDA0         ]     ffn_moe_swiglu-0 (  16K) [CUDA0         ]       ffn_moe_topk-0 (   0K) [CUDA0         ]
+node #147 (   MUL_MAT):           ffn_gate-0 (   2K) [CUDA0         ] use=1,c=1: blk.0.ffn_gate_shexp (   1M) [CUDA0         ]           hc_mixed-0 (   8K) [CUDA0         ]
+node #148 (   MUL_MAT):             ffn_up-0 (   2K) [CUDA0         ] use=1,c=1: blk.0.ffn_up_shexp.w (   1M) [CUDA0         ]           hc_mixed-0 (   8K) [CUDA0         ]
+node #150 (   MUL_MAT):          ffn_shexp-0 (   8K) [CUDA0         ] use=1,c=1: blk.0.ffn_down_shexp (   1M) [CUDA0         ]         ffn_swiglu-0 (   2K) [CUDA0         ]
+node #151 (   MUL_MAT): shared_expert_gate-0 (   0K) [CUDA0         ] use=1,c=1: blk.0.ffn_gate_inp_s (   8K) [CUDA0         ]           hc_mixed-0 (   8K) [CUDA0         ]
+node #235 (      SILU):   conv_output_silu-1 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-1 (  32K) [CUDA0         ]
+node #257 (  RMS_NORM):               norm-1 (  16K) [CUDA0         ] use=1,c=1:        attn_output-1 (  16K) [CUDA0         ]
+node #366 (      SILU):   conv_output_silu-2 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-2 (  32K) [CUDA0         ]
+node #388 (  RMS_NORM):               norm-2 (  16K) [CUDA0         ] use=1,c=1:        attn_output-2 (  16K) [CUDA0         ]
+node #456 (       MUL):             node_456 (  32K) [CUDA0         ] use=1,c=1:               norm-3 (  32K) [CUDA0         ] blk.3.hc_attn_norm.w (  32K) [CUDA0         ]
+node #459 (   MUL_MAT):             node_459 (   1K) [CUDA0         ] use=1,c=1: blk.3.hc_attn_down_i (   2M) [CUDA0         ]            hc_norm-3 (  32K) [CUDA0         ]
+node #463 (   MUL_MAT):            hc_gate-3 (  32K) [CUDA0         ] use=1,c=1: blk.3.hc_attn_up.wei (   2M) [CUDA0         ]             node_462 (   1K) [CUDA0         ]
+node #466 (   MUL_MAT):      indexer_k_raw-3 (   0K) [CUDA0         ] use=1,c=1: blk.3.indexer.k_proj ( 512K) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #471 (  SET_ROWS): cache_idx_k_l3 (view (  16M) [CUDA0         ] use=0,c=1:    (reshaped) (view) (   1K) [CUDA0         ] CUDA0#attn_inp_k_idx (   0K) [ NULL         ]       cache_idx_k_l3 (  16M) [CUDA0         ]
+node #474 (  GET_ROWS):             node_474 (  16M) [CUDA0         ] use=1,c=1: cache_idx_k_l3 (view (  15M) [CUDA0         ]  CUDA0# (reshaped)#0 ( 128K) [ NULL         ]
+node #486 (       MUL):             node_486 (   4M) [CUDA0         ] use=1,c=1:               norm-3 (   4M) [CUDA0         ] blk.3.indexer.k_norm (   0K) [CUDA0         ]
+node #491 (  SET_ROWS): cache_idx_k_l3 (view (  15M) [CUDA0         ] use=0,c=1: indexer_pool_k_new-3 (   4M) [CUDA0         ]      CUDA0#leaf_99#0 (  64K) [ NULL         ] cache_idx_k_l3 (view (  15M) [CUDA0         ]
+node #492 (   MUL_MAT):          Qcur_full-3 (  32K) [CUDA0         ] use=2,c=1:  blk.3.attn_q.weight (  17M) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #495 (       MUL):        Qcur_normed-3 (  16K) [CUDA0         ] use=1,c=1:               norm-3 (  16K) [CUDA0         ] blk.3.attn_q_norm.we (   1K) [CUDA0         ]
+node #497 (   MUL_MAT):               Vcur-3 (   2K) [CUDA0         ] use=1,c=1:  blk.3.attn_v.weight (   1M) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #499 (   MUL_MAT):               Kcur-3 (   2K) [CUDA0         ] use=1,c=1:  blk.3.attn_k.weight (   1M) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #502 (       MUL):        Kcur_normed-3 (   2K) [CUDA0         ] use=1,c=1:               norm-3 (   2K) [CUDA0         ] blk.3.attn_k_norm.we (   1K) [CUDA0         ]
+node #504 (   MUL_MAT):             node_504 (   2K) [CUDA0         ] use=1,c=1: blk.3.indexer.q_proj (   2M) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #507 (       MUL):             node_507 (   2K) [CUDA0         ] use=1,c=1:               norm-3 (   2K) [CUDA0         ] blk.3.indexer.q_norm (   0K) [CUDA0         ]
+node #509 (  GET_ROWS):             node_509 (   4M) [CUDA0         ] use=1,c=1: cache_idx_k_l3 (view (  15M) [CUDA0         ]       CUDA0#leaf_8#0 (  32K) [ NULL         ]
+node #517 (  SET_ROWS):    cache_k_l3 (view) (  32M) [CUDA0         ] use=0,c=1:        Kcur-3 (view) (   2K) [CUDA0         ] CUDA0#attn_inp_k_idx (   0K) [ NULL         ]           cache_k_l3 (  32M) [CUDA0         ]
+node #519 (  SET_ROWS):    cache_v_l3 (view) (  32M) [CUDA0         ] use=0,c=1:        Vcur-3 (view) (   2K) [CUDA0         ] CUDA0#attn_inp_v_idx (   0K) [ NULL         ]           cache_v_l3 (  32M) [CUDA0         ]
+node #528 (FLASH_ATTN):             node_528 (  16K) [CUDA0         ] use=1,c=1: q_qsa-3 (view) (perm (  16K) [CUDA0         ] cache_k_l3 (view) (p (  32M) [CUDA0         ] cache_v_l3 (view) (p (  32M) [CUDA0         ]        kq_mask_qsa-3 (   4K) [CUDA0         ]   indexer_sel_rows-3 (   9K) [CUDA0         ]
+node #536 (   MUL_MAT):        attn_output-3 (   8K) [CUDA0         ] use=1,c=1: blk.3.attn_output.we (   8M) [CUDA0         ]         attn_gated-3 (  16K) [CUDA0         ]
+node #540 (DSV4_HC_PO):         hc_combine-3 (  32K) [CUDA0         ] use=2,c=1:        attn_output-3 (   8K) [CUDA0         ]             l_last-2 (  32K) [CUDA0         ]             node_539 (   0K) [CUDA0         ]
+node #542 (       MUL):             node_542 (  32K) [CUDA0         ] use=1,c=1:               norm-3 (  32K) [CUDA0         ] blk.3.hc_ffn_norm.we (  32K) [CUDA0         ]
+node #545 (   MUL_MAT):             node_545 (   1K) [CUDA0         ] use=1,c=1: blk.3.hc_ffn_down_in (   2M) [CUDA0         ]            hc_norm-3 (  32K) [CUDA0         ]
+node #549 (   MUL_MAT):            hc_gate-3 (  32K) [CUDA0         ] use=1,c=1: blk.3.hc_ffn_up.weig (   2M) [CUDA0         ]             node_548 (   1K) [CUDA0         ]
+node #552 (   MUL_MAT):     ffn_moe_logits-3 (   1K) [CUDA0         ] use=1,c=1: blk.3.ffn_gate_inp.w (   2M) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #564 (MUL_MAT_ID):       ffn_moe_gate-3 (  16K) [CUDA0         ] use=1,c=1: blk.3.ffn_gate_exps. ( 176M) [CUDA0         ] hc_mixed-3 (reshaped (   8K) [CUDA0         ]       ffn_moe_topk-3 (   0K) [CUDA0         ]
+node #565 (MUL_MAT_ID):         ffn_moe_up-3 (  16K) [CUDA0         ] use=1,c=1: blk.3.ffn_up_exps.we ( 176M) [CUDA0         ] hc_mixed-3 (reshaped (   8K) [CUDA0         ]       ffn_moe_topk-3 (   0K) [CUDA0         ]
+node #567 (MUL_MAT_ID):       ffn_moe_down-3 (  64K) [CUDA0         ] use=1,c=1: blk.3.ffn_down_exps. ( 210M) [CUDA0         ]     ffn_moe_swiglu-3 (  16K) [CUDA0         ]       ffn_moe_topk-3 (   0K) [CUDA0         ]
+node #584 (   MUL_MAT):           ffn_gate-3 (   2K) [CUDA0         ] use=1,c=1: blk.3.ffn_gate_shexp (   1M) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #585 (   MUL_MAT):             ffn_up-3 (   2K) [CUDA0         ] use=1,c=1: blk.3.ffn_up_shexp.w (   1M) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #587 (   MUL_MAT):          ffn_shexp-3 (   8K) [CUDA0         ] use=1,c=1: blk.3.ffn_down_shexp (   1M) [CUDA0         ]         ffn_swiglu-3 (   2K) [CUDA0         ]
+node #588 (   MUL_MAT): shared_expert_gate-3 (   0K) [CUDA0         ] use=1,c=1: blk.3.ffn_gate_inp_s (   8K) [CUDA0         ]           hc_mixed-3 (   8K) [CUDA0         ]
+node #638 (      SILU):   conv_output_silu-4 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-4 (  32K) [CUDA0         ]
+node #660 (  RMS_NORM):               norm-4 (  16K) [CUDA0         ] use=1,c=1:        attn_output-4 (  16K) [CUDA0         ]
+node #769 (      SILU):   conv_output_silu-5 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-5 (  32K) [CUDA0         ]
+node #791 (  RMS_NORM):               norm-5 (  16K) [CUDA0         ] use=1,c=1:        attn_output-5 (  16K) [CUDA0         ]
+node #900 (      SILU):   conv_output_silu-6 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-6 (  32K) [CUDA0         ]
+node #922 (  RMS_NORM):               norm-6 (  16K) [CUDA0         ] use=1,c=1:        attn_output-6 (  16K) [CUDA0         ]
+node #1073 (DSV4_HC_PO):         hc_combine-7 (  32K) [CUDA0         ] use=2,c=1:        attn_output-7 (   8K) [CUDA0         ]             l_last-6 (  32K) [CUDA0         ]            node_1072 (   0K) [CUDA0         ]
+node #1171 (      SILU):   conv_output_silu-8 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-8 (  32K) [CUDA0         ]
+node #1193 (  RMS_NORM):               norm-8 (  16K) [CUDA0         ] use=1,c=1:        attn_output-8 (  16K) [CUDA0         ]
+node #1302 (      SILU):   conv_output_silu-9 (  32K) [CUDA0         ] use=3,c=1:    conv_output_raw-9 (  32K) [CUDA0         ]
+node #1324 (  RMS_NORM):               norm-9 (  16K) [CUDA0         ] use=1,c=1:        attn_output-9 (  16K) [CUDA0         ]
+node #1433 (      SILU):  conv_output_silu-10 (  32K) [CUDA0         ] use=3,c=1:   conv_output_raw-10 (  32K) [CUDA0         ]
+node #1455 (  RMS_NORM):              norm-10 (  16K) [CUDA0         ] use=1,c=1:       attn_output-10 (  16K) [CUDA0         ]
+node #1606 (DSV4_HC_PO):        hc_combine-11 (  32K) [CUDA0         ] use=2,c=1:       attn_output-11 (   8K) [CUDA0         ]            l_last-10 (  32K) [CUDA0         ]            node_1605 (   0K) [CUDA0         ]
+node #1704 (      SILU):  conv_output_silu-12 (  32K) [CUDA0         ] use=3,c=1:   conv_output_raw-12 (  32K) [CUDA0         ]
+node #1726 (  RMS_NORM):              norm-12 (  16K) [CUDA0         ] use=1,c=1:       attn_output-12 (  16K) [CUDA0         ]
+node #1835 (      SILU):  conv_output_silu-13 (  32K) [CUDA0         ] use=3,c=1:   conv_output_raw-13 (  32K) [CUDA0         ]
+node #1857 (  RMS_NORM):              norm-13 (  16K) [CUDA0         ] use=1,c=1:       attn_output-13 (  16K) [CUDA0         ]
+node #1966 (      SILU):  conv_output_silu-14 (  32K) [CUDA0         ] use=3,c=1:   conv_output_raw-14 (  32K) [CUDA0         ]
+node #1988 (  RMS_NORM):              norm-14 (  16K) [CUDA0         ] use=1,c=1:       attn_output-14 (  16K) [CUDA0         ]
+node #2139 (DSV4_HC_PO):        hc_combine-15 (  32K) [CUDA0         ] use=2,c=1:       attn_output-15 (   8K) [CUDA0         ]            l_last-14 (  32K) [CUDA0         ]            node_2138 (   0K) [CUDA0         ]
+node #2237 (      SILU):  conv_output_silu-16 (  32K) [CUDA0         ] use=3,c=1:   conv_output_raw-16 (  32K) [CUDA0         ]
+node #2259 (  RMS_NORM):              norm-16 (  16K) [CUDA0         ] use=1,c=1:       attn_output-16 (  16K) [CUDA0         ]
+
+## SPLIT #2: CUDA1 # 13 inputs: [l_last-16 (  32K)] [rs_s_copy (view) (   0K)] [attn_inp_k_idxs (   0K)] [ (reshaped) ( 
+node #2368 (      SILU):  conv_output_silu-17 (  32K) [CUDA1         ] use=3,c=1:   conv_output_raw-17 (  32K) [CUDA1         ]
+node #2390 (  RMS_NORM):              norm-17 (  16K) [CUDA1         ] use=1,c=1:       attn_output-17 (  16K) [CUDA1         ]
+node #2499 (      SILU):  conv_output_silu-18 (  32K) [CUDA1         ] use=3,c=1:   conv_output_raw-18 (  32K) [CUDA1         ]
+node #2521 (  RMS_NORM):              norm-18 (  16K) [CUDA1         ] use=1,c=1:       attn_output-18 (  16K) [CUDA1         ]
+node #2672 (DSV4_HC_PO):        hc_combine-19 (  32K) [CUDA1         ] use=2,c=1:       attn_output-19 (   8K) [CUDA1         ]            l_last-18 (  32K) [CUDA1         ]            node_2671 (   0K) [CUDA1         ]
+node #2770 (      SILU):  conv_output_silu-20 (  32K) [CUDA1         ] use=3,c=1:   conv_output_raw-20 (  32K) [CUDA1         ]
+node #2792 (  RMS_NORM):              norm-20 (  16K) [CUDA1         ] use=1,c=1:       attn_output-20 (  16K) [CUDA1         ]
+node #2901 (      SILU):  conv_output_silu-21 (  32K) [CUDA1         ] use=3,c=1:   conv_output_raw-21 (  32K) [CUDA1         ]
+node #2923 (  RMS_NORM):              norm-21 (  16K) [CUDA1         ] use=1,c=1:       attn_output-21 (  16K) [CUDA1         ]
+node #3032 (      SILU):  conv_output_silu-22 (  32K) [CUDA1         ] use=3,c=1:   conv_output_raw-22 (  32K) [CUDA1         ]
+node #3054 (  RMS_NORM):              norm-22 (  16K) [CUDA1         ] use=1,c=1:       attn_output-22 (  16K) [CUDA1         ]
+node #3205 (DSV4_HC_PO):        hc_combine-23 (  32K) [CUDA1         ] use=2,c=1:       attn_output-23 (   8K) [CUDA1         ]            l_last-22 (  32K) [CUDA1         ]            node_3204 (   0K) [CUDA1         ]
+node #3303 (      SILU):  conv_output_silu-24 (  32K) [CUDA1         ] use=3,c=1:   conv_output_raw-24 (  32K) [CUDA1         ]
+node #3325 (  RMS_NORM):              norm-24 (  16K) [CUDA1         ] use=1,c=1:       attn_output-24 (  16K) [CUDA1         ]
+node #3434 (      SILU):  conv_output_silu-25 (  32K) [CUDA1         ] use=3,c=1:   conv_output_raw-25 (  32K) [CUDA1         ]
+node #3456 (  RMS_NORM):              norm-25 (  16K) [CUDA1         ] use=1,c=1:       attn_output-25 (  16K) [CUDA1         ]
+
+## SPLIT #3: CUDA2 # 14 inputs: [l_last-25 (  32K)] [rs_s_copy (view) (   0K)] [attn_inp_k_idxs (   0K)] [ (reshaped) ( 
+node #3565 (      SILU):  conv_output_silu-26 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-26 (  32K) [CUDA2         ]
+node #3587 (  RMS_NORM):              norm-26 (  16K) [CUDA2         ] use=1,c=1:       attn_output-26 (  16K) [CUDA2         ]
+node #3738 (DSV4_HC_PO):        hc_combine-27 (  32K) [CUDA2         ] use=2,c=1:       attn_output-27 (   8K) [CUDA2         ]            l_last-26 (  32K) [CUDA2         ]            node_3737 (   0K) [CUDA2         ]
+node #3836 (      SILU):  conv_output_silu-28 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-28 (  32K) [CUDA2         ]
+node #3858 (  RMS_NORM):              norm-28 (  16K) [CUDA2         ] use=1,c=1:       attn_output-28 (  16K) [CUDA2         ]
+node #3967 (      SILU):  conv_output_silu-29 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-29 (  32K) [CUDA2         ]
+node #3989 (  RMS_NORM):              norm-29 (  16K) [CUDA2         ] use=1,c=1:       attn_output-29 (  16K) [CUDA2         ]
+node #4098 (      SILU):  conv_output_silu-30 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-30 (  32K) [CUDA2         ]
+node #4120 (  RMS_NORM):              norm-30 (  16K) [CUDA2         ] use=1,c=1:       attn_output-30 (  16K) [CUDA2         ]
+node #4271 (DSV4_HC_PO):        hc_combine-31 (  32K) [CUDA2         ] use=2,c=1:       attn_output-31 (   8K) [CUDA2         ]            l_last-30 (  32K) [CUDA2         ]            node_4270 (   0K) [CUDA2         ]
+node #4369 (      SILU):  conv_output_silu-32 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-32 (  32K) [CUDA2         ]
+node #4391 (  RMS_NORM):              norm-32 (  16K) [CUDA2         ] use=1,c=1:       attn_output-32 (  16K) [CUDA2         ]
+node #4500 (      SILU):  conv_output_silu-33 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-33 (  32K) [CUDA2         ]
+node #4522 (  RMS_NORM):              norm-33 (  16K) [CUDA2         ] use=1,c=1:       attn_output-33 (  16K) [CUDA2         ]
+node #4631 (      SILU):  conv_output_silu-34 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-34 (  32K) [CUDA2         ]
+node #4653 (  RMS_NORM):              norm-34 (  16K) [CUDA2         ] use=1,c=1:       attn_output-34 (  16K) [CUDA2         ]
+node #4804 (DSV4_HC_PO):        hc_combine-35 (  32K) [CUDA2         ] use=2,c=1:       attn_output-35 (   8K) [CUDA2         ]            l_last-34 (  32K) [CUDA2         ]            node_4803 (   0K) [CUDA2         ]
+node #4902 (      SILU):  conv_output_silu-36 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-36 (  32K) [CUDA2         ]
+node #4924 (  RMS_NORM):              norm-36 (  16K) [CUDA2         ] use=1,c=1:       attn_output-36 (  16K) [CUDA2         ]
+node #5033 (      SILU):  conv_output_silu-37 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-37 (  32K) [CUDA2         ]
+node #5055 (  RMS_NORM):              norm-37 (  16K) [CUDA2         ] use=1,c=1:       attn_output-37 (  16K) [CUDA2         ]
+node #5164 (      SILU):  conv_output_silu-38 (  32K) [CUDA2         ] use=3,c=1:   conv_output_raw-38 (  32K) [CUDA2         ]
+node #5186 (  RMS_NORM):              norm-38 (  16K) [CUDA2         ] use=1,c=1:       attn_output-38 (  16K) [CUDA2         ]
+node #5254 (       MUL):            node_5254 (  32K) [CUDA2         ] use=1,c=1:              norm-39 (  32K) [CUDA2         ] blk.39.hc_attn_norm. (  32K) [CUDA2         ]
+node #5257 (   MUL_MAT):            node_5257 (   1K) [CUDA2         ] use=1,c=1: blk.39.hc_attn_down_ (   2M) [CUDA2         ]           hc_norm-39 (  32K) [CUDA2         ]
+node #5261 (   MUL_MAT):           hc_gate-39 (  32K) [CUDA2         ] use=1,c=1: blk.39.hc_attn_up.we (   2M) [CUDA2         ]            node_5260 (   1K) [CUDA2         ]
+node #5264 (   MUL_MAT):     indexer_k_raw-39 (   0K) [CUDA2         ] use=1,c=1: blk.39.indexer.k_pro ( 512K) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5269 (  SET_ROWS): cache_idx_k_l39 (vie (  16M) [CUDA2         ] use=0,c=1:    (reshaped) (view) (   1K) [CUDA2         ] CUDA2#attn_inp_k_idx (   0K) [ NULL         ]      cache_idx_k_l39 (  16M) [CUDA2         ]
+node #5271 (  GET_ROWS):            node_5271 (  16M) [CUDA2         ] use=1,c=1: cache_idx_k_l39 (vie (  15M) [CUDA2         ]  CUDA2# (reshaped)#0 ( 128K) [ NULL         ]
+node #5283 (       MUL):            node_5283 (   4M) [CUDA2         ] use=1,c=1:              norm-39 (   4M) [CUDA2         ] blk.39.indexer.k_nor (   0K) [CUDA2         ]
+node #5288 (  SET_ROWS): cache_idx_k_l39 (vie (  15M) [CUDA2         ] use=0,c=1: indexer_pool_k_new-3 (   4M) [CUDA2         ]      CUDA2#leaf_99#0 (  64K) [ NULL         ] cache_idx_k_l39 (vie (  15M) [CUDA2         ]
+node #5289 (   MUL_MAT):         Qcur_full-39 (  32K) [CUDA2         ] use=2,c=1: blk.39.attn_q.weight (  17M) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5292 (       MUL):       Qcur_normed-39 (  16K) [CUDA2         ] use=1,c=1:              norm-39 (  16K) [CUDA2         ] blk.39.attn_q_norm.w (   1K) [CUDA2         ]
+node #5294 (   MUL_MAT):              Vcur-39 (   2K) [CUDA2         ] use=1,c=1: blk.39.attn_v.weight (   1M) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5296 (   MUL_MAT):              Kcur-39 (   2K) [CUDA2         ] use=1,c=1: blk.39.attn_k.weight (   1M) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5299 (       MUL):       Kcur_normed-39 (   2K) [CUDA2         ] use=1,c=1:              norm-39 (   2K) [CUDA2         ] blk.39.attn_k_norm.w (   1K) [CUDA2         ]
+node #5301 (   MUL_MAT):            node_5301 (   2K) [CUDA2         ] use=1,c=1: blk.39.indexer.q_pro (   2M) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5304 (       MUL):            node_5304 (   2K) [CUDA2         ] use=1,c=1:              norm-39 (   2K) [CUDA2         ] blk.39.indexer.q_nor (   0K) [CUDA2         ]
+node #5306 (  GET_ROWS):            node_5306 (   4M) [CUDA2         ] use=1,c=1: cache_idx_k_l39 (vie (  15M) [CUDA2         ]       CUDA2#leaf_8#0 (  32K) [ NULL         ]
+node #5314 (  SET_ROWS):   cache_k_l39 (view) (  32M) [CUDA2         ] use=0,c=1:       Kcur-39 (view) (   2K) [CUDA2         ] CUDA2#attn_inp_k_idx (   0K) [ NULL         ]          cache_k_l39 (  32M) [CUDA2         ]
+node #5316 (  SET_ROWS):   cache_v_l39 (view) (  32M) [CUDA2         ] use=0,c=1:       Vcur-39 (view) (   2K) [CUDA2         ] CUDA2#attn_inp_v_idx (   0K) [ NULL         ]          cache_v_l39 (  32M) [CUDA2         ]
+node #5325 (FLASH_ATTN):            node_5325 (  16K) [CUDA2         ] use=1,c=1: q_qsa-39 (view) (per (  16K) [CUDA2         ] cache_k_l39 (view) ( (  32M) [CUDA2         ] cache_v_l39 (view) ( (  32M) [CUDA2         ]       kq_mask_qsa-39 (   4K) [CUDA2         ]  indexer_sel_rows-39 (   9K) [CUDA2         ]
+node #5333 (   MUL_MAT):       attn_output-39 (   8K) [CUDA2         ] use=1,c=1: blk.39.attn_output.w (   8M) [CUDA2         ]        attn_gated-39 (  16K) [CUDA2         ]
+node #5334 (  GET_ROWS):            node_5334 (   8K) [CUDA2         ] use=1,c=1:       attn_output-39 (   8K) [CUDA2         ]      CUDA2#out_ids#0 (   0K) [ NULL         ]
+node #5344 (       MUL):            node_5344 (  32K) [CUDA2         ] use=1,c=1:              norm-39 (  32K) [CUDA2         ] blk.39.hc_ffn_norm.w (  32K) [CUDA2         ]
+node #5347 (   MUL_MAT):            node_5347 (   1K) [CUDA2         ] use=1,c=1: blk.39.hc_ffn_down_i (   2M) [CUDA2         ]           hc_norm-39 (  32K) [CUDA2         ]
+node #5351 (   MUL_MAT):           hc_gate-39 (  32K) [CUDA2         ] use=1,c=1: blk.39.hc_ffn_up.wei (   2M) [CUDA2         ]            node_5350 (   1K) [CUDA2         ]
+node #5354 (   MUL_MAT):    ffn_moe_logits-39 (   1K) [CUDA2         ] use=1,c=1: blk.39.ffn_gate_inp. (   2M) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5366 (MUL_MAT_ID):      ffn_moe_gate-39 (  16K) [CUDA2         ] use=1,c=1: blk.39.ffn_gate_exps ( 176M) [CUDA2         ] hc_mixed-39 (reshape (   8K) [CUDA2         ]      ffn_moe_topk-39 (   0K) [CUDA2         ]
+node #5367 (MUL_MAT_ID):        ffn_moe_up-39 (  16K) [CUDA2         ] use=1,c=1: blk.39.ffn_up_exps.w ( 176M) [CUDA2         ] hc_mixed-39 (reshape (   8K) [CUDA2         ]      ffn_moe_topk-39 (   0K) [CUDA2         ]
+node #5369 (MUL_MAT_ID):      ffn_moe_down-39 (  64K) [CUDA2         ] use=1,c=1: blk.39.ffn_down_exps ( 210M) [CUDA2         ]    ffn_moe_swiglu-39 (  16K) [CUDA2         ]      ffn_moe_topk-39 (   0K) [CUDA2         ]
+node #5386 (   MUL_MAT):          ffn_gate-39 (   2K) [CUDA2         ] use=1,c=1: blk.39.ffn_gate_shex (   1M) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5387 (   MUL_MAT):            ffn_up-39 (   2K) [CUDA2         ] use=1,c=1: blk.39.ffn_up_shexp. (   1M) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5389 (   MUL_MAT):         ffn_shexp-39 (   8K) [CUDA2         ] use=1,c=1: blk.39.ffn_down_shex (   1M) [CUDA2         ]        ffn_swiglu-39 (   2K) [CUDA2         ]
+node #5390 (   MUL_MAT): shared_expert_gate-3 (   0K) [CUDA2         ] use=1,c=1: blk.39.ffn_gate_inp_ (   8K) [CUDA2         ]          hc_mixed-39 (   8K) [CUDA2         ]
+node #5400 (       MUL):            node_5400 (  32K) [CUDA2         ] use=1,c=1:                 norm (  32K) [CUDA2         ] output_hc_norm.weigh (  32K) [CUDA2         ]
+node #5402 (   MUL_MAT):            node_5402 (   1K) [CUDA2         ] use=1,c=1: output_hc_down.weigh (   2M) [CUDA2         ]              hc_norm (  32K) [CUDA2         ]
+node #5405 (   MUL_MAT):              hc_gate (  32K) [CUDA2         ] use=1,c=1:  output_hc_up.weight (   2M) [CUDA2         ]            node_5404 (   1K) [CUDA2         ]
+node #5418 (   MUL_MAT):        result_output ( 970K) [CUDA2         ] use=0,c=1:        output.weight ( 515M) [CUDA2         ]          result_norm (   8K) [CUDA2         ]
+## SPLIT #0: CPU # 0 inputs
+node #  0 (  GET_ROWS):               node_0 (   8K) [  CPU         ] use=1,c=1: per_layer_token_embd (14648) [  CPU         ]               leaf_1 (   0K) [  CPU         ]

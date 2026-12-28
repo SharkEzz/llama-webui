@@ -19,6 +19,8 @@ import { HfHttp } from '../hf/HfHttp.ts';
 import { RequestErrorsLive } from '../http/RequestErrors.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { LogRing } from '../logs/LogRing.ts';
+import { DryRuns } from '../memory/DryRuns.ts';
+import { Memory } from '../memory/Memory.ts';
 import { ActiveWrites } from '../models/ActiveWrites.ts';
 import { GgufReader } from '../models/GgufReader.ts';
 import { ModelCacheRepo } from '../models/ModelCacheRepo.ts';
@@ -55,9 +57,10 @@ import { WsHub } from '../ws/WsHub.ts';
  * with) sit with the repositories. The quality runner sits beside the chat's replies, its replies bounded at 5 s and every
  * `quality-progress` published; it marks the runs left `preparing` or `running` `interrupted` and registers its shutdown
  * step (the run saved `interrupted`). Its datasets are `QualityDatasets.layerFixed([])`: no download and no data folder
- * (the services have no `AppConfig`), every benchmark `DatasetInvalid`; a test gives its runner the datasets it needs.
+ * (the services have no `AppConfig`), every benchmark `DatasetInvalid`; a test gives its runner the datasets it needs. No dry run
+ * before a launch: there is no `llama-fit-params` beside the fake llama-server.
  */
-export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningMemo.layer).pipe(
+export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningMemo.layer, Memory.layer).pipe(
   // No GPU of the machine read from sysfs: a placement from `/models/sse` is the same on every machine.
   Layer.provideMerge(
     Layer.mergeAll(
@@ -69,7 +72,7 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
     ),
   ),
   Layer.provideMerge(Supervisor.layerWith({ killTimeout: '1 second', healthPoll: '50 millis' })),
-  Layer.provideMerge(Layer.mergeAll(Flags.layer, BenchHardware.layer)),
+  Layer.provideMerge(Layer.mergeAll(Flags.layer, BenchHardware.layer, DryRuns.layer)),
   Layer.provideMerge(
     Layer.mergeAll(
       LogRing.layer,

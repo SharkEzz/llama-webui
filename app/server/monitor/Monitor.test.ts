@@ -37,6 +37,7 @@ import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { streamModelsSse } from '../llama/modelsSse.ts';
 import { isAlive } from '../llama/procScan.ts';
 import { LogRing } from '../logs/LogRing.ts';
+import { DryRuns } from '../memory/DryRuns.ts';
 import { CLOSE_BOUND } from '../process/followed.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { MonitorMetrics } from '../runtime/Metrics.ts';
@@ -73,7 +74,7 @@ const RecordingHub = Layer.effect(
 
 /** What the monitor runs on, but the collectors: a supervisor, the repositories on a new database, the platform. */
 const Base = Supervisor.layerWith({ killTimeout: '1 second', healthPoll: '50 millis' }).pipe(
-  Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer)),
+  Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer, DryRuns.layerNone)),
   Layer.provideMerge(Layer.mergeAll(RecordingHub, SettingsRepo.layer, ProfilesRepo.layer)),
   Layer.provideMerge(Layer.effect(Published, Queue.unbounded<Snapshot>())),
   Layer.provideMerge(Db.layerAt(':memory:')),

@@ -1,0 +1,130 @@
+[llama-webui] launch: /home/demo/DEV/llama.cpp/build/bin/llama-server -m /home/demo/Models/unsloth/Qwen4-35B-A3B-GGUF/UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf -lv 4 --host 127.0.0.1 --port 18181 --metrics --slots --props
+0.00.183.904 I cmn  common_fit_a: fitting params to device memory ...
+0.00.183.905 I cmn  common_fit_a: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+0.00.183.915 I common_params_fit_impl: getting device memory data for initial parameters:
+0.00.349.781 I common_params_fit_impl: projected memory use with initial parameters [MiB]:
+0.00.349.784 I common_params_fit_impl:   - CUDA0 (NVIDIA GeForce RTX 5070 Ti):  15839 total,  22518 used,  -7086 free vs. target of   1024
+0.00.349.784 I common_params_fit_impl:   - CUDA1 (NVIDIA GeForce RTX 3070)   :   7705 total,  12529 used,  -4977 free vs. target of   1024
+0.00.349.784 I common_params_fit_impl:   - CUDA2 (NVIDIA GeForce RTX 5060 Ti):  15847 total,  21219 used,  -5685 free vs. target of   1024
+0.00.349.784 I common_params_fit_impl: projected to use 56267 MiB of device memory vs. 38517 MiB of free device memory
+0.00.349.785 I common_params_fit_impl: cannot meet free memory targets on all devices, need to use 20821 MiB less in total
+0.00.494.595 I common_params_fit_impl: context size reduced from 1048576 to 320512 -> need 21236 MiB less memory in total
+0.00.494.596 I common_params_fit_impl: entire model should be fit across devices by reducing context
+0.00.494.598 I common_params_fit_impl: getting device memory data with all MoE tensors moved to system memory:
+0.00.639.951 I common_params_fit_impl: with only dense weights in device memory there is a total surplus of 23933 MiB
+0.00.639.953 I common_params_fit_impl: id=0, target=14408 MiB
+0.00.639.954 I common_params_fit_impl: id=1, target=6527 MiB
+0.00.639.954 I common_params_fit_impl: id=2, target=14510 MiB
+0.00.782.605 I common_params_fit_impl: memory for test allocation by device:
+0.00.782.607 I common_params_fit_impl: id=0, n_layer= 0, n_part= 0, overflow_type=4, mem=   946 MiB
+0.00.782.607 I common_params_fit_impl: id=1, n_layer= 0, n_part= 0, overflow_type=4, mem=     0 MiB
+0.00.782.607 I common_params_fit_impl: id=2, n_layer= 0, n_part= 0, overflow_type=4, mem=     0 MiB
+0.00.782.608 I common_params_fit_impl: filling dense-only layers back-to-front:
+0.00.980.386 I common_params_fit_impl: memory for test allocation by device:
+0.00.980.389 I common_params_fit_impl: id=0, n_layer= 0, n_part= 0, overflow_type=4, mem=   398 MiB
+0.00.980.389 I common_params_fit_impl: id=1, n_layer= 0, n_part= 0, overflow_type=4, mem=     0 MiB
+0.00.980.389 I common_params_fit_impl: id=2, n_layer=41, n_part=40, overflow_type=4, mem= 11243 MiB
+0.00.980.390 I common_params_fit_impl: set ngl_per_device[2].n_layer=41
+0.00.980.391 I common_params_fit_impl:   - CUDA2 (NVIDIA GeForce RTX 5060 Ti): 41 layers,  11243 MiB used,   4290 MiB free
+0.00.980.392 I common_params_fit_impl:   - CUDA1 (NVIDIA GeForce RTX 3070)   :  0 layers,      0 MiB used,   7551 MiB free
+0.00.980.392 I common_params_fit_impl:   - CUDA0 (NVIDIA GeForce RTX 5070 Ti):  0 layers,    398 MiB used,  15033 MiB free
+0.00.980.393 I common_params_fit_impl: converting dense-only layers to full layers and filling them front-to-back with overflow to next device/system memory:
+0.01.126.171 I common_params_fit_impl: memory for test allocation by device:
+0.01.126.173 I common_params_fit_impl: id=0, n_layer=40, n_part= 0, overflow_type=4, mem= 32959 MiB
+0.01.126.174 I common_params_fit_impl: id=1, n_layer= 0, n_part= 0, overflow_type=4, mem=     0 MiB
+0.01.126.174 I common_params_fit_impl: id=2, n_layer= 1, n_part= 0, overflow_type=4, mem=   524 MiB
+0.01.303.794 I common_params_fit_impl: memory for test allocation by device:
+0.01.303.797 I common_params_fit_impl: id=0, n_layer=17, n_part= 0, overflow_type=4, mem= 13891 MiB
+0.01.303.798 I common_params_fit_impl: id=1, n_layer= 0, n_part= 0, overflow_type=4, mem=     0 MiB
+0.01.303.798 I common_params_fit_impl: id=2, n_layer=24, n_part=23, overflow_type=4, mem=  7232 MiB
+0.01.303.799 I common_params_fit_impl: set ngl_per_device[0].(n_layer, n_part)=(17, 0), id_dense_start=2
+0.01.479.960 I common_params_fit_impl: memory for test allocation by device:
+0.01.479.963 I common_params_fit_impl: id=0, n_layer=18, n_part= 0, overflow_type=4, mem= 14503 MiB
+0.01.479.963 I common_params_fit_impl: id=1, n_layer= 0, n_part= 0, overflow_type=4, mem=     0 MiB
+0.01.479.963 I common_params_fit_impl: id=2, n_layer=23, n_part=22, overflow_type=4, mem=  7183 MiB
+0.01.479.964 I common_params_fit_impl: set ngl_per_device_high[0].(n_layer, n_part)=(18, 0), id_dense_start_high=2
+0.01.479.966 I common_params_fit_impl: trying to fit one extra layer with overflow_type=LAYER_FRACTION_UP
+0.01.655.208 I common_params_fit_impl: memory for test allocation by device:
+0.01.655.210 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=2, mem= 14113 MiB
+0.01.655.210 I common_params_fit_impl: id=1, n_layer= 0, n_part= 0, overflow_type=4, mem=   471 MiB
+0.01.655.211 I common_params_fit_impl: id=2, n_layer=23, n_part=22, overflow_type=4, mem=  7183 MiB
+0.01.655.213 I common_params_fit_impl: set ngl_per_device[0].(n_layer, n_part, overflow_type)=(18, 1, UP), id_dense_start=2
+0.01.655.221 I common_params_fit_impl: trying to fit one extra layer with overflow_type=LAYER_FRACTION_GATE
+0.01.829.212 I common_params_fit_impl: memory for test allocation by device:
+0.01.829.214 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.01.829.215 I common_params_fit_impl: id=1, n_layer= 0, n_part= 0, overflow_type=4, mem=   283 MiB
+0.01.829.215 I common_params_fit_impl: id=2, n_layer=23, n_part=22, overflow_type=4, mem=  7183 MiB
+0.01.829.217 I common_params_fit_impl: set ngl_per_device[0].(n_layer, n_part, overflow_type)=(18, 1, GATE), id_dense_start=2
+0.01.829.218 I common_params_fit_impl:   - CUDA0 (NVIDIA GeForce RTX 5070 Ti): 18 layers ( 1 overflowing),  14292 MiB used,   1139 MiB free
+0.01.972.266 I common_params_fit_impl: memory for test allocation by device:
+0.01.972.270 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.01.972.270 I common_params_fit_impl: id=1, n_layer=22, n_part= 0, overflow_type=4, mem= 18677 MiB
+0.01.972.271 I common_params_fit_impl: id=2, n_layer= 1, n_part= 0, overflow_type=4, mem=   523 MiB
+0.02.136.744 I common_params_fit_impl: memory for test allocation by device:
+0.02.136.747 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.02.136.747 I common_params_fit_impl: id=1, n_layer= 7, n_part= 0, overflow_type=4, mem=  6383 MiB
+0.02.136.747 I common_params_fit_impl: id=2, n_layer=16, n_part=15, overflow_type=4, mem=  5275 MiB
+0.02.136.749 I common_params_fit_impl: set ngl_per_device[1].(n_layer, n_part)=(7, 0), id_dense_start=2
+0.02.301.210 I common_params_fit_impl: memory for test allocation by device:
+0.02.301.213 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.02.301.214 I common_params_fit_impl: id=1, n_layer= 8, n_part= 0, overflow_type=4, mem=  6995 MiB
+0.02.301.214 I common_params_fit_impl: id=2, n_layer=15, n_part=14, overflow_type=4, mem=  5226 MiB
+0.02.301.216 I common_params_fit_impl: set ngl_per_device_high[1].(n_layer, n_part)=(8, 0), id_dense_start_high=2
+0.02.301.217 I common_params_fit_impl: trying to fit one extra layer with overflow_type=LAYER_FRACTION_UP
+0.02.467.837 I common_params_fit_impl: memory for test allocation by device:
+0.02.467.840 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.02.467.840 I common_params_fit_impl: id=1, n_layer= 8, n_part= 1, overflow_type=2, mem=  6605 MiB
+0.02.467.840 I common_params_fit_impl: id=2, n_layer=15, n_part=14, overflow_type=4, mem=  5617 MiB
+0.02.467.842 I common_params_fit_impl: trying to fit one extra layer with overflow_type=LAYER_FRACTION_ATTN
+0.02.639.036 I common_params_fit_impl: memory for test allocation by device:
+0.02.639.039 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.02.639.039 I common_params_fit_impl: id=1, n_layer= 8, n_part= 1, overflow_type=1, mem=  6428 MiB
+0.02.639.039 I common_params_fit_impl: id=2, n_layer=15, n_part=14, overflow_type=4, mem=  5793 MiB
+0.02.639.041 I common_params_fit_impl: set ngl_per_device[1].(n_layer, n_part, overflow_type)=(8, 1, ATTN), id_dense_start=2
+0.02.639.042 I common_params_fit_impl:   - CUDA1 (NVIDIA GeForce RTX 3070)   :  8 layers ( 1 overflowing),   6428 MiB used,   1123 MiB free
+0.02.784.758 I common_params_fit_impl: memory for test allocation by device:
+0.02.784.762 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.02.784.763 I common_params_fit_impl: id=1, n_layer= 8, n_part= 1, overflow_type=1, mem=  6428 MiB
+0.02.784.763 I common_params_fit_impl: id=2, n_layer=15, n_part= 0, overflow_type=4, mem= 13099 MiB
+0.02.784.764 I common_params_fit_impl: set ngl_per_device[2].(n_layer, n_part)=(15, 0), id_dense_start=2
+0.02.784.765 I common_params_fit_impl: trying to fit one extra layer with overflow_type=LAYER_FRACTION_UP
+0.02.930.273 I common_params_fit_impl: memory for test allocation by device:
+0.02.930.276 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.02.930.276 I common_params_fit_impl: id=1, n_layer= 8, n_part= 1, overflow_type=1, mem=  6428 MiB
+0.02.930.276 I common_params_fit_impl: id=2, n_layer=15, n_part= 0, overflow_type=2, mem= 13099 MiB
+0.02.930.278 I common_params_fit_impl: set ngl_per_device[2].(n_layer, n_part, overflow_type)=(15, 0, UP), id_dense_start=3
+0.02.930.278 I common_params_fit_impl: trying to fit one extra layer with overflow_type=LAYER_FRACTION_GATE
+0.03.076.222 I common_params_fit_impl: memory for test allocation by device:
+0.03.076.225 I common_params_fit_impl: id=0, n_layer=18, n_part= 1, overflow_type=3, mem= 14292 MiB
+0.03.076.225 I common_params_fit_impl: id=1, n_layer= 8, n_part= 1, overflow_type=1, mem=  6428 MiB
+0.03.076.225 I common_params_fit_impl: id=2, n_layer=15, n_part= 0, overflow_type=3, mem= 13099 MiB
+0.03.076.227 I common_params_fit_impl: set ngl_per_device[2].(n_layer, n_part, overflow_type)=(15, 0, GATE), id_dense_start=3
+0.03.076.228 I common_params_fit_impl:   - CUDA2 (NVIDIA GeForce RTX 5060 Ti): 15 layers ( 0 overflowing),  13099 MiB used,   2434 MiB free
+0.03.076.230 I common_fit_params: successfully fit params to free device memory
+0.03.076.233 I common_fit_params: fitting params to free memory took 2.89 seconds
+0.03.104.054 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free
+0.03.104.276 I llama_prepare_model_devices: using device CUDA1 (NVIDIA GeForce RTX 3070) (0000:0b:00.0) - 7551 MiB free
+0.03.104.452 I llama_prepare_model_devices: using device CUDA2 (NVIDIA GeForce RTX 5060 Ti) (0000:03:00.0) - 15534 MiB free
+0.03.194.540 I load_tensors: offloaded 42/42 layers to GPU
+0.03.194.543 I load_tensors:   CPU_Mapped model buffer size =   333.44 MiB
+0.03.194.543 I load_tensors:        CUDA0 model buffer size = 10712.70 MiB
+0.03.194.544 I load_tensors:        CUDA1 model buffer size =  4481.40 MiB
+0.03.194.544 I load_tensors:        CUDA2 model buffer size =  9553.31 MiB
+0.03.194.544 I load_tensors:   CPU_Mapped model buffer size = 14648.77 MiB
+0.05.036.558 I llama_context: constructing llama_context
+0.05.037.560 I llama_context:  CUDA_Host  output buffer size =     3.79 MiB
+0.05.041.937 I llama_kv_cache:      CUDA0 KV buffer size =  2504.00 MiB
+0.05.045.036 I llama_kv_cache:      CUDA1 KV buffer size =  1252.00 MiB
+0.05.051.163 I llama_kv_cache:      CUDA2 KV buffer size =  2504.00 MiB
+0.05.051.358 I llama_memory_recurrent:      CUDA0 RS buffer size =   118.38 MiB
+0.05.051.524 I llama_memory_recurrent:      CUDA1 RS buffer size =    50.25 MiB
+0.05.051.758 I llama_memory_recurrent:      CUDA2 RS buffer size =    83.75 MiB
+0.05.053.880 I llama_kv_cache:      CUDA0 KV buffer size =   626.00 MiB
+0.05.054.689 I llama_kv_cache:      CUDA1 KV buffer size =   313.00 MiB
+0.05.056.248 I llama_kv_cache:      CUDA2 KV buffer size =   626.00 MiB
+0.05.056.263 I sched_reserve: reserving ...
+0.05.084.373 I sched_reserve:      CUDA0 compute buffer size =   331.74 MiB
+0.05.084.376 I sched_reserve:      CUDA1 compute buffer size =   332.07 MiB
+0.05.084.376 I sched_reserve:      CUDA2 compute buffer size =   332.59 MiB
+0.05.084.377 I sched_reserve:  CUDA_Host compute buffer size =   106.96 MiB
+0.05.230.188 I srv  server_run_i: model loaded

@@ -6,6 +6,7 @@ import { BenchRunner } from '../bench/BenchRunner.ts';
 import * as Db from '../db/Db.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { LogRing } from '../logs/LogRing.ts';
+import { DryRuns } from '../memory/DryRuns.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { FAKE, fakeOutside, freePort, httpStub, pidAlive } from '../testing/llama.ts';
 import { WsHub } from '../ws/WsHub.ts';
@@ -50,7 +51,7 @@ const BusyRunner = Layer.effect(
 const servicesWith = (procRoot: string) =>
   Supervisor.layerWith({ killTimeout: '300 millis', healthPoll: '50 millis', procRoot }).pipe(
     Layer.provideMerge(BusyRunner),
-    Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer, SettingsRepo.layer)),
+    Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer, SettingsRepo.layer, DryRuns.layerNone)),
     Layer.provideMerge(SilentHub),
     Layer.provideMerge(Db.layerAt(':memory:')),
     Layer.provideMerge(NodeServices.layer),

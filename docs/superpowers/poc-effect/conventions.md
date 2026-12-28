@@ -32,7 +32,7 @@ The Effect language service (`tsconfig.effect.json`) is blocking, warnings inclu
 - The overrides relax the platform rules (Node builtins, `fetch`, timers, `JSON`, Effect's array and string helpers,
   `strictBooleanExpressions`) only for code that drives the build from outside: `**/testing/**`, `**/contract/**`,
   `lifecycle.test.ts`, `build.test.ts`, `dev.test.ts`, `runApp.test.ts`; and for the plain modules of the shared
-  package, except `api/**`, `chat.ts`, `hf.ts`, `logs.ts`, `models.ts`, `monitor.ts`, `profile.ts`, `server.ts`,
+  package, except `api/**`, `chat.ts`, `hf.ts`, `logs.ts`, `memoryMap.ts`, `models.ts`, `monitor.ts`, `profile.ts`, `server.ts`,
   `settings.ts`, `topology.ts` and `ws.ts`, which follow the server's rules (the third override: a milestone adds the
   modules it moves to Schema). Nothing else is added to the overrides.
 - Two directives are allowed, each with its reason on the line. A directive that suppresses nothing fails `tsc`.
@@ -248,8 +248,8 @@ The model is `app/server/supervisor/Supervisor.ts`.
 - **The tiers of `Services`** (`app/server/App.ts`): each `Layer.provideMerge` is a tier, built after the ones below
   it and undone before them.
   - From the bottom: the database, `AppInfo`, the hub and the repositories (`ConversationsRepo` with them), the ring,
-    `LlamaHttp`, `CpuInfo` and `PciIds`, `Flags` (with `BenchHardware`), the supervisor, the monitor, the placement, the chat's
-    `ChatRuns`, the `QualityRunner` and the downloads, the bench's `BenchRunner`, the watch (the bench's repositories with the others).
+    `LlamaHttp`, `CpuInfo` and `PciIds`, `Flags` (with `BenchHardware` and `DryRuns`), the supervisor, the monitor, the placement, the chat's
+    `ChatRuns`, the `QualityRunner` and the downloads, the bench's `BenchRunner` (with `Memory`), the watch (the bench's repositories with the others).
   - The watch ends first (no look while the rest stops), then the runner (its run and loop interrupted, their
     programs killed). The monitor and `ChatRuns` end before the supervisor, the
     collectors' programs with the monitor, the replies left by the shutdown step interrupted with `ChatRuns`. The

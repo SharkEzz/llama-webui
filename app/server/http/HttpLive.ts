@@ -33,6 +33,7 @@ import { FlagsHandlers } from '../flags/http.ts';
 import { HealthHandlers } from '../health/http.ts';
 import { HfHandlers } from '../hf/http.ts';
 import { LogsHandlers } from '../logs/http.ts';
+import { MemoryHandlers } from '../memory/http.ts';
 import { ModelsHandlers } from '../models/http.ts';
 import { MonitorHandlers } from '../monitor/http.ts';
 import { ProfilesHandlers } from '../profiles/http.ts';
@@ -73,6 +74,7 @@ export const ApiRoutes = Layer.mergeAll(
         LogsHandlers,
         ServerHandlers,
         MonitorHandlers,
+        MemoryHandlers,
         ChatHandlers,
         ModelsHandlers,
         HfHandlers,

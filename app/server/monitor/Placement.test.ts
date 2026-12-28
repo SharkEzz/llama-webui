@@ -25,6 +25,7 @@ import * as Db from '../db/Db.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
 import { isAlive } from '../llama/procScan.ts';
 import { LogRing } from '../logs/LogRing.ts';
+import { DryRuns } from '../memory/DryRuns.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { buildCommand } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
@@ -55,7 +56,7 @@ const RecordingHub = Layer.effect(
 /** The supervisor with a short poll, on a ring of `capacity` lines, the client, a recording hub and Node. */
 const supervisorOn = (capacity: number) =>
   Supervisor.layerWith({ killTimeout: '2 seconds', healthPoll: '50 millis' }).pipe(
-    Layer.provideMerge(Layer.mergeAll(LogRing.layerWith({ capacity }), LlamaHttp.layer)),
+    Layer.provideMerge(Layer.mergeAll(LogRing.layerWith({ capacity }), LlamaHttp.layer, DryRuns.layerNone)),
     Layer.provideMerge(Layer.mergeAll(RecordingHub, SettingsRepo.layer)),
     Layer.provideMerge(Layer.effect(Published, Ref.make<ReadonlyArray<WsMessage>>([]))),
     Layer.provideMerge(Db.layerAt(':memory:')),

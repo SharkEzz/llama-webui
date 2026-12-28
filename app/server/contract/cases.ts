@@ -190,6 +190,11 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   add('read', 'GET /api/system/info', bare('GET', '/api/system/info'), { machine: true });
   add('read', 'GET /api/topology', bare('GET', '/api/topology'), { machine: true });
 
+  // The memory map: no model is loaded.
+  add('read', 'GET /api/memory-map (no model)', bare('GET', '/api/memory-map'));
+  add('refusal', 'GET /api/memory-map/tensors (no model)', bare('GET', '/api/memory-map/tensors?layer=0'));
+  add('violation', 'GET /api/memory-map/tensors?layer=x (not a layer)', bare('GET', '/api/memory-map/tensors?layer=x'));
+
   // The guard: DNS rebinding (a domain as Host) and another site's page.
   add('guard', 'GET /api/health (foreign Origin)', bare('GET', '/api/health', { Origin: 'http://evil.example' }));
   add('guard', 'GET /api/health (Host evil.example)', bare('GET', '/api/health', { Host: 'evil.example' }));
