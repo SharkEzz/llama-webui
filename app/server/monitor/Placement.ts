@@ -4,7 +4,7 @@ import { LogRing } from '../logs/LogRing.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { parseBusIds, parsePlacement, RELEVANT } from './placementLog.ts';
-import { placementFromMemory, readSysfsGpus, type SysfsGpu } from './placementMemory.ts';
+import { completedBy, placementFromMemory, readSysfsGpus, type SysfsGpu } from './placementMemory.ts';
 
 /**
  * What the placement holds: the last state and SSE memory seen, the published placement, and the last placement read
@@ -41,9 +41,9 @@ type Event =
 
 /**
  * How the active llama-server's model is split across devices, read from the log ring (primary, with PCI busIds,
- * layer counts and P2P) and falling back to `/models/sse` `data.memory` when startup buffer logs are missing
- * (external server, profile with `-lv < 4`, or evicted ring). While sleeping, the model is unloaded from VRAM so the
- * placement is null.
+ * layer counts and P2P) and completed by `/models/sse` `data.memory` where a buffer was not logged. That report is the
+ * fallback when startup buffer logs are missing (external server, profile with `-lv < 4`, or evicted ring). While
+ * sleeping, the model is unloaded from VRAM so the placement is null.
  */
 export class Placement extends Context.Service<
   Placement,
@@ -93,7 +93,9 @@ export class Placement extends Context.Service<
               last: Option.some({ pid: state.pid, placement }),
             });
             const parsed = parsePlacement(lines);
-            if (parsed !== null && parsed.buffers.length > 0) return remembered(parsed);
+            if (parsed !== null && parsed.buffers.length > 0) {
+              return remembered(memory === null ? parsed : completedBy({ placement: parsed, memory }));
+            }
             // The launch line left the ring: what was read of this server while it was there stands.
             const known = parsed === null ? Option.map(kept, (last) => last.placement) : Option.none();
             if (Option.exists(known, (p) => p.source !== 'sse' && p.buffers.length > 0)) {

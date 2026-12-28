@@ -23,8 +23,15 @@ export const LAUNCH_MARK = LAUNCH_LOG_PREFIX;
 const PREFIX = /^(?:\d+\.\d+(?:\.\d+)*\s+[IWEDT]\s+)?/;
 const USING = /using device (\S+) \(.*\) \(([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f])\)/i;
 const LAYERS = /offloaded (\d+)\/(\d+) layers to GPU/;
-/** `RS`: state of a hybrid model's recurrent layers (Mamba, DeltaNet…), the equivalent of their KV cache. */
-const BUFFER = /(\S+) (model|KV|RS|compute) buffer size =\s*([\d.]+) MiB/;
+/**
+ * The buffers of a device, sorted as llama.cpp's own memory breakdown does. `RS`: state of a hybrid model's recurrent
+ * layers (Mamba, DeltaNet…), the equivalent of their KV cache; `rotation`: tables of a quantized cache. The `output`
+ * buffer is left out: llama.cpp keeps it in RAM and does not count it either.
+ */
+const BUFFER =
+  /(\S+) (model|LoRA|KV|RS|rotation|compute|layer input|h_nextn) buffer size =\s*([\d.]+) MiB|(\S+) MoE cache size =\s*([\d.]+) MiB/;
+/** The end of the load: what is logged next is a request, or the same model loaded again after a sleep. */
+const LOADED = ': model loaded';
 /** A new context (the main one, then the draft's or the MTP's): it has its own compute buffers. */
 const CONTEXT = 'llama_context: constructing llama_context';
 /** New reservation of the current context: its compute buffers replace those of the previous one. */
@@ -51,7 +58,7 @@ const TENSOR_SPLIT = /(?:^|\s)(?:-ts|--tensor-split)(?:=|\s+)(\S+)/;
 
 /** A line that can change the placement: avoids rereading the whole ring on every batch of request logs. */
 export const RELEVANT =
-  /\[llama-webui\] launch:|GGML_CUDA_P2P|using device|buffer size =|offloaded \d+\/\d+ layers|- device \d+:|NCCL INFO (?:Channel|P2P is disabled|.*ncclCommInitAll)/;
+  /\[llama-webui\] launch:|GGML_CUDA_P2P|using device|buffer size =|MoE cache size =|offloaded \d+\/\d+ layers|- device \d+:|NCCL INFO (?:Channel|P2P is disabled|.*ncclCommInitAll)/;
 
 /** The buffers of a device while they are summed. */
 interface Tally {
@@ -60,6 +67,8 @@ interface Tally {
   modelBytes: number;
   kvBytes: number;
   computeBytes: number;
+  moeCacheBytes: number;
+  draftBytes: number;
   estimated: boolean;
 }
 
@@ -69,6 +78,8 @@ const tallyOf = (device: string, busId: string | null): Tally => ({
   modelBytes: 0,
   kvBytes: 0,
   computeBytes: 0,
+  moeCacheBytes: 0,
+  draftBytes: 0,
   estimated: false,
 });
 
@@ -78,7 +89,28 @@ const bufferOf = (t: Tally): PlacementBuffer => ({
   modelBytes: t.modelBytes,
   kvBytes: t.kvBytes,
   computeBytes: t.computeBytes,
+  ...(t.moeCacheBytes > 0 ? { moeCacheBytes: t.moeCacheBytes } : {}),
+  ...(t.draftBytes > 0 ? { draftBytes: t.draftBytes } : {}),
   ...(t.estimated ? { estimated: true } : {}),
+});
+
+/** What a `llama_context` allocates on each device, besides its caches. */
+interface ContextBuffers {
+  /** It runs the draft model, not the main one. */
+  readonly draft: boolean;
+  /** The graph's buffers, sized again by each reservation. */
+  readonly compute: Map<string, number>;
+  /** The layer inputs and hidden states it copies for a speculative context, by kind then device: the last size stands. */
+  readonly copies: Map<string, { readonly device: string; readonly bytes: number }>;
+  /** Its graphs run in the compute buffers of the main context. */
+  shared: boolean;
+}
+
+const contextOf = (draft: boolean): ContextBuffers => ({
+  draft,
+  compute: new Map(),
+  copies: new Map(),
+  shared: false,
 });
 
 /** The `i`-th group of a match, empty when it did not take part. */
@@ -87,8 +119,10 @@ const group = (match: RegExpExecArray, i: number): string => match[i] ?? '';
 /**
  * Placement of the main model from the last launch found in `lines`; null without a launch line (ring cleared or
  * evicted). llama-server loads the main model (weights, KV cache, compute), then the optional draft (-md), then the
- * mmproj: the second “offloaded N/M layers” opens the draft and ends the parsing. Compute is counted per context
- * (an MTP's adds to the model's) and a context reserved again keeps only its last size.
+ * mmproj: the second “offloaded N/M layers” opens the draft, whose buffers are summed apart (`draftBytes`). Compute is
+ * counted per context (an MTP's adds to the model's) and a context reserved again keeps only its last size. After
+ * “model loaded”, a reservation can only grow the main context (its line does not name it), and another load is the
+ * same model back from a sleep: the parsing ends there.
  * The fitting probes (-fit, visible at -lv 5) come before the load: they are skipped.
  */
 export const parsePlacement = (lines: ReadonlyArray<LogLine>): ModelPlacement | null =>
@@ -118,33 +152,45 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
   const busIds = ncclBusIds(after);
   const buffers = new Map<string, Tally>();
   let layers: ModelPlacement['layers'] = null;
-  // Compute per context then per device; an implicit first context for logs without “constructing”.
-  const main = new Map<string, number>();
+  // An implicit first context for logs without “constructing”.
+  const main = contextOf(false);
   let context = main;
   const contexts = [context];
-  const shared = new Set<ReadonlyMap<string, number>>();
   let constructed = false;
   let fitting = false;
+  let loaded = false;
   const metaMembers: Array<string> = [];
+  const tallyFor = (device: string): Tally => {
+    const tally = buffers.get(device) ?? tallyOf(device, null);
+    buffers.set(device, tally);
+    return tally;
+  };
+  const open = (draft: boolean): void => {
+    context = contextOf(draft);
+    contexts.push(context);
+  };
   for (const line of after) {
     const body = Str.replace(PREFIX, '')(line.text);
     if (Str.includes(FIT_START)(body)) fitting = true;
     else if (Str.includes(FIT_DONE)(body)) fitting = false;
     if (fitting) continue;
+    if (Str.endsWith(LOADED)(body)) {
+      loaded = true;
+      context = main;
+      continue;
+    }
     if (Str.includes(CONTEXT)(body)) {
-      if (constructed) {
-        context = new Map();
-        contexts.push(context);
-      }
+      if (loaded) break;
+      if (constructed) open(context.draft);
       constructed = true;
       continue;
     }
     if (Str.includes(RESERVE)(body)) {
-      context.clear();
+      if (!loaded) context.compute.clear();
       continue;
     }
     if (Str.includes(SHARED)(body)) {
-      if (context !== main) shared.add(context);
+      if (context !== main) context.shared = true;
       continue;
     }
     const member = META_MEMBER.exec(body);
@@ -161,7 +207,12 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
     }
     const offloaded = LAYERS.exec(body);
     if (offloaded !== null) {
-      if (layers !== null) break;
+      if (loaded) break;
+      if (layers !== null) {
+        open(true);
+        constructed = false;
+        continue;
+      }
       const [done, total] = [Number(group(offloaded, 1)), Number(group(offloaded, 2))];
       // A count too long to be an integer is not one llama-server writes: the line is left out.
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total)) layers = { offloaded: done, total };
@@ -169,29 +220,35 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
     }
     const buffer = BUFFER.exec(body);
     if (buffer === null || MMPROJ.test(body)) continue;
-    const size = Number(group(buffer, 3));
+    const kind = buffer[2] ?? 'MoE cache';
+    const size = Number(group(buffer, buffer[2] === undefined ? 5 : 3));
     // `[\d.]+` also matches “1.2.3”: a size that is not a number is left out.
     if (!Number.isFinite(size)) continue;
-    const device = group(buffer, 1);
-    const tally = buffers.get(device) ?? tallyOf(device, null);
-    buffers.set(device, tally);
+    const device = group(buffer, buffer[2] === undefined ? 4 : 1);
+    const tally = tallyFor(device);
     const bytes = size * MiB;
-    const kind = group(buffer, 2);
-    if (kind === 'model') tally.modelBytes += bytes;
-    else if (kind === 'KV' || kind === 'RS') tally.kvBytes += bytes;
-    else context.set(device, (context.get(device) ?? 0) + bytes);
+    if (kind === 'compute') {
+      const before = context.compute.get(device) ?? 0;
+      context.compute.set(device, loaded ? Math.max(before, bytes) : before + bytes);
+    } else if (kind === 'layer input' || kind === 'h_nextn') context.copies.set(`${kind} ${device}`, { device, bytes });
+    else if (context.draft) tally.draftBytes += bytes;
+    else if (kind === 'model' || kind === 'LoRA') tally.modelBytes += bytes;
+    else if (kind === 'MoE cache') tally.moeCacheBytes += bytes;
+    else tally.kvBytes += bytes;
   }
   // A context that shares the main one's buffers adds nothing of its own: the buffers are as large as the larger graph.
   for (const ctx of contexts) {
-    if (!shared.has(ctx)) continue;
-    for (const [device, bytes] of ctx) main.set(device, Math.max(main.get(device) ?? 0, bytes));
+    if (!ctx.shared) continue;
+    for (const [device, bytes] of ctx.compute) main.compute.set(device, Math.max(main.compute.get(device) ?? 0, bytes));
   }
   for (const ctx of contexts) {
-    if (shared.has(ctx)) continue;
-    for (const [device, bytes] of ctx) {
-      const tally = buffers.get(device);
-      if (tally !== undefined) tally.computeBytes += bytes;
-    }
+    const add = (device: string, bytes: number): void => {
+      const tally = tallyFor(device);
+      if (ctx.draft) tally.draftBytes += bytes;
+      else tally.computeBytes += bytes;
+    };
+    if (!ctx.shared) for (const [device, bytes] of ctx.compute) add(device, bytes);
+    for (const { device, bytes } of ctx.copies.values()) add(device, bytes);
   }
   for (const tally of buffers.values()) tally.busId = busIds.get(tally.device) ?? null;
   const spread = spreadMeta(Arr.fromIterable(buffers.values()), metaMembers, launch.text, busIds);
@@ -299,6 +356,8 @@ const spreadMeta = (
     for (const m of meta) {
       tally.modelBytes += m.modelBytes * share;
       tally.kvBytes += m.kvBytes * share;
+      tally.moeCacheBytes += m.moeCacheBytes * share;
+      tally.draftBytes += m.draftBytes * share;
       tally.computeBytes += share > 0 ? m.computeBytes : 0;
     }
     tally.estimated = true;

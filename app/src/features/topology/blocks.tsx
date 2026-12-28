@@ -7,7 +7,7 @@ import { formatPct } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { NEUTRAL, toneVar, type BlockTone } from './constants';
 import { detailPopover } from './detailPopover';
-import type { LayerKind, Level, NodeLive } from './flows';
+import { GPU_LAYER_KINDS, type LayerKind, type Level, type NodeLive } from './flows';
 import type { Rect } from './geometry';
 import { encodeLayerTarget, layerTooltip } from './layerTooltip';
 import { LAYER_TINT, tint } from './themeColors';
@@ -74,13 +74,13 @@ export function Block({ node, live, rect, tone, bare = false, className, childre
 const LAYER_COLOR: Record<LayerKind, string> = {
   model: 'var(--tone)',
   kv: tint('var(--tone)', LAYER_TINT.kv),
+  moe: tint('var(--tone)', LAYER_TINT.moe),
   compute: tint('var(--tone)', LAYER_TINT.compute),
+  draft: tint('var(--tone)', LAYER_TINT.draft),
+  overhead: tint('var(--tone)', LAYER_TINT.overhead),
   other: NEUTRAL,
   used: 'var(--tone)',
 };
-
-/** The four layers a GPU can hold, always in the DOM so that one appearing eases in like the others. */
-const GPU_LAYERS: readonly LayerKind[] = ['model', 'kv', 'compute', 'other'];
 
 /**
  * The memory a block holds, as stacked layers: each one is a full-size bar moved and scaled by a transform, so a
@@ -101,8 +101,9 @@ export function Layers({
   neutral?: boolean;
   className?: string;
 }) {
+  // Every layer a GPU can hold is always in the DOM, so that one appearing eases in like the others
   const single = live.layers.length <= 1;
-  const kinds = useMemo(() => (single ? [live.layers[0]?.kind ?? 'used'] : GPU_LAYERS), [single, live.layers]);
+  const kinds = useMemo(() => (single ? [live.layers[0]?.kind ?? 'used'] : GPU_LAYER_KINDS), [single, live.layers]);
   const shares = useMemo(
     () => kinds.map((kind) => (live.layers.find((l) => l.kind === kind)?.pct ?? 0) / 100),
     [kinds, live.layers],

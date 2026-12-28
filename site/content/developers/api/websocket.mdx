@@ -253,12 +253,12 @@ Where the loaded model sits, read from the `llama-server` startup logs (`Placeme
 `app/server/monitor/Placement.ts`). It is sent only when the value changes, and is `null` when no managed server is
 running or its placement is not known (an external server writes nothing to the ring, so its placement is unknown).
 
-| Field       | Type                           | Description                                                                                                    |
-| ----------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `launchSeq` | number                         | `seq` of the `[llama-webui] launch:` log line it was read after.                                               |
-| `layers`    | `{ offloaded, total } \| null` | From "offloaded N/M layers to GPU"; `null` until that line has gone by.                                        |
-| `buffers`   | `PlacementBuffer[]`            | One entry per device: `device`, `busId`, `modelBytes`, `kvBytes`, `computeBytes`.                              |
-| `p2p`       | string, optional               | `active`, `unavailable` or `requested`: peer-to-peer between GPUs, absent when neither requested nor reported. |
+| Field       | Type                           | Description                                                                                                                                                                                             |
+| ----------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `launchSeq` | number                         | `seq` of the `[llama-webui] launch:` log line it was read after.                                                                                                                                        |
+| `layers`    | `{ offloaded, total } \| null` | From "offloaded N/M layers to GPU"; `null` until that line has gone by.                                                                                                                                 |
+| `buffers`   | `PlacementBuffer[]`            | One entry per device: `device`, `busId`, `modelBytes`, `kvBytes`, `computeBytes`, and when they apply `moeCacheBytes`, `draftBytes` and `estimated`. Sizes `llama-server` asked for, not measured VRAM. |
+| `p2p`       | string, optional               | `active`, `unavailable` or `requested`: peer-to-peer between GPUs, absent when neither requested nor reported.                                                                                          |
 
 See the `ModelPlacement` schema in the [HTTP reference](/developers/api/reference/).
 

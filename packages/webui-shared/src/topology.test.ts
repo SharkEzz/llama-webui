@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { SlotView, Snapshot } from './monitor.ts';
 import type { ServerState } from './server.ts';
-import { hostDevice, pcieBps, phaseOf, placementTotals } from './topology.ts';
+import { bufferBytes, hostDevice, pcieBps, phaseOf, placementTotals } from './topology.ts';
 
 const slot = (o: Partial<SlotView>): SlotView => ({
   id: 0,
@@ -118,4 +118,10 @@ test('placementTotals: model bytes on GPUs vs host', () => {
     ],
   });
   expect(t).toEqual({ modelBytes: 150, gpuModelBytes: 100, hostModelBytes: 50 });
+});
+
+test('bufferBytes: every buffer of a device, the optional ones included', () => {
+  const buffer = { device: 'CUDA0', busId: null, modelBytes: 100, kvBytes: 10, computeBytes: 1 };
+  expect(bufferBytes(buffer)).toBe(111);
+  expect(bufferBytes({ ...buffer, moeCacheBytes: 1000, draftBytes: 10_000 })).toBe(11_111);
 });

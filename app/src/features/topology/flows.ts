@@ -1,4 +1,5 @@
 import {
+  bufferBytes,
   type GpuP2pStatus,
   type GpuSample,
   hostDevice,
@@ -82,10 +83,21 @@ export interface Fact {
 }
 
 /** What a tank layer holds: the model's buffers (from the loading logs), the rest of the memory in use. */
-export type LayerKind = 'model' | 'kv' | 'compute' | 'other' | 'used';
+export type LayerKind = 'model' | 'kv' | 'moe' | 'compute' | 'draft' | 'overhead' | 'other' | 'used';
 
 /** Every hoverable slice of a GPU VRAM bar: its filled layers, plus the unallocated remainder. */
 export type LayerSegmentKind = LayerKind | 'free';
+
+/** The layers of a GPU whose split is known, in the order of its bar. */
+export const GPU_LAYER_KINDS = [
+  'model',
+  'kv',
+  'moe',
+  'compute',
+  'draft',
+  'overhead',
+  'other',
+] as const satisfies readonly LayerKind[];
 
 export interface TankLayer {
   kind: LayerKind;
@@ -93,7 +105,7 @@ export interface TankLayer {
   pct: number;
   /** Bytes of the tank this layer takes: measured, or the size the logs announce, shrunk with the others to the measurement. */
   bytes: number;
-  /** The size the logs announce for it, when the layer is shrunk below it (see `gpuLayers`). */
+  /** The size the logs announce for it, when the layer is shrunk below it (see `gpuTank`). */
   announcedBytes?: number;
 }
 
@@ -109,7 +121,10 @@ export interface LayerSlice {
 export const LAYER_LABEL = {
   model: 'Model',
   kv: 'KV cache',
+  moe: 'MoE cache',
   compute: 'Compute buffers',
+  draft: 'Draft model',
+  overhead: 'Runtime overhead',
   other: 'Other VRAM',
   used: 'Used VRAM',
   free: 'Free VRAM',
@@ -258,32 +273,84 @@ export function linkBadge(link: TopologyLink, to: TopologyNode, flow: LinkFlow, 
 const pct = (part: number, total: number) => (total > 0 ? (100 * part) / total : null);
 
 /**
- * Layers of a GPU tank. The level is the measured VRAM; the logs say what part of it is the model, its KV cache and
- * its compute buffers. When they announce more than what is allocated (still loading, tensor-parallel estimate), the
- * three shrink together: the measurement wins.
+ * From this much, buffers larger than the VRAM llama-server holds are told as missing from it. The logs are rounded to
+ * 0.01 MiB a line, and a process always holds more than its buffers (150 MiB and up with CUDA): a small gap is already
+ * a whole buffer out.
  */
-function gpuLayers(g: GpuSample, buf: PlacementBuffer | undefined): { layers: TankLayer[]; otherBytes: number | null } {
+const SPILL_MIN_BYTES = 16 * 1024 ** 2;
+
+interface GpuTank {
+  layers: TankLayer[];
+  /** VRAM of llama-server beyond its buffers: the driver's context, a projector. Null: not known. */
+  overheadBytes: number | null;
+  /** VRAM in use that is not llama-server's (or not told apart from it). Null: no split. */
+  otherBytes: number | null;
+  /** Buffers llama-server allocated on the card that are not in its VRAM, at least; 0 = none, or not known. */
+  spilledBytes: number;
+}
+
+/**
+ * Layers of a GPU tank. The level is the measured VRAM; the logs say what llama-server asked for. The VRAM the driver
+ * counts for the process decides between the two: what it holds beyond its buffers is overhead, and buffers it does
+ * not hold are not in VRAM (a driver may place an allocation that does not fit in system memory, without an error).
+ * The layers then shrink together to what is held, since nothing says which buffer is out, and `spilledBytes` says how
+ * much is missing: at least, the overhead not being known. Without a figure for the process, the card's is the bound.
+ */
+function gpuTank(g: GpuSample, buf: PlacementBuffer | undefined, settled: boolean): GpuTank {
   const total = g.vramTotalBytes;
-  if (!(total > 0)) return { layers: [], otherBytes: null };
+  const none = { overheadBytes: null, otherBytes: null, spilledBytes: 0 };
+  if (!(total > 0)) return { ...none, layers: [] };
   const used = Math.min(g.vramUsedBytes, total);
-  const known = buf ? buf.modelBytes + buf.kvBytes + buf.computeBytes : 0;
-  if (!buf || known <= 0)
-    return { layers: [{ kind: 'used', pct: (100 * used) / total, bytes: used }], otherBytes: null };
-  const scale = known > used ? used / known : 1;
-  const other = Math.max(0, used - known);
+  const known = buf ? bufferBytes(buf) : 0;
+  if (!buf || known <= 0) return { ...none, layers: [{ kind: 'used', pct: (100 * used) / total, bytes: used }] };
+  const proc = g.procVramBytes > 0 ? Math.min(g.procVramBytes, used) : null;
+  const held = proc ?? used;
+  const scale = known > held ? held / known : 1;
+  const overhead = proc === null ? 0 : Math.max(0, proc - known);
+  const other = Math.max(0, used - (proc ?? known));
+  const missing = known - held;
   const layer = (kind: LayerKind, bytes: number): TankLayer => ({ kind, pct: (100 * bytes) / total, bytes });
-  /** A layer of the announced size, shrunk when the three exceed the measurement. */
+  /** A layer of the announced size, shrunk when the buffers exceed what is held. */
   const announced = (kind: LayerKind, bytes: number): TankLayer =>
-    scale < 1 ? { ...layer(kind, bytes * scale), announcedBytes: bytes } : layer(kind, bytes);
+    scale < 1 && bytes > 0 ? { ...layer(kind, bytes * scale), announcedBytes: bytes } : layer(kind, bytes);
   return {
     layers: [
       announced('model', buf.modelBytes),
       announced('kv', buf.kvBytes),
+      announced('moe', buf.moeCacheBytes ?? 0),
       announced('compute', buf.computeBytes),
+      announced('draft', buf.draftBytes ?? 0),
+      layer('overhead', overhead),
       layer('other', other),
     ],
+    overheadBytes: proc === null ? null : overhead,
     otherBytes: other,
+    spilledBytes: settled && buf.estimated !== true && missing >= SPILL_MIN_BYTES ? missing : 0,
   };
+}
+
+/** The server answers: its buffers are allocated, and the VRAM read is the one they take. */
+const isSettled = (snapshot: Snapshot | null) => snapshot?.health === 'ok';
+
+export interface Spill {
+  nodeId: string;
+  label: string;
+  bytes: number;
+}
+
+/**
+ * The GPUs whose buffers are partly out of their VRAM, with how much is missing, at least. A GPU inside the processor
+ * is left out: system memory is where it works, and costs it nothing.
+ */
+export function spills(graph: TopologyGraph, snapshot: Snapshot | null, placement: ModelPlacement | null): Spill[] {
+  return graph.nodes.flatMap((n) => {
+    const g = n.kind === 'gpu' ? gpuOf(snapshot, n) : undefined;
+    if (!g || g.hidden || g.suspended) return [];
+    if (graph.links.some((l) => l.to === n.id && l.kind === 'internal')) return [];
+    const buf = placement?.buffers.find((b) => b.busId === n.busId);
+    const { spilledBytes } = gpuTank(g, buf, isSettled(snapshot));
+    return spilledBytes > 0 ? [{ nodeId: n.id, label: n.label, bytes: spilledBytes }] : [];
+  });
 }
 
 /**
@@ -348,15 +415,19 @@ export function nodeLive(
         continue;
       }
       const buf = bufferOf(n.busId);
-      const tank = g ? gpuLayers(g, buf) : { layers: [], otherBytes: null };
+      const tank = g ? gpuTank(g, buf, isSettled(snapshot)) : null;
       const vram = g ? `${formatBytes(g.vramUsedBytes)} / ${formatBytes(g.vramTotalBytes)}` : null;
       const fill = g ? pct(g.vramUsedBytes, g.vramTotalBytes) : null;
       add('Utilization', formatPct(g?.utilPct));
       add('VRAM', vram);
       if (buf && buf.modelBytes > 0) add('Model', formatBytes(buf.modelBytes));
       if (buf && buf.kvBytes > 0) add('KV cache', formatBytes(buf.kvBytes));
+      if (buf?.moeCacheBytes) add('MoE cache', formatBytes(buf.moeCacheBytes));
       if (buf && buf.computeBytes > 0) add('Compute buffers', formatBytes(buf.computeBytes));
-      if (tank.otherBytes) add('Other VRAM', formatBytes(tank.otherBytes));
+      if (buf?.draftBytes) add('Draft model', formatBytes(buf.draftBytes));
+      if (tank?.overheadBytes) add('Runtime overhead', formatBytes(tank.overheadBytes));
+      if (tank && tank.spilledBytes > 0) add('Not in VRAM', `at least ${formatBytes(tank.spilledBytes)}`);
+      if (tank?.otherBytes) add('Other VRAM', formatBytes(tank.otherBytes));
       if (g && g.procVramBytes > 0) add('llama-server (VRAM)', formatBytes(g.procVramBytes));
       if (g?.tempC != null) add('Temperature', `${fmt(g.tempC, 1)} °C`);
       if (g?.powerW != null) add('Power', `${fmt(g.powerW, 1)} W`);
@@ -415,7 +486,7 @@ export function nodeLive(
         fillPct: fill,
         fillLevel: levelOf(fill, FILL_WARN_PCT, FILL_CRIT_PCT),
         capacityBytes: g && g.vramTotalBytes > 0 ? g.vramTotalBytes : null,
-        layers: tank.layers,
+        layers: tank?.layers ?? [],
         cores: [],
         dim: false,
         headline: g?.utilPct != null ? formatPct(g.utilPct) : '—',

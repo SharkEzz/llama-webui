@@ -1,7 +1,7 @@
-import type { ModelMemory } from '@llama-webui/shared';
+import type { ModelMemory, ModelPlacement } from '@llama-webui/shared';
 import { Array as Arr } from 'effect';
 import { describe, expect, test } from 'vitest';
-import { placementFromMemory } from './placementMemory.ts';
+import { completedBy, placementFromMemory } from './placementMemory.ts';
 
 const sampleMemory: ModelMemory = {
   n_ctx: 8192,
@@ -80,5 +80,42 @@ describe('placementFromMemory', () => {
         memory: { n_ctx: 4096, devices: [{ kind: 'host', name: 'Host', model: 0, context: 0, compute: 0 }] },
       }),
     ).toBeNull();
+  });
+});
+
+describe('completedBy', () => {
+  const MiB = 1024 ** 2;
+  const logged = (o: Partial<ModelPlacement['buffers'][number]> = {}): ModelPlacement => ({
+    launchSeq: 1,
+    layers: { offloaded: 42, total: 42 },
+    buffers: [
+      { device: 'CUDA0', busId: null, modelBytes: 1000 * MiB, kvBytes: 100 * MiB, computeBytes: 50 * MiB, ...o },
+    ],
+  });
+  const reported = (context: number): ModelMemory => ({
+    n_ctx: 8192,
+    devices: [{ kind: 'device', name: 'CUDA0', model: 1000.004 * MiB, context: context * MiB, compute: 50 * MiB }],
+  });
+
+  test('adds what the logs did not give, and keeps the logged sizes when both agree to the rounding', () => {
+    expect(completedBy({ placement: logged(), memory: reported(100) })).toEqual(logged());
+    expect(completedBy({ placement: logged(), memory: reported(140) })).toEqual(logged({ kvBytes: 140 * MiB }));
+  });
+
+  test('keeps the larger logged size: the report leaves the draft and the MTP contexts out', () => {
+    const p = logged({ kvBytes: 300 * MiB, draftBytes: 400 * MiB });
+    expect(completedBy({ placement: p, memory: reported(100) })).toEqual(p);
+  });
+
+  test('the report counts the MoE cache with the context: it is not added to the KV cache', () => {
+    const p = logged({ moeCacheBytes: 512 * MiB });
+    expect(completedBy({ placement: p, memory: reported(612) })).toEqual(p);
+  });
+
+  test('leaves the estimate of -sm tensor and a device the report does not name as they are', () => {
+    const estimated = logged({ estimated: true });
+    expect(completedBy({ placement: estimated, memory: reported(500) })).toEqual(estimated);
+    const other = logged({ device: 'ROCm0' });
+    expect(completedBy({ placement: other, memory: reported(500) })).toEqual(other);
   });
 });

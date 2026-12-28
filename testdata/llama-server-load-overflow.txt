@@ -1,0 +1,22 @@
+[llama-webui] launch: llama-server -m Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf -c 32768 -fa on -np 1 -dev CUDA0,CUDA1 -fit off -ngl 99 -lv 4
+0.00.186.280 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free
+0.00.186.511 I llama_prepare_model_devices: using device CUDA1 (NVIDIA GeForce RTX 3070) (0000:0b:00.0) - 7551 MiB free
+0.01.024.501 I load_tensors: offloaded 42/42 layers to GPU
+0.01.024.505 I load_tensors:   CPU_Mapped model buffer size =   333.44 MiB
+0.01.024.506 I load_tensors:        CUDA0 model buffer size = 17575.79 MiB
+0.01.024.506 I load_tensors:        CUDA1 model buffer size =  7171.62 MiB
+0.01.024.506 I load_tensors:   CPU_Mapped model buffer size = 14648.77 MiB
+0.03.466.512 I llama_context: constructing llama_context
+0.03.467.027 I llama_context:  CUDA_Host  output buffer size =     0.95 MiB
+0.03.467.740 I llama_kv_cache:      CUDA0 KV buffer size =   448.00 MiB
+0.03.468.258 I llama_kv_cache:      CUDA1 KV buffer size =   192.00 MiB
+0.03.468.365 I llama_memory_recurrent:      CUDA0 RS buffer size =    46.34 MiB
+0.03.468.448 I llama_memory_recurrent:      CUDA1 RS buffer size =    16.75 MiB
+0.03.468.687 I llama_kv_cache:      CUDA0 KV buffer size =   112.00 MiB
+0.03.468.847 I llama_kv_cache:      CUDA1 KV buffer size =    48.00 MiB
+0.03.469.537 I sched_reserve: reserving ...
+0.03.501.753 I sched_reserve:      CUDA0 compute buffer size =   188.04 MiB
+0.03.501.755 I sched_reserve:      CUDA1 compute buffer size =   216.01 MiB
+0.03.501.755 I sched_reserve:  CUDA_Host compute buffer size =    82.39 MiB
+0.03.902.128 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.03.902.138 I srv  server_run_i: model loaded
