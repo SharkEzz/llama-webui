@@ -4,6 +4,7 @@ import {
   Cpu,
   Gauge,
   type LucideIcon,
+  MemoryStick,
   MessageSquare,
   Network,
   PanelLeftClose,
@@ -31,6 +32,7 @@ const NAV: [string, LucideIcon][][] = [
   [
     ['System', Cpu],
     ['Topology', Network],
+    ['Memory map', MemoryStick],
     ['Logs', ScrollText],
   ],
   [

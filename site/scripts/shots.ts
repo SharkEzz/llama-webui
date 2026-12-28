@@ -172,6 +172,7 @@ export const SHOTS: Shot[] = [
     viewport: TOPOLOGY_VIEWPORT,
     delayMs: 6000,
   },
+  { name: 'memory', path: '/memory', readyText: 'Follow a token', live: true, delayMs: 3000 },
   { name: 'server', path: '/server', readyText: 'Effective command' },
   {
     name: 'profiles',

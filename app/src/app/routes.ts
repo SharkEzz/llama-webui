@@ -4,6 +4,7 @@ import {
   ClipboardCheck,
   Cpu,
   Gauge,
+  MemoryStick,
   MessageSquare,
   Network,
   ScrollText,
@@ -30,6 +31,7 @@ export const ROUTES = [
   { path: '/profiles', label: 'Profiles', icon: SlidersHorizontal, group: 'library' },
   { path: '/system', label: 'System', icon: Cpu, group: 'monitor' },
   { path: '/topology', label: 'Topology', icon: Network, group: 'monitor' },
+  { path: '/memory', label: 'Memory map', icon: MemoryStick, group: 'monitor' },
   { path: '/logs', label: 'Logs', icon: ScrollText, group: 'monitor' },
   { path: '/bench', label: 'Benchmark', icon: Gauge, group: 'tune' },
   { path: '/quality', label: 'Quality', icon: ClipboardCheck, group: 'tune' },
@@ -41,7 +43,7 @@ export type AppRoute = (typeof ROUTES)[number];
 export type NavGroup = AppRoute['group'];
 
 /** Pages that use every pixel of a very wide window; the content of the others stops growing (see AppLayout). */
-const FULL_WIDTH = ['/chat', '/topology', '/logs'] satisfies AppRoute['path'][];
+const FULL_WIDTH = ['/chat', '/topology', '/memory', '/logs'] satisfies AppRoute['path'][];
 
 export function isFullWidth(pathname: string): boolean {
   return FULL_WIDTH.some((path) => matchPath({ path, end: false }, pathname) !== null);

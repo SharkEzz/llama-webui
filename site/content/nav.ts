@@ -44,6 +44,7 @@ export const NAV: NavSection[] = [
           { path: 'docs/dashboard', title: 'Dashboard' },
           { path: 'docs/system', title: 'System' },
           { path: 'docs/topology', title: 'Topology' },
+          { path: 'docs/memory', title: 'Memory map' },
           { path: 'docs/logs', title: 'Logs' },
         ],
       },

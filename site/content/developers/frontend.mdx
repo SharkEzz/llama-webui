@@ -33,7 +33,7 @@ The web app is a React 19 single-page app in `app/src/`, served by the same serv
       - `sidebarPrefs.ts` sidebar width and folded groups, kept by the browser
     - `features/` one folder per page
       - `home/` `/` entry: the first-run `setup/` checklist until finished, then the Dashboard
-      - `dashboard/`, `server/`, `profiles/`, `logs/`, `system/`, `topology/`, `models/` (with `hf/` for downloads), `chat/`, `bench/`, `quality/`, `tuning/`, `settings/`
+      - `dashboard/`, `server/`, `profiles/`, `logs/`, `system/`, `topology/`, `memory/`, `models/` (with `hf/` for downloads), `chat/`, `bench/`, `quality/`, `tuning/`, `settings/`
       - `_placeholder/` the page shown for an unknown path
     - `lib/` the typed API client, WebSocket client, one zustand store per domain, formatting
     - `components/` components shared by several pages
@@ -140,7 +140,7 @@ use it too. A page must fit a 360 px window without scrolling sideways:
 - a control shown on hover also shows with `pointer-coarse:`.
 
 On a very wide window, `<main>` is centered and stops at 120rem. `isFullWidth()` in `routes.ts` lists the pages that keep
-the whole width: Chat, Topology and Logs.
+the whole width: Chat, Topology, Memory map and Logs.
 
 ## State: zustand stores
 
@@ -176,6 +176,7 @@ effects and the sync functions.
 | `monitor.ts`      | `useMonitor`                             | `snapshot`, appended to a client-side history once a chart has asked for it (`wantHistory`); `GET /api/monitor/history` then, on connection and when the history shape changes.                               |
 | `logs.ts`         | `useLogs`                                | Once the Logs or Server page has been shown (`startLogsSync`): `hello` and `log`; `GET /api/logs?since=<seq>` then and on connection.                                                                         |
 | `topology.ts`     | `useTopology`                            | `placement`; `GET /api/topology` while the Topology page is shown (`watchTopology`), again on each connection.                                                                                                |
+| `memoryMap.ts`    | `useMemoryMap`                           | `GET /api/memory-map` while the Memory map page is shown (`watchMemoryMap`): on connection, on `placement` and when the server changes.                                                                       |
 | `downloads.ts`    | `useDownloads`                           | `download`, `download-progress`, `download-deleted`; the queue reloaded on connection. A finished download rescans the models and reads their updates again.                                                  |
 | `modelUpdates.ts` | `useModelUpdates`                        | None: read when the Models page opens and after a download, or by its **Check for updates** button.                                                                                                           |
 | `bench.ts`        | `useBench`                               | `bench-progress`, `bench-run`, `bench-deleted`; the history reloaded on connection.                                                                                                                           |
@@ -426,6 +427,32 @@ of the drawing, null while nobody chose one, so the whole drawing follows the si
 frame then captures the pointer and drops the click that follows; the wheel listener is not passive, to keep the page
 from scrolling; the frame clips (`overflow: clip`) and never scrolls, a block focused with the keyboard is brought
 into view by the camera (`reveal()`). A zoom or a drag closes the details popover.
+
+## The Memory map page
+
+`features/memory/` draws the server's [memory map](/developers/server/memory-map/). As on Topology, what is computed is
+apart from what is drawn.
+
+| File                             | Role                                                                                                                                                                                                                                               |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layout.ts`                      | Pure: `layoutMap()` places each block and its parts to the byte scale, and each group (`places`). `keeps()` and `kept()` apply the filter, `neighbor()` the arrow keys, `tensorRuns()` the tensors of a layer, `axisOf()` the texts under a strip. |
+| `kinds.ts`                       | Pure: the order and the look of each kind, `parseQuery()` for the search field.                                                                                                                                                                    |
+| `flow.ts`                        | Pure: the steps of the graph at their places (`visitsOf()`), the hops between devices, `paceOf()` (how much a token is slowed down), and `drawFlow()`, which draws one position on a canvas.                                                       |
+| `names.ts`                       | Pure: titles, and what a click selects.                                                                                                                                                                                                            |
+| `MapView.tsx`, `blockTooltip.ts` | The strips: a button per block, one tooltip for all of them, the hops in SVG and the canvas of the token above.                                                                                                                                    |
+| `FlowBar.tsx`, `useTokenFlow.ts` | The controls of the token, and the loop that moves it. `useToken` has its position.                                                                                                                                                                |
+| `LayerPanel.tsx`                 | The details of the selection, with the tensors of a layer read when it is opened (`GET /api/memory-map/tensors`).                                                                                                                                  |
+| `MemoryPage.tsx`, `useWidth.ts`  | The page: filter, scale, legend, guide, and the reason when there is no map.                                                                                                                                                                       |
+
+- **No byte is lost.** Blocks narrower than `MIN_BLOCK` px and parts lower than `MIN_PART` px are joined with their
+  neighbors, never dropped: `layout.test.ts` adds them up at several widths.
+- **Four colors, never more.** The roles of a layer (experts, attention, feed-forward, recurrent) have `--chart-1` to
+  `--chart-4`, checked in pairs for color vision deficiencies in both themes. A cache is hatched in the color of the
+  layers it serves; everything else is neutral, and named by its section, its tooltip or the table.
+- **The token moves without React.** The loop draws on the canvas at `FLOW_FPS` (20) and writes the position to `useToken`
+  ten times a second, which only `FlowBar` reads. `Strips` is a `memo`: a monitor tick does not render the blocks.
+- **One Tab stop** for the whole map, then the arrow keys. The canvas, the hops and the texts under the strips are
+  `aria-hidden`: the name of a block, the line of `FlowBar` and the table say the same.
 
 ## Code highlighting
 

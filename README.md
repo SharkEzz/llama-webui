@@ -91,6 +91,9 @@ block opens all its figures. The wheel zooms and a drag moves the drawing, to lo
 Two panels show the current phase (loading, prompt, generation) and **how the model is split
 across devices**, parsed from `llama-server`'s startup logs.
 
+The **Memory map** page goes further: every layer of the loaded model on its device, drawn to scale and cut by kind of
+tensor, down to the tensors of a layer, with the path a token takes through them.
+
 <p align="center">
   <img src="docs/assets/screenshots/topology.jpg" alt="Hardware topology with live PCIe, NVMe and DRAM traffic and model placement per device" width="100%">
 </p>

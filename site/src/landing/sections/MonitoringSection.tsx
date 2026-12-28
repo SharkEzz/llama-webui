@@ -1,4 +1,4 @@
-import { Activity, Cpu, Network, ScrollText } from 'lucide-react';
+import { Activity, Cpu, MemoryStick, Network, ScrollText } from 'lucide-react';
 import { Shot } from '@/components/Shot';
 import { type AppPage, BentoCard, PageChips, SectionHalo, SHOT_FRAME } from '../Bento';
 
@@ -6,6 +6,7 @@ const PAGES: AppPage[] = [
   { label: 'Dashboard', icon: Activity, doc: '/docs/dashboard/' },
   { label: 'System', icon: Cpu, doc: '/docs/system/' },
   { label: 'Topology', icon: Network, doc: '/docs/topology/' },
+  { label: 'Memory map', icon: MemoryStick, doc: '/docs/memory/' },
   { label: 'Logs', icon: ScrollText, doc: '/docs/logs/' },
 ];
 

@@ -22,7 +22,8 @@ for a buffer must add up to its size.
 The endpoints are in the [HTTP reference](/developers/api/reference/) (`Memory` group): `GET /api/memory-map` answers
 the groups, `null` when no model is loaded, and `GET /api/memory-map/tensors?layer=N` the tensors of one layer (those
 outside the layers without `layer`), a `409` `NoMemoryMap` when no model is loaded. A model has around a thousand
-tensors: the map only counts them, and nothing of it goes through `/ws`.
+tensors: the map only counts them, and nothing of it goes through `/ws`. The
+[page](/developers/frontend/#the-memory-map-page) reads it again when the placement or the server changes.
 
 ## Where each part comes from
 
@@ -109,10 +110,11 @@ from `-lv 4` on, the verbosity llama-webui adds to a launch.
 ## Checking the result
 
 `gapBytes` is the size of the weights' buffer of a device minus the tensors found for it: above 0, bytes that no tensor
-explains; below, tensors that are not all there. It is part of the reply rather than spread over the groups. On Qwen4-35B-A3B over
-three cards, with and without `--fit`, `-ot`, `-ncmoe`, `-ngl`, `--moe-cache-fit`, a DFlash draft or its MTP head, it
-stays under 0.1 MiB on every buffer, RAM included. On Gemma 4 E2B over the same cards, it does too; in RAM only, with a
-repacked output, it is 0.3 MiB.
+explains; below, tensors that are not all there. It is part of the reply rather than spread over the groups, and the
+[Memory map page](/docs/memory/) draws it as **Not attributed** from 1 MiB. On Qwen4-35B-A3B over three cards, with and
+without `--fit`, `-ot`, `-ncmoe`, `-ngl`, `--moe-cache-fit`, a DFlash draft or its MTP head, it stays under 0.1 MiB on
+every buffer, RAM included. On Gemma 4 E2B over the same cards, it does too; in RAM only, with a repacked output, it is
+0.3 MiB.
 
 ## Limits
 
