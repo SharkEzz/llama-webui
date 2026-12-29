@@ -2,6 +2,8 @@ import type { GpuReading } from '@llama-webui/shared';
 import { MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
+  Clock,
+  DateTime,
   Deferred,
   Duration,
   Effect,
@@ -22,7 +24,8 @@ import { type NvidiaReader, normalizeBusId, procVramOf } from './gpu.ts';
  * `--query-compute-apps` query now and then for the VRAM of each process.
  */
 
-const QUERY = 'index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,pci.bus_id';
+const QUERY =
+  'index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,pci.bus_id,timestamp';
 
 /** How long a caller of the compute-apps query waits past its timeout for the program to be gone. */
 const KILL_GRACE = Duration.seconds(1);
@@ -53,6 +56,18 @@ export const parseNvidiaGpuLine = (line: string): Option.Option<GpuReading> => {
     powerW: numOrNull(power),
   });
 };
+
+const TIMESTAMP = /, (\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d:\d\d\.\d{3})\s*$/;
+
+/**
+ * When nvidia-smi read the card of a line (ms), its `timestamp` in UTC (`TZ` of the stream); 0 without one. Not when the
+ * line is consumed: several cycles may wait in the pipe, and come together long after they were read.
+ */
+const queriedAtOf = (line: string): number =>
+  Option.fromNullishOr(TIMESTAMP.exec(line)).pipe(
+    Option.flatMap(([, year, month, day, time]) => DateTime.make(`${year}-${month}-${day}T${time}Z`)),
+    Option.match({ onNone: () => 0, onSome: DateTime.toEpochMillis }),
+  );
 
 /** A process on a card. `usedBytes` null: the driver reports `[N/A]` (the process is on the card, its share unknown). */
 export interface ComputeApp {
@@ -92,23 +107,39 @@ interface Held {
   readonly current: ReadonlyArray<GpuReading>;
   /** The lines of the cycle being read. */
   readonly pending: ReadonlyArray<GpuReading>;
+  /** When the first card of each cycle was read (ms), as nvidia-smi tells it; 0 before any. */
+  readonly currentAt: number;
+  readonly pendingAt: number;
   readonly apps: ReadonlyArray<ComputeApp>;
+  /** When the query that gave `apps` was launched (ms); 0 before any. */
+  readonly appsAt: number;
   readonly available: boolean;
 }
 
 /** The pending cycle becomes the current one. */
-const flush = (h: Held): Held => (h.pending.length === 0 ? h : { ...h, current: h.pending, pending: [] });
+const flush = (h: Held): Held =>
+  h.pending.length === 0 ? h : { ...h, current: h.pending, currentAt: h.pendingAt, pending: [] };
 
-/** A line of the stream: a key seen again starts a new cycle; a cycle as long as the last one is complete. */
-const onLine = (h: Held, g: GpuReading): Held => {
+/**
+ * A line of the stream, its card read at `queriedAt`: a key seen again starts a new cycle; a cycle as long as the last
+ * one is complete.
+ */
+const onLine = (h: Held, g: GpuReading, queriedAt: number): Held => {
   const seen = Arr.some(h.pending, (p) => p.key === g.key) ? flush(h) : h;
-  const next = { ...seen, pending: Arr.append(seen.pending, g) };
+  const next = {
+    ...seen,
+    pending: Arr.append(seen.pending, g),
+    pendingAt: seen.pending.length === 0 ? queriedAt : seen.pendingAt,
+  };
   return next.current.length > 0 && next.pending.length >= next.current.length ? flush(next) : next;
 };
 
 /** The cards of the last cycle, or of the first one while it is read. */
 const gpusOf = (h: Held): ReadonlyArray<GpuReading> =>
   h.current.length === 0 && h.pending.length > 0 ? h.pending : h.current;
+
+/** When the cards of `gpusOf` and the processes were read, the older of the two. */
+const readAtOf = (h: Held): number => Math.min(h.current.length === 0 ? h.pendingAt : h.currentAt, h.appsAt);
 
 /**
  * `nvidia-smi` as an NVIDIA reader: one long-lived `nvidia-smi --query-gpu=… -lms <interval>` in a scope of its own,
@@ -134,7 +165,10 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     stream: Option.none(),
     current: [],
     pending: [],
+    currentAt: 0,
+    pendingAt: 0,
     apps: [],
+    appsAt: 0,
     available: true,
   });
 
@@ -146,7 +180,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
       Stream.runForEach((line) =>
         Option.match(parseNvidiaGpuLine(line), {
           onNone: () => Effect.void,
-          onSome: (g) => SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? onLine(h, g) : h)),
+          onSome: (g) => SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? onLine(h, g, queriedAtOf(line)) : h)),
         }),
       ),
       Effect.andThen(SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? flush(h) : h))),
@@ -160,7 +194,14 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
       command: ChildProcess.make(
         options.bin,
         [`--query-gpu=${QUERY}`, '--format=csv,noheader,nounits', '-lms', String(h.intervalMs)],
-        { stdin: 'ignore', stderr: 'ignore', forceKillAfter: FORCE_KILL_AFTER },
+        {
+          stdin: 'ignore',
+          stderr: 'ignore',
+          forceKillAfter: FORCE_KILL_AFTER,
+          // `timestamp` has no time zone: `queriedAtOf` reads it in UTC.
+          env: { TZ: 'UTC' },
+          extendEnv: true,
+        },
       ),
       parent: ops,
       name: 'nvidia-smi',
@@ -209,6 +250,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
       Scope.make(),
       (own) =>
         Effect.gen(function* () {
+          const appsAt = yield* Clock.currentTimeMillis;
           const spawned = yield* spawner
             .spawn(
               ChildProcess.make(
@@ -236,7 +278,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
             Effect.orElseSucceed(() => Option.none<string>()),
           );
           if (Option.isSome(text))
-            yield* SynchronizedRef.update(held, (h) => ({ ...h, apps: parseComputeApps(text.value) }));
+            yield* SynchronizedRef.update(held, (h) => ({ ...h, apps: parseComputeApps(text.value), appsAt }));
         }),
       (own) =>
         closeWithin({
@@ -279,6 +321,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
   const smi: NvidiaSmi = {
     gpus: SynchronizedRef.get(held).pipe(Effect.map(gpusOf)),
     procVram,
+    readAt: SynchronizedRef.get(held).pipe(Effect.map(readAtOf)),
     refreshApps,
     configure,
     available: SynchronizedRef.get(held).pipe(Effect.map((h) => h.available)),

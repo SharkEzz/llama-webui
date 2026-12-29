@@ -461,7 +461,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
   );
 
   it.effect(
-    "with nvidia-smi, the VRAM per card is refreshed and awaited on a pid's first tick, then in the background every 5th tick (#124)",
+    "with nvidia-smi, the VRAM per card is refreshed and awaited on a pid's first tick and once it answers, then in the background every 5th tick (#124)",
     () =>
       Effect.gen(function* () {
         /** The ticks begun so far: each tick reads the system collector once, before the cards. */
@@ -477,9 +477,9 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
             refreshApps: Effect.gen(function* () {
               const tick = yield* Ref.get(ticks);
               const all = yield* Ref.updateAndGet(refreshes, Arr.append(tick));
-              // The first one waits for the test; the second never ends.
+              // The first one waits for the test; the third, in the background, never ends.
               if (all.length === 1) yield* Deferred.await(firstHeld);
-              else if (all.length === 2) return yield* Effect.never;
+              else if (all.length === 3) return yield* Effect.never;
             }),
           },
         });
@@ -504,7 +504,12 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
               Arr.range(1, 11),
             );
             const at = yield* Ref.get(refreshes);
-            assert.deepStrictEqual(at, [1, 5, 10]);
+            // The fake answers on the first tick: read again on the next one, before its VRAM is told as settled.
+            assert.deepStrictEqual(at, [1, 2, 5, 10]);
+            assert.deepStrictEqual(
+              Arr.map(Arr.take(snapshots, 4), (s) => s.settledPid),
+              [undefined, pid, pid, pid],
+            );
           }),
         );
         yield* stopFake(pid);

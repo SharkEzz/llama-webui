@@ -1,5 +1,5 @@
 import { Tooltip } from '@base-ui/react/tooltip';
-import type { LayerSegmentKind } from './flows';
+import { GPU_LAYER_KINDS, type LayerSegmentKind } from './flows';
 
 /**
  * Ties every segment of a GPU VRAM bar to a single tooltip: hovering another segment moves it there, and zooming,
@@ -8,7 +8,7 @@ import type { LayerSegmentKind } from './flows';
 export const layerTooltip = Tooltip.createHandle<string>();
 
 const SEP = '\0';
-const KINDS: readonly LayerSegmentKind[] = ['model', 'kv', 'compute', 'other', 'used', 'free'];
+const KINDS: readonly LayerSegmentKind[] = [...GPU_LAYER_KINDS, 'used', 'free'];
 
 const isLayerSegmentKind = (value: string): value is LayerSegmentKind => KINDS.some((k) => k === value);
 

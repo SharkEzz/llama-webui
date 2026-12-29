@@ -4,10 +4,10 @@
  */
 
 /**
- * Share of white mixed into a GPU's tone for each layer of its memory: the model keeps the full tone, its KV cache and
- * its compute buffers are lighter shades of it. Shared by the blocks and the legend's swatches.
+ * Share of white mixed into a GPU's tone for each layer of its memory: the model keeps the full tone, what
+ * llama-server holds besides is in lighter and lighter shades of it. Shared by the blocks and the legend's swatches.
  */
-export const LAYER_TINT = { model: 0, kv: 0.18, compute: 0.42 } as const;
+export const LAYER_TINT = { model: 0, kv: 0.18, moe: 0.3, compute: 0.42, draft: 0.56, overhead: 0.72 } as const;
 
 /** A lighter shade of a color (mixed in linear space, where a little white goes a long way). */
 export const tint = (color: string, k: number) =>

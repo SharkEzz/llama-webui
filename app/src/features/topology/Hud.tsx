@@ -16,7 +16,16 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { fmt, formatBytes, formatPct, formatRate } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { FILL_CRIT_PCT, FILL_WARN_PCT, LINK_CRIT, LINK_WARN, driverP2p, p2pSummary, placementSeries } from './flows';
+import {
+  FILL_CRIT_PCT,
+  FILL_WARN_PCT,
+  LINK_CRIT,
+  LINK_WARN,
+  driverP2p,
+  p2pSummary,
+  placementSeries,
+  spills,
+} from './flows';
 import { LAYER_TINT, tint } from './themeColors';
 import type { TopologyView } from './viewPrefs';
 
@@ -31,6 +40,8 @@ export interface HudProps {
   snapshot: Snapshot | null;
   graph: TopologyGraph | null;
   placement: ModelPlacement | null;
+  /** The VRAM was read once the buffers were allocated (`vramSettled`). */
+  settled: boolean;
   tones: Map<string, Tone>;
   error: boolean;
 }
@@ -61,11 +72,12 @@ function colorOf(tones: Map<string, Tone>, nodeId: string | null): string {
   return tone ? TONE_VAR[tone] : 'var(--muted-foreground)';
 }
 
-export function Hud({ phase, loadProgress = null, snapshot, graph, placement, tones, error }: HudProps) {
+export function Hud({ phase, loadProgress = null, snapshot, graph, placement, settled, tones, error }: HudProps) {
   const ui = PHASE_UI[phase];
   const series = graph ? placementSeries(graph, placement) : [];
   const total = series.reduce((s, x) => s + x.bytes, 0);
   const p2p = p2pSummary(placement, graph, driverP2p(snapshot));
+  const out = graph ? spills(graph, snapshot, placement, settled) : [];
   const loadPct = phase === 'loading' && loadProgress ? loadProgressPct(loadProgress) : null;
 
   return (
@@ -143,6 +155,18 @@ export function Hud({ phase, loadProgress = null, snapshot, graph, placement, to
               {placement?.buffers.some((b) => b.estimated) && ' · estimate (tensor parallel)'}
               {placement?.source === 'sse' && !placement.layers && ' · from /models/sse'}
             </p>
+            {out.length > 0 && (
+              <div className="mt-2 text-xs text-tone-amber">
+                <p>Not in VRAM, in system memory instead: generation is slower.</p>
+                <ul>
+                  {out.map((s) => (
+                    <li key={s.nodeId}>
+                      {s.label}: at least <span className="num">{formatBytes(s.bytes)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {p2p && <p className="mt-1 text-xs text-muted-foreground">Peer-to-peer: {p2p}.</p>}
           </>
         )}
@@ -169,7 +193,10 @@ export function Legend({ snapshot, graph, tones, view, reducedMotion }: LegendPr
             In a GPU, in this order:
             <Swatch color="var(--tone-blue)" label="model" />
             <Swatch color={tint('var(--tone-blue)', LAYER_TINT.kv)} label="KV cache" />
+            <Swatch color={tint('var(--tone-blue)', LAYER_TINT.moe)} label="MoE cache" />
             <Swatch color={tint('var(--tone-blue)', LAYER_TINT.compute)} label="compute" />
+            <Swatch color={tint('var(--tone-blue)', LAYER_TINT.draft)} label="draft model" />
+            <Swatch color={tint('var(--tone-blue)', LAYER_TINT.overhead)} label="runtime overhead" />
             <Swatch color="var(--muted-foreground)" label="other" />
           </li>
           <li>

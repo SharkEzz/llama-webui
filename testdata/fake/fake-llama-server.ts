@@ -102,6 +102,12 @@ const sseMemory = {
     { kind: "host", name: "Host", model: 0, context: 0, compute: 128 * 1024 ** 2 },
   ],
 };
+// FAKE_SSE_WAKE_CONTEXT_MIB: the reload after a sleep reports its memory too, with that much context on CUDA0.
+const wakeContextMib = process.env.FAKE_SSE_WAKE_CONTEXT_MIB;
+const sseWakeMemory =
+  wakeContextMib === undefined
+    ? undefined
+    : { ...sseMemory, devices: sseMemory.devices.map((d) => (d.name === "CUDA0" ? { ...d, context: Number(wakeContextMib) * 1024 ** 2 } : d)) };
 const sseClients = new Set<ReadableStreamDefaultController<Uint8Array>>();
 const sseEnc = new TextEncoder();
 let sseLastEvent: unknown = null;
@@ -165,7 +171,7 @@ function runLoadCycle(firstLoad: boolean): Promise<void> {
   const loaded = () => {
     isLoading = false;
     isSleeping = false;
-    sseEmit("status_change", firstLoad ? { status: "loaded", info: { id: "fake-model" }, memory: sseMemory } : { status: "loaded" });
+    sseEmit("status_change", firstLoad ? { status: "loaded", info: { id: "fake-model" }, memory: sseMemory } : { status: "loaded", memory: sseWakeMemory });
     touch();
     resolve();
   };

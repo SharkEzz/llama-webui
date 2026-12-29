@@ -3,18 +3,19 @@ import { Array as Arr, Context, Effect, Equal, type FileSystem, Layer, Option, t
 import { LogRing } from '../logs/LogRing.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
-import { parseBusIds, parsePlacement, RELEVANT } from './placementLog.ts';
-import { placementFromMemory, readSysfsGpus, type SysfsGpu } from './placementMemory.ts';
+import { parseBusIds, parseLoad, type ParsedLoad, RELEVANT } from './placementLog.ts';
+import { completedBy, placementFromMemory, readSysfsGpus, type SysfsGpu } from './placementMemory.ts';
 
 /**
- * What the placement holds: the last state and SSE memory seen, the published placement, and the last placement read
- * of a pid (from its logs, or from `/models/sse` with what its logs told).
+ * What the placement holds: the last state and SSE memory seen, the published placement, and the last load read of a
+ * pid: from its logs, as they told it (what `/models/sse` completes is computed again from its last report), or from
+ * `/models/sse` with what its logs told.
  */
 interface Held {
   readonly state: ServerState;
   readonly memory: ModelMemory | null;
   readonly current: ModelPlacement | null;
-  readonly last: Option.Option<{ readonly pid: number; readonly placement: ModelPlacement }>;
+  readonly last: Option.Option<{ readonly pid: number; readonly load: ParsedLoad }>;
   /** A managed model is asleep or has yet to finish waking up. */
   readonly suspended: boolean;
 }
@@ -41,9 +42,9 @@ type Event =
 
 /**
  * How the active llama-server's model is split across devices, read from the log ring (primary, with PCI busIds,
- * layer counts and P2P) and falling back to `/models/sse` `data.memory` when startup buffer logs are missing
- * (external server, profile with `-lv < 4`, or evicted ring). While sleeping, the model is unloaded from VRAM so the
- * placement is null.
+ * layer counts and P2P) and completed by `/models/sse` `data.memory` where a buffer was not logged. That report is the
+ * fallback when startup buffer logs are missing (external server, profile with `-lv < 4`, or evicted ring). While
+ * sleeping, the model is unloaded from VRAM so the placement is null.
  */
 export class Placement extends Context.Service<
   Placement,
@@ -87,18 +88,26 @@ export class Placement extends Context.Service<
             return Effect.succeed({ ...next, current: null, last: kept, suspended: true });
           }
           return Effect.map(ring.since(0), (lines): Held => {
-            const remembered = (placement: ModelPlacement): Held => ({
+            const remembered = (load: ParsedLoad): Held => ({
               ...next,
-              current: placement,
-              last: Option.some({ pid: state.pid, placement }),
+              current: load.placement,
+              last: Option.some({ pid: state.pid, load }),
             });
-            const parsed = parsePlacement(lines);
-            if (parsed !== null && parsed.buffers.length > 0) return remembered(parsed);
+            const load = parseLoad(lines);
+            const parsed = load?.placement ?? null;
             // The launch line left the ring: what was read of this server while it was there stands.
-            const known = parsed === null ? Option.map(kept, (last) => last.placement) : Option.none();
-            if (Option.exists(known, (p) => p.source !== 'sse' && p.buffers.length > 0)) {
-              return { ...next, current: Option.getOrNull(known), last: kept };
+            const keptLoad = load === null ? Option.map(kept, (last) => last.load) : Option.none();
+            const logged = Option.orElse(Option.fromNullishOr(load), () => keptLoad).pipe(
+              Option.filter((l) => l.placement.source !== 'sse' && l.placement.buffers.length > 0),
+            );
+            if (Option.isSome(logged)) {
+              return {
+                ...next,
+                current: memory === null ? logged.value.placement : completedBy({ ...logged.value, memory }),
+                last: Option.some({ pid: state.pid, load: logged.value }),
+              };
             }
+            const known = Option.map(keptLoad, (l) => l.placement);
             // What the logs told beside the sizes (the launch, the layers, P2P, the PCI addresses), with the sizes of
             // `/models/sse`.
             const logs = parsed ?? Option.getOrNull(known);
@@ -115,9 +124,9 @@ export class Placement extends Context.Service<
                       ...(logs.p2p === undefined ? {} : { p2p: logs.p2p }),
                     }),
               });
-              if (fromSse !== null) return remembered(fromSse);
+              if (fromSse !== null) return remembered({ placement: fromSse, beside: new Map() });
             }
-            if (parsed !== null) return remembered(parsed);
+            if (load !== null) return remembered(load);
             // Sizes of `/models/sse` without its memory are of a model that is no longer loaded.
             return {
               ...next,

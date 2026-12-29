@@ -18,9 +18,14 @@ const roundsOver = Effect.fnUntraced(function* (options: {
 }) {
   const starts = yield* Ref.make<ReadonlyArray<number>>([]);
   const sent = yield* Ref.make(0);
-  const sampling = yield* makeSampling(() => Ref.update(sent, Num.increment));
-  yield* sampling.apply({ intervalMs: options.intervalMs, needs: MEASURE_ALL });
+  const sentAt = yield* Ref.make<ReadonlyArray<number>>([]);
   const origin = yield* Clock.currentTimeMillis;
+  const sampling = yield* makeSampling((message) =>
+    Ref.update(sent, Num.increment).pipe(
+      Effect.andThen(message.type === 'sample' ? Ref.update(sentAt, Arr.append(message.at - origin)) : Effect.void),
+    ),
+  );
+  yield* sampling.apply({ intervalMs: options.intervalMs, needs: MEASURE_ALL });
   const read: Round = (_needs, at) =>
     Ref.update(starts, Arr.append(at - origin)).pipe(
       Effect.andThen(Effect.sleep(options.roundTime)),
@@ -29,7 +34,7 @@ const roundsOver = Effect.fnUntraced(function* (options: {
   const loop = yield* Effect.forkChild(sampling.sample(read));
   yield* TestClock.adjust(options.window);
   yield* Fiber.interrupt(loop);
-  return { starts: yield* Ref.get(starts), sent: yield* Ref.get(sent) };
+  return { starts: yield* Ref.get(starts), sent: yield* Ref.get(sent), sentAt: yield* Ref.get(sentAt) };
 });
 
 describe('the NVML sampling loop', () => {
@@ -52,6 +57,8 @@ describe('the NVML sampling loop', () => {
         const slow = yield* roundsOver({ intervalMs: 250, roundTime: '300 millis', window: '700 millis' });
         assert.deepStrictEqual(slow.starts, [0, 300, 600]);
         assert.strictEqual(slow.sent, 2);
+        // A sample has the time its round started, not the one it was sent.
+        assert.deepStrictEqual(slow.sentAt, [0, 300]);
       }),
   );
 });

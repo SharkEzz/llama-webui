@@ -66,16 +66,25 @@ memory module is an upright bar, and all of them show the level of the whole mem
 
 In a GPU, the bar is split in layers, in this order:
 
-| Layer               | What it is                                                                        | Color                 |
-| ------------------- | --------------------------------------------------------------------------------- | --------------------- |
-| **Model**           | The weights of the loaded model on this card                                      | The card's color      |
-| **KV cache**        | The context kept on this card                                                     | A lighter shade       |
-| **Compute buffers** | Working memory of `llama-server` on this card                                     | A lighter shade still |
-| **Other VRAM**      | Everything else in use: the desktop, other programs, a draft model or a projector | Gray                  |
+| Layer                | What it is                                                                                                                        | Color                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| **Model**            | The weights of the loaded model on this card                                                                                      | The card's color              |
+| **KV cache**         | The context kept on this card                                                                                                     | Lighter shades, in this order |
+| **MoE cache**        | Experts kept in RAM that `llama-server` caches on this card                                                                       | Lighter shades, in this order |
+| **Compute buffers**  | Working memory of `llama-server` on this card                                                                                     | Lighter shades, in this order |
+| **Draft model**      | The draft model (`-md`), whole: weights, KV cache and compute buffers                                                             | Lighter shades, in this order |
+| **Runtime overhead** | What `llama-server` holds beyond its buffers: the driver's context (150 to 260 MiB per card with CUDA) and a multimodal projector | Lighter shades, in this order |
+| **Other VRAM**       | Everything else in use: the desktop, other programs                                                                               | Gray                          |
 
-The three first sizes come from `llama-server`'s logs (see [How the model split is found](#how-the-model-split-is-found)).
-When they add up to more than the VRAM in use, while the model is still loading or with the estimate of `-sm tensor`,
-they shrink together: the bar never exceeds the measurement. Without a known split, the bar has a single gray layer.
+The sizes down to **Draft model** come from `llama-server`'s logs (see [How the model split is found](#how-the-model-split-is-found)).
+The **Runtime overhead** is the VRAM the driver counts for `llama-server`, less those sizes. When the driver gives no
+figure for the process, there is no overhead layer: it is part of **Other VRAM**, and the details give the VRAM in use
+on the card as a limit (**llama-server (VRAM)**, **up to**). Without a known split, the bar has
+a single gray layer.
+
+When the logged sizes add up to more than the VRAM `llama-server` holds, the layers shrink together: the bar never
+exceeds the measurement. This happens while the model is still loading, with the estimate of `-sm tensor`, and when
+[buffers are not in VRAM](#buffers-that-are-not-in-vram).
 Hover any segment of a GPU bar, or its free remainder, to see its label, size and share of VRAM. A layer shrunk to
 the measurement shows both sizes, as in `3.9 GiB of 11.2 GiB`: the part of the bar it takes, then the size announced,
 which is the one in the block's details.
@@ -87,6 +96,32 @@ RAM**.
 From 85% full, the bar is outlined and its percentage turns amber; from 95%, red. Hidden and sleeping GPUs are dimmed
 and say **Hidden in Settings** or **Suspended, not read** instead of their figures (see
 [Sleeping and hidden GPUs](/docs/system/#sleeping-and-hidden-gpus)).
+
+### Buffers that are not in VRAM
+
+`llama-server` can be given a buffer on a GPU that is not in the GPU's memory: some drivers place an allocation that
+does not fit in system memory instead of refusing it. The load succeeds, and generation is much slower.
+
+A few seconds after the server is ready, llama-webui compares the sizes `llama-server` logged with the VRAM the driver
+counts for it. If the process holds less than its buffers, the difference is not in VRAM:
+
+- the **Model** card says **Not in VRAM, in system memory instead: generation is slower**, with the size for each card;
+- the details of the card have a **Not in VRAM** row.
+
+No warning does not prove that every buffer is in VRAM. There is none:
+
+- with `-sm tensor`, whose sizes are an estimate;
+- when less than 16 MiB is missing;
+- for a GPU inside the processor, which works in system memory anyway;
+- while the model loads, and until the VRAM has been read again after that;
+- when the split is not known (see [How the model split is found](#how-the-model-split-is-found)).
+
+A small buffer can also be missed when the runtime overhead is larger than it: the process then still holds more than
+its other buffers.
+
+The size is a minimum (**at least**), since the runtime overhead of that card is not known then. Nothing says which
+buffer is out, so the layers of the bar shrink together. To fix it, offload fewer layers, shorten the context, or move
+layers to another card (`-ts`).
 
 ### What a block shows
 
@@ -107,13 +142,13 @@ The block stays outlined while its details are open, and they keep following the
 block to move them there. Select the block again, press <Kbd>Esc</Kbd>, click elsewhere or use **Close the
 details** to close them.
 
-| Block      | Details                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GPU        | **Utilization**, **VRAM**, the **Model**, **KV cache** and **Compute buffers** sizes it holds, **Other VRAM**, **llama-server (VRAM)**, **Temperature**, **Power**, **Memory controller**, **Fan**, **Power limit**, **Graphics clock**, **Memory clock**, **PCIe link**, **Host → GPU** and **GPU → host** traffic, **Peer-to-peer** (or **No peer-to-peer with** a card the driver refuses it to) |
-| CPU        | **Load**, **llama-server** CPU use (one full core is 100%: it can exceed 100%), **Frequency**, **Temperature**, **Load average** (1, 5 and 15 minutes), **Cores**, **NUMA**                                                                                                                                                                                                                         |
-| Memory     | **Used**, **Cached**, DRAM **Read** and **Write** (or **Bandwidth** not measured), **llama-server (DRAM)**, **llama-server (RSS)**, **Model in RAM**, **Swap**, **DIMMs** with their temperature                                                                                                                                                                                                    |
-| NVMe drive | **Read**, **Write**, **Capacity**, **PCIe link**, and **Role** when it holds the running model                                                                                                                                                                                                                                                                                                      |
-| Chipset    | **CPU link** (current and maximum), number of **Devices** behind it                                                                                                                                                                                                                                                                                                                                 |
+| Block      | Details                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GPU        | **Utilization**, **VRAM**, the **Model**, **KV cache**, **MoE cache**, **Compute buffers** and **Draft model** sizes `llama-server` asked for, **Runtime overhead**, **Not in VRAM** when buffers are missing from it, **Other VRAM**, **llama-server (VRAM)**, **Temperature**, **Power**, **Memory controller**, **Fan**, **Power limit**, **Graphics clock**, **Memory clock**, **PCIe link**, **Host → GPU** and **GPU → host** traffic, **Peer-to-peer** (or **No peer-to-peer with** a card the driver refuses it to) |
+| CPU        | **Load**, **llama-server** CPU use (one full core is 100%: it can exceed 100%), **Frequency**, **Temperature**, **Load average** (1, 5 and 15 minutes), **Cores**, **NUMA**                                                                                                                                                                                                                                                                                                                                                 |
+| Memory     | **Used**, **Cached**, DRAM **Read** and **Write** (or **Bandwidth** not measured), **llama-server (DRAM)**, **llama-server (RSS)**, **Model in RAM**, **Swap**, **DIMMs** with their temperature                                                                                                                                                                                                                                                                                                                            |
+| NVMe drive | **Read**, **Write**, **Capacity**, **PCIe link**, and **Role** when it holds the running model                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Chipset    | **CPU link** (current and maximum), number of **Devices** behind it                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 A detail appears only when it is known: what a GPU reports depends on its driver (see
 [What each source reports](/docs/system/#what-each-source-reports)). **Power limit** adds the factory value when the limit was lowered.
@@ -253,8 +288,8 @@ and percentage.
 - **Host (RAM)** sums everything kept in system memory, including weights mapped from the disk (`mmap`).
 
 The line below gives the total size and the **offloaded layers** count, such as `66/66`. Only the main model is
-counted: a draft model and a multimodal projector are left out. The KV cache is not in the bar; each GPU's share
-shows as a layer of its bar, with its size in its details.
+counted: a draft model and a multimodal projector are left out. The KV cache and the draft model are not in this bar;
+each GPU's share shows as a layer of its own bar, with its size in its details.
 
 When the split is not known, the card says why:
 
@@ -278,12 +313,13 @@ alert colors mean, whether the memory link shows measured DRAM traffic or CPU ac
 llama-webui reads those lines from the [logs](/docs/logs/) of the last launch:
 
 - which device each backend uses, with its PCI address, which ties `CUDA0` to a block of the drawing;
-- the size of the model, KV cache and compute buffers on each device;
+- the size of the model, KV cache, MoE cache and compute buffers on each device, and those of a draft model;
 - the number of layers offloaded to the GPUs.
 
 `llama-server` only writes the buffer sizes from log verbosity 4 on, so llama-webui starts it with `-lv 4` unless the
 profile sets a verbosity itself (`-lv`, `-v` or `LLAMA_ARG_LOG_VERBOSITY`). The card and the bars fill in while the
-model loads and update live. When startup buffer logs are missing (an external server or a profile with `-lv < 4`),
+model loads and update live. When `/models/sse` reports more memory for the model than the logs gave, its figure is
+used: a buffer was not logged. When startup buffer logs are missing (an external server or a profile with `-lv < 4`),
 llama-webui falls back to the memory breakdown sent on `/models/sse` (single-model mode, llama.cpp PR #32398), marking
 the card **from /models/sse** when layer counts are unavailable. If neither logs nor an unambiguous single-GPU match
 give a device's PCI address, its slice is shown in gray and its bar keeps a single gray layer.

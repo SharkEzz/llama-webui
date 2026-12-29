@@ -41,7 +41,5 @@ export const factOf = (live: NodeLive, label: string) => live.facts.find((f) => 
 export function layerSwatchColor(kind: LayerKind, tone: BlockTone, neutral = false): string {
   if (kind === 'other' || (neutral && kind === 'used')) return NEUTRAL;
   const base = toneVar(tone);
-  if (kind === 'kv') return tint(base, LAYER_TINT.kv);
-  if (kind === 'compute') return tint(base, LAYER_TINT.compute);
-  return base;
+  return kind === 'used' ? base : tint(base, LAYER_TINT[kind]);
 }

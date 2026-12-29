@@ -1,6 +1,19 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { Array as Arr, Duration, Effect, Exit, FileSystem, Option, Path, Schedule, Scope, String as Str } from 'effect';
+import type { GpuReading } from '@llama-webui/shared';
+import {
+  Array as Arr,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  FileSystem,
+  Option,
+  Path,
+  Schedule,
+  Scope,
+  String as Str,
+} from 'effect';
 import { ChildProcessSpawner } from 'effect/process';
 import { isAlive } from '../llama/procScan.ts';
 import { CLOSE_BOUND } from '../process/followed.ts';
@@ -76,11 +89,15 @@ const withFakes = <A, E>(
     }),
   );
 
-/** A fake nvidia-smi: the GPU stream prints `stream`, the compute-apps query runs `apps`. */
+/**
+ * A fake nvidia-smi: the GPU stream prints `stream`, the compute-apps query runs `apps`. `stamped <file>` prints the
+ * cards of a file as read now, with the `timestamp` nvidia-smi ends each line with (in the time zone it is given).
+ */
 const fakeSmi = (ws: Effect.Success<typeof workspace>, stream: string, apps: string) =>
   ws.script(
     'nvidia-smi',
-    `case "$*" in
+    `stamped() { sed "s|$|, $(date '+%Y/%m/%d %H:%M:%S.%3N')|" "$DIR/$1"; }
+case "$*" in
   *--query-compute-apps*) ${apps} ;;
   *) ${stream} ;;
 esac`,
@@ -148,7 +165,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         const smi = yield* makeNvidiaSmi({ bin, intervalMs: 1000 });
         yield* smi.refreshApps;
         const m = yield* smi.procVram(49730);
-        assert.strictEqual(m.get(CARD), 5875 * MiB);
+        assert.deepStrictEqual(m.get(CARD), { bytes: 5875 * MiB, upperBound: false });
         const none = yield* smi.procVram(1);
         assert.strictEqual(none.size, 0);
       }),
@@ -171,7 +188,97 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         yield* smi.refreshApps;
         const card = Arr.findFirst(gpus, (g) => g.key === CARD).pipe(Option.getOrThrow);
         const m = yield* smi.procVram(49730);
-        assert.strictEqual(m.get(card.key), card.vramUsedBytes);
+        assert.deepStrictEqual(m.get(card.key), { bytes: card.vramUsedBytes, upperBound: true });
+      }),
+    ),
+  );
+
+  it.effect('readAt is the time of the older reading, and a compute-apps query that fails does not move it', () =>
+    withFakes((ws) =>
+      Effect.gen(function* () {
+        const [csv, apps] = yield* Effect.all([fx('nvidia-gpu.csv'), fx('nvidia-apps.csv')]);
+        yield* ws.write('gpus', csv);
+        yield* ws.write('apps', apps);
+        // Only the first compute-apps query answers.
+        const bin = yield* fakeSmi(
+          ws,
+          'stamped gpus; exec sleep 60',
+          '[ -f "$DIR/answered" ] && exit 1; touch "$DIR/answered"; cat "$DIR/apps"',
+        );
+        const smi = yield* makeNvidiaSmi({ bin, intervalMs: 1000 });
+        const asked = yield* Clock.currentTimeMillis;
+        yield* smi.refreshApps;
+        const answered = yield* Clock.currentTimeMillis;
+        // The processes, but no card yet.
+        const before = yield* smi.readAt;
+        assert.strictEqual(before, 0);
+        yield* Effect.sleep('50 millis');
+        yield* smi.start;
+        yield* eventually(smi.gpus, (g) => g.length === 2);
+        const first = yield* smi.readAt;
+        assert.isAtLeast(first, asked);
+        assert.isAtMost(first, answered);
+        yield* smi.refreshApps;
+        const kept = yield* smi.readAt;
+        assert.strictEqual(kept, first);
+        const vram = yield* smi.procVram(49730);
+        assert.isTrue(vram.has(CARD));
+      }),
+    ),
+  );
+
+  it.effect('readAt is when nvidia-smi read the cards, not when their lines are consumed', () =>
+    withFakes((ws) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const [csv, apps] = yield* Effect.all([fx('nvidia-gpu.csv'), fx('nvidia-apps.csv')]);
+        yield* ws.write('first', csv);
+        yield* ws.write('second', Str.replace(' 5895,', ' 5896,')(csv));
+        yield* ws.write('third', Str.replace(' 5895,', ' 5897,')(csv));
+        yield* ws.write('apps', apps);
+        // Two cycles read while the model loads, held back and printed at once after the load; then one read after it.
+        const bin = yield* fakeSmi(
+          ws,
+          `stamped first > "$DIR/held"; stamped second >> "$DIR/held"; sleep 0.02; touch "$DIR/read"
+    until [ -f "$DIR/loaded" ]; do sleep 0.02; done; cat "$DIR/held"
+    until [ -f "$DIR/later" ]; do sleep 0.02; done; stamped third; exec sleep 60`,
+          'cat "$DIR/apps"',
+        );
+        const smi = yield* makeNvidiaSmi({ bin, intervalMs: 1000 });
+        const vramIs = (mib: number) => (gpus: ReadonlyArray<GpuReading>) =>
+          Arr.some(gpus, (g) => g.vramUsedBytes === mib * MiB);
+        const launched = yield* Clock.currentTimeMillis;
+        yield* smi.start;
+        yield* eventually(fs.exists(ws.file('read')), (exists) => exists);
+        const loadedAt = yield* Clock.currentTimeMillis;
+        yield* ws.write('loaded', '');
+        yield* eventually(smi.gpus, vramIs(5896));
+        yield* smi.refreshApps;
+        const held = yield* smi.readAt;
+        assert.isAtLeast(held, launched);
+        assert.isBelow(held, loadedAt);
+        yield* ws.write('later', '');
+        yield* eventually(smi.gpus, vramIs(5897));
+        yield* smi.refreshApps;
+        const after = yield* smi.readAt;
+        assert.isAtLeast(after, loadedAt);
+      }),
+    ),
+  );
+
+  it.effect('cards without a time they were read at give no readAt', () =>
+    withFakes((ws) =>
+      Effect.gen(function* () {
+        const [csv, apps] = yield* Effect.all([fx('nvidia-gpu.csv'), fx('nvidia-apps.csv')]);
+        yield* ws.write('gpus', csv);
+        yield* ws.write('apps', apps);
+        const bin = yield* fakeSmi(ws, 'cat "$DIR/gpus"; exec sleep 60', 'cat "$DIR/apps"');
+        const smi = yield* makeNvidiaSmi({ bin, intervalMs: 1000 });
+        yield* smi.start;
+        yield* eventually(smi.gpus, (g) => g.length === 2);
+        yield* smi.refreshApps;
+        const readAt = yield* smi.readAt;
+        assert.strictEqual(readAt, 0);
       }),
     ),
   );
@@ -215,7 +322,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         assert.deepStrictEqual(unhandled, []);
         // The mapping of the first query is kept.
         const m = yield* smi.procVram(49730);
-        assert.strictEqual(m.get(CARD), 5875 * MiB);
+        assert.deepStrictEqual(m.get(CARD), { bytes: 5875 * MiB, upperBound: false });
       }),
     ),
   );
@@ -230,8 +337,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         const seen = smi.refreshApps.pipe(Effect.andThen(smi.procVram(49730)));
         // The second caller comes while the first query runs.
         const [first, second] = yield* Effect.all([seen, Effect.delay(seen, '100 millis')], { concurrency: 2 });
-        assert.strictEqual(first.get(CARD), 5875 * MiB);
-        assert.strictEqual(second.get(CARD), 5875 * MiB);
+        assert.deepStrictEqual(first.get(CARD), { bytes: 5875 * MiB, upperBound: false });
+        assert.deepStrictEqual(second.get(CARD), { bytes: 5875 * MiB, upperBound: false });
         const calls = yield* ws.calls;
         assert.strictEqual(calls.length, 1);
       }),

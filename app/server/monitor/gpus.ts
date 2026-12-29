@@ -3,7 +3,7 @@ import { Array as Arr, Effect, Order } from 'effect';
 import type { AmdCard } from '../collectors/amdgpu.ts';
 import { hiddenAmdReading, suspendedAmdReading } from '../collectors/amdgpu.ts';
 import type { Collectors } from '../collectors/Collectors.ts';
-import { gpuNeeds, gpuSkipped, identityReading } from '../collectors/gpu.ts';
+import { gpuNeeds, gpuSkipped, identityReading, type ProcVram } from '../collectors/gpu.ts';
 
 const byBusId = Order.mapInput(Order.String, (g: GpuSample) => g.busId);
 
@@ -38,7 +38,7 @@ export const collectGpus = Effect.fn('Monitor.collectGpus')(function* (options: 
     [
       Effect.forEach(amd.cards, readAmd, { concurrency: 'unbounded' }).pipe(Effect.map(Arr.flatten)),
       nvidia.gpus,
-      pid === null ? Effect.succeed(new Map<string, number>()) : nvidia.procVram(pid),
+      pid === null ? Effect.succeed(new Map<string, ProcVram>()) : nvidia.procVram(pid),
     ],
     { concurrency: 'unbounded' },
   );
@@ -46,11 +46,19 @@ export const collectGpus = Effect.fn('Monitor.collectGpus')(function* (options: 
   const amdRead = Arr.some(amdReadings, (g) => g.hidden !== true && g.suspended !== true);
   const amdProc = pid === null || !amdRead ? new Map<string, number>() : yield* amd.procVram(pid, skipNodes);
   const sample =
-    (proc: ReadonlyMap<string, number>) =>
+    (procOn: (key: string) => ProcVram | undefined) =>
     (g: GpuReading): GpuSample => {
       if (gpuSkipped(needs, g.busId)) return { ...identityReading(g, 'hidden'), procVramBytes: 0 };
       if (g.suspended === true || g.hidden === true) return { ...g, procVramBytes: 0 };
-      return { ...g, procVramBytes: proc.get(g.key) ?? 0 };
+      const proc = procOn(g.key);
+      return {
+        ...g,
+        procVramBytes: proc?.bytes ?? 0,
+        ...(proc?.upperBound === true ? { procVramUpperBound: true } : {}),
+      };
     };
-  return Arr.sort([...Arr.map(nvidiaReadings, sample(nvidiaProc)), ...Arr.map(amdReadings, sample(amdProc))], byBusId);
+  const onNvidia = (key: string) => nvidiaProc.get(key);
+  // amdgpu counts the process's own VRAM: always measured.
+  const onAmd = (key: string): ProcVram => ({ bytes: amdProc.get(key) ?? 0, upperBound: false });
+  return Arr.sort([...Arr.map(nvidiaReadings, sample(onNvidia)), ...Arr.map(amdReadings, sample(onAmd))], byBusId);
 });

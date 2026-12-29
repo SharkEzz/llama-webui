@@ -1,14 +1,16 @@
-import type {
-  ModelMemory,
-  ModelMemoryDevice,
-  ModelPlacement,
-  P2pStatus,
-  PlacementBuffer,
-  TopologyNode,
+import {
+  MiB,
+  type ModelMemory,
+  type ModelMemoryDevice,
+  type ModelPlacement,
+  type P2pStatus,
+  type PlacementBuffer,
+  type TopologyNode,
 } from '@llama-webui/shared';
-import { Array as Arr, Effect, FileSystem, Path, String as Str } from 'effect';
+import { Array as Arr, Effect, FileSystem, Option, Path, String as Str } from 'effect';
 import { readTrimmed } from '../collectors/read.ts';
 import { finite } from './finite.ts';
+import type { ParsedLoad } from './placementLog.ts';
 
 /** Minimal PCI GPU identity read from sysfs for matching single-GPU SSE device names without logs. */
 export interface SysfsGpu {
@@ -111,3 +113,44 @@ export const placementFromMemory = (options: {
     source: 'sse',
   };
 };
+
+/** The sizes of the logs are rounded to 0.01 MiB, one line at a time: under this, both sources say the same. */
+const ROUNDING = MiB;
+
+/**
+ * `logged`, or what llama-server reports when it is larger: a buffer whose line the logs did not give. `beside` is the
+ * part of `logged` the report leaves out: compared without it, and kept on top of the report.
+ */
+const atLeast = (logged: number, reported: number, beside = 0): number =>
+  finite(reported) > logged - beside + ROUNDING ? reported + beside : logged;
+
+/**
+ * The placement read from the logs, completed by the report of `/models/sse`, which sums every buffer of the main
+ * context. The logs stay the base: they tell the caches, the draft model and an MTP context (`beside`) apart, which the
+ * report leaves out or merges. A device spread from `Meta()` is an estimate the report has no line for: it is left as it is.
+ */
+export const completedBy = ({
+  placement,
+  beside,
+  memory,
+}: {
+  readonly placement: ModelPlacement;
+  readonly beside?: ParsedLoad['beside'];
+  readonly memory: ModelMemory;
+}): ModelPlacement => ({
+  ...placement,
+  buffers: Arr.map(placement.buffers, (b) =>
+    Arr.findFirst(memory.devices, (d) => d.kind === 'device' && d.name === b.device).pipe(
+      Option.filter(() => b.estimated !== true),
+      Option.match({
+        onNone: () => b,
+        onSome: (d): PlacementBuffer => ({
+          ...b,
+          modelBytes: atLeast(b.modelBytes, d.model),
+          kvBytes: atLeast(b.kvBytes, d.context - (b.moeCacheBytes ?? 0), beside?.get(b.device)?.kvBytes),
+          computeBytes: atLeast(b.computeBytes, d.compute, beside?.get(b.device)?.computeBytes),
+        }),
+      }),
+    ),
+  ),
+});

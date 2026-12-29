@@ -51,16 +51,21 @@ export const TopologyGraph = Schema.Struct({
 }).annotate({ identifier: 'TopologyGraph', description: 'Live PCIe and memory hardware graph discovered from sysfs.' });
 export type TopologyGraph = typeof TopologyGraph.Type;
 
-/** Model, KV cache and compute bytes of a device, from the loading logs. */
+/** What llama-server asked a device for, from the loading logs: a driver may still place part of it in RAM. */
 export const PlacementBuffer = Schema.Struct({
   /** ggml name: `CUDA0`, `ROCm0`, `Vulkan1`, `CPU`, `CPU_Mapped`, `CUDA_Host`… */
   device: Schema.String,
   /** PCI address of the device (“using device” line), null for the host or when not logged. */
   busId: Schema.NullOr(Schema.String),
   modelBytes: Schema.Finite,
-  /** KV cache, plus the recurrent state (“RS”) of hybrid models. */
+  /** KV cache, plus the recurrent state (“RS”) of hybrid models and the rotation tables of a quantized cache. */
   kvBytes: Schema.Finite,
+  /** Compute buffers, plus the copies of layer inputs and hidden states a speculative context keeps on the device. */
   computeBytes: Schema.Finite,
+  /** Experts of a MoE model kept in RAM that llama-server caches on the device (`--moe-cache-mib`). */
+  moeCacheBytes: Schema.optionalKey(Schema.Finite),
+  /** The draft model (`-md`), whole: its weights, its KV cache and its compute buffers. */
+  draftBytes: Schema.optionalKey(Schema.Finite),
   /**
    * Spread from the `Meta()` buffers of -sm tensor (by -ts, equal parts without it): llama-server only logs the
    * largest part of each one.
@@ -105,6 +110,11 @@ export type ModelPlacement = typeof ModelPlacement.Type;
 /** Host-side (RAM) buffers: `CPU`, `CPU_Mapped` (mmap from disk), `CPU_REPACK`, `CUDA_Host` (pinned), `Host` (`/models/sse`)… */
 export function hostDevice(device: string): boolean {
   return /^(?:CPU(?:_|$)|Host$)|_Host$/.test(device);
+}
+
+/** Everything llama-server asked the device of `b` for. */
+export function bufferBytes(b: PlacementBuffer): number {
+  return b.modelBytes + b.kvBytes + b.computeBytes + (b.moeCacheBytes ?? 0) + (b.draftBytes ?? 0);
 }
 
 export function placementTotals(p: ModelPlacement): {

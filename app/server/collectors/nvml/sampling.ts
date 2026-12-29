@@ -40,7 +40,7 @@ export const makeSampling = Effect.fnUntraced(function* (send: (message: FromSam
       const t0 = yield* Clock.currentTimeMillis;
       const { needs } = yield* Ref.get(config);
       const snapshot = yield* read(needs, t0);
-      yield* send({ type: 'sample', snapshot });
+      yield* send({ type: 'sample', at: t0, snapshot });
       const { intervalMs } = yield* Ref.get(config);
       const t1 = yield* Clock.currentTimeMillis;
       yield* Effect.sleep(Math.max(0, intervalMs - (t1 - t0)));

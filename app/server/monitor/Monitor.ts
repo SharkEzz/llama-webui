@@ -149,8 +149,8 @@ export class Monitor extends Context.Service<
    * `nvmlSystem` wait `collectorsWait` (10 s) at most for the collectors. The end of the layer closes the collectors'
    * scope, their programs stopped at once, and waits 1 s at most for it (a program killed but stuck in a driver
    * call). Each tick comes `pollIntervalMs` after the start of the previous one (at once when it took longer), one
-   * tick at a time. With nvidia-smi, llama-server's VRAM per card is refreshed and awaited on the first tick of a pid,
-   * then in the background every `appsEvery` ticks. The model disk of a profile is looked up in the background, again `modelDiskRetry` after a miss. A tick
+   * tick at a time. With nvidia-smi, llama-server's VRAM per card is refreshed and awaited on the first tick of a pid
+   * and on the one after its load ended, then in the background every `appsEvery` ticks. The model disk of a profile is looked up in the background, again `modelDiskRetry` after a miss. A tick
    * that fails is logged and the next one still comes.
    */
   static readonly layerWith = <E, R>(options: {
@@ -235,18 +235,23 @@ export class Monitor extends Context.Service<
           return known?.disk ?? null;
         });
 
-        /** The cards, after a refresh of llama-server's VRAM per card when one is due. */
+        /**
+         * The cards, after a refresh of llama-server's VRAM per card when one is due, and when the NVIDIA ones were read:
+         * asked first, so what is read next is at least that recent.
+         */
         const gpusOf = Effect.fnUntraced(function* (
           collectors: Collectors['Service'],
           pid: number | null,
-          ticksForPid: number,
+          { ticksForPid, loaded }: TickMemory,
           hiddenGpus: ReadonlyArray<string>,
         ) {
           if (pid !== null) {
-            if (ticksForPid === 1) yield* collectors.nvidia.refreshApps;
+            if (ticksForPid === 1 || loaded?.ticks === 1) yield* collectors.nvidia.refreshApps;
             else if (ticksForPid % options.appsEvery === 0) yield* Effect.forkIn(collectors.nvidia.refreshApps, scope);
           }
-          return yield* collectGpus({ collectors, pid, hiddenGpus });
+          const nvidiaAt = yield* collectors.nvidia.readAt;
+          const cards = yield* collectGpus({ collectors, pid, hiddenGpus });
+          return { cards, nvidiaAt };
         });
 
         const tick = Effect.fn('Monitor.tick')(function* (collectors: Collectors['Service']) {
@@ -265,7 +270,7 @@ export class Monitor extends Context.Service<
           const at = yield* Clock.currentTimeMillis;
 
           const none = Effect.succeed(null);
-          const [raw, allGpus, proc, dramBps, systemSample, memBw, diskSample] = yield* Effect.all(
+          const [raw, gpus, proc, dramBps, systemSample, memBw, diskSample] = yield* Effect.all(
             [
               Option.match(active, {
                 onNone: () => none,
@@ -278,7 +283,9 @@ export class Monitor extends Context.Service<
                     fallbackOnDefect('llama', null),
                   ),
               }),
-              gpusOf(collectors, pid, begun.ticksForPid, settings.hiddenGpus).pipe(fallbackOnDefect('gpus', [])),
+              gpusOf(collectors, pid, begun, settings.hiddenGpus).pipe(
+                fallbackOnDefect('gpus', { cards: [], nvidiaAt: 0 }),
+              ),
               pid === null
                 ? none
                 : collectors.proc(pid).pipe(Effect.map(Option.getOrNull), fallbackOnDefect('proc', null)),
@@ -301,13 +308,16 @@ export class Monitor extends Context.Service<
             { concurrency: 'unbounded' },
           );
 
+          const endedAt = yield* Clock.currentTimeMillis;
           const reading: TickReading = {
             at,
+            endedAt,
+            nvidiaAt: gpus.nvidiaAt,
             active: Option.isSome(active),
             pid,
             noSlots: Option.exists(active, (a) => a.noSlots),
             raw,
-            allGpus,
+            allGpus: gpus.cards,
             proc,
             dramBps,
             system: Option.as(system, systemSample),

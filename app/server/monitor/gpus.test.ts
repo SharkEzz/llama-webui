@@ -33,6 +33,7 @@ const collectorsWith = (cards: ReadonlyArray<AmdCard>, asleep: ReadonlyArray<str
     nvidia: {
       gpus: Effect.succeed([]),
       procVram: () => Effect.succeed(new Map()),
+      readAt: Effect.succeed(0),
       refreshApps: Effect.void,
       configure: () => Effect.void,
     },
@@ -83,6 +84,43 @@ describe('collectGpus', () => {
         [
           ['0000:08:00.0', 0],
           ['0000:0d:00.0', 0],
+        ],
+      );
+    }),
+  );
+
+  it.effect("tells a card's VRAM counted for the process from a measured one", () =>
+    Effect.gen(function* () {
+      const { collectors } = collectorsWith([]);
+      const nvidiaCard = (key: string): GpuReading => ({
+        ...reading(card('0000:01:00.0', 'card0')),
+        key,
+        busId: key,
+        vendor: 'nvidia',
+      });
+      const gpus = yield* collectGpus({
+        collectors: {
+          ...collectors,
+          nvidia: {
+            ...collectors.nvidia,
+            gpus: Effect.succeed([nvidiaCard('a'), nvidiaCard('b')]),
+            procVram: () =>
+              Effect.succeed(
+                new Map([
+                  ['a', { bytes: 1024, upperBound: false }],
+                  ['b', { bytes: 2048, upperBound: true }],
+                ]),
+              ),
+          },
+        },
+        pid: 42,
+        hiddenGpus: [],
+      });
+      assert.deepStrictEqual(
+        Arr.map(gpus, (g) => [g.procVramBytes, g.procVramUpperBound]),
+        [
+          [1024, undefined],
+          [2048, true],
         ],
       );
     }),

@@ -41,6 +41,11 @@ export interface TickMemory {
   readonly lastPid: number | null;
   /** Ticks of an active server with this pid, this one included. */
   readonly ticksForPid: number;
+  /**
+   * The model of this server is loaded: `at`, the end of the tick that first found it so (ms), and `ticks`, how many
+   * found it so since. Null while it loads or sleeps; a probe that fails changes nothing.
+   */
+  readonly loaded: { readonly at: number; readonly ticks: number } | null;
   readonly prevRaw: LlamaRaw | null;
   readonly prevMetrics: ReadonlyMap<string, number> | null;
   readonly lastRequest: RequestStats | null;
@@ -53,6 +58,7 @@ export const initialMemory: TickMemory = {
   tickNo: 0,
   lastPid: null,
   ticksForPid: 0,
+  loaded: null,
   prevRaw: null,
   prevMetrics: null,
   lastRequest: null,
@@ -113,9 +119,30 @@ export const beginTick: {
   return { ...kept, tickNo: kept.tickNo + 1, ticksForPid: active ? kept.ticksForPid + 1 : kept.ticksForPid };
 });
 
+/** `loaded` once this tick is counted. */
+const loadedOf = (memory: TickMemory, reading: TickReading): TickMemory['loaded'] => {
+  if (!reading.active || reading.noSlots || reading.raw?.health === 'loading') return null;
+  if (reading.raw?.health !== 'ok') return memory.loaded;
+  return { at: memory.loaded?.at ?? reading.endedAt, ticks: (memory.loaded?.ticks ?? 0) + 1 };
+};
+
+/**
+ * The VRAM of this tick was read after the load ended. An NVIDIA reader samples on its own and keeps its last reading
+ * when the next one fails: its own time counts. An AMD card is read by the tick.
+ */
+const readAfterLoad = (memory: TickMemory, reading: TickReading): boolean => {
+  const nvidia = Arr.some(reading.allGpus, (g) => g.vendor === 'nvidia' && g.hidden !== true && g.suspended !== true);
+  const readAt = nvidia ? Math.min(reading.at, reading.nvidiaAt) : reading.at;
+  return memory.loaded !== null && readAt >= memory.loaded.at;
+};
+
 /** What a tick read. */
 export interface TickReading {
   readonly at: number;
+  /** When every read of the tick was done (ms). */
+  readonly endedAt: number;
+  /** When the readings of the NVIDIA cards and of the processes on them were taken (ms): `readAt` of their reader. */
+  readonly nvidiaAt: number;
   /** A server is `starting`, `ready`, `sleeping`, `stopping` or `external`. */
   readonly active: boolean;
   readonly pid: number | null;
@@ -189,9 +216,10 @@ export const endTick: {
   if (!reading.active) {
     r.push(SERIES.genTps, 0);
     r.push(SERIES.ppTps, 0);
+    const next: TickMemory = { ...memory, loaded: null };
     return {
-      memory,
-      snapshot: snapshotOf(history, r.finish(), memory, reading, {
+      memory: next,
+      snapshot: snapshotOf(history, r.finish(), next, reading, {
         ...machine,
         health: null,
         rates: { genTps: 0, ppTps: 0 },
@@ -206,7 +234,8 @@ export const endTick: {
 
   const raw = reading.raw === null ? null : withKnownSlots(memory, reading.noSlots, reading.raw);
   const rates = raw === null ? { genTps: 0, ppTps: 0 } : liveRates(memory.prevRaw, raw);
-  let next: TickMemory = raw === null ? memory : { ...memory, prevRaw: raw };
+  const loaded = loadedOf(memory, reading);
+  let next: TickMemory = { ...memory, loaded, ...(raw === null ? {} : { prevRaw: raw }) };
   const metrics = raw?.metrics ?? null;
   if (metrics !== null) {
     const prev = memory.prevMetrics === null ? null : new Map(memory.prevMetrics);
@@ -249,6 +278,7 @@ export const endTick: {
           ? null
           : { processing: int(queue.processing), deferred: int(queue.deferred), busySlots: finite(queue.busySlots) },
       gpus: reading.pid === null ? [] : selectUsedGpus(reading.allGpus),
+      ...(loaded !== null && readAfterLoad(memory, reading) ? { settledPid: reading.pid } : {}),
       proc:
         reading.proc === null
           ? null
@@ -267,7 +297,10 @@ const snapshotOf = (
   points: Snapshot['points'],
   memory: TickMemory,
   reading: TickReading,
-  part: Pick<Snapshot, 'health' | 'rates' | 'slots' | 'kv' | 'queue' | 'gpus' | 'proc' | 'system' | 'disk'>,
+  part: Pick<
+    Snapshot,
+    'health' | 'rates' | 'slots' | 'kv' | 'queue' | 'gpus' | 'settledPid' | 'proc' | 'system' | 'disk'
+  >,
 ): Snapshot => ({
   at: int(reading.at),
   tick: memory.tickNo,
@@ -281,6 +314,7 @@ const snapshotOf = (
   recentRequests: Arr.map(memory.recentRequests, finiteRecord),
   gpus: Arr.map(part.gpus, finiteGpu),
   allGpus: Arr.map(reading.allGpus, finiteGpu),
+  ...(part.settledPid === undefined ? {} : { settledPid: part.settledPid }),
   proc: part.proc,
   system: part.system === null ? null : finiteSystem(part.system),
   disk: part.disk === null ? null : finiteDisk(part.disk),

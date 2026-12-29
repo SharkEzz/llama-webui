@@ -7,25 +7,25 @@ The monitor samples `llama-server` and the machine on a fixed interval, whether 
 tick produces a `Snapshot`, appends one point to every history series, and is broadcast over the WebSocket. The loop
 lives in `app/server/monitor/`, the readers of each data source in `app/server/collectors/`.
 
-| File                                                                       | Role                                                                                                                                              |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/server/monitor/Monitor.ts`                                            | `Monitor`: the service of the ticks, its latest `Snapshot` and the history.                                                                       |
-| `app/server/monitor/tick.ts`                                               | `beginTick()` and `endTick()`: what a tick derives from its readings, the series it feeds, the snapshot.                                          |
-| `app/server/monitor/gpus.ts`                                               | `collectGpus()`: every card, with `llama-server`'s VRAM on it.                                                                                    |
-| `app/server/monitor/History.ts`                                            | `History` (named rings plus timestamps), `Ring` and `historyPoints()`.                                                                            |
-| `app/server/monitor/Placement.ts`, `placementLog.ts`, `placementMemory.ts` | `Placement`, `parsePlacement()` and `placementFromMemory()`: how the model is split across devices, from logs with `/models/sse` memory fallback. |
-| `app/server/llama/probes.ts`                                               | `readLlama()`: `/health`, `/slots` and `/metrics` of a `llama-server`, through `LlamaHttp`.                                                       |
-| `packages/webui-shared/src/llama/metrics.ts`                               | `parseSlots()`, `parsePrometheus()` and the math on `/slots` and `/metrics` ([llama.cpp formats](/developers/shared/#llamacpp-formats)).          |
-| `app/server/collectors/Collectors.ts`                                      | `Collectors`: builds the readers and follows the settings.                                                                                        |
-| `app/server/collectors/gpu.ts`                                             | `GpuNeeds`, `selectUsedGpus()`, `identityReading()`, `normalizeBusId()`.                                                                          |
-| `app/server/collectors/nvml/`                                              | NVIDIA through NVML (`node:ffi`), in a program of its own (`worker.ts`, `sampling.ts`, `Nvml.ts`, `protocol.ts`).                                 |
-| `app/server/collectors/nvidia.ts`                                          | The `nvidia-smi` fallback.                                                                                                                        |
-| `app/server/collectors/amdgpu.ts`                                          | AMD cards through the `amdgpu` sysfs files and `/proc/<pid>/fdinfo`.                                                                              |
-| `app/server/collectors/proc.ts`                                            | `makeProcSampler()`: CPU and RSS of the `llama-server` process.                                                                                   |
-| `app/server/collectors/system.ts`                                          | `makeSystemSampler()`: machine CPU, memory, load, frequency, temperature.                                                                         |
-| `app/server/collectors/disk.ts`                                            | `makeDiskSampler()`, `physicalDisks()` and `resolveModelDisk()`.                                                                                  |
-| `app/server/collectors/membw.ts`                                           | DRAM bandwidth through `perf stat`.                                                                                                               |
-| `packages/webui-shared/src/monitor.ts`                                     | `Snapshot`, `HistoryDump`, `GpuSample`, `SERIES` and the other monitoring schemas.                                                                |
+| File                                                                       | Role                                                                                                                                                                                   |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/server/monitor/Monitor.ts`                                            | `Monitor`: the service of the ticks, its latest `Snapshot` and the history.                                                                                                            |
+| `app/server/monitor/tick.ts`                                               | `beginTick()` and `endTick()`: what a tick derives from its readings, the series it feeds, the snapshot.                                                                               |
+| `app/server/monitor/gpus.ts`                                               | `collectGpus()`: every card, with `llama-server`'s VRAM on it.                                                                                                                         |
+| `app/server/monitor/History.ts`                                            | `History` (named rings plus timestamps), `Ring` and `historyPoints()`.                                                                                                                 |
+| `app/server/monitor/Placement.ts`, `placementLog.ts`, `placementMemory.ts` | `Placement`, `parseLoad()`, `completedBy()` and `placementFromMemory()`: how the model is split across devices, from logs completed by `/models/sse`, with its memory as the fallback. |
+| `app/server/llama/probes.ts`                                               | `readLlama()`: `/health`, `/slots` and `/metrics` of a `llama-server`, through `LlamaHttp`.                                                                                            |
+| `packages/webui-shared/src/llama/metrics.ts`                               | `parseSlots()`, `parsePrometheus()` and the math on `/slots` and `/metrics` ([llama.cpp formats](/developers/shared/#llamacpp-formats)).                                               |
+| `app/server/collectors/Collectors.ts`                                      | `Collectors`: builds the readers and follows the settings.                                                                                                                             |
+| `app/server/collectors/gpu.ts`                                             | `GpuNeeds`, `selectUsedGpus()`, `identityReading()`, `normalizeBusId()`.                                                                                                               |
+| `app/server/collectors/nvml/`                                              | NVIDIA through NVML (`node:ffi`), in a program of its own (`worker.ts`, `sampling.ts`, `Nvml.ts`, `protocol.ts`).                                                                      |
+| `app/server/collectors/nvidia.ts`                                          | The `nvidia-smi` fallback.                                                                                                                                                             |
+| `app/server/collectors/amdgpu.ts`                                          | AMD cards through the `amdgpu` sysfs files and `/proc/<pid>/fdinfo`.                                                                                                                   |
+| `app/server/collectors/proc.ts`                                            | `makeProcSampler()`: CPU and RSS of the `llama-server` process.                                                                                                                        |
+| `app/server/collectors/system.ts`                                          | `makeSystemSampler()`: machine CPU, memory, load, frequency, temperature.                                                                                                              |
+| `app/server/collectors/disk.ts`                                            | `makeDiskSampler()`, `physicalDisks()` and `resolveModelDisk()`.                                                                                                                       |
+| `app/server/collectors/membw.ts`                                           | DRAM bandwidth through `perf stat`.                                                                                                                                                    |
+| `packages/webui-shared/src/monitor.ts`                                     | `Snapshot`, `HistoryDump`, `GpuSample`, `SERIES` and the other monitoring schemas.                                                                                                     |
 
 The user-facing pages are the [Dashboard](/docs/dashboard/), [System](/docs/system/) and
 [Topology](/docs/topology/); the routes are in the [HTTP reference](/developers/api/reference/) (`Monitor` group).
@@ -70,14 +70,14 @@ wait for the next tick follows the new interval. A change refused by the collect
 
 `Snapshot` (`packages/webui-shared/src/monitor.ts`) is the whole state of one tick, serializable as is.
 
-| Group                  | Fields                                                                             | Source                                  |
-| ---------------------- | ---------------------------------------------------------------------------------- | --------------------------------------- |
-| Tick                   | `at` (ms), `tick` (counter since start)                                            | Monitor                                 |
-| `llama-server`         | `health`, `rates`, `slots`, `kv`, `queue`, `lastRequest`, `spec`, `recentRequests` | `/health`, `/slots`, `/metrics`         |
-| GPUs                   | `gpus` (used by the server), `allGpus` (every card, sorted by `busId`)             | NVML or `nvidia-smi`, `amdgpu` sysfs    |
-| `llama-server` process | `proc`: `cpuPct`, `rssBytes`, `dramBps`                                            | `/proc/<pid>/stat` and `status`, `perf` |
-| Machine                | `system` (`SystemSample`, with `memBw`), `disk` (`DiskSample`)                     | `/proc`, `/sys`, `perf`                 |
-| History                | `points`, `history` (`intervalMs`, `capacity`)                                     | `History`                               |
+| Group                  | Fields                                                                               | Source                                  |
+| ---------------------- | ------------------------------------------------------------------------------------ | --------------------------------------- |
+| Tick                   | `at` (ms), `tick` (counter since start)                                              | Monitor                                 |
+| `llama-server`         | `health`, `rates`, `slots`, `kv`, `queue`, `lastRequest`, `spec`, `recentRequests`   | `/health`, `/slots`, `/metrics`         |
+| GPUs                   | `gpus` (used by the server), `allGpus` (every card, sorted by `busId`), `settledPid` | NVML or `nvidia-smi`, `amdgpu` sysfs    |
+| `llama-server` process | `proc`: `cpuPct`, `rssBytes`, `dramBps`                                              | `/proc/<pid>/stat` and `status`, `perf` |
+| Machine                | `system` (`SystemSample`, with `memBw`), `disk` (`DiskSample`)                       | `/proc`, `/sys`, `perf`                 |
+| History                | `points`, `history` (`intervalMs`, `capacity`)                                       | `History`                               |
 
 Details worth knowing:
 
@@ -99,6 +99,14 @@ Details worth knowing:
   rate, and the acceptance per draft position.
 - `gpus` keeps the cards where the `llama-server` process holds more than `USED_GPU_THRESHOLD_BYTES` (64 MiB). It is
   empty when the PID is unknown.
+- `settledPid` is the PID of the server whose VRAM was read after its load ended: the reading began after the first tick
+  that found the server loaded. It is absent before that and while the server sleeps, and `null` for an external server
+  without a known PID. The web compares `procVramBytes` with the placement only when it is the PID of the current server.
+  An AMD card is read by the tick itself. The NVIDIA reader gives the time in `readAt`, and keeps its last reading, with
+  its time, when the next one fails:
+  - NVML: the start of the round, `at` of its `sample`.
+  - `nvidia-smi`: the older of the `timestamp` it gives to the first card of the cycle (asked in UTC) and the launch of
+    the compute-apps query. The time a line is consumed would not do: cycles may wait in the pipe.
 - Hidden cards (the `hiddenGpus` setting) and runtime-suspended AMD cards appear in `allGpus` with `hidden` or
   `suspended` set and no readings: they are never read.
 
@@ -211,7 +219,7 @@ its stdin and stdout, and both sides decode the lines with the schemas of `nvml/
 | Direction                         | Message                                                                                       |
 | --------------------------------- | --------------------------------------------------------------------------------------------- |
 | server to sampler (`ToSampler`)   | `{ type: 'start', intervalMs, needs, lib? }`, then `{ type: 'configure', intervalMs, needs }` |
-| sampler to server (`FromSampler`) | `{ type: 'ready' }`, `{ type: 'error', message }`, `{ type: 'sample', snapshot }`             |
+| sampler to server (`FromSampler`) | `{ type: 'ready' }`, `{ type: 'error', message }`, `{ type: 'sample', at, snapshot }`         |
 
 `nvmlReader()` (`nvml/read.ts`) makes one sample per call, at the time the sampler gives it (`Clock`). On every sample
 it reads, per card: utilization, memory utilization, VRAM, temperature, power, graphics and memory clocks, fan, current
@@ -257,15 +265,16 @@ warning at each one. A sampler that sampled for 5 minutes (`nvmlHealthyAfter`) g
 they are spent, `nvidia-smi` is started and stays the source until llama-webui restarts. The `nvidia` reader of
 `Collectors` is a facade on the source of the moment, so the monitor sees a switch at its next tick. A sample older than three intervals is ignored (`isFresh()`): a sampler stuck in an NVML call
 must not pass old numbers off as live ones. When NVML cannot report a process's memory (`NVML_VALUE_NOT_AVAILABLE`,
-for example with MIG), the card's VRAM in use is counted instead, as an upper bound.
+for example with MIG), the card's VRAM in use is counted instead, as an upper bound (`procVramUpperBound` of the
+`GpuSample`).
 
 ### NVIDIA through nvidia-smi
 
 The `nvidia-smi` reader keeps one long-running `nvidia-smi --query-gpu=… --format=csv,noheader,nounits -lms <interval>`
 stream for utilization, VRAM, temperature, power and bus ID: no PCIe throughput, clocks or fans. The process list
 comes from a separate `nvidia-smi --query-compute-apps=pid,gpu_uuid,used_memory` call, one at a time, killed after
-3 seconds (the timeout kills it). The monitor awaits it on the first tick of a new PID, then runs it in the
-background every 5 ticks (`appsEvery` of `Monitor.layerWith`). The binary is `nvidia-smi`, or `$LLAMA_WEBUI_NVIDIA_SMI` when set (to test the tool missing).
+3 seconds (the timeout kills it). The monitor awaits it on the first tick of a new PID and on the one after its load
+ended, then runs it in the background every 5 ticks (`appsEvery` of `Monitor.layerWith`). The binary is `nvidia-smi`, or `$LLAMA_WEBUI_NVIDIA_SMI` when set (to test the tool missing).
 
 ### AMD through amdgpu
 
@@ -339,11 +348,17 @@ export interface GpuNeeds {
 ## Model placement
 
 `Placement` (`app/server/monitor/Placement.ts`) reads how the loaded model is split across devices from `llama-server`'s startup log lines, which
-the API does not expose: `using device … (<bus id>)`, `<device> model|KV|RS|compute buffer size = … MiB`,
-`offloaded N/M layers to GPU`. `parsePlacement()` (`placementLog.ts`) starts from the last launch line (`LAUNCH_LOG_PREFIX`) in the log
-ring, skips the `-fit` probes, counts compute buffers per context, and stops at the second "offloaded" line, which
-belongs to a draft model. `llama-server` logs the buffer sizes from `-lv 4` on, which `buildCommand()` adds to a
+the API does not expose: `using device … (<bus id>)`, `<device> <kind> buffer size = … MiB`, `<device> MoE cache size = … MiB`,
+`offloaded N/M layers to GPU`. `parseLoad()` (`placementLog.ts`) starts from the last launch line (`LAUNCH_LOG_PREFIX`) in the log
+ring, skips the `-fit` probes, and counts compute buffers per context. The second "offloaded" line opens a
+draft model, whose buffers are all summed in `draftBytes`. `llama-server` logs the buffer sizes from `-lv 4` on, which `buildCommand()` adds to a
 profile without a verbosity of its own.
+
+The kinds are sorted as llama.cpp's own memory breakdown does: `model` and `LoRA` in `modelBytes`; `KV`, `RS` and
+`rotation` in `kvBytes`; `compute`, `layer input` and `h_nextn` (what a speculative context copies from its target) in
+`computeBytes`; the MoE cache in `moeCacheBytes`. The `output` buffer is in RAM and left out. The parsing ends at a load
+that follows `model loaded`: the same model back from a sleep. A reservation after that line comes from a request and
+does not name its context, so it can only grow the main one.
 
 Each context (the main one, then the draft's or the MTP's) logs its compute buffers, and its last reservation is the
 one that counts. A context that logs `sharing the compute buffers of the parent context` (llama.cpp #34202: a draft
@@ -354,9 +369,8 @@ that line (an older build, `LLAMA_SHARE_COMPUTE_BUFFERS=0`, a draft on other bac
 With `-sm tensor`, the buffers are logged on one `Meta()` device, at the size of its largest per-device part
 (`ggml-backend-meta.cpp` reports the maximum). `spreadMeta()` replaces them with one buffer per member, read from the
 `llama_prepare_model_devices: - device N: <name>` lines: model and cache scaled by `ts[i] / max(ts)` (`-ts` from the
-launch line, equal parts without it), the whole compute buffer on each, and `estimated: true`. A draft or an MTP
-model lists the same devices again for its own `Meta()` device, before the second “offloaded” line ends the reading:
-a device is a member once.
+launch line, equal parts without it), the whole compute buffer on each (a draft model's too), and `estimated: true`. A draft or an MTP
+model lists the same devices again for its own `Meta()` device: a device is a member once.
 
 Two things come from lines that are not `llama-server`'s own, read over the whole launch (NCCL starts with the
 context, after the lines of a draft model):
@@ -372,8 +386,19 @@ via P2P/direct pointer`); the lines that name no transport (`Channel 00/02 : 0 1
   give the address of `CUDA<N>` as hex digits (`3000` is `0000:03:00.0`). An address from a `using device` line wins;
   with `-sm tensor`, which only logs the `Meta()` device, this is the only one.
 
-`Placement` reads the log ring when its layer is built, and keeps the last placement it read with the PID of its
-server, so once the launch lines have left the ring it still knows the placement of the same PID. It follows the new
+`completedBy()` cross-checks the logs with the `data.memory` report of `/models/sse`, which gives exact bytes per device
+but only for the main context: it leaves out a draft model and an MTP context, and merges the MoE cache with the KV
+cache. The logs are kept, and a size is taken from the report only when it is more than 1 MiB larger. `parseLoad()`
+gives what an MTP context holds apart (`beside`, never published): it is left out of the comparison, then added back.
+
+These sizes are what `llama-server` asked for, not what is in VRAM. The web compares them with `procVramBytes`
+(`gpuTank()` in `app/src/features/topology/flows.ts`): what the process holds beyond them is overhead, unless
+`procVramUpperBound` says it is not a measure, and buffers it does not hold are reported as not in VRAM, once
+`settledPid` says the VRAM was read after the load (`vramSettled()`) and not for a GPU inside the processor.
+
+`Placement` reads the log ring when its layer is built, and keeps the last load it read with the PID of its
+server, so once the launch lines have left the ring it still knows the placement of the same PID. It keeps the sizes as
+logged, and completes them again from the last `data.memory`: a report that comes later still counts. It follows the new
 log lines (only those that can change the result, `RELEVANT`), the supervisor's state and `supervisor.memoryChanges`,
 and publishes each change as a `placement` message. A state that only brings a new loading `progress` does not reread
 the ring. During managed sleep and wakeup, placement is published as

@@ -44,6 +44,10 @@ const SNAPSHOT = {
 
 const send = (message: unknown) => process.stdout.write(`${JSON.stringify(message)}\n`);
 
+/** Its rounds take `ROUND_MS`: a sample leaves that long after the start of its round. */
+const ROUND_MS = 40;
+const sample = () => send({ type: 'sample', at: Date.now() - ROUND_MS, snapshot: SNAPSHOT });
+
 appendFileSync(join(dir, 'pids'), `${process.pid}\n`);
 const starts = readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').length;
 const behaviour = asked === 'exit-twice' ? (starts <= 2 ? 'exit-after-ready' : 'ready-then-sample') : asked;
@@ -58,29 +62,29 @@ lines.on('line', (line) => {
   if (behaviour === 'error') send({ type: 'error', message: 'no NVML here' });
   if (behaviour === 'ready-then-sample') {
     send({ type: 'ready' });
-    send({ type: 'sample', snapshot: SNAPSHOT });
-    setInterval(() => send({ type: 'sample', snapshot: SNAPSHOT }), command.intervalMs).unref();
+    sample();
+    setInterval(() => sample(), command.intervalMs).unref();
   }
   if (behaviour === 'slow-ready') {
     setTimeout(() => {
       send({ type: 'ready' });
-      send({ type: 'sample', snapshot: SNAPSHOT });
-      setInterval(() => send({ type: 'sample', snapshot: SNAPSHOT }), command.intervalMs).unref();
+      sample();
+      setInterval(() => sample(), command.intervalMs).unref();
     }, 1500).unref();
   }
   if (behaviour === 'sample-once') {
     send({ type: 'ready' });
-    send({ type: 'sample', snapshot: SNAPSHOT });
+    sample();
   }
   if (behaviour === 'exit-after-ready') {
     send({ type: 'ready' });
-    send({ type: 'sample', snapshot: SNAPSHOT });
+    sample();
     setTimeout(() => process.exit(0), 300);
   }
   if (behaviour === 'ready-then-error') {
     setInterval(() => {}, 60_000);
     send({ type: 'ready' });
-    send({ type: 'sample', snapshot: SNAPSHOT });
+    sample();
     setTimeout(() => send({ type: 'error', message: 'NVML failed after ready' }), 300);
   }
   if (behaviour === 'garbage-before-ready') {
@@ -88,9 +92,9 @@ lines.on('line', (line) => {
     process.stdout.write('not a message\n');
   }
   if (behaviour === 'garbage-after-ready') {
-    setInterval(() => send({ type: 'sample', snapshot: SNAPSHOT }), command.intervalMs);
+    setInterval(() => sample(), command.intervalMs);
     send({ type: 'ready' });
-    send({ type: 'sample', snapshot: SNAPSHOT });
+    sample();
     setTimeout(() => process.stdout.write('Stray output of a native library\n'), 300);
   }
   if (behaviour === 'busy') {

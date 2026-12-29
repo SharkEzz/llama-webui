@@ -117,6 +117,11 @@ export const GpuSample = Schema.Struct({
   powerW: Schema.NullOr(Schema.Finite),
   /** VRAM held by llama-server on this GPU. */
   procVramBytes: Schema.Finite,
+  /**
+   * The driver cannot tell llama-server's VRAM on this GPU (MIG, some drivers): `procVramBytes` is all the VRAM in use
+   * on it, an upper bound. Absent when it is a measure.
+   */
+  procVramUpperBound: Schema.optionalKey(Schema.Boolean),
   memUtilPct: Detail,
   fanPct: Detail,
   powerLimitW: Detail,
@@ -145,7 +150,7 @@ export const GpuSample = Schema.Struct({
 export type GpuSample = typeof GpuSample.Type;
 
 /** What a GPU collector reads: a sample before the VRAM of llama-server's processes is added. */
-export const GpuReading = GpuSample.mapFields(Struct.omit(['procVramBytes']));
+export const GpuReading = GpuSample.mapFields(Struct.omit(['procVramBytes', 'procVramUpperBound']));
 export type GpuReading = typeof GpuReading.Type;
 
 export const MemInfo = Schema.Struct({
@@ -234,6 +239,11 @@ export const Snapshot = Schema.Struct({
   gpus: Schema.Array(GpuSample),
   /** All GPUs, sorted by busId, hidden and sleeping ones included (not read). */
   allGpus: Schema.Array(GpuSample),
+  /**
+   * Pid of the server whose VRAM on the GPUs was read after its load ended (null: an external server whose pid is not
+   * known). Absent before that, asleep and while it loads: `procVramBytes` may miss buffers it is still allocating.
+   */
+  settledPid: Schema.Int.pipe(Schema.NullOr, Schema.optionalKey),
   /** `dramBps`: bytes/s fetched from DRAM by llama-server (perf, core event); missing or null = unknown. */
   proc: Schema.NullOr(
     Schema.Struct({

@@ -13,8 +13,10 @@ import {
   peerBadge,
   peerFlows,
   p2pSummary,
+  spills,
   peerLinks,
   placementSeries,
+  vramSettled,
 } from './flows';
 import { decodeLayerTarget, encodeLayerTarget } from './layerTooltip';
 
@@ -418,11 +420,14 @@ test('linkBadge: a chipset link speaks of the devices behind it', () => {
 test('nodeLive: a GPU tank is filled to the measured VRAM, split by what the logs say it holds', () => {
   const rtx = nodeLive(graph, snapshot, placement).get('pci:0000:01:00.0')!;
   const total = 16 * GIB;
-  expect(rtx.layers.map((l) => l.kind)).toEqual(['model', 'kv', 'compute', 'other']);
-  expect(rtx.layers[0]!.pct).toBeCloseTo((100 * 12e9) / total, 6);
-  expect(rtx.layers[1]!.pct).toBeCloseTo((100 * 80e6) / total, 6);
-  expect(rtx.layers[2]!.pct).toBeCloseTo((100 * 285e6) / total, 6);
-  expect(rtx.layers[3]!.pct).toBeCloseTo((100 * (12 * GIB - 12.365e9)) / total, 6);
+  expect(rtx.layers.map((l) => l.kind)).toEqual(['model', 'kv', 'moe', 'compute', 'draft', 'overhead', 'other']);
+  const pctOf = (kind: string) => rtx.layers.find((l) => l.kind === kind)!.pct;
+  expect(pctOf('model')).toBeCloseTo((100 * 12e9) / total, 6);
+  expect(pctOf('kv')).toBeCloseTo((100 * 80e6) / total, 6);
+  expect(pctOf('compute')).toBeCloseTo((100 * 285e6) / total, 6);
+  expect(pctOf('other')).toBeCloseTo((100 * (12 * GIB - 12.365e9)) / total, 6);
+  // The VRAM of the process is not known here: nothing says what is overhead.
+  expect(pctOf('overhead')).toBe(0);
   expect(rtx.layers.reduce((s, l) => s + l.pct, 0)).toBeCloseTo(75, 6); // = the measured fill
   expect(rtx).toMatchObject({ headline: '80%', barPct: 80, sub: '12.0 GiB / 16.0 GiB', fillLevel: 'ok' });
   expect(rtx.facts.find((f) => f.label === 'Compute buffers')!.value).toBe('271.8 MiB');
@@ -434,8 +439,138 @@ test('nodeLive: the measured VRAM wins over the sizes announced by the logs (loa
   const loading = nodeLive(graph, withGpu({ vramUsedBytes: 4 * GIB }), placement).get('pci:0000:01:00.0')!;
   expect(loading.layers.reduce((s, l) => s + l.pct, 0)).toBeCloseTo(25, 6);
   expect(loading.layers[0]!.pct / loading.layers[1]!.pct).toBeCloseTo(12e9 / 80e6, 6);
-  expect(loading.layers[3]).toEqual({ kind: 'other', pct: 0, bytes: 0 });
+  expect(loading.layers.find((l) => l.kind === 'other')).toEqual({ kind: 'other', pct: 0, bytes: 0 });
   expect(loading.facts.some((f) => f.label === 'Other VRAM')).toBe(false);
+});
+
+/** The card of the tests under a real load: its figures in MiB, from `nvidia-smi` and the logs. */
+const measured = (o: {
+  used: number;
+  proc: number;
+  buffer: Partial<ModelPlacement['buffers'][number]>;
+  upperBound?: true;
+  /** The VRAM was read once the buffers were allocated; true by default. */
+  settled?: boolean;
+}) => {
+  const s = withGpu({
+    vramUsedBytes: o.used * MIB,
+    procVramBytes: o.proc * MIB,
+    vramTotalBytes: 16303 * MIB,
+    ...(o.upperBound ? { procVramUpperBound: true } : {}),
+  });
+  const settled = o.settled ?? true;
+  const p: ModelPlacement = {
+    launchSeq: 1,
+    layers: null,
+    buffers: [{ device: 'CUDA0', busId: '0000:01:00.0', modelBytes: 0, kvBytes: 0, computeBytes: 0, ...o.buffer }],
+  };
+  const live = nodeLive(graph, s, p, { settled }).get('pci:0000:01:00.0')!;
+  return {
+    live,
+    out: spills(graph, s, p, settled),
+    mib: (kind: string) => live.layers.find((l) => l.kind === kind)!.bytes / MIB,
+    fact: (label: string) => live.facts.find((f) => f.label === label)?.value,
+  };
+};
+
+test('nodeLive: what llama-server holds beyond its buffers is overhead, and the draft model has its layer', () => {
+  // testdata/llama-server-load-draft.txt, on the RTX 5070 Ti
+  const { live, out, mib, fact } = measured({
+    used: 11542,
+    proc: 11358,
+    buffer: {
+      modelBytes: 10319.49 * MIB,
+      kvBytes: 350.48 * MIB,
+      computeBytes: 187.27 * MIB,
+      draftBytes: 239.61 * MIB,
+    },
+  });
+  expect(mib('model')).toBeCloseTo(10319.49, 2);
+  expect(mib('draft')).toBeCloseTo(239.61, 2);
+  expect(mib('overhead')).toBeCloseTo(261.15, 2);
+  expect(mib('other')).toBeCloseTo(184, 2);
+  expect(live.layers.every((l) => l.announcedBytes === undefined)).toBe(true);
+  expect(fact('Draft model')).toBe('239.6 MiB');
+  expect(fact('Runtime overhead')).toBe('261.1 MiB');
+  expect(fact('Not in VRAM')).toBeUndefined();
+  expect(out).toEqual([]);
+});
+
+test('nodeLive: buffers the process does not hold are told as not in VRAM, even when the card has room', () => {
+  // testdata/llama-server-load-overflow.txt, on the RTX 5070 Ti: the driver put the model in system memory
+  const buffer = { modelBytes: 17575.79 * MIB, kvBytes: 606.34 * MIB, computeBytes: 188.04 * MIB };
+  const { live, out, mib, fact } = measured({ used: 1236, proc: 1052, buffer });
+  expect(fact('Not in VRAM')).toBe('at least 16.9 GiB');
+  expect(fact('Model')).toBe('17.2 GiB');
+  expect(out).toMatchObject([{ nodeId: 'pci:0000:01:00.0', label: 'RTX 5070 Ti' }]);
+  expect(out[0]!.bytes).toBeCloseTo(17318.17 * MIB, 0);
+  // The bar stays the measurement: what is held, then what is not llama-server's.
+  expect(live.layers.reduce((s, l) => s + l.bytes, 0)).toBeCloseTo(1236 * MIB, 0);
+  expect(mib('other')).toBeCloseTo(184, 2);
+  expect(mib('overhead')).toBe(0);
+
+  // Still loading, or read before the end of the load: the buffers are announced before they are filled.
+  const loading = measured({ used: 1236, proc: 1052, buffer, settled: false });
+  expect(loading.out).toEqual([]);
+  expect(loading.fact('Not in VRAM')).toBeUndefined();
+  // The parts of `-sm tensor` are an estimate: a gap proves nothing.
+  expect(measured({ used: 1236, proc: 1052, buffer: { ...buffer, estimated: true } }).out).toEqual([]);
+});
+
+test('spills: a gap of a few MiB is told, a rounding is not', () => {
+  // The RTX 3070 of the same load: 7644.38 MiB of buffers, 7608 held.
+  const buffer = { modelBytes: 7171.62 * MIB, kvBytes: 256.75 * MIB, computeBytes: 216.01 * MIB };
+  expect(measured({ used: 7608, proc: 7608, buffer }).out).toHaveLength(1);
+  expect(measured({ used: 7644, proc: 7644, buffer }).out).toEqual([]);
+  // Without a figure for the process, the VRAM in use on the card is the bound.
+  expect(measured({ used: 7608, proc: 0, buffer }).out).toHaveLength(1);
+});
+
+test('spills: a GPU inside the processor works in system memory: nothing to warn about', () => {
+  const inside = {
+    ...graph,
+    links: graph.links.map((l) => (l.to === 'pci:0000:01:00.0' ? { ...l, kind: 'internal' as const } : l)),
+  };
+  const s = withGpu({ vramUsedBytes: GIB, procVramBytes: GIB });
+  const labels = (g: TopologyGraph) =>
+    nodeLive(g, s, placement, { settled: true })
+      .get('pci:0000:01:00.0')!
+      .facts.map((f) => f.label);
+  expect(spills(graph, s, placement, true)).toHaveLength(1);
+  expect(labels(graph)).toContain('Not in VRAM');
+  expect(spills(inside, s, placement, true)).toEqual([]);
+  expect(labels(inside)).not.toContain('Not in VRAM');
+});
+
+test("nodeLive: the card's VRAM counted for the process is no measure of its overhead", () => {
+  // The driver cannot tell the process's VRAM: 12 GiB in use on the card, 4 GiB of known buffers
+  const buffer = { modelBytes: 4096 * MIB };
+  const { mib, fact, out } = measured({ used: 12288, proc: 12288, buffer, upperBound: true });
+  expect(mib('overhead')).toBe(0);
+  expect(mib('other')).toBe(8192);
+  expect(fact('Runtime overhead')).toBeUndefined();
+  expect(fact('Other VRAM')).toBe('8.0 GiB');
+  expect(fact('llama-server (VRAM)')).toBe('up to 12.0 GiB');
+  expect(out).toEqual([]);
+  // More buffers than the whole card has in use: some are out, whoever holds the rest.
+  expect(measured({ used: 2048, proc: 2048, buffer, upperBound: true }).out).toHaveLength(1);
+});
+
+test('vramSettled: the VRAM was read after the load of the server that runs now', () => {
+  const ready = { profile: 'p', profileId: 1, host: '127.0.0.1', port: 9000, since: 0 };
+  const read = (settledPid?: number | null): Snapshot => ({
+    ...snapshot,
+    ...(settledPid === undefined ? {} : { settledPid }),
+  });
+  expect(vramSettled({ kind: 'ready', pid: 7, ...ready }, read(7))).toBe(true);
+  // Not read since the load, or read of the server before this one.
+  expect(vramSettled({ kind: 'ready', pid: 7, ...ready }, read())).toBe(false);
+  expect(vramSettled({ kind: 'ready', pid: 8, ...ready }, read(7))).toBe(false);
+  expect(vramSettled({ kind: 'starting', pid: 7, ...ready }, read(7))).toBe(false);
+  // An external server, its pid not always known.
+  expect(vramSettled({ kind: 'external', pid: null, port: 8080 }, read(null))).toBe(true);
+  expect(vramSettled({ kind: 'external', pid: null, port: 8080 }, read())).toBe(false);
+  expect(vramSettled(undefined, null)).toBe(false);
 });
 
 test('nodeLive: without a known split a GPU tank has one layer; a hidden GPU has none', () => {
@@ -764,7 +899,7 @@ const factsOf = (s: Snapshot, id: string) =>
 
 test('nodeLive: the detail of a GPU adds what the sample carries beyond the essentials', () => {
   const s = withRtx({
-    procVramBytes: 11 * 1024 ** 3,
+    procVramBytes: 11.8 * 1024 ** 3,
     memUtilPct: 42,
     fanPct: 55,
     powerLimitW: 250,
@@ -779,6 +914,7 @@ test('nodeLive: the detail of a GPU adds what the sample carries beyond the esse
     'Model',
     'KV cache',
     'Compute buffers',
+    'Runtime overhead',
     'Other VRAM',
     'llama-server (VRAM)',
     'Temperature',
@@ -793,7 +929,7 @@ test('nodeLive: the detail of a GPU adds what the sample carries beyond the esse
     'GPU → host',
   ]);
   expect(factsOf(s, 'pci:0000:01:00.0')).toMatchObject({
-    'llama-server (VRAM)': '11.0 GiB',
+    'llama-server (VRAM)': '11.8 GiB',
     'Memory controller': '42%',
     Fan: '55%',
     'Power limit': '250 W (factory 300 W)',
