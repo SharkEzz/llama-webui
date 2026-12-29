@@ -105,7 +105,8 @@ Details worth knowing:
   An AMD card is read by the tick itself. The NVIDIA reader gives the time in `readAt`, and keeps its last reading, with
   its time, when the next one fails:
   - NVML: the start of the round, `at` of its `sample`.
-  - `nvidia-smi`: the older of the last line before the cycle of the cards and the launch of the compute-apps query.
+  - `nvidia-smi`: the older of the `timestamp` it gives to the first card of the cycle (asked in UTC) and the launch of
+    the compute-apps query. The time a line is consumed would not do: cycles may wait in the pipe.
 - Hidden cards (the `hiddenGpus` setting) and runtime-suspended AMD cards appear in `allGpus` with `hidden` or
   `suspended` set and no readings: they are never read.
 

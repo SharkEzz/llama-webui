@@ -3,6 +3,7 @@ import { MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
   Clock,
+  DateTime,
   Deferred,
   Duration,
   Effect,
@@ -23,7 +24,8 @@ import { type NvidiaReader, normalizeBusId, procVramOf } from './gpu.ts';
  * `--query-compute-apps` query now and then for the VRAM of each process.
  */
 
-const QUERY = 'index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,pci.bus_id';
+const QUERY =
+  'index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,pci.bus_id,timestamp';
 
 /** How long a caller of the compute-apps query waits past its timeout for the program to be gone. */
 const KILL_GRACE = Duration.seconds(1);
@@ -54,6 +56,18 @@ export const parseNvidiaGpuLine = (line: string): Option.Option<GpuReading> => {
     powerW: numOrNull(power),
   });
 };
+
+const TIMESTAMP = /, (\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d:\d\d\.\d{3})\s*$/;
+
+/**
+ * When nvidia-smi read the card of a line (ms), its `timestamp` in UTC (`TZ` of the stream); 0 without one. Not when the
+ * line is consumed: several cycles may wait in the pipe, and come together long after they were read.
+ */
+const queriedAtOf = (line: string): number =>
+  Option.fromNullishOr(TIMESTAMP.exec(line)).pipe(
+    Option.flatMap(([, year, month, day, time]) => DateTime.make(`${year}-${month}-${day}T${time}Z`)),
+    Option.match({ onNone: () => 0, onSome: DateTime.toEpochMillis }),
+  );
 
 /** A process on a card. `usedBytes` null: the driver reports `[N/A]` (the process is on the card, its share unknown). */
 export interface ComputeApp {
@@ -93,14 +107,9 @@ interface Held {
   readonly current: ReadonlyArray<GpuReading>;
   /** The lines of the cycle being read. */
   readonly pending: ReadonlyArray<GpuReading>;
-  /**
-   * A time (ms) each cycle was read after: the last line before it, or the launch of the stream. The time of its own
-   * first line would not do, its cards having been read before it. 0 before any.
-   */
+  /** When the first card of each cycle was read (ms), as nvidia-smi tells it; 0 before any. */
   readonly currentAt: number;
   readonly pendingAt: number;
-  /** When the last line came, or the stream was launched (ms): what comes next is read after it. */
-  readonly lineAt: number;
   readonly apps: ReadonlyArray<ComputeApp>;
   /** When the query that gave `apps` was launched (ms); 0 before any. */
   readonly appsAt: number;
@@ -111,14 +120,16 @@ interface Held {
 const flush = (h: Held): Held =>
   h.pending.length === 0 ? h : { ...h, current: h.pending, currentAt: h.pendingAt, pending: [] };
 
-/** A line of the stream, come at `now`: a key seen again starts a new cycle; a cycle as long as the last one is complete. */
-const onLine = (h: Held, g: GpuReading, now: number): Held => {
+/**
+ * A line of the stream, its card read at `queriedAt`: a key seen again starts a new cycle; a cycle as long as the last
+ * one is complete.
+ */
+const onLine = (h: Held, g: GpuReading, queriedAt: number): Held => {
   const seen = Arr.some(h.pending, (p) => p.key === g.key) ? flush(h) : h;
   const next = {
     ...seen,
     pending: Arr.append(seen.pending, g),
-    pendingAt: seen.pending.length === 0 ? seen.lineAt : seen.pendingAt,
-    lineAt: now,
+    pendingAt: seen.pending.length === 0 ? queriedAt : seen.pendingAt,
   };
   return next.current.length > 0 && next.pending.length >= next.current.length ? flush(next) : next;
 };
@@ -127,7 +138,7 @@ const onLine = (h: Held, g: GpuReading, now: number): Held => {
 const gpusOf = (h: Held): ReadonlyArray<GpuReading> =>
   h.current.length === 0 && h.pending.length > 0 ? h.pending : h.current;
 
-/** When the cards of `gpusOf` and the processes were read (not before it), the older of the two. */
+/** When the cards of `gpusOf` and the processes were read, the older of the two. */
 const readAtOf = (h: Held): number => Math.min(h.current.length === 0 ? h.pendingAt : h.currentAt, h.appsAt);
 
 /**
@@ -156,7 +167,6 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     pending: [],
     currentAt: 0,
     pendingAt: 0,
-    lineAt: 0,
     apps: [],
     appsAt: 0,
     available: true,
@@ -170,10 +180,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
       Stream.runForEach((line) =>
         Option.match(parseNvidiaGpuLine(line), {
           onNone: () => Effect.void,
-          onSome: (g) =>
-            Effect.flatMap(Clock.currentTimeMillis, (now) =>
-              SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? onLine(h, g, now) : h)),
-            ),
+          onSome: (g) => SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? onLine(h, g, queriedAtOf(line)) : h)),
         }),
       ),
       Effect.andThen(SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? flush(h) : h))),
@@ -182,13 +189,19 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     );
 
   /** Launches the stream at `h.intervalMs`; a launch that fails makes nvidia-smi unavailable. */
-  const launch = Effect.fnUntraced(function* (h: Held) {
-    const launchedAt = yield* Clock.currentTimeMillis;
-    return yield* followProgram({
+  const launch = (h: Held): Effect.Effect<Held> =>
+    followProgram({
       command: ChildProcess.make(
         options.bin,
         [`--query-gpu=${QUERY}`, '--format=csv,noheader,nounits', '-lms', String(h.intervalMs)],
-        { stdin: 'ignore', stderr: 'ignore', forceKillAfter: FORCE_KILL_AFTER },
+        {
+          stdin: 'ignore',
+          stderr: 'ignore',
+          forceKillAfter: FORCE_KILL_AFTER,
+          // `timestamp` has no time zone: `queriedAtOf` reads it in UTC.
+          env: { TZ: 'UTC' },
+          extendEnv: true,
+        },
       ),
       parent: ops,
       name: 'nvidia-smi',
@@ -196,11 +209,10 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     }).pipe(
       Effect.match({
         onFailure: (): Held => ({ ...h, stream: Option.none(), available: false }),
-        onSuccess: (stream): Held => ({ ...h, stream: Option.some(stream), pending: [], lineAt: launchedAt }),
+        onSuccess: (stream): Held => ({ ...h, stream: Option.some(stream), pending: [] }),
       }),
       Effect.provideContext(context),
     );
-  });
 
   /** Stops a stream without waiting for it: its reader no longer counts once the state names another one. */
   const stop = (stream: SmiStream) => Effect.forkIn(stream.stop, ops).pipe(Effect.asVoid);
