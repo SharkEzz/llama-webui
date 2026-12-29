@@ -1,6 +1,18 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { Array as Arr, Duration, Effect, Exit, FileSystem, Option, Path, Schedule, Scope, String as Str } from 'effect';
+import {
+  Array as Arr,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  FileSystem,
+  Option,
+  Path,
+  Schedule,
+  Scope,
+  String as Str,
+} from 'effect';
 import { ChildProcessSpawner } from 'effect/process';
 import { isAlive } from '../llama/procScan.ts';
 import { CLOSE_BOUND } from '../process/followed.ts';
@@ -172,6 +184,40 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         const card = Arr.findFirst(gpus, (g) => g.key === CARD).pipe(Option.getOrThrow);
         const m = yield* smi.procVram(49730);
         assert.deepStrictEqual(m.get(card.key), { bytes: card.vramUsedBytes, upperBound: true });
+      }),
+    ),
+  );
+
+  it.effect('readAt is the time of the older reading, and a compute-apps query that fails does not move it', () =>
+    withFakes((ws) =>
+      Effect.gen(function* () {
+        const [csv, apps] = yield* Effect.all([fx('nvidia-gpu.csv'), fx('nvidia-apps.csv')]);
+        yield* ws.write('gpus', csv);
+        yield* ws.write('apps', apps);
+        // Only the first compute-apps query answers.
+        const bin = yield* fakeSmi(
+          ws,
+          'cat "$DIR/gpus"; exec sleep 60',
+          '[ -f "$DIR/answered" ] && exit 1; touch "$DIR/answered"; cat "$DIR/apps"',
+        );
+        const smi = yield* makeNvidiaSmi({ bin, intervalMs: 1000 });
+        const asked = yield* Clock.currentTimeMillis;
+        yield* smi.refreshApps;
+        const answered = yield* Clock.currentTimeMillis;
+        // The processes, but no card yet.
+        const before = yield* smi.readAt;
+        assert.strictEqual(before, 0);
+        yield* Effect.sleep('50 millis');
+        yield* smi.start;
+        yield* eventually(smi.gpus, (g) => g.length === 2);
+        const first = yield* smi.readAt;
+        assert.isAtLeast(first, asked);
+        assert.isAtMost(first, answered);
+        yield* smi.refreshApps;
+        const kept = yield* smi.readAt;
+        assert.strictEqual(kept, first);
+        const vram = yield* smi.procVram(49730);
+        assert.isTrue(vram.has(CARD));
       }),
     ),
   );

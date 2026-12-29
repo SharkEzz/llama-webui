@@ -190,6 +190,7 @@ export class Collectors extends Context.Service<
         const nvidia: NvidiaReader = {
           gpus: Ref.get(current).pipe(Effect.flatMap((s) => s.reader.gpus)),
           procVram: (pid) => Ref.get(current).pipe(Effect.flatMap((s) => s.reader.procVram(pid))),
+          readAt: Ref.get(current).pipe(Effect.flatMap((s) => s.reader.readAt)),
           refreshApps: Ref.get(current).pipe(Effect.flatMap((s) => s.reader.refreshApps)),
           // Kept for the next source; a switch applies the last one after it (a change made meanwhile is not lost).
           configure: (o) =>

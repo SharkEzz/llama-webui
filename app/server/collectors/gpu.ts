@@ -114,6 +114,11 @@ export interface CardReadings {
 export interface NvidiaReader {
   readonly gpus: Effect.Effect<ReadonlyArray<GpuReading>>;
   readonly procVram: (pid: number) => Effect.Effect<ReadonlyMap<string, ProcVram>>;
+  /**
+   * When what `gpus` and `procVram` give was read (ms), the older of the two; 0 before the first reading. A reading
+   * kept because the next one failed or is late keeps its time.
+   */
+  readonly readAt: Effect.Effect<number>;
   readonly refreshApps: Effect.Effect<void>;
   readonly configure: (o: GpuPollConfig) => Effect.Effect<void>;
 }

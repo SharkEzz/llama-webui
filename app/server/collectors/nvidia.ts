@@ -2,6 +2,7 @@ import type { GpuReading } from '@llama-webui/shared';
 import { MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -92,23 +93,36 @@ interface Held {
   readonly current: ReadonlyArray<GpuReading>;
   /** The lines of the cycle being read. */
   readonly pending: ReadonlyArray<GpuReading>;
+  /** When the first line of each cycle came (ms); 0 before any. */
+  readonly currentAt: number;
+  readonly pendingAt: number;
   readonly apps: ReadonlyArray<ComputeApp>;
+  /** When the query that gave `apps` was launched (ms); 0 before any. */
+  readonly appsAt: number;
   readonly available: boolean;
 }
 
 /** The pending cycle becomes the current one. */
-const flush = (h: Held): Held => (h.pending.length === 0 ? h : { ...h, current: h.pending, pending: [] });
+const flush = (h: Held): Held =>
+  h.pending.length === 0 ? h : { ...h, current: h.pending, currentAt: h.pendingAt, pending: [] };
 
-/** A line of the stream: a key seen again starts a new cycle; a cycle as long as the last one is complete. */
-const onLine = (h: Held, g: GpuReading): Held => {
+/** A line of the stream, come at `now`: a key seen again starts a new cycle; a cycle as long as the last one is complete. */
+const onLine = (h: Held, g: GpuReading, now: number): Held => {
   const seen = Arr.some(h.pending, (p) => p.key === g.key) ? flush(h) : h;
-  const next = { ...seen, pending: Arr.append(seen.pending, g) };
+  const next = {
+    ...seen,
+    pending: Arr.append(seen.pending, g),
+    pendingAt: seen.pending.length === 0 ? now : seen.pendingAt,
+  };
   return next.current.length > 0 && next.pending.length >= next.current.length ? flush(next) : next;
 };
 
 /** The cards of the last cycle, or of the first one while it is read. */
 const gpusOf = (h: Held): ReadonlyArray<GpuReading> =>
   h.current.length === 0 && h.pending.length > 0 ? h.pending : h.current;
+
+/** When the cards of `gpusOf` and the processes were read, the older of the two. */
+const readAtOf = (h: Held): number => Math.min(h.current.length === 0 ? h.pendingAt : h.currentAt, h.appsAt);
 
 /**
  * `nvidia-smi` as an NVIDIA reader: one long-lived `nvidia-smi --query-gpu=… -lms <interval>` in a scope of its own,
@@ -134,7 +148,10 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     stream: Option.none(),
     current: [],
     pending: [],
+    currentAt: 0,
+    pendingAt: 0,
     apps: [],
+    appsAt: 0,
     available: true,
   });
 
@@ -146,7 +163,10 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
       Stream.runForEach((line) =>
         Option.match(parseNvidiaGpuLine(line), {
           onNone: () => Effect.void,
-          onSome: (g) => SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? onLine(h, g) : h)),
+          onSome: (g) =>
+            Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? onLine(h, g, now) : h)),
+            ),
         }),
       ),
       Effect.andThen(SynchronizedRef.update(held, (h) => (isMine(stream)(h) ? flush(h) : h))),
@@ -209,6 +229,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
       Scope.make(),
       (own) =>
         Effect.gen(function* () {
+          const appsAt = yield* Clock.currentTimeMillis;
           const spawned = yield* spawner
             .spawn(
               ChildProcess.make(
@@ -236,7 +257,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
             Effect.orElseSucceed(() => Option.none<string>()),
           );
           if (Option.isSome(text))
-            yield* SynchronizedRef.update(held, (h) => ({ ...h, apps: parseComputeApps(text.value) }));
+            yield* SynchronizedRef.update(held, (h) => ({ ...h, apps: parseComputeApps(text.value), appsAt }));
         }),
       (own) =>
         closeWithin({
@@ -279,6 +300,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
   const smi: NvidiaSmi = {
     gpus: SynchronizedRef.get(held).pipe(Effect.map(gpusOf)),
     procVram,
+    readAt: SynchronizedRef.get(held).pipe(Effect.map(readAtOf)),
     refreshApps,
     configure,
     available: SynchronizedRef.get(held).pipe(Effect.map((h) => h.available)),

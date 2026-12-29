@@ -427,7 +427,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('Placement', (it) => {
           yield* client.post(`${baseUrl}/test/sleep`).pipe(Effect.scoped);
           yield* placement.current.pipe(when((value) => value === null));
           yield* client.get(`${baseUrl}/slots`).pipe(Effect.scoped);
-          const woken = yield* placement.current.pipe(when((p) => p !== null && kvMib(p) !== 2048));
+          const woken = yield* placement.current.pipe(when((p) => kvMib(p) === 1024));
           assert.strictEqual(kvMib(woken), 1024);
 
           yield* supervisor.stop;

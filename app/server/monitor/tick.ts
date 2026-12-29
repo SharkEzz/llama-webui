@@ -41,8 +41,11 @@ export interface TickMemory {
   readonly lastPid: number | null;
   /** Ticks of an active server with this pid, this one included. */
   readonly ticksForPid: number;
-  /** Ticks this server has answered since its load ended; 0 while it loads or sleeps. A probe that fails counts for nothing. */
-  readonly ticksLoaded: number;
+  /**
+   * The model of this server is loaded: `at`, the end of the tick that first found it so (ms), and `ticks`, how many
+   * found it so since. Null while it loads or sleeps; a probe that fails changes nothing.
+   */
+  readonly loaded: { readonly at: number; readonly ticks: number } | null;
   readonly prevRaw: LlamaRaw | null;
   readonly prevMetrics: ReadonlyMap<string, number> | null;
   readonly lastRequest: RequestStats | null;
@@ -55,7 +58,7 @@ export const initialMemory: TickMemory = {
   tickNo: 0,
   lastPid: null,
   ticksForPid: 0,
-  ticksLoaded: 0,
+  loaded: null,
   prevRaw: null,
   prevMetrics: null,
   lastRequest: null,
@@ -116,21 +119,30 @@ export const beginTick: {
   return { ...kept, tickNo: kept.tickNo + 1, ticksForPid: active ? kept.ticksForPid + 1 : kept.ticksForPid };
 });
 
-/**
- * From this many ticks of a loaded server on, the VRAM a tick reads is known to be read after the load. Not from the
- * next one: the readers sample on their own, and what they give may be an interval old.
- */
-const SETTLED_TICKS = 2;
+/** `loaded` once this tick is counted. */
+const loadedOf = (memory: TickMemory, reading: TickReading): TickMemory['loaded'] => {
+  if (!reading.active || reading.noSlots || reading.raw?.health === 'loading') return null;
+  if (reading.raw?.health !== 'ok') return memory.loaded;
+  return { at: memory.loaded?.at ?? reading.endedAt, ticks: (memory.loaded?.ticks ?? 0) + 1 };
+};
 
-/** `ticksLoaded` once this tick is counted. */
-const ticksLoadedOf = (memory: TickMemory, reading: TickReading): number => {
-  if (!reading.active || reading.noSlots || reading.raw?.health === 'loading') return 0;
-  return reading.raw?.health === 'ok' ? memory.ticksLoaded + 1 : memory.ticksLoaded;
+/**
+ * The VRAM of this tick was read after the load ended. An NVIDIA reader samples on its own and keeps its last reading
+ * when the next one fails: its own time counts. An AMD card is read by the tick.
+ */
+const readAfterLoad = (memory: TickMemory, reading: TickReading): boolean => {
+  const nvidia = Arr.some(reading.allGpus, (g) => g.vendor === 'nvidia' && g.hidden !== true && g.suspended !== true);
+  const readAt = nvidia ? Math.min(reading.at, reading.nvidiaAt) : reading.at;
+  return memory.loaded !== null && readAt >= memory.loaded.at;
 };
 
 /** What a tick read. */
 export interface TickReading {
   readonly at: number;
+  /** When every read of the tick was done (ms). */
+  readonly endedAt: number;
+  /** When the readings of the NVIDIA cards and of the processes on them were taken (ms): `readAt` of their reader. */
+  readonly nvidiaAt: number;
   /** A server is `starting`, `ready`, `sleeping`, `stopping` or `external`. */
   readonly active: boolean;
   readonly pid: number | null;
@@ -204,7 +216,7 @@ export const endTick: {
   if (!reading.active) {
     r.push(SERIES.genTps, 0);
     r.push(SERIES.ppTps, 0);
-    const next: TickMemory = { ...memory, ticksLoaded: 0 };
+    const next: TickMemory = { ...memory, loaded: null };
     return {
       memory: next,
       snapshot: snapshotOf(history, r.finish(), next, reading, {
@@ -222,8 +234,8 @@ export const endTick: {
 
   const raw = reading.raw === null ? null : withKnownSlots(memory, reading.noSlots, reading.raw);
   const rates = raw === null ? { genTps: 0, ppTps: 0 } : liveRates(memory.prevRaw, raw);
-  const ticksLoaded = ticksLoadedOf(memory, reading);
-  let next: TickMemory = { ...memory, ticksLoaded, ...(raw === null ? {} : { prevRaw: raw }) };
+  const loaded = loadedOf(memory, reading);
+  let next: TickMemory = { ...memory, loaded, ...(raw === null ? {} : { prevRaw: raw }) };
   const metrics = raw?.metrics ?? null;
   if (metrics !== null) {
     const prev = memory.prevMetrics === null ? null : new Map(memory.prevMetrics);
@@ -266,7 +278,7 @@ export const endTick: {
           ? null
           : { processing: int(queue.processing), deferred: int(queue.deferred), busySlots: finite(queue.busySlots) },
       gpus: reading.pid === null ? [] : selectUsedGpus(reading.allGpus),
-      ...(ticksLoaded > 0 && memory.ticksLoaded >= SETTLED_TICKS ? { settledPid: reading.pid } : {}),
+      ...(loaded !== null && readAfterLoad(memory, reading) ? { settledPid: reading.pid } : {}),
       proc:
         reading.proc === null
           ? null

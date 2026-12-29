@@ -4,6 +4,7 @@ import type { GpuReading } from '@llama-webui/shared';
 import { GiB, MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
+  Clock,
   Duration,
   Effect,
   Exit,
@@ -205,6 +206,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('the NVML reader', (it)
         const nvml = Option.getOrThrow(found);
         const gpus = yield* eventually(nvml.gpus, (g) => g.length === 1);
         assert.strictEqual(gpus[0]?.key, 'nvidia:GPU-fake');
+        const [readAt, now] = yield* Effect.all([nvml.readAt, Clock.currentTimeMillis]);
+        assert.isTrue(readAt > 0 && readAt <= now, `${readAt}`);
         const known = yield* nvml.procVram(4242);
         assert.deepStrictEqual([...known], [['nvidia:GPU-fake', { bytes: 512 * MiB, upperBound: false }]]);
         const unknown = yield* nvml.procVram(4343);

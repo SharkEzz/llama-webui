@@ -231,6 +231,7 @@ export const startNvml = Effect.fn('startNvml')(function* (options: {
   return Option.some<NvmlReader>({
     gpus: fresh.pipe(Effect.map(Option.match({ onNone: () => [], onSome: (s) => s.gpus }))),
     procVram,
+    readAt: fresh.pipe(Effect.map(Option.match({ onNone: () => 0, onSome: (s) => s.lastSampleAt }))),
     // The processes come with each sample.
     refreshApps: Effect.void,
     configure,

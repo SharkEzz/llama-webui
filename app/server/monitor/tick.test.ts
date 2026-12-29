@@ -54,6 +54,8 @@ const raw = (over: Partial<LlamaRaw> = {}): LlamaRaw => ({
 /** An idle tick at `at`: no server, the system and disk collectors off, no GPU. */
 const idle = (at: number, over: Partial<TickReading> = {}): TickReading => ({
   at,
+  endedAt: at,
+  nvidiaAt: at,
   active: false,
   pid: null,
   noSlots: false,
@@ -309,27 +311,61 @@ describe('tick', () => {
     assert.strictEqual(slotsPlan(asleep.memory, { noSlots: false, metrics: quiet }), 'read');
   });
 
-  it('names the server whose VRAM was read after its load: two ticks after it first answers', () => {
+  /** Runs `readings` one after the other: the `settledPid` of each tick, `-` when it has none. */
+  const settledPids = (readings: ReadonlyArray<TickReading>) => {
     const history = new History(10, 1000);
     let memory = initialMemory;
-    /** The `settledPid` of each tick, `-` when it has none. */
-    const settled = (readings: ReadonlyArray<TickReading>) =>
-      Arr.map(readings, (reading) => {
-        const done = run(memory, history, reading);
-        memory = done.memory;
-        return done.snapshot.settledPid === undefined ? '-' : done.snapshot.settledPid;
-      });
-    const loading = (pid: number) => active(1000, pid, { raw: raw({ health: 'loading' }) });
-    const ok = (pid: number | null) => idle(1000, { active: true, pid, raw: raw() });
-    assert.deepStrictEqual(settled([loading(7), ok(7), ok(7), ok(7), ok(7)]), ['-', '-', '-', 7, 7]);
+    return Arr.map(readings, (reading) => {
+      const done = run(memory, history, reading);
+      memory = done.memory;
+      return done.snapshot.settledPid === undefined ? '-' : done.snapshot.settledPid;
+    });
+  };
+
+  it('names the server whose VRAM was read after its load', () => {
+    const loading = (at: number, pid: number) => active(at, pid, { raw: raw({ health: 'loading' }) });
+    const ok = (at: number, pid: number | null) => idle(at, { active: true, pid, raw: raw() });
+    // The tick that first finds it loaded may have read the VRAM before the end of the load.
+    assert.deepStrictEqual(settledPids([loading(1000, 7), ok(2000, 7), ok(3000, 7)]), ['-', '-', 7]);
     // A probe that fails says nothing of the VRAM.
-    assert.deepStrictEqual(settled([active(1000, 7, { raw: raw({ health: 'down' }) }), ok(7)]), [7, 7]);
-    // Asleep, then loading again: counted from the start.
-    assert.deepStrictEqual(settled([active(1000, 7, { noSlots: true }), ok(7), ok(7), ok(7)]), ['-', '-', '-', 7]);
+    const down = active(3000, 7, { raw: raw({ health: 'down' }) });
+    assert.deepStrictEqual(settledPids([ok(1000, 7), ok(2000, 7), down, ok(4000, 7)]), ['-', 7, 7, 7]);
+    // Asleep, then loaded again: from the start.
+    const asleep = active(3000, 7, { noSlots: true });
+    assert.deepStrictEqual(settledPids([ok(1000, 7), ok(2000, 7), asleep, ok(4000, 7), ok(5000, 7)]), [
+      '-',
+      7,
+      '-',
+      '-',
+      7,
+    ]);
     // Another server, at once or after a stop.
-    assert.deepStrictEqual(settled([ok(8), ok(8), ok(8), idle(1000), ok(8)]), ['-', '-', 8, '-', '-']);
+    assert.deepStrictEqual(settledPids([ok(1000, 7), ok(2000, 7), ok(3000, 8), ok(4000, 8), idle(5000), ok(6000, 8)]), [
+      '-',
+      7,
+      '-',
+      8,
+      '-',
+      '-',
+    ]);
     // An external server whose pid is not known.
-    assert.deepStrictEqual(settled([ok(null), ok(null), ok(null)]), ['-', '-', null]);
+    assert.deepStrictEqual(settledPids([ok(1000, null), ok(2000, null)]), ['-', null]);
+  });
+
+  it('a reading an NVIDIA reader kept from before the end of the load does not count as read after it', () => {
+    /** A loaded server, its cards read at `nvidiaAt`. */
+    const ok = (at: number, nvidiaAt: number, over: Partial<GpuSample> = {}) =>
+      active(at, 7, { endedAt: at + 50, nvidiaAt, allGpus: [gpu(over)] });
+    // Found loaded at 1050: the reading of 900 stays while nvidia-smi fails, the one of 1040 is too early as well.
+    assert.deepStrictEqual(settledPids([ok(1000, 900), ok(2000, 900), ok(3000, 1040), ok(4000, 3900)]), [
+      '-',
+      '-',
+      '-',
+      7,
+    ]);
+    // Read by the tick itself, or not read at all: the time of the NVIDIA reader is not theirs.
+    assert.deepStrictEqual(settledPids([ok(1000, 0, { vendor: 'amd' }), ok(2000, 0, { vendor: 'amd' })]), ['-', 7]);
+    assert.deepStrictEqual(settledPids([ok(1000, 0, { hidden: true }), ok(2000, 0, { hidden: true })]), ['-', 7]);
   });
 
   it.effect('a tick fed non-finite readings still encodes as a Snapshot', () =>

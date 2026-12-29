@@ -235,18 +235,23 @@ export class Monitor extends Context.Service<
           return known?.disk ?? null;
         });
 
-        /** The cards, after a refresh of llama-server's VRAM per card when one is due. */
+        /**
+         * The cards, after a refresh of llama-server's VRAM per card when one is due, and when the NVIDIA ones were read:
+         * asked first, so what is read next is at least that recent.
+         */
         const gpusOf = Effect.fnUntraced(function* (
           collectors: Collectors['Service'],
           pid: number | null,
-          { ticksForPid, ticksLoaded }: TickMemory,
+          { ticksForPid, loaded }: TickMemory,
           hiddenGpus: ReadonlyArray<string>,
         ) {
           if (pid !== null) {
-            if (ticksForPid === 1 || ticksLoaded === 1) yield* collectors.nvidia.refreshApps;
+            if (ticksForPid === 1 || loaded?.ticks === 1) yield* collectors.nvidia.refreshApps;
             else if (ticksForPid % options.appsEvery === 0) yield* Effect.forkIn(collectors.nvidia.refreshApps, scope);
           }
-          return yield* collectGpus({ collectors, pid, hiddenGpus });
+          const nvidiaAt = yield* collectors.nvidia.readAt;
+          const cards = yield* collectGpus({ collectors, pid, hiddenGpus });
+          return { cards, nvidiaAt };
         });
 
         const tick = Effect.fn('Monitor.tick')(function* (collectors: Collectors['Service']) {
@@ -265,7 +270,7 @@ export class Monitor extends Context.Service<
           const at = yield* Clock.currentTimeMillis;
 
           const none = Effect.succeed(null);
-          const [raw, allGpus, proc, dramBps, systemSample, memBw, diskSample] = yield* Effect.all(
+          const [raw, gpus, proc, dramBps, systemSample, memBw, diskSample] = yield* Effect.all(
             [
               Option.match(active, {
                 onNone: () => none,
@@ -278,7 +283,9 @@ export class Monitor extends Context.Service<
                     fallbackOnDefect('llama', null),
                   ),
               }),
-              gpusOf(collectors, pid, begun, settings.hiddenGpus).pipe(fallbackOnDefect('gpus', [])),
+              gpusOf(collectors, pid, begun, settings.hiddenGpus).pipe(
+                fallbackOnDefect('gpus', { cards: [], nvidiaAt: 0 }),
+              ),
               pid === null
                 ? none
                 : collectors.proc(pid).pipe(Effect.map(Option.getOrNull), fallbackOnDefect('proc', null)),
@@ -301,13 +308,16 @@ export class Monitor extends Context.Service<
             { concurrency: 'unbounded' },
           );
 
+          const endedAt = yield* Clock.currentTimeMillis;
           const reading: TickReading = {
             at,
+            endedAt,
+            nvidiaAt: gpus.nvidiaAt,
             active: Option.isSome(active),
             pid,
             noSlots: Option.exists(active, (a) => a.noSlots),
             raw,
-            allGpus,
+            allGpus: gpus.cards,
             proc,
             dramBps,
             system: Option.as(system, systemSample),

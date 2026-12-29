@@ -508,7 +508,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
             assert.deepStrictEqual(at, [1, 2, 5, 10]);
             assert.deepStrictEqual(
               Arr.map(Arr.take(snapshots, 4), (s) => s.settledPid),
-              [undefined, undefined, pid, pid],
+              [undefined, pid, pid, pid],
             );
           }),
         );

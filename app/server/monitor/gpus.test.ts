@@ -33,6 +33,7 @@ const collectorsWith = (cards: ReadonlyArray<AmdCard>, asleep: ReadonlyArray<str
     nvidia: {
       gpus: Effect.succeed([]),
       procVram: () => Effect.succeed(new Map()),
+      readAt: Effect.succeed(0),
       refreshApps: Effect.void,
       configure: () => Effect.void,
     },
