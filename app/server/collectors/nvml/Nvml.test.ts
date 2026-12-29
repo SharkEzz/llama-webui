@@ -50,6 +50,7 @@ const started = (intervalMs: number): NvmlState => ({
   procs: [],
   system: null,
   lastSampleAt: 0,
+  lastRoundAt: 0,
   intervalMs,
   freshIntervalMs: intervalMs,
   dead: false,
@@ -57,10 +58,10 @@ const started = (intervalMs: number): NvmlState => ({
 
 describe('the NVML state', () => {
   it('lowering the interval keeps the last sample fresh until the worker samples at the new pace', () => {
-    const configured = onConfigure(onSample(started(2000), snapshot(), 0), 250);
+    const configured = onConfigure(onSample(started(2000), { at: 0, snapshot: snapshot() }, 0), 250);
     // The worker's pending round, scheduled at the old pace, has not run yet.
     assert.isTrue(isFresh(configured, 3 * 2000));
-    const resampled = onSample(configured, snapshot(), 1500);
+    const resampled = onSample(configured, { at: 1480, snapshot: snapshot() }, 1500);
     // The new pace: 3 × 250 ms without a sample is stale.
     assert.isTrue(isFresh(resampled, 1500 + 750));
     assert.isFalse(isFresh(resampled, 1500 + 1000));
@@ -69,12 +70,15 @@ describe('the NVML state', () => {
   it("a process VRAM NVML cannot report counts the card's VRAM in use", () => {
     const state = onSample(
       started(1000),
-      snapshot([
-        { pid: 7, key: GPU_A.key, usedBytes: 512 * MiB },
-        { pid: 7, key: GPU_A.key, usedBytes: 256 * MiB },
-        { pid: 8, key: GPU_A.key, usedBytes: null },
-        { pid: 8, key: 'nvidia:GPU-gone', usedBytes: null },
-      ]),
+      {
+        at: 0,
+        snapshot: snapshot([
+          { pid: 7, key: GPU_A.key, usedBytes: 512 * MiB },
+          { pid: 7, key: GPU_A.key, usedBytes: 256 * MiB },
+          { pid: 8, key: GPU_A.key, usedBytes: null },
+          { pid: 8, key: 'nvidia:GPU-gone', usedBytes: null },
+        ]),
+      },
       0,
     );
     assert.deepStrictEqual([...procVramOf(state, 7)], [[GPU_A.key, { bytes: 768 * MiB, upperBound: false }]]);
@@ -206,8 +210,10 @@ layer(NodeServices.layer, { excludeTestServices: true })('the NVML reader', (it)
         const nvml = Option.getOrThrow(found);
         const gpus = yield* eventually(nvml.gpus, (g) => g.length === 1);
         assert.strictEqual(gpus[0]?.key, 'nvidia:GPU-fake');
+        // The start of the round (40 ms before the sample leaves), not when the sample came.
         const [readAt, now] = yield* Effect.all([nvml.readAt, Clock.currentTimeMillis]);
-        assert.isTrue(readAt > 0 && readAt <= now, `${readAt}`);
+        assert.isAbove(readAt, 0);
+        assert.isAtMost(readAt, now - 40);
         const known = yield* nvml.procVram(4242);
         assert.deepStrictEqual([...known], [['nvidia:GPU-fake', { bytes: 512 * MiB, upperBound: false }]]);
         const unknown = yield* nvml.procVram(4343);

@@ -18,7 +18,9 @@ export interface NvmlState {
   readonly procs: ReadonlyArray<NvmlProc>;
   /** The driver's versions from the last sample; null before the first one. */
   readonly system: NvmlSystem | null;
+  /** When the last sample came (freshness is judged on it), and when its round started: 0 before the first one. */
   readonly lastSampleAt: number;
+  readonly lastRoundAt: number;
   /** The interval the sampler was last asked for. */
   readonly intervalMs: number;
   /** The interval freshness is judged on: the old one stays until the sampler has sampled at the new one. */
@@ -27,11 +29,17 @@ export interface NvmlState {
   readonly dead: boolean;
 }
 
+/** A round of the sampler: what it read, from `at` on. */
+interface Sampled {
+  readonly at: number;
+  readonly snapshot: NvmlSnapshot;
+}
+
 /** A sample from the sampler, received at `now`. */
 export const onSample: {
-  (snapshot: NvmlSnapshot, now: number): (state: NvmlState) => NvmlState;
-  (state: NvmlState, snapshot: NvmlSnapshot, now: number): NvmlState;
-} = dual(3, (state: NvmlState, snapshot: NvmlSnapshot, now: number): NvmlState =>
+  (sample: Sampled, now: number): (state: NvmlState) => NvmlState;
+  (state: NvmlState, sample: Sampled, now: number): NvmlState;
+} = dual(3, (state: NvmlState, { at, snapshot }: Sampled, now: number): NvmlState =>
   state.dead
     ? state
     : {
@@ -40,6 +48,7 @@ export const onSample: {
         procs: snapshot.procs,
         system: snapshot.system,
         lastSampleAt: now,
+        lastRoundAt: at,
         freshIntervalMs: state.intervalMs,
       },
 );
@@ -117,6 +126,7 @@ export const startNvml = Effect.fn('startNvml')(function* (options: {
     procs: [],
     system: null,
     lastSampleAt: 0,
+    lastRoundAt: 0,
     intervalMs: options.intervalMs,
     freshIntervalMs: options.intervalMs,
     dead: false,
@@ -144,7 +154,7 @@ export const startNvml = Effect.fn('startNvml')(function* (options: {
       // Gone for good: the end of its stdin would end it, the kill does it at once.
       if (message.type === 'error') return yield* abandon(handle);
       const now = yield* Clock.currentTimeMillis;
-      return yield* Ref.update(state, onSample(message.snapshot, now));
+      return yield* Ref.update(state, onSample(message, now));
     });
 
   const spawned = yield* followProgram({
@@ -231,7 +241,7 @@ export const startNvml = Effect.fn('startNvml')(function* (options: {
   return Option.some<NvmlReader>({
     gpus: fresh.pipe(Effect.map(Option.match({ onNone: () => [], onSome: (s) => s.gpus }))),
     procVram,
-    readAt: fresh.pipe(Effect.map(Option.match({ onNone: () => 0, onSome: (s) => s.lastSampleAt }))),
+    readAt: fresh.pipe(Effect.map(Option.match({ onNone: () => 0, onSome: (s) => s.lastRoundAt }))),
     // The processes come with each sample.
     refreshApps: Effect.void,
     configure,

@@ -115,7 +115,8 @@ export interface NvidiaReader {
   readonly gpus: Effect.Effect<ReadonlyArray<GpuReading>>;
   readonly procVram: (pid: number) => Effect.Effect<ReadonlyMap<string, ProcVram>>;
   /**
-   * When what `gpus` and `procVram` give was read (ms), the older of the two; 0 before the first reading. A reading
+   * When the reading of what `gpus` and `procVram` give began, at the latest (ms), the older of the two: a reading that
+   * began before the end of a load may miss buffers, whenever it comes. 0 before the first one. A reading
    * kept because the next one failed or is late keeps its time.
    */
   readonly readAt: Effect.Effect<number>;

@@ -56,6 +56,11 @@ export type ToSampler = typeof ToSampler.Type;
 export const FromSampler = Schema.Union([
   Schema.Struct({ type: Schema.Literal('ready') }),
   Schema.Struct({ type: Schema.Literal('error'), message: Schema.String }),
-  Schema.Struct({ type: Schema.Literal('sample'), snapshot: NvmlSnapshot }),
+  Schema.Struct({
+    type: Schema.Literal('sample'),
+    /** When the round started (ms since the epoch, the machine's clock, which the server reads too). */
+    at: Schema.Finite,
+    snapshot: NvmlSnapshot,
+  }),
 ]);
 export type FromSampler = typeof FromSampler.Type;

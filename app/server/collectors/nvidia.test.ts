@@ -222,6 +222,26 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
     ),
   );
 
+  it.effect('readAt is not after the reading of a cycle whose lines come late', () =>
+    withFakes((ws) =>
+      Effect.gen(function* () {
+        const [csv, apps] = yield* Effect.all([fx('nvidia-gpu.csv'), fx('nvidia-apps.csv')]);
+        yield* ws.write('gpus', csv);
+        yield* ws.write('apps', apps);
+        // The cards are read at once and printed 300 ms later: a load may end in between.
+        const bin = yield* fakeSmi(ws, 'sleep 0.3; cat "$DIR/gpus"; exec sleep 60', 'cat "$DIR/apps"');
+        const smi = yield* makeNvidiaSmi({ bin, intervalMs: 1000 });
+        yield* smi.start;
+        const loadEnded = yield* Clock.currentTimeMillis;
+        yield* eventually(smi.gpus, (g) => g.length === 2);
+        yield* smi.refreshApps;
+        const readAt = yield* smi.readAt;
+        assert.isAbove(readAt, 0);
+        assert.isAtMost(readAt, loadEnded);
+      }),
+    ),
+  );
+
   it.effect('NvidiaMonitor without nvidia-smi stays empty', () =>
     withFakes((ws) =>
       Effect.gen(function* () {

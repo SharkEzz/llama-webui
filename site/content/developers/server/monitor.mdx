@@ -99,11 +99,13 @@ Details worth knowing:
   rate, and the acceptance per draft position.
 - `gpus` keeps the cards where the `llama-server` process holds more than `USED_GPU_THRESHOLD_BYTES` (64 MiB). It is
   empty when the PID is unknown.
-- `settledPid` is the PID of the server whose VRAM was read after its load ended: the time of the reading (`readAt` of the
-  NVIDIA reader, which keeps its last reading when the next one fails; the tick itself for an AMD card) is past the first
-  tick that found the server loaded. It is absent before that and while the server sleeps, and `null` for an external
-  server without a known PID. The web compares `procVramBytes` with the placement only when it is the PID of the current
-  server.
+- `settledPid` is the PID of the server whose VRAM was read after its load ended: the reading began after the first tick
+  that found the server loaded. It is absent before that and while the server sleeps, and `null` for an external server
+  without a known PID. The web compares `procVramBytes` with the placement only when it is the PID of the current server.
+  An AMD card is read by the tick itself. The NVIDIA reader gives the time in `readAt`, and keeps its last reading, with
+  its time, when the next one fails:
+  - NVML: the start of the round, `at` of its `sample`.
+  - `nvidia-smi`: the older of the last line before the cycle of the cards and the launch of the compute-apps query.
 - Hidden cards (the `hiddenGpus` setting) and runtime-suspended AMD cards appear in `allGpus` with `hidden` or
   `suspended` set and no readings: they are never read.
 
@@ -216,7 +218,7 @@ its stdin and stdout, and both sides decode the lines with the schemas of `nvml/
 | Direction                         | Message                                                                                       |
 | --------------------------------- | --------------------------------------------------------------------------------------------- |
 | server to sampler (`ToSampler`)   | `{ type: 'start', intervalMs, needs, lib? }`, then `{ type: 'configure', intervalMs, needs }` |
-| sampler to server (`FromSampler`) | `{ type: 'ready' }`, `{ type: 'error', message }`, `{ type: 'sample', snapshot }`             |
+| sampler to server (`FromSampler`) | `{ type: 'ready' }`, `{ type: 'error', message }`, `{ type: 'sample', at, snapshot }`         |
 
 `nvmlReader()` (`nvml/read.ts`) makes one sample per call, at the time the sampler gives it (`Clock`). On every sample
 it reads, per card: utilization, memory utilization, VRAM, temperature, power, graphics and memory clocks, fan, current

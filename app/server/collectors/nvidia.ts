@@ -93,9 +93,14 @@ interface Held {
   readonly current: ReadonlyArray<GpuReading>;
   /** The lines of the cycle being read. */
   readonly pending: ReadonlyArray<GpuReading>;
-  /** When the first line of each cycle came (ms); 0 before any. */
+  /**
+   * A time (ms) each cycle was read after: the last line before it, or the launch of the stream. The time of its own
+   * first line would not do, its cards having been read before it. 0 before any.
+   */
   readonly currentAt: number;
   readonly pendingAt: number;
+  /** When the last line came, or the stream was launched (ms): what comes next is read after it. */
+  readonly lineAt: number;
   readonly apps: ReadonlyArray<ComputeApp>;
   /** When the query that gave `apps` was launched (ms); 0 before any. */
   readonly appsAt: number;
@@ -112,7 +117,8 @@ const onLine = (h: Held, g: GpuReading, now: number): Held => {
   const next = {
     ...seen,
     pending: Arr.append(seen.pending, g),
-    pendingAt: seen.pending.length === 0 ? now : seen.pendingAt,
+    pendingAt: seen.pending.length === 0 ? seen.lineAt : seen.pendingAt,
+    lineAt: now,
   };
   return next.current.length > 0 && next.pending.length >= next.current.length ? flush(next) : next;
 };
@@ -121,7 +127,7 @@ const onLine = (h: Held, g: GpuReading, now: number): Held => {
 const gpusOf = (h: Held): ReadonlyArray<GpuReading> =>
   h.current.length === 0 && h.pending.length > 0 ? h.pending : h.current;
 
-/** When the cards of `gpusOf` and the processes were read, the older of the two. */
+/** When the cards of `gpusOf` and the processes were read (not before it), the older of the two. */
 const readAtOf = (h: Held): number => Math.min(h.current.length === 0 ? h.pendingAt : h.currentAt, h.appsAt);
 
 /**
@@ -150,6 +156,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     pending: [],
     currentAt: 0,
     pendingAt: 0,
+    lineAt: 0,
     apps: [],
     appsAt: 0,
     available: true,
@@ -175,8 +182,9 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     );
 
   /** Launches the stream at `h.intervalMs`; a launch that fails makes nvidia-smi unavailable. */
-  const launch = (h: Held): Effect.Effect<Held> =>
-    followProgram({
+  const launch = Effect.fnUntraced(function* (h: Held) {
+    const launchedAt = yield* Clock.currentTimeMillis;
+    return yield* followProgram({
       command: ChildProcess.make(
         options.bin,
         [`--query-gpu=${QUERY}`, '--format=csv,noheader,nounits', '-lms', String(h.intervalMs)],
@@ -188,10 +196,11 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
     }).pipe(
       Effect.match({
         onFailure: (): Held => ({ ...h, stream: Option.none(), available: false }),
-        onSuccess: (stream): Held => ({ ...h, stream: Option.some(stream), pending: [] }),
+        onSuccess: (stream): Held => ({ ...h, stream: Option.some(stream), pending: [], lineAt: launchedAt }),
       }),
       Effect.provideContext(context),
     );
+  });
 
   /** Stops a stream without waiting for it: its reader no longer counts once the state names another one. */
   const stop = (stream: SmiStream) => Effect.forkIn(stream.stop, ops).pipe(Effect.asVoid);
