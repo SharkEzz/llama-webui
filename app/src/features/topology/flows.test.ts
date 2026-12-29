@@ -16,6 +16,7 @@ import {
   spills,
   peerLinks,
   placementSeries,
+  vramSettled,
 } from './flows';
 import { decodeLayerTarget, encodeLayerTarget } from './layerTooltip';
 
@@ -447,21 +448,26 @@ const measured = (o: {
   used: number;
   proc: number;
   buffer: Partial<ModelPlacement['buffers'][number]>;
-  health?: Snapshot['health'];
+  upperBound?: true;
+  /** The VRAM was read once the buffers were allocated; true by default. */
+  settled?: boolean;
 }) => {
-  const s = {
-    ...withGpu({ vramUsedBytes: o.used * MIB, procVramBytes: o.proc * MIB, vramTotalBytes: 16303 * MIB }),
-    health: o.health ?? 'ok',
-  };
+  const s = withGpu({
+    vramUsedBytes: o.used * MIB,
+    procVramBytes: o.proc * MIB,
+    vramTotalBytes: 16303 * MIB,
+    ...(o.upperBound ? { procVramUpperBound: true } : {}),
+  });
+  const settled = o.settled ?? true;
   const p: ModelPlacement = {
     launchSeq: 1,
     layers: null,
     buffers: [{ device: 'CUDA0', busId: '0000:01:00.0', modelBytes: 0, kvBytes: 0, computeBytes: 0, ...o.buffer }],
   };
-  const live = nodeLive(graph, s, p).get('pci:0000:01:00.0')!;
+  const live = nodeLive(graph, s, p, { settled }).get('pci:0000:01:00.0')!;
   return {
     live,
-    out: spills(graph, s, p),
+    out: spills(graph, s, p, settled),
     mib: (kind: string) => live.layers.find((l) => l.kind === kind)!.bytes / MIB,
     fact: (label: string) => live.facts.find((f) => f.label === label)?.value,
   };
@@ -503,8 +509,8 @@ test('nodeLive: buffers the process does not hold are told as not in VRAM, even 
   expect(mib('other')).toBeCloseTo(184, 2);
   expect(mib('overhead')).toBe(0);
 
-  // Still loading: the buffers are announced before they are filled, nothing is missing yet.
-  const loading = measured({ used: 1236, proc: 1052, buffer, health: 'loading' });
+  // Still loading, or read before the end of the load: the buffers are announced before they are filled.
+  const loading = measured({ used: 1236, proc: 1052, buffer, settled: false });
   expect(loading.out).toEqual([]);
   expect(loading.fact('Not in VRAM')).toBeUndefined();
   // The parts of `-sm tensor` are an estimate: a gap proves nothing.
@@ -526,8 +532,45 @@ test('spills: a GPU inside the processor works in system memory: nothing to warn
     links: graph.links.map((l) => (l.to === 'pci:0000:01:00.0' ? { ...l, kind: 'internal' as const } : l)),
   };
   const s = withGpu({ vramUsedBytes: GIB, procVramBytes: GIB });
-  expect(spills(graph, s, placement)).toHaveLength(1);
-  expect(spills(inside, s, placement)).toEqual([]);
+  const labels = (g: TopologyGraph) =>
+    nodeLive(g, s, placement, { settled: true })
+      .get('pci:0000:01:00.0')!
+      .facts.map((f) => f.label);
+  expect(spills(graph, s, placement, true)).toHaveLength(1);
+  expect(labels(graph)).toContain('Not in VRAM');
+  expect(spills(inside, s, placement, true)).toEqual([]);
+  expect(labels(inside)).not.toContain('Not in VRAM');
+});
+
+test("nodeLive: the card's VRAM counted for the process is no measure of its overhead", () => {
+  // The driver cannot tell the process's VRAM: 12 GiB in use on the card, 4 GiB of known buffers
+  const buffer = { modelBytes: 4096 * MIB };
+  const { mib, fact, out } = measured({ used: 12288, proc: 12288, buffer, upperBound: true });
+  expect(mib('overhead')).toBe(0);
+  expect(mib('other')).toBe(8192);
+  expect(fact('Runtime overhead')).toBeUndefined();
+  expect(fact('Other VRAM')).toBe('8.0 GiB');
+  expect(fact('llama-server (VRAM)')).toBe('up to 12.0 GiB');
+  expect(out).toEqual([]);
+  // More buffers than the whole card has in use: some are out, whoever holds the rest.
+  expect(measured({ used: 2048, proc: 2048, buffer, upperBound: true }).out).toHaveLength(1);
+});
+
+test('vramSettled: the VRAM was read after the load of the server that runs now', () => {
+  const ready = { profile: 'p', profileId: 1, host: '127.0.0.1', port: 9000, since: 0 };
+  const read = (settledPid?: number | null): Snapshot => ({
+    ...snapshot,
+    ...(settledPid === undefined ? {} : { settledPid }),
+  });
+  expect(vramSettled({ kind: 'ready', pid: 7, ...ready }, read(7))).toBe(true);
+  // Not read since the load, or read of the server before this one.
+  expect(vramSettled({ kind: 'ready', pid: 7, ...ready }, read())).toBe(false);
+  expect(vramSettled({ kind: 'ready', pid: 8, ...ready }, read(7))).toBe(false);
+  expect(vramSettled({ kind: 'starting', pid: 7, ...ready }, read(7))).toBe(false);
+  // An external server, its pid not always known.
+  expect(vramSettled({ kind: 'external', pid: null, port: 8080 }, read(null))).toBe(true);
+  expect(vramSettled({ kind: 'external', pid: null, port: 8080 }, read())).toBe(false);
+  expect(vramSettled(undefined, null)).toBe(false);
 });
 
 test('nodeLive: without a known split a GPU tank has one layer; a hidden GPU has none', () => {

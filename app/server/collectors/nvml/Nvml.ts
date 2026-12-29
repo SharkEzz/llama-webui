@@ -4,7 +4,7 @@ import { Ndjson } from 'effect/encoding';
 import { dual } from 'effect/Function';
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
 import { followProgram } from '../../process/followed.ts';
-import { type GpuNeeds, type GpuPollConfig, type NvidiaReader, procVramOf } from '../gpu.ts';
+import { type GpuNeeds, type GpuPollConfig, type NvidiaReader, type ProcVram, procVramOf } from '../gpu.ts';
 import { FromSampler, type NvmlProc, type NvmlSnapshot, type NvmlSystem, ToSampler } from './protocol.ts';
 
 /*
@@ -223,7 +223,7 @@ export const startNvml = Effect.fn('startNvml')(function* (options: {
   const procVram = Effect.fn('Nvml.procVram')(function* (pid: number) {
     const s = yield* fresh;
     return Option.match(s, {
-      onNone: (): ReadonlyMap<string, number> => new Map(),
+      onNone: (): ReadonlyMap<string, ProcVram> => new Map(),
       onSome: procVramOf(pid),
     });
   });

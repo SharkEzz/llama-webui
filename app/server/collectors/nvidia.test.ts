@@ -148,7 +148,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         const smi = yield* makeNvidiaSmi({ bin, intervalMs: 1000 });
         yield* smi.refreshApps;
         const m = yield* smi.procVram(49730);
-        assert.strictEqual(m.get(CARD), 5875 * MiB);
+        assert.deepStrictEqual(m.get(CARD), { bytes: 5875 * MiB, upperBound: false });
         const none = yield* smi.procVram(1);
         assert.strictEqual(none.size, 0);
       }),
@@ -171,7 +171,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         yield* smi.refreshApps;
         const card = Arr.findFirst(gpus, (g) => g.key === CARD).pipe(Option.getOrThrow);
         const m = yield* smi.procVram(49730);
-        assert.strictEqual(m.get(card.key), card.vramUsedBytes);
+        assert.deepStrictEqual(m.get(card.key), { bytes: card.vramUsedBytes, upperBound: true });
       }),
     ),
   );
@@ -215,7 +215,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         assert.deepStrictEqual(unhandled, []);
         // The mapping of the first query is kept.
         const m = yield* smi.procVram(49730);
-        assert.strictEqual(m.get(CARD), 5875 * MiB);
+        assert.deepStrictEqual(m.get(CARD), { bytes: 5875 * MiB, upperBound: false });
       }),
     ),
   );
@@ -230,8 +230,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         const seen = smi.refreshApps.pipe(Effect.andThen(smi.procVram(49730)));
         // The second caller comes while the first query runs.
         const [first, second] = yield* Effect.all([seen, Effect.delay(seen, '100 millis')], { concurrency: 2 });
-        assert.strictEqual(first.get(CARD), 5875 * MiB);
-        assert.strictEqual(second.get(CARD), 5875 * MiB);
+        assert.deepStrictEqual(first.get(CARD), { bytes: 5875 * MiB, upperBound: false });
+        assert.deepStrictEqual(second.get(CARD), { bytes: 5875 * MiB, upperBound: false });
         const calls = yield* ws.calls;
         assert.strictEqual(calls.length, 1);
       }),

@@ -384,6 +384,58 @@ layer(NodeServices.layer, { excludeTestServices: true })('Placement', (it) => {
       }),
     ),
   );
+
+  it.effect(
+    'Placement: /models/sse completes the logged sizes once the launch left the ring, with its last report',
+    () =>
+      fresh(5)(
+        Effect.gen(function* () {
+          const supervisor = yield* Supervisor;
+          const ring = yield* LogRing;
+          const client = yield* LlamaHttp;
+          yield* startFake({ FAKE_SSE: '1', FAKE_LOAD_MS: '1500', FAKE_SSE_WAKE_CONTEXT_MIB: '1024' });
+          yield* ring.since(0).pipe(when(Arr.some((line) => Str.includes('srv  main: cwd ')(line.text))));
+          yield* pushAll([
+            '[llama-webui] launch: llama-server -m other.gguf',
+            'llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15683 MiB free',
+            'load_tensors: offloaded 10/33 layers to GPU',
+            'load_tensors:        CUDA0 model buffer size = 12288.00 MiB',
+          ]);
+          const placement = yield* buildPlacement;
+          const kvMib = (p: ModelPlacement | null) =>
+            bufferOf(p, 'CUDA0').pipe(
+              Option.map((b) => b.kvBytes / MiB),
+              Option.getOrNull,
+            );
+          // Still loading: no report yet, and the logs gave no cache.
+          const logged = yield* placement.current;
+          assert.strictEqual(kvMib(logged), 0);
+          yield* pushAll(Arr.makeBy(5, (i) => `srv  log_server_r: request ${i}`));
+          const held = yield* ring.since(0);
+          assert.isFalse(Arr.some(held, (line) => Str.startsWith('[llama-webui] launch:')(line.text)));
+
+          const ready = yield* stateWhen((state) => state.kind === 'ready');
+          assert(ready.kind === 'ready');
+          const completed = yield* placement.current.pipe(when((p) => kvMib(p) !== 0));
+          assert.strictEqual(kvMib(completed), 2048);
+          assert.deepStrictEqual(completed?.layers, { offloaded: 10, total: 33 });
+          const published = yield* placements;
+          assert.deepStrictEqual(Arr.last(published), Option.some(completed));
+
+          // Loaded again after a sleep with a smaller context: its report replaces the first one, not the logs.
+          const baseUrl = `http://127.0.0.1:${ready.port}`;
+          yield* client.post(`${baseUrl}/test/sleep`).pipe(Effect.scoped);
+          yield* placement.current.pipe(when((value) => value === null));
+          yield* client.get(`${baseUrl}/slots`).pipe(Effect.scoped);
+          const woken = yield* placement.current.pipe(when((p) => p !== null && kvMib(p) !== 2048));
+          assert.strictEqual(kvMib(woken), 1024);
+
+          yield* supervisor.stop;
+          yield* assertGone(ready.pid);
+        }),
+      ),
+  );
+
   it.effect(
     'Placement: the /models/sse fallback keeps what the logs told (PCI address, layers) once the launch left the ring',
     () =>

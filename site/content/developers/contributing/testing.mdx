@@ -310,6 +310,7 @@ Environment variables shape its behavior:
 | `FAKE_SSE_FAIL`                         | When `1`, the load ends with `unloaded` (`exit_code: 1`) and the process exits with 1           |
 | `FAKE_SSE_STALL`                        | `headers`: the stream never answers; `events`: it answers, then sends no event                  |
 | `FAKE_SSE_REFUSE_AFTER_SLEEP`           | When `1`, a sleep cuts the streams and the next `/models/sse` answers `503`                     |
+| `FAKE_SSE_WAKE_CONTEXT_MIB`             | The reload after a sleep reports its `memory` too, with that much context on `CUDA0`            |
 | `FAKE_SLEEP_IDLE_MS`                    | Sleeps after that long without a request that needs the model, as `--sleep-idle-seconds` does   |
 | `FAKE_SLOTS_IDLE`                       | When `1`, `/slots` serves `testdata/slots-idle.json` (an idle slot, as `/metrics` says)         |
 

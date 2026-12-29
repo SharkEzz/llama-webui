@@ -120,25 +120,26 @@ The monitor's state at a tick (`app/server/monitor/tick.ts`, run by `Monitor`, `
 latest one. A client that connects gets the latest one right after `hello`: it is at most one `pollIntervalMs` old,
 since the monitor ticks whether a client is connected or not (its `at` tells when it was taken). Its main fields:
 
-| Field            | Type                                             | Description                                                                 |
-| ---------------- | ------------------------------------------------ | --------------------------------------------------------------------------- |
-| `at`             | number                                           | Time of the tick (epoch ms).                                                |
-| `tick`           | number                                           | Tick number, from 1 at startup.                                             |
-| `health`         | `'ok' \| 'loading' \| 'error' \| 'down' \| null` | `llama-server` health; `null` when no server is active.                     |
-| `rates`          | `{ genTps, ppTps }`                              | Generation and prompt processing speed, tokens per second.                  |
-| `slots`          | `SlotView[] \| null`                             | The server's slots, from `/slots`.                                          |
-| `kv`             | `{ usedTokens, totalTokens } \| null`            | Context (KV cache) use.                                                     |
-| `queue`          | `{ processing, deferred, busySlots } \| null`    | Requests being processed and waiting.                                       |
-| `lastRequest`    | `RequestStats \| null`                           | Speeds of the last request.                                                 |
-| `spec`           | `SpecStats \| null`                              | Speculative decoding acceptance.                                            |
-| `recentRequests` | `RequestRecord[]`                                | Recent requests, most recent first.                                         |
-| `gpus`           | `GpuSample[]`                                    | GPUs the server uses (more than 64 MiB of VRAM).                            |
-| `allGpus`        | `GpuSample[]`                                    | Every GPU, sorted by `busId`, hidden and sleeping ones included (not read). |
-| `proc`           | `{ cpuPct, rssBytes, dramBps? } \| null`         | The `llama-server` process.                                                 |
-| `system`         | `SystemSample \| null`                           | CPU, memory and DRAM bandwidth of the machine.                              |
-| `disk`           | `DiskSample \| null`                             | Disk rates, per disk and for the model's disk.                              |
-| `points`         | `Record<string, number \| null>`                 | The values appended to each history series at this tick.                    |
-| `history`        | `{ intervalMs, capacity }`                       | Shape of the history. A change (settings) means the client's copy is stale. |
+| Field            | Type                                             | Description                                                                                                                       |
+| ---------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `at`             | number                                           | Time of the tick (epoch ms).                                                                                                      |
+| `tick`           | number                                           | Tick number, from 1 at startup.                                                                                                   |
+| `health`         | `'ok' \| 'loading' \| 'error' \| 'down' \| null` | `llama-server` health; `null` when no server is active.                                                                           |
+| `rates`          | `{ genTps, ppTps }`                              | Generation and prompt processing speed, tokens per second.                                                                        |
+| `slots`          | `SlotView[] \| null`                             | The server's slots, from `/slots`.                                                                                                |
+| `kv`             | `{ usedTokens, totalTokens } \| null`            | Context (KV cache) use.                                                                                                           |
+| `queue`          | `{ processing, deferred, busySlots } \| null`    | Requests being processed and waiting.                                                                                             |
+| `lastRequest`    | `RequestStats \| null`                           | Speeds of the last request.                                                                                                       |
+| `spec`           | `SpecStats \| null`                              | Speculative decoding acceptance.                                                                                                  |
+| `recentRequests` | `RequestRecord[]`                                | Recent requests, most recent first.                                                                                               |
+| `gpus`           | `GpuSample[]`                                    | GPUs the server uses (more than 64 MiB of VRAM).                                                                                  |
+| `allGpus`        | `GpuSample[]`                                    | Every GPU, sorted by `busId`, hidden and sleeping ones included (not read).                                                       |
+| `settledPid`     | `number \| null`, optional                       | PID of the server whose VRAM was read after its load ended; absent until then, `null` when an external server's PID is not known. |
+| `proc`           | `{ cpuPct, rssBytes, dramBps? } \| null`         | The `llama-server` process.                                                                                                       |
+| `system`         | `SystemSample \| null`                           | CPU, memory and DRAM bandwidth of the machine.                                                                                    |
+| `disk`           | `DiskSample \| null`                             | Disk rates, per disk and for the model's disk.                                                                                    |
+| `points`         | `Record<string, number \| null>`                 | The values appended to each history series at this tick.                                                                          |
+| `history`        | `{ intervalMs, capacity }`                       | Shape of the history. A change (settings) means the client's copy is stale.                                                       |
 
 The nested types are described in the [HTTP reference](/developers/api/reference/) (`Monitor` group) and
 [Monitor and collectors](/developers/server/monitor/).

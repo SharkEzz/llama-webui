@@ -60,6 +60,22 @@ const TENSOR_SPLIT = /(?:^|\s)(?:-ts|--tensor-split)(?:=|\s+)(\S+)/;
 export const RELEVANT =
   /\[llama-webui\] launch:|GGML_CUDA_P2P|using device|buffer size =|MoE cache size =|offloaded \d+\/\d+ layers|- device \d+:|NCCL INFO (?:Channel|P2P is disabled|.*ncclCommInitAll)/;
 
+/** What the contexts beside the main one hold on a device: they run the same model (an MTP), and no report has them. */
+export interface BesideBuffers {
+  readonly kvBytes: number;
+  readonly computeBytes: number;
+}
+
+/** A load as the logs tell it. */
+export interface ParsedLoad {
+  readonly placement: ModelPlacement;
+  /**
+   * By device, the part of the placement's KV cache and compute buffers that is not the main context's: `/models/sse`
+   * reports the main context only, and is compared without it (`completedBy`).
+   */
+  readonly beside: ReadonlyMap<string, BesideBuffers>;
+}
+
 /** The buffers of a device while they are summed. */
 interface Tally {
   readonly device: string;
@@ -68,7 +84,12 @@ interface Tally {
   kvBytes: number;
   computeBytes: number;
   moeCacheBytes: number;
+  /** The draft model, but for what its contexts compute in: each device has the whole of that with -sm tensor. */
   draftBytes: number;
+  draftComputeBytes: number;
+  /** The part of `kvBytes` and `computeBytes` an MTP context holds. */
+  besideKvBytes: number;
+  besideComputeBytes: number;
   estimated: boolean;
 }
 
@@ -80,8 +101,13 @@ const tallyOf = (device: string, busId: string | null): Tally => ({
   computeBytes: 0,
   moeCacheBytes: 0,
   draftBytes: 0,
+  draftComputeBytes: 0,
+  besideKvBytes: 0,
+  besideComputeBytes: 0,
   estimated: false,
 });
+
+const draftOf = (t: Tally): number => t.draftBytes + t.draftComputeBytes;
 
 const bufferOf = (t: Tally): PlacementBuffer => ({
   device: t.device,
@@ -90,7 +116,7 @@ const bufferOf = (t: Tally): PlacementBuffer => ({
   kvBytes: t.kvBytes,
   computeBytes: t.computeBytes,
   ...(t.moeCacheBytes > 0 ? { moeCacheBytes: t.moeCacheBytes } : {}),
-  ...(t.draftBytes > 0 ? { draftBytes: t.draftBytes } : {}),
+  ...(draftOf(t) > 0 ? { draftBytes: draftOf(t) } : {}),
   ...(t.estimated ? { estimated: true } : {}),
 });
 
@@ -125,11 +151,15 @@ const group = (match: RegExpExecArray, i: number): string => match[i] ?? '';
  * same model back from a sleep: the parsing ends there.
  * The fitting probes (-fit, visible at -lv 5) come before the load: they are skipped.
  */
-export const parsePlacement = (lines: ReadonlyArray<LogLine>): ModelPlacement | null =>
+export const parseLoad = (lines: ReadonlyArray<LogLine>): ParsedLoad | null =>
   Arr.findLastIndex(lines, (line) => Str.startsWith(LAUNCH_MARK)(line.text)).pipe(
-    Option.flatMap((start) => Option.map(Arr.get(lines, start), (launch) => placementAt(lines, start, launch))),
+    Option.flatMap((start) => Option.map(Arr.get(lines, start), (launch) => loadAt(lines, start, launch))),
     Option.getOrNull,
   );
+
+/** The placement of `parseLoad`, on its own. */
+export const parsePlacement = (lines: ReadonlyArray<LogLine>): ModelPlacement | null =>
+  parseLoad(lines)?.placement ?? null;
 
 /** Device → PCI busId map from the last launch in `lines` (“using device” and NCCL rank lines). */
 export const parseBusIds = (lines: ReadonlyArray<LogLine>): ReadonlyMap<string, string> =>
@@ -147,7 +177,7 @@ export const parseBusIds = (lines: ReadonlyArray<LogLine>): ReadonlyMap<string, 
     Option.getOrElse((): ReadonlyMap<string, string> => new Map()),
   );
 
-const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLine): ModelPlacement => {
+const loadAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLine): ParsedLoad => {
   const after = Arr.drop(lines, start + 1);
   const busIds = ncclBusIds(after);
   const buffers = new Map<string, Tally>();
@@ -234,7 +264,10 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
     else if (context.draft) tally.draftBytes += bytes;
     else if (kind === 'model' || kind === 'LoRA') tally.modelBytes += bytes;
     else if (kind === 'MoE cache') tally.moeCacheBytes += bytes;
-    else tally.kvBytes += bytes;
+    else {
+      tally.kvBytes += bytes;
+      if (context !== main) tally.besideKvBytes += bytes;
+    }
   }
   // A context that shares the main one's buffers adds nothing of its own: the buffers are as large as the larger graph.
   for (const ctx of contexts) {
@@ -242,21 +275,34 @@ const placementAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLi
     for (const [device, bytes] of ctx.compute) main.compute.set(device, Math.max(main.compute.get(device) ?? 0, bytes));
   }
   for (const ctx of contexts) {
-    const add = (device: string, bytes: number): void => {
+    const add = (device: string, bytes: number, beside: boolean): void => {
       const tally = tallyFor(device);
-      if (ctx.draft) tally.draftBytes += bytes;
-      else tally.computeBytes += bytes;
+      if (ctx.draft) tally.draftComputeBytes += bytes;
+      else {
+        tally.computeBytes += bytes;
+        if (beside) tally.besideComputeBytes += bytes;
+      }
     };
-    if (!ctx.shared) for (const [device, bytes] of ctx.compute) add(device, bytes);
-    for (const { device, bytes } of ctx.copies.values()) add(device, bytes);
+    if (!ctx.shared) for (const [device, bytes] of ctx.compute) add(device, bytes, ctx !== main);
+    // Copies are not compute buffers for llama.cpp's report, whichever context makes them.
+    for (const { device, bytes } of ctx.copies.values()) add(device, bytes, true);
   }
   for (const tally of buffers.values()) tally.busId = busIds.get(tally.device) ?? null;
   const spread = spreadMeta(Arr.fromIterable(buffers.values()), metaMembers, launch.text, busIds);
   return {
-    launchSeq: launch.seq,
-    layers,
-    buffers: Arr.map(spread, bufferOf),
-    ...Option.match(parseP2p(after), { onNone: () => ({}), onSome: (p2p) => ({ p2p }) }),
+    placement: {
+      launchSeq: launch.seq,
+      layers,
+      buffers: Arr.map(spread, bufferOf),
+      ...Option.match(parseP2p(after), { onNone: () => ({}), onSome: (p2p) => ({ p2p }) }),
+    },
+    beside: new Map(
+      Arr.flatMap(spread, (t) =>
+        t.besideKvBytes + t.besideComputeBytes > 0
+          ? [[t.device, { kvBytes: t.besideKvBytes, computeBytes: t.besideComputeBytes }] as const]
+          : [],
+      ),
+    ),
   };
 };
 
@@ -317,7 +363,8 @@ const parseP2p = (lines: ReadonlyArray<LogLine>): Option.Option<P2pStatus> => {
 /**
  * With -sm tensor, llama-server logs the buffers of the Meta device that groups the GPUs (`Meta()`), each at the size
  * of its largest per-device part. Each member gets its share: `size × ts[i] / max(ts)` for the model and the cache
- * (equal parts without -ts), the whole compute buffer (each device has its own). These figures are `estimated`.
+ * (equal parts without -ts), the whole compute buffer (each device has its own), and the same for a draft model. These
+ * figures are `estimated`.
  */
 const spreadMeta = (
   buffers: ReadonlyArray<Tally>,
@@ -359,6 +406,7 @@ const spreadMeta = (
       tally.moeCacheBytes += m.moeCacheBytes * share;
       tally.draftBytes += m.draftBytes * share;
       tally.computeBytes += share > 0 ? m.computeBytes : 0;
+      tally.draftComputeBytes += share > 0 ? m.draftComputeBytes : 0;
     }
     tally.estimated = true;
   });

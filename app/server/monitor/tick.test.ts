@@ -309,6 +309,29 @@ describe('tick', () => {
     assert.strictEqual(slotsPlan(asleep.memory, { noSlots: false, metrics: quiet }), 'read');
   });
 
+  it('names the server whose VRAM was read after its load: two ticks after it first answers', () => {
+    const history = new History(10, 1000);
+    let memory = initialMemory;
+    /** The `settledPid` of each tick, `-` when it has none. */
+    const settled = (readings: ReadonlyArray<TickReading>) =>
+      Arr.map(readings, (reading) => {
+        const done = run(memory, history, reading);
+        memory = done.memory;
+        return done.snapshot.settledPid === undefined ? '-' : done.snapshot.settledPid;
+      });
+    const loading = (pid: number) => active(1000, pid, { raw: raw({ health: 'loading' }) });
+    const ok = (pid: number | null) => idle(1000, { active: true, pid, raw: raw() });
+    assert.deepStrictEqual(settled([loading(7), ok(7), ok(7), ok(7), ok(7)]), ['-', '-', '-', 7, 7]);
+    // A probe that fails says nothing of the VRAM.
+    assert.deepStrictEqual(settled([active(1000, 7, { raw: raw({ health: 'down' }) }), ok(7)]), [7, 7]);
+    // Asleep, then loading again: counted from the start.
+    assert.deepStrictEqual(settled([active(1000, 7, { noSlots: true }), ok(7), ok(7), ok(7)]), ['-', '-', '-', 7]);
+    // Another server, at once or after a stop.
+    assert.deepStrictEqual(settled([ok(8), ok(8), ok(8), idle(1000), ok(8)]), ['-', '-', 8, '-', '-']);
+    // An external server whose pid is not known.
+    assert.deepStrictEqual(settled([ok(null), ok(null), ok(null)]), ['-', '-', null]);
+  });
+
   it.effect('a tick fed non-finite readings still encodes as a Snapshot', () =>
     Effect.gen(function* () {
       const history = new History(10, 1000);

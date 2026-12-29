@@ -88,6 +88,43 @@ describe('collectGpus', () => {
     }),
   );
 
+  it.effect("tells a card's VRAM counted for the process from a measured one", () =>
+    Effect.gen(function* () {
+      const { collectors } = collectorsWith([]);
+      const nvidiaCard = (key: string): GpuReading => ({
+        ...reading(card('0000:01:00.0', 'card0')),
+        key,
+        busId: key,
+        vendor: 'nvidia',
+      });
+      const gpus = yield* collectGpus({
+        collectors: {
+          ...collectors,
+          nvidia: {
+            ...collectors.nvidia,
+            gpus: Effect.succeed([nvidiaCard('a'), nvidiaCard('b')]),
+            procVram: () =>
+              Effect.succeed(
+                new Map([
+                  ['a', { bytes: 1024, upperBound: false }],
+                  ['b', { bytes: 2048, upperBound: true }],
+                ]),
+              ),
+          },
+        },
+        pid: 42,
+        hiddenGpus: [],
+      });
+      assert.deepStrictEqual(
+        Arr.map(gpus, (g) => [g.procVramBytes, g.procVramUpperBound]),
+        [
+          [1024, undefined],
+          [2048, true],
+        ],
+      );
+    }),
+  );
+
   it.effect('does not read the descriptors of the process on a machine without an AMD card', () =>
     Effect.gen(function* () {
       const { collectors, calls } = collectorsWith([]);

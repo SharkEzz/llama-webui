@@ -40,6 +40,8 @@ export interface HudProps {
   snapshot: Snapshot | null;
   graph: TopologyGraph | null;
   placement: ModelPlacement | null;
+  /** The VRAM was read once the buffers were allocated (`vramSettled`). */
+  settled: boolean;
   tones: Map<string, Tone>;
   error: boolean;
 }
@@ -70,12 +72,12 @@ function colorOf(tones: Map<string, Tone>, nodeId: string | null): string {
   return tone ? TONE_VAR[tone] : 'var(--muted-foreground)';
 }
 
-export function Hud({ phase, loadProgress = null, snapshot, graph, placement, tones, error }: HudProps) {
+export function Hud({ phase, loadProgress = null, snapshot, graph, placement, settled, tones, error }: HudProps) {
   const ui = PHASE_UI[phase];
   const series = graph ? placementSeries(graph, placement) : [];
   const total = series.reduce((s, x) => s + x.bytes, 0);
   const p2p = p2pSummary(placement, graph, driverP2p(snapshot));
-  const out = graph ? spills(graph, snapshot, placement) : [];
+  const out = graph ? spills(graph, snapshot, placement, settled) : [];
   const loadPct = phase === 'loading' && loadProgress ? loadProgressPct(loadProgress) : null;
 
   return (

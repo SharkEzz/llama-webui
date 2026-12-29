@@ -149,8 +149,8 @@ export class Monitor extends Context.Service<
    * `nvmlSystem` wait `collectorsWait` (10 s) at most for the collectors. The end of the layer closes the collectors'
    * scope, their programs stopped at once, and waits 1 s at most for it (a program killed but stuck in a driver
    * call). Each tick comes `pollIntervalMs` after the start of the previous one (at once when it took longer), one
-   * tick at a time. With nvidia-smi, llama-server's VRAM per card is refreshed and awaited on the first tick of a pid,
-   * then in the background every `appsEvery` ticks. The model disk of a profile is looked up in the background, again `modelDiskRetry` after a miss. A tick
+   * tick at a time. With nvidia-smi, llama-server's VRAM per card is refreshed and awaited on the first tick of a pid
+   * and on the one after its load ended, then in the background every `appsEvery` ticks. The model disk of a profile is looked up in the background, again `modelDiskRetry` after a miss. A tick
    * that fails is logged and the next one still comes.
    */
   static readonly layerWith = <E, R>(options: {
@@ -239,11 +239,11 @@ export class Monitor extends Context.Service<
         const gpusOf = Effect.fnUntraced(function* (
           collectors: Collectors['Service'],
           pid: number | null,
-          ticksForPid: number,
+          { ticksForPid, ticksLoaded }: TickMemory,
           hiddenGpus: ReadonlyArray<string>,
         ) {
           if (pid !== null) {
-            if (ticksForPid === 1) yield* collectors.nvidia.refreshApps;
+            if (ticksForPid === 1 || ticksLoaded === 1) yield* collectors.nvidia.refreshApps;
             else if (ticksForPid % options.appsEvery === 0) yield* Effect.forkIn(collectors.nvidia.refreshApps, scope);
           }
           return yield* collectGpus({ collectors, pid, hiddenGpus });
@@ -278,7 +278,7 @@ export class Monitor extends Context.Service<
                     fallbackOnDefect('llama', null),
                   ),
               }),
-              gpusOf(collectors, pid, begun.ticksForPid, settings.hiddenGpus).pipe(fallbackOnDefect('gpus', [])),
+              gpusOf(collectors, pid, begun, settings.hiddenGpus).pipe(fallbackOnDefect('gpus', [])),
               pid === null
                 ? none
                 : collectors.proc(pid).pipe(Effect.map(Option.getOrNull), fallbackOnDefect('proc', null)),

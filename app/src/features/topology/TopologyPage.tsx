@@ -11,7 +11,17 @@ import { BoardView } from './BoardView';
 import { CardsView } from './CardsView';
 import { DetailPopover } from './Detail';
 import { detailPopover } from './detailPopover';
-import { driverP2p, gpuTones, linkFlows, linkSpecs, nodeLive, type PeerFlow, peerFlows, peerLinks } from './flows';
+import {
+  driverP2p,
+  gpuTones,
+  linkFlows,
+  linkSpecs,
+  nodeLive,
+  type PeerFlow,
+  peerFlows,
+  peerLinks,
+  vramSettled,
+} from './flows';
 import { Hud, Legend } from './Hud';
 import { LayerTooltip } from './LayerTooltip';
 import { layerTooltip } from './layerTooltip';
@@ -43,9 +53,10 @@ export function TopologyPage() {
   useEffect(() => watchTopology(), []);
 
   const flows = useMemo(() => (graph ? linkFlows(graph, snapshot) : null), [graph, snapshot]);
+  const settled = vramSettled(state, snapshot);
   const live = useMemo(
-    () => (graph && flows ? nodeLive(graph, snapshot, placement, flows) : null),
-    [graph, snapshot, placement, flows],
+    () => (graph && flows ? nodeLive(graph, snapshot, placement, { settled, flows }) : null),
+    [graph, snapshot, placement, settled, flows],
   );
   const specs = useMemo(() => (graph ? linkSpecs(graph, snapshot) : new Map<string, string>()), [graph, snapshot]);
   const tones = useMemo(() => (graph ? gpuTones(graph) : new Map<string, Tone>()), [graph]);
@@ -119,6 +130,7 @@ export function TopologyPage() {
             snapshot={snapshot}
             graph={graph}
             placement={placement}
+            settled={settled}
             tones={tones}
             error={error}
           />

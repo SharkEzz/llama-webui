@@ -76,12 +76,12 @@ describe('the NVML state', () => {
       ]),
       0,
     );
-    assert.deepStrictEqual([...procVramOf(state, 7)], [[GPU_A.key, 768 * MiB]]);
+    assert.deepStrictEqual([...procVramOf(state, 7)], [[GPU_A.key, { bytes: 768 * MiB, upperBound: false }]]);
     assert.deepStrictEqual(
       [...procVramOf(state, 8)],
       [
-        [GPU_A.key, 6 * GiB],
-        ['nvidia:GPU-gone', 0],
+        [GPU_A.key, { bytes: 6 * GiB, upperBound: true }],
+        ['nvidia:GPU-gone', { bytes: 0, upperBound: true }],
       ],
     );
     assert.strictEqual(procVramOf(state, 9).size, 0);
@@ -206,9 +206,9 @@ layer(NodeServices.layer, { excludeTestServices: true })('the NVML reader', (it)
         const gpus = yield* eventually(nvml.gpus, (g) => g.length === 1);
         assert.strictEqual(gpus[0]?.key, 'nvidia:GPU-fake');
         const known = yield* nvml.procVram(4242);
-        assert.deepStrictEqual([...known], [['nvidia:GPU-fake', 512 * MiB]]);
+        assert.deepStrictEqual([...known], [['nvidia:GPU-fake', { bytes: 512 * MiB, upperBound: false }]]);
         const unknown = yield* nvml.procVram(4343);
-        assert.deepStrictEqual([...unknown], [['nvidia:GPU-fake', 6 * GiB]]);
+        assert.deepStrictEqual([...unknown], [['nvidia:GPU-fake', { bytes: 6 * GiB, upperBound: true }]]);
         const system = yield* nvml.system;
         assert.deepStrictEqual(system, { driver: '580.95.05', cudaDriver: 13000 });
         yield* nvml.refreshApps;

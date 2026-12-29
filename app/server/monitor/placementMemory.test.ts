@@ -107,6 +107,18 @@ describe('completedBy', () => {
     expect(completedBy({ placement: p, memory: reported(100) })).toEqual(p);
   });
 
+  test('an MTP context is compared apart: the report completes the main context, and the MTP is added back', () => {
+    const p = logged({ kvBytes: 300 * MiB, computeBytes: 90 * MiB });
+    const beside = new Map([['CUDA0', { kvBytes: 200 * MiB, computeBytes: 60 * MiB }]]);
+    expect(completedBy({ placement: p, beside, memory: reported(140) })).toEqual(
+      logged({ kvBytes: 340 * MiB, computeBytes: 110 * MiB }),
+    );
+    // Both agree on the main context: the logged sizes stand.
+    expect(completedBy({ placement: logged({ kvBytes: 300 * MiB }), beside, memory: reported(100) }).buffers).toEqual(
+      logged({ kvBytes: 300 * MiB, computeBytes: 110 * MiB }).buffers,
+    );
+  });
+
   test('the report counts the MoE cache with the context: it is not added to the KV cache', () => {
     const p = logged({ moeCacheBytes: 512 * MiB });
     expect(completedBy({ placement: p, memory: reported(612) })).toEqual(p);

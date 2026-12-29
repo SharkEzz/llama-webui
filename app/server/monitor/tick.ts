@@ -41,6 +41,8 @@ export interface TickMemory {
   readonly lastPid: number | null;
   /** Ticks of an active server with this pid, this one included. */
   readonly ticksForPid: number;
+  /** Ticks this server has answered since its load ended; 0 while it loads or sleeps. A probe that fails counts for nothing. */
+  readonly ticksLoaded: number;
   readonly prevRaw: LlamaRaw | null;
   readonly prevMetrics: ReadonlyMap<string, number> | null;
   readonly lastRequest: RequestStats | null;
@@ -53,6 +55,7 @@ export const initialMemory: TickMemory = {
   tickNo: 0,
   lastPid: null,
   ticksForPid: 0,
+  ticksLoaded: 0,
   prevRaw: null,
   prevMetrics: null,
   lastRequest: null,
@@ -112,6 +115,18 @@ export const beginTick: {
   const kept: TickMemory = pid === memory.lastPid ? memory : { ...initialMemory, tickNo: memory.tickNo, lastPid: pid };
   return { ...kept, tickNo: kept.tickNo + 1, ticksForPid: active ? kept.ticksForPid + 1 : kept.ticksForPid };
 });
+
+/**
+ * From this many ticks of a loaded server on, the VRAM a tick reads is known to be read after the load. Not from the
+ * next one: the readers sample on their own, and what they give may be an interval old.
+ */
+const SETTLED_TICKS = 2;
+
+/** `ticksLoaded` once this tick is counted. */
+const ticksLoadedOf = (memory: TickMemory, reading: TickReading): number => {
+  if (!reading.active || reading.noSlots || reading.raw?.health === 'loading') return 0;
+  return reading.raw?.health === 'ok' ? memory.ticksLoaded + 1 : memory.ticksLoaded;
+};
 
 /** What a tick read. */
 export interface TickReading {
@@ -189,9 +204,10 @@ export const endTick: {
   if (!reading.active) {
     r.push(SERIES.genTps, 0);
     r.push(SERIES.ppTps, 0);
+    const next: TickMemory = { ...memory, ticksLoaded: 0 };
     return {
-      memory,
-      snapshot: snapshotOf(history, r.finish(), memory, reading, {
+      memory: next,
+      snapshot: snapshotOf(history, r.finish(), next, reading, {
         ...machine,
         health: null,
         rates: { genTps: 0, ppTps: 0 },
@@ -206,7 +222,8 @@ export const endTick: {
 
   const raw = reading.raw === null ? null : withKnownSlots(memory, reading.noSlots, reading.raw);
   const rates = raw === null ? { genTps: 0, ppTps: 0 } : liveRates(memory.prevRaw, raw);
-  let next: TickMemory = raw === null ? memory : { ...memory, prevRaw: raw };
+  const ticksLoaded = ticksLoadedOf(memory, reading);
+  let next: TickMemory = { ...memory, ticksLoaded, ...(raw === null ? {} : { prevRaw: raw }) };
   const metrics = raw?.metrics ?? null;
   if (metrics !== null) {
     const prev = memory.prevMetrics === null ? null : new Map(memory.prevMetrics);
@@ -249,6 +266,7 @@ export const endTick: {
           ? null
           : { processing: int(queue.processing), deferred: int(queue.deferred), busySlots: finite(queue.busySlots) },
       gpus: reading.pid === null ? [] : selectUsedGpus(reading.allGpus),
+      ...(ticksLoaded > 0 && memory.ticksLoaded >= SETTLED_TICKS ? { settledPid: reading.pid } : {}),
       proc:
         reading.proc === null
           ? null
@@ -267,7 +285,10 @@ const snapshotOf = (
   points: Snapshot['points'],
   memory: TickMemory,
   reading: TickReading,
-  part: Pick<Snapshot, 'health' | 'rates' | 'slots' | 'kv' | 'queue' | 'gpus' | 'proc' | 'system' | 'disk'>,
+  part: Pick<
+    Snapshot,
+    'health' | 'rates' | 'slots' | 'kv' | 'queue' | 'gpus' | 'settledPid' | 'proc' | 'system' | 'disk'
+  >,
 ): Snapshot => ({
   at: int(reading.at),
   tick: memory.tickNo,
@@ -281,6 +302,7 @@ const snapshotOf = (
   recentRequests: Arr.map(memory.recentRequests, finiteRecord),
   gpus: Arr.map(part.gpus, finiteGpu),
   allGpus: Arr.map(reading.allGpus, finiteGpu),
+  ...(part.settledPid === undefined ? {} : { settledPid: part.settledPid }),
   proc: part.proc,
   system: part.system === null ? null : finiteSystem(part.system),
   disk: part.disk === null ? null : finiteDisk(part.disk),

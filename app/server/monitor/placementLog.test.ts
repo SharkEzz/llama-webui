@@ -3,7 +3,7 @@ import { layer } from '@effect/vitest';
 import { type LogLine, P2P_LOG_LINE, type PlacementBuffer } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Option, Path, String as Str, Struct } from 'effect';
 import { expect } from 'vitest';
-import { parsePlacement } from './placementLog.ts';
+import { parseLoad, parsePlacement } from './placementLog.ts';
 
 const MiB = 1024 ** 2;
 
@@ -278,6 +278,46 @@ layer(NodeServices.layer)((it) => {
         expect(by.get('CPU_Mapped')!.modelBytes).toBe(388.38 * MiB);
         expect(by.get('CPU_Mapped')!.estimated).toBeUndefined();
       }),
+  );
+
+  it.effect('parsePlacement: -sm tensor scales the weights of a draft model by -ts, not its compute buffers', () =>
+    Effect.sync(() => {
+      const text = join([
+        '[llama-webui] launch: llama-server -m m.gguf -md d.gguf -sm tensor -ts 1,2',
+        'llama_prepare_model_devices: - device 0: CUDA0',
+        'llama_prepare_model_devices: - device 1: CUDA1',
+        'load_tensors: offloaded 10/10 layers to GPU',
+        'load_tensors: Meta() model buffer size =   200.00 MiB',
+        'llama_context: constructing llama_context',
+        'sched_reserve: Meta() compute buffer size =    30.00 MiB',
+        'load_tensors: offloaded 5/5 layers to GPU',
+        'load_tensors: Meta() model buffer size =   100.00 MiB',
+        'llama_context: constructing llama_context',
+        'sched_reserve: Meta() compute buffer size =    64.00 MiB',
+      ]);
+      const by = byDevice(parsePlacement(lines(text))!.buffers);
+      expect(by.get('CUDA0')).toMatchObject({ modelBytes: 100 * MiB, computeBytes: 30 * MiB });
+      expect(by.get('CUDA0')!.draftBytes).toBe((50 + 64) * MiB);
+      expect(by.get('CUDA1')!.draftBytes).toBe((100 + 64) * MiB);
+    }),
+  );
+
+  it.effect('parseLoad: what an MTP context holds is told apart, and is still part of the placement', () =>
+    Effect.gen(function* () {
+      const load = (name: string) => Effect.map(readTestdata(name), (text) => parseLoad(lines(text))!);
+      // Buffers of its own: its KV cache and its compute buffers.
+      const own = yield* load('llama-server-load-mtp.txt');
+      expect(own.beside.get('ROCm0')).toEqual({ kvBytes: 252 * MiB, computeBytes: 454.06 * MiB });
+      expect(own.beside.has('CUDA0')).toBe(false);
+      expect(byDevice(own.placement.buffers).get('ROCm0')!.computeBytes).toBeCloseTo((414.06 + 454.06) * MiB, 0);
+      // The compute buffers of the main context: only its caches and the hidden states it copies are beside.
+      const shared = yield* load('llama-server-load-mtp-shared.txt');
+      expect(shared.beside.get('ROCm0')).toEqual({ kvBytes: (215 + 53.75) * MiB, computeBytes: 64.03 * MiB });
+      expect(shared.beside.size).toBe(1);
+      // A draft model has its own field.
+      const draft = yield* load('llama-server-load-draft.txt');
+      expect(draft.beside.size).toBe(0);
+    }),
   );
 
   it.effect('parsePlacement: -sm tensor without -ts gives each device an equal part (#17)', () =>

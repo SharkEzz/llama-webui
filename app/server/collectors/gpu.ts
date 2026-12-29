@@ -73,25 +73,33 @@ export interface CardProcess {
   readonly usedBytes: number | null;
 }
 
+/** The VRAM of a process on a card. */
+export interface ProcVram {
+  readonly bytes: number;
+  /** The driver cannot tell the process's own: `bytes` is all the VRAM in use on the card. */
+  readonly upperBound: boolean;
+}
+
 /**
  * The VRAM `pid` holds on each card of `readings`. A process whose VRAM the driver cannot report (NVML's
- * `NVML_VALUE_NOT_AVAILABLE`, nvidia-smi's `[N/A]`) counts the card's VRAM in use (an upper bound), so the card still
+ * `NVML_VALUE_NOT_AVAILABLE`, nvidia-smi's `[N/A]`) counts the card's VRAM in use (`upperBound`), so the card still
  * shows as used by it.
  */
 export const procVramOf: {
-  (pid: number): (readings: CardReadings) => ReadonlyMap<string, number>;
-  (readings: CardReadings, pid: number): ReadonlyMap<string, number>;
-} = dual(2, (readings: CardReadings, pid: number): ReadonlyMap<string, number> => {
-  const vram = new Map<string, number>();
+  (pid: number): (readings: CardReadings) => ReadonlyMap<string, ProcVram>;
+  (readings: CardReadings, pid: number): ReadonlyMap<string, ProcVram>;
+} = dual(2, (readings: CardReadings, pid: number): ReadonlyMap<string, ProcVram> => {
+  const vram = new Map<string, ProcVram>();
+  const bytesOn = (key: string) => vram.get(key)?.bytes ?? 0;
   const unknown = new Set<string>();
   for (const p of readings.procs) {
     if (p.pid !== pid) continue;
     if (p.usedBytes === null) unknown.add(p.key);
-    else vram.set(p.key, (vram.get(p.key) ?? 0) + p.usedBytes);
+    else vram.set(p.key, { bytes: bytesOn(p.key) + p.usedBytes, upperBound: false });
   }
   for (const key of unknown) {
     const card = Arr.findFirst(readings.gpus, (g) => g.key === key);
-    vram.set(key, Option.isSome(card) ? card.value.vramUsedBytes : (vram.get(key) ?? 0));
+    vram.set(key, { bytes: Option.isSome(card) ? card.value.vramUsedBytes : bytesOn(key), upperBound: true });
   }
   return vram;
 });
@@ -105,7 +113,7 @@ export interface CardReadings {
 /** What every NVIDIA reader (NVML, `nvidia-smi`) gives the collector. */
 export interface NvidiaReader {
   readonly gpus: Effect.Effect<ReadonlyArray<GpuReading>>;
-  readonly procVram: (pid: number) => Effect.Effect<ReadonlyMap<string, number>>;
+  readonly procVram: (pid: number) => Effect.Effect<ReadonlyMap<string, ProcVram>>;
   readonly refreshApps: Effect.Effect<void>;
   readonly configure: (o: GpuPollConfig) => Effect.Effect<void>;
 }

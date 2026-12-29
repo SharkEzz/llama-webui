@@ -7,6 +7,7 @@ import {
   type PlacementBuffer,
   pcieBps,
   placementTotals,
+  type ServerState,
   type Snapshot,
   type TopologyGraph,
   type TopologyLink,
@@ -294,16 +295,17 @@ interface GpuTank {
  * counts for the process decides between the two: what it holds beyond its buffers is overhead, and buffers it does
  * not hold are not in VRAM (a driver may place an allocation that does not fit in system memory, without an error).
  * The layers then shrink together to what is held, since nothing says which buffer is out, and `spilledBytes` says how
- * much is missing: at least, the overhead not being known. Without a figure for the process, the card's is the bound.
+ * much is missing: at least, the overhead not being known. Without a figure for the process, or with an upper bound
+ * only, the card's is the bound and nothing is told of the overhead. `judged`: buffers out of the VRAM are told.
  */
-function gpuTank(g: GpuSample, buf: PlacementBuffer | undefined, settled: boolean): GpuTank {
+function gpuTank(g: GpuSample, buf: PlacementBuffer | undefined, judged: boolean): GpuTank {
   const total = g.vramTotalBytes;
   const none = { overheadBytes: null, otherBytes: null, spilledBytes: 0 };
   if (!(total > 0)) return { ...none, layers: [] };
   const used = Math.min(g.vramUsedBytes, total);
   const known = buf ? bufferBytes(buf) : 0;
   if (!buf || known <= 0) return { ...none, layers: [{ kind: 'used', pct: (100 * used) / total, bytes: used }] };
-  const proc = g.procVramBytes > 0 ? Math.min(g.procVramBytes, used) : null;
+  const proc = g.procVramBytes > 0 && !g.procVramUpperBound ? Math.min(g.procVramBytes, used) : null;
   const held = proc ?? used;
   const scale = known > held ? held / known : 1;
   const overhead = proc === null ? 0 : Math.max(0, proc - known);
@@ -325,12 +327,26 @@ function gpuTank(g: GpuSample, buf: PlacementBuffer | undefined, settled: boolea
     ],
     overheadBytes: proc === null ? null : overhead,
     otherBytes: other,
-    spilledBytes: settled && buf.estimated !== true && missing >= SPILL_MIN_BYTES ? missing : 0,
+    spilledBytes: judged && buf.estimated !== true && missing >= SPILL_MIN_BYTES ? missing : 0,
   };
 }
 
-/** The server answers: its buffers are allocated, and the VRAM read is the one they take. */
-const isSettled = (snapshot: Snapshot | null) => snapshot?.health === 'ok';
+/**
+ * The VRAM of `snapshot` was read once the server of `state` had allocated its buffers. Before that (a load that just
+ * ended, a server that replaced another), it is less than they take, or another server's.
+ */
+export function vramSettled(state: ServerState | undefined, snapshot: Snapshot | null): boolean {
+  if (state?.kind !== 'ready' && state?.kind !== 'external') return false;
+  // Both null: an external server whose pid is not known.
+  return snapshot?.settledPid === state.pid;
+}
+
+/**
+ * Whether buffers out of the VRAM of GPU `id` are worth telling. A GPU inside the processor is left out: system memory
+ * is where it works, and costs it nothing.
+ */
+const judgedOn = (graph: TopologyGraph, id: string, settled: boolean) =>
+  settled && !graph.links.some((l) => l.to === id && l.kind === 'internal');
 
 export interface Spill {
   nodeId: string;
@@ -338,17 +354,19 @@ export interface Spill {
   bytes: number;
 }
 
-/**
- * The GPUs whose buffers are partly out of their VRAM, with how much is missing, at least. A GPU inside the processor
- * is left out: system memory is where it works, and costs it nothing.
- */
-export function spills(graph: TopologyGraph, snapshot: Snapshot | null, placement: ModelPlacement | null): Spill[] {
+/** The GPUs whose buffers are partly out of their VRAM, with how much is missing, at least; none until `settled`. */
+export function spills(
+  graph: TopologyGraph,
+  snapshot: Snapshot | null,
+  placement: ModelPlacement | null,
+  /** See `vramSettled`. */
+  settled: boolean,
+): Spill[] {
   return graph.nodes.flatMap((n) => {
     const g = n.kind === 'gpu' ? gpuOf(snapshot, n) : undefined;
     if (!g || g.hidden || g.suspended) return [];
-    if (graph.links.some((l) => l.to === n.id && l.kind === 'internal')) return [];
     const buf = placement?.buffers.find((b) => b.busId === n.busId);
-    const { spilledBytes } = gpuTank(g, buf, isSettled(snapshot));
+    const { spilledBytes } = gpuTank(g, buf, judgedOn(graph, n.id, settled));
     return spilledBytes > 0 ? [{ nodeId: n.id, label: n.label, bytes: spilledBytes }] : [];
   });
 }
@@ -380,8 +398,15 @@ export function nodeLive(
   graph: TopologyGraph,
   snapshot: Snapshot | null,
   placement: ModelPlacement | null,
-  /** Flows already computed by the caller for this snapshot (avoids recomputing them). */
-  flows: Map<string, LinkFlow> = linkFlows(graph, snapshot),
+  {
+    settled = false,
+    flows = linkFlows(graph, snapshot),
+  }: {
+    /** See `vramSettled`: until then, no buffer is told as out of the VRAM. */
+    settled?: boolean;
+    /** Flows already computed by the caller for this snapshot (avoids recomputing them). */
+    flows?: Map<string, LinkFlow>;
+  } = {},
 ): Map<string, NodeLive> {
   const out = new Map<string, NodeLive>();
   const uplink = (id: string) => graph.links.find((l) => l.to === id);
@@ -415,7 +440,7 @@ export function nodeLive(
         continue;
       }
       const buf = bufferOf(n.busId);
-      const tank = g ? gpuTank(g, buf, isSettled(snapshot)) : null;
+      const tank = g ? gpuTank(g, buf, judgedOn(graph, n.id, settled)) : null;
       const vram = g ? `${formatBytes(g.vramUsedBytes)} / ${formatBytes(g.vramTotalBytes)}` : null;
       const fill = g ? pct(g.vramUsedBytes, g.vramTotalBytes) : null;
       add('Utilization', formatPct(g?.utilPct));
@@ -428,7 +453,10 @@ export function nodeLive(
       if (tank?.overheadBytes) add('Runtime overhead', formatBytes(tank.overheadBytes));
       if (tank && tank.spilledBytes > 0) add('Not in VRAM', `at least ${formatBytes(tank.spilledBytes)}`);
       if (tank?.otherBytes) add('Other VRAM', formatBytes(tank.otherBytes));
-      if (g && g.procVramBytes > 0) add('llama-server (VRAM)', formatBytes(g.procVramBytes));
+      if (g && g.procVramBytes > 0) {
+        const held = formatBytes(g.procVramBytes);
+        add('llama-server (VRAM)', g.procVramUpperBound ? `up to ${held}` : held);
+      }
       if (g?.tempC != null) add('Temperature', `${fmt(g.tempC, 1)} °C`);
       if (g?.powerW != null) add('Power', `${fmt(g.powerW, 1)} W`);
       if (g?.memUtilPct != null) add('Memory controller', formatPct(g.memUtilPct));
