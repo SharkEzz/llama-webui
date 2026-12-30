@@ -94,7 +94,13 @@ export const checkDevices = Effect.fn('supervisor.checkDevices')(function* (cmd:
   const requested = requestedDevices({ args, env: { ...inherited, ...cmd.env }, known });
   if (!Arr.isReadonlyArrayNonEmpty(requested)) return;
   const hardware = yield* BenchHardware;
-  const { devices, error } = yield* hardware.devicesOf({ binary, cwd: cmd.cwd, env: cmd.env });
+  const { devices, error } = yield* hardware.devicesOf({
+    binary,
+    cwd: cmd.cwd,
+    env: cmd.env,
+    // llama-server reads them before it lists: one that names a missing device would fail the listing itself
+    unset: known.variables,
+  });
   if (error !== null) return yield* Effect.logWarning(`devices of the profile not checked: ${error}`);
   const available = Arr.map(devices, (device) => device.id);
   const missing = missingDevices({ requested, listed: available });

@@ -246,7 +246,8 @@ the supervisor, so before a running server is stopped:
   the flag catalog; the names above are enough when `--help` is not read).
   A command without any is launched without a listing.
 - `BenchHardware.devicesOf()` runs `<binary> --list-devices` with the folder and the variables of the launch (about
-  0.25 s). The cached list of `llama-bench` is not used: it is read in llama-webui's own environment, and
+  0.25 s), without the variables that name devices: `llama-server` reads them first and would exit on one it does not
+  have instead of listing. The cached list of `llama-bench` is not used: it is read in llama-webui's own environment, and
   `CUDA_VISIBLE_DEVICES` in a profile changes the names.
 - `missingDevices()` compares them as `llama-server` does: whatever the case, spaces included. `none` alone asks for no
   device, and an `RPC…` device is left out: `--rpc` adds it after the listing.
