@@ -1,6 +1,6 @@
 import type { Estimate } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
-import { benchOfEstimate, otherFlags } from './actions';
+import { benchOfEstimate } from './actions';
 
 const estimate = (moeCache: boolean | null): Estimate => ({
   ok: true,
@@ -30,11 +30,4 @@ test('the MoE cache is measured on llama-server, with the flags of the recommend
       params: estimate(moeCache).params,
       args: ['-c', '32768'],
     });
-});
-
-test('the flags of a profile made with the MoE cache do not stay beside -ncmoe (#213)', () => {
-  const flags = ['--jinja', '-cmoe', '--moe-cache-fit', '--cache-ram', '0'];
-  expect(otherFlags(estimate(false), flags)).toEqual(['--jinja', '--cache-ram', '0']);
-  // The estimate chose nothing: the flags typed are kept.
-  expect(otherFlags(estimate(null), flags)).toEqual(flags);
 });

@@ -11,6 +11,7 @@ import {
   draftTypeOf,
   type Estimate,
   gpuDevices,
+  MOE_CACHE_ARGS,
   type PlanResult,
   type PresetId,
   type Profile,
@@ -201,6 +202,18 @@ export function invalidTexts(texts: TuningState['texts']): TextField[] {
   return TEXT_FIELDS.filter((field) => fromText(field, texts[field]) === undefined);
 }
 
+const MOE_PLACEMENT = new Set([...MOE_CACHE_ARGS, '--cpu-moe']);
+
+/** Whether `arg` puts every expert in RAM (`-cmoe`), or caches them on the cards (`--moe-cache-fit`). */
+export const isMoePlacement = (arg: string): boolean => MOE_PLACEMENT.has(arg.replaceAll('_', '-'));
+
+/**
+ * `args` without the flags that put every expert in RAM. A profile made with the MoE cache has them: beside the placement
+ * of an estimate or the `-ncmoe` of a sweep, they would win over it.
+ */
+export const withoutMoePlacement = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
+  args.filter((arg) => !isMoePlacement(arg));
+
 type SweepForm = Pick<
   TuningState,
   | 'run'
@@ -220,6 +233,8 @@ type SweepForm = Pick<
 
 /** The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. */
 export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
+  const placed = state.base.ncmoe !== undefined || state.space.ncmoe !== undefined;
+  const flags = placed ? withoutMoePlacement(state.serverArgs) : state.serverArgs;
   return {
     name:
       state.run.name.trim() ||
@@ -233,7 +248,7 @@ export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
     base: state.base,
     space: state.space,
     // The recommendation's context when the profile sets none: the validation would get the model's full one (#24).
-    serverArgs: withCtx(state.serverArgs, state.estimate?.ctx),
+    serverArgs: withCtx(flags, state.estimate?.ctx),
     benchArgs: state.benchArgs,
     env: state.env,
     p: state.run.p,

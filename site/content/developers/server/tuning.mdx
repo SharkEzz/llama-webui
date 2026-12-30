@@ -374,7 +374,9 @@ slower than `-ncmoe` or no faster.
 When it is `true`, `serverArgs` have `MOE_CACHE_ARGS` (`-cmoe --moe-cache-fit`) in place of `-ncmoe`, and no `-b` nor
 `-ub` unless they are pinned (`moeCacheParams()`). `-cmoe` is not needed by the flag, but with `--fit off` it is what
 keeps the model loadable when llama-server gives up on the cache: without it, the whole model would go to the cards.
-`params` keep `-ncmoe`, `-b` and `-ub` either way, for `llama-bench` and the sweeps.
+`params` keep `-ncmoe`, `-b` and `-ub` either way, for `llama-bench` and the sweeps. The web app takes `-cmoe` and
+`--moe-cache-fit` out of the source profile's flags (`withoutMoePlacement()`, `app/src/lib/tuning.ts`) for the profile and
+the benchmark made from an estimate, and for a sweep that sets `-ncmoe`: they would win over that placement.
 
 `withCache()` sets `cacheBytes` on each card of `fit.vram`: llama-server splits the cache like the layers (`-ts`) and
 sizes it for the card that runs out first, up to the size of the experts. The compute buffers of the larger micro-batch
