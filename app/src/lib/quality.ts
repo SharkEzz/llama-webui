@@ -194,9 +194,13 @@ export const withLive = (run: QualityRun, live: QualityLive | null): QualityRun 
         },
       };
 
-/** Whether Resume applies: a run stopped before its end, or one that ended with failed requests to ask again. */
+/**
+ * Whether Resume applies: a run stopped before its end, or one that ended with failed requests to ask again. Never
+ * without a profile (it was deleted, or the run measured an external server): nothing can run its configuration again.
+ */
 export const resumable = (run: QualityRun): boolean =>
-  run.status === 'interrupted' || run.status === 'cancelled' || (run.status === 'done' && run.counts.error > 0);
+  run.server.profileId !== null &&
+  (run.status === 'interrupted' || run.status === 'cancelled' || (run.status === 'done' && run.counts.error > 0));
 
 export const STATUS_LABEL: Record<QualityRunStatus, string> = {
   preparing: 'Preparing',

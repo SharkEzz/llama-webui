@@ -1,6 +1,7 @@
 import {
   type BenchRunning,
   type DatasetInvalid,
+  type ExternalServerRunning,
   QualityConfigChanged,
   type QualityItem,
   type QualityLive,
@@ -13,7 +14,6 @@ import {
   type QualityRunStatus,
   QualityRunStillRunning,
   type QualityServer,
-  type QualityServerUnsupported,
   runInterval,
   type ScoredItem,
   maxTokensOf,
@@ -67,7 +67,7 @@ import {
 } from './plan.ts';
 import { type Dataset, QualityDatasets } from './QualityDatasets.ts';
 import { QualityRunsRepo } from './QualityRunsRepo.ts';
-import { sameConfig, snapshotAt } from './serverSnapshot.ts';
+import { refuseExternal, sameConfig, snapshotAt } from './serverSnapshot.ts';
 
 /** Why a run ended other than `done`, as it is saved. */
 interface RunError {
@@ -165,7 +165,7 @@ interface State {
 interface Job {
   readonly run: QualityRun;
   readonly origin: ChatTarget;
-  /** The command line the managed server ran at the start (`Supervisor.lastCommand`), null for an external one. */
+  /** The command line the server ran at the start (`Supervisor.lastCommand`), null when it is not known. */
   readonly command: string | null;
   readonly slotContext: number | null;
   /** The dataset a resume already read to check its version. */
@@ -182,7 +182,7 @@ interface Answer {
 }
 
 /**
- * The quality benchmarks: one run at a time, on the llama-server already running (managed or external), its questions
+ * The quality benchmarks: one run at a time, on the managed llama-server already running, its questions
  * asked in parallel up to the server's slots, each reply graded and stored as it ends. The run holds `ServerLock`
  * (no speed benchmark meanwhile) from its start to its end; it runs in a fiber of the layer's scope and publishes
  * `quality-run` and `quality-progress`.
@@ -193,7 +193,7 @@ export class QualityRunner extends Context.Service<
     /** A new run: the lock taken, the server recorded, the run saved `preparing` and started in the background. */
     readonly start: (
       request: QualityRunRequest,
-    ) => Effect.Effect<QualityRun, QualityRunning | BenchRunning | ServerNotReady | QualityServerUnsupported>;
+    ) => Effect.Effect<QualityRun, QualityRunning | BenchRunning | ServerNotReady | ExternalServerRunning>;
     /**
      * Runs the missing and `error` items of an `interrupted` or `cancelled` run, or the `error` items of a `done` one, on
      * the same configuration (the same server, prompts and dataset). A dataset that cannot be read at the request refuses
@@ -206,7 +206,7 @@ export class QualityRunner extends Context.Service<
       | QualityRunning
       | BenchRunning
       | ServerNotReady
-      | QualityServerUnsupported
+      | ExternalServerRunning
       | QualityRunNotFound
       | QualityRunStillRunning
       | QualityNothingToResume
@@ -274,8 +274,9 @@ export class QualityRunner extends Context.Service<
         const publishRun = (run: QualityRun) => hub.publish({ type: 'quality-run', payload: run });
         const publishLive = (live: QualityLive | null) => hub.publish({ type: 'quality-progress', payload: live });
 
-        /** The server that answers and its record, or why there is none to measure. */
+        /** The server that answers and its record, or why there is none to measure: an external one is not measured. */
         const locate = Effect.gen(function* () {
+          yield* refuseExternal.pipe(Effect.provideContext(context));
           const to = yield* target;
           if (Option.isNone(to)) return yield* notReady();
           const server = yield* snapshotAt(to.value).pipe(Effect.provideContext(context));

@@ -20,7 +20,7 @@ const run = (id: number, patch: Partial<QualityRun> = {}): QualityRun => ({
   sampling: {},
   status: 'done',
   error: null,
-  server: { profileId: null, profileName: null, command: null, modelPath: '/m.gguf', props: {} },
+  server: { profileId: 1, profileName: 'A', command: 'llama-server', modelPath: '/m.gguf', props: {} },
   datasetVersion: 'v1',
   promptVersion: 1,
   counts: { total: 200, done: 200, correct: 150, wrong: 50, unparsed: 0, truncated: 0, error: 0 },
@@ -151,6 +151,11 @@ describe('resumable', () => {
     expect(resumable(run(1, { counts: { ...run(1).counts, error: 2 } }))).toBe(true);
     expect(resumable(run(1, { status: 'failed' }))).toBe(false);
     expect(resumable(run(1, { status: 'running' }))).toBe(false);
+  });
+
+  it('no run without a profile: deleted since, or asked of an external server', () => {
+    const server = { ...run(1).server, profileId: null };
+    expect(resumable(run(1, { status: 'interrupted', server }))).toBe(false);
   });
 });
 

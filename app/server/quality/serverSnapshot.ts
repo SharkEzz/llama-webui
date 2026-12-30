@@ -1,5 +1,5 @@
-import { type QualityServer, QualityServerUnsupported, ServerNotReady } from '@llama-webui/shared';
-import { Effect, Equal, Option, type Path, Predicate, Record as Rec } from 'effect';
+import { ExternalServerRunning, type QualityServer, ServerNotReady } from '@llama-webui/shared';
+import { Effect, Option, type Path, Predicate } from 'effect';
 import { dual } from 'effect/Function';
 import { type ChatTarget, chatTarget } from '../chat/target.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
@@ -15,22 +15,17 @@ const notReady = () => ServerNotReady.make({ message: 'llama-server is not ready
 /**
  * The llama-server at `target` as a run records it: its profile and command line (the supervisor's last command when it
  * is the target's profile), its model and the keys of `/props` that describe it. `/props` that does not answer is
- * `ServerNotReady`; a server in router mode (`role: router`) is refused.
+ * `ServerNotReady`.
  */
 export const snapshotAt = Effect.fn('quality.snapshotAt')(function* (
   target: ChatTarget,
-): Effect.fn.Return<QualityServer, ServerNotReady | QualityServerUnsupported, Supervisor | ProfilesRepo | LlamaHttp> {
+): Effect.fn.Return<QualityServer, ServerNotReady, Supervisor | ProfilesRepo | LlamaHttp> {
   const supervisor = yield* Supervisor;
   const profiles = yield* ProfilesRepo;
   const read = yield* props(baseUrlOf(target)).pipe(
     Effect.updateService(LlamaHttp, keyed(target.apiKey)),
     Effect.mapError(notReady),
   );
-  if (Rec.get(read, 'role').pipe(Option.exists((role) => role === 'router'))) {
-    return yield* QualityServerUnsupported.make({
-      message: 'An external llama-server in router mode is not supported: load one model',
-    });
-  }
   const { profileId } = target;
   const lastCommand = yield* supervisor.lastCommand;
   const last = Option.filter(lastCommand, (command) => command.profileId === profileId);
@@ -56,43 +51,37 @@ export const snapshotAt = Effect.fn('quality.snapshotAt')(function* (
   };
 });
 
-/** The llama-server that answers the chat (`chatTarget`), as a run records it; none is `ServerNotReady`. */
+/** Refuses an external llama-server: a run is asked of a server llama-webui launched, whose configuration it knows. */
+export const refuseExternal: Effect.Effect<void, ExternalServerRunning, Supervisor> = Effect.gen(function* () {
+  const supervisor = yield* Supervisor;
+  const state = yield* supervisor.state;
+  if (state.kind === 'external') {
+    return yield* ExternalServerRunning.make({
+      message: `An external llama-server is running on port ${state.port}: stop it first`,
+    });
+  }
+});
+
+/** The managed llama-server that answers the chat (`chatTarget`), as a run records it; none is `ServerNotReady`. */
 export const snapshotOf: Effect.Effect<
   QualityServer,
-  ServerNotReady | QualityServerUnsupported,
+  ServerNotReady | ExternalServerRunning,
   Supervisor | ProfilesRepo | Path.Path | LlamaHttp
-> = chatTarget.pipe(
+> = refuseExternal.pipe(
+  Effect.andThen(chatTarget),
   Effect.flatMap(Option.match({ onNone: () => Effect.fail(notReady()), onSome: snapshotAt })),
   Effect.withSpan('quality.snapshotOf'),
 );
 
-/** A value of the recorded `/props`, at `key` then `sub` when given. */
-const propAt = (server: QualityServer, key: string, sub?: string): unknown => {
-  const value = Option.getOrUndefined(Rec.get(server.props, key));
-  if (sub === undefined) return value;
-  return Predicate.hasProperty(value, sub) ? value[sub] : undefined;
-};
-
 /**
- * Whether `b` is the configuration `a` measured: a managed server runs the same profile with the same command line; an
- * external one (no profile and no command line on either side) the same model, build, slot context and default sampling
- * of `/props`. A managed run whose profile was deleted since (its `profileId` gone to null, its command kept) is not
- * the configuration of an external server.
+ * Whether `b` is the configuration `a` measured: the same profile, launched with the same command line. A run without a
+ * profile (it was deleted since, or the run was asked of an external server when that was possible) has no such server.
  */
 export const sameConfig: {
   (b: QualityServer): (a: QualityServer) => boolean;
   (a: QualityServer, b: QualityServer): boolean;
-} = dual(2, (a: QualityServer, b: QualityServer): boolean => {
-  if (a.profileId !== b.profileId) return false;
-  if (a.profileId !== null) return a.command === b.command;
-  if (a.command !== null || b.command !== null) return false;
-  return (
-    Equal.equals(propAt(a, 'model_path'), propAt(b, 'model_path')) &&
-    Equal.equals(propAt(a, 'build_info'), propAt(b, 'build_info')) &&
-    Equal.equals(
-      propAt(a, 'default_generation_settings', 'n_ctx'),
-      propAt(b, 'default_generation_settings', 'n_ctx'),
-    ) &&
-    Equal.equals(propAt(a, 'default_generation_settings', 'params'), propAt(b, 'default_generation_settings', 'params'))
-  );
-});
+} = dual(
+  2,
+  (a: QualityServer, b: QualityServer): boolean =>
+    a.profileId !== null && a.profileId === b.profileId && a.command === b.command,
+);
