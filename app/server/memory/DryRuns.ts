@@ -21,10 +21,9 @@ import {
   Schema,
   Scope,
   Stream,
-  String as Str,
 } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
-import { which } from '../bench/which.ts';
+import { whichFrom } from '../bench/which.ts';
 import { GgufReader, stampOf } from '../models/GgufReader.ts';
 import { boundedText } from '../process/bounded.ts';
 import { closeWithin } from '../process/followed.ts';
@@ -182,9 +181,7 @@ export class DryRuns extends Context.Service<
           const { binary, args } = serverCommand(argv);
           const found = yield* Option.match(Option.fromNullishOr(fitParamsBinary(binary)), {
             onNone: () => Effect.succeedNone,
-            // As the launch finds llama-server: a path from the folder of the command, a bare name in the PATH.
-            onSome: (name) =>
-              Effect.provideContext(which(Str.includes('/')(name) ? paths.resolve(cwd, name) : name), platform),
+            onSome: (name) => Effect.provideContext(whichFrom({ cwd, name }), platform),
           });
           const file = modelOfArgs(args);
           if (Option.isNone(found) || Option.isNone(file)) return Option.none<DryRun>();

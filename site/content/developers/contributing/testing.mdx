@@ -336,8 +336,9 @@ Environment variables shape its behavior:
 `fake-cmake` (`FAKE_CMAKE`) is a Bash script put first in the `PATH` of a test under the name `cmake`. Configured, it
 writes the replies of CMake's File API with a few options and targets of llama.cpp; asked to build, it writes programs
 that answer `--version`, `--help` and `--list-devices`. The option `-DFAKE=` says what goes wrong: `refuse` (the
-configuration), `fail` (the compilation), `broken` (a `llama-server` that does not run), `slow`, or `hang` (a compiler in a
-process group of its own, as Ninja makes them, that ignores SIGTERM).
+configuration), `fail` (the compilation), `broken` (a `llama-server` that does not run), `unlisted` (a
+`llama-bench` whose `--list-devices` crashes), `slow`, or `hang` (a compiler in a process group of its own, as Ninja
+makes them, that ignores SIGTERM). Its `llama-server` stays up when it is run for anything else.
 
 ### Use them in a test
 

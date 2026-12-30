@@ -199,19 +199,44 @@ export const progressOf = (line: string): Option.Option<{ readonly done: number;
     : Option.some({ done: Number(done), total: Number(total) });
 };
 
-/** Why a step failed, from its output: CMake's first error with what it says of it, else a compiler's first one. */
-export const failureIn = (lines: ReadonlyArray<string>): Option.Option<string> =>
-  Arr.findFirstIndex(lines, Str.startsWith('CMake Error')).pipe(
-    Option.map((at) => {
-      const said = Arr.takeWhile(Arr.drop(lines, at + 1), (line) => /^\s/.test(line) || line === '');
-      const words = Arr.filter(Arr.map(said, Str.trim), Str.isNonEmpty);
-      const text = Arr.join(Arr.take(words, 4), ' ');
-      return text === '' ? (lines[at] ?? '') : text;
-    }),
-    Option.orElse(() =>
+/** What is kept of an output to tell why its program failed: the output itself can be very long. */
+export interface Failure {
+  /** CMake's first error and the lines that follow it, `CMAKE_ERROR_LINES` at most; empty without one. */
+  readonly cmake: ReadonlyArray<string>;
+  /** The first error of a compiler, a linker or make. */
+  readonly other: Option.Option<string>;
+}
+
+export const noFailure: Failure = { cmake: [], other: Option.none() };
+
+const CMAKE_ERROR_LINES = 20;
+
+/** What is kept once `lines` are written too. */
+export const readFailure =
+  (lines: ReadonlyArray<string>) =>
+  (seen: Failure): Failure => ({
+    cmake: Arr.take(
+      Arr.isReadonlyArrayNonEmpty(seen.cmake)
+        ? Arr.appendAll(seen.cmake, lines)
+        : Arr.dropWhile(lines, (line) => !Str.startsWith('CMake Error')(line)),
+      CMAKE_ERROR_LINES,
+    ),
+    other: Option.orElse(seen.other, () =>
       Arr.findFirst(lines, (line) => /\berror\s*:|undefined reference|cannot find -l|\*\*\* /i.test(line)),
     ),
-  );
+  });
+
+/** Why a step failed: CMake's first error with what it says of it, else a compiler's first one. */
+export const failureOf = ({ cmake, other }: Failure): Option.Option<string> =>
+  Option.match(Arr.head(cmake), {
+    onNone: () => other,
+    onSome: (title) => {
+      const said = Arr.takeWhile(Arr.drop(cmake, 1), (line) => /^\s/.test(line) || line === '');
+      const words = Arr.filter(Arr.map(said, Str.trim), Str.isNonEmpty);
+      const text = Arr.join(Arr.take(words, 4), ' ');
+      return Option.some(text === '' ? title : text);
+    },
+  });
 
 /** An entry of a `CMakeCache.txt`. */
 export interface CachedValue {

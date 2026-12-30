@@ -280,7 +280,7 @@ export const LlamaBuildRecord = Schema.Struct({
   at: Schema.Int,
   durationMs: Schema.Int,
   sizeBytes: Schema.Finite,
-  /** Why it does not run; null when `--version`, `--help` and `--list-devices` all answered. */
+  /** Why it does not run; null when its llama-server answered `--version` and `--help`. */
   error: Schema.NullOr(Schema.String),
 });
 export type LlamaBuildRecord = typeof LlamaBuildRecord.Type;

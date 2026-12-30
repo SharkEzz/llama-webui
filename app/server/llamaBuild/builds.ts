@@ -46,6 +46,17 @@ export const listBuilds = Effect.fn('llamaBuild.listBuilds')(function* (dir: str
   return Arr.sort(Arr.getSomes(found), Order.flip(Order.mapInput(Order.Number, (build: LlamaBuildRecord) => build.at)));
 });
 
+/** Deletes what copies cut short left in `dir` (llama-webui killed meanwhile): the folders still named `.<id>`. */
+export const removeLeftovers = Effect.fn('llamaBuild.removeLeftovers')(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  const left = Arr.filter(names, (name) => Str.startsWith('.')(name) && isId(Str.slice(1)(name)));
+  yield* Effect.forEach(left, (name) => Effect.ignore(fs.remove(path.join(dir, name), { recursive: true })), {
+    discard: true,
+  });
+});
+
 /** The builds to delete: past the last `KEPT` that run, and those that do not once a newer one was made. */
 export const outdated =
   (isUsed: (id: string) => boolean) =>
@@ -57,7 +68,8 @@ export const outdated =
 
 /**
  * Copies what a build needs to run from the build folder `from` to `<to>/bin`; answers the bytes copied. A library
- * comes with the links that lead to it (`libggml.so`, `libggml.so.1`): a program asks for one of those names.
+ * comes with the links that lead to it (`libggml.so`, `libggml.so.1`): a program asks for one of those names. The build
+ * folder outlives a build: a library of another version left there by an earlier one stays behind.
  */
 export const copyArtifacts = Effect.fn('llamaBuild.copyArtifacts')(function* (options: {
   readonly from: string;
@@ -73,9 +85,19 @@ export const copyArtifacts = Effect.fn('llamaBuild.copyArtifacts')(function* (op
     const folder = path.dirname(source);
     const name = path.basename(source);
     const library = /^(.+\.so)(\.[\d.]+)?$/.exec(name)?.[1];
-    const beside = library === undefined ? [] : yield* fs.readDirectory(folder);
-    const names =
-      library === undefined ? [name] : Arr.filter(beside, (n) => n === library || Str.startsWith(`${library}.`)(n));
+    const beside = library === undefined ? [name] : yield* fs.readDirectory(folder);
+    const file = yield* fs.realPath(source);
+    const names = yield* Effect.filter(beside, (n) =>
+      n === name
+        ? Effect.succeed(true)
+        : n === library || Str.startsWith(`${library}.`)(n)
+          ? fs.realPath(path.join(folder, n)).pipe(
+              Effect.map((led) => led === file),
+              // A link to a file that is gone.
+              Effect.orElseSucceed(() => false),
+            )
+          : Effect.succeed(false),
+    );
     const sizes = yield* Effect.forEach(names, (n) =>
       Effect.gen(function* () {
         const link = yield* Effect.option(fs.readLink(path.join(folder, n)));

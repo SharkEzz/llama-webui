@@ -17,7 +17,7 @@ import { boundedText } from '../process/bounded.ts';
 import { type Ending, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, followProgram } from '../process/followed.ts';
 import { endSession } from '../process/session.ts';
-import { failureIn } from './cmake.ts';
+import { failureOf, noFailure, readFailure } from './cmake.ts';
 
 /** A step of a build failed: what a person needs to know of it. */
 export class StepFailed extends Schema.TaggedError<StepFailed, { readonly StepFailed: unique symbol }>()('StepFailed', {
@@ -45,16 +45,11 @@ export const runLogged = Effect.fn('llamaBuild.runLogged')(function* (options: {
 }) {
   const { file, args, name, killTimeout, onLines } = options;
   const scope = yield* Scope.Scope;
-  const written = yield* Ref.make<ReadonlyArray<string>>([]);
+  const failure = yield* Ref.make(noFailure);
   const exit = yield* Deferred.make<Ending>();
   const read = <E>(bytes: Stream.Stream<Uint8Array, E>) =>
     linesOf(bytes).pipe(
-      Stream.runForEachArray((lines) =>
-        Effect.andThen(
-          Ref.update(written, (all) => Arr.appendAll(all, lines)),
-          onLines(lines),
-        ),
-      ),
+      Stream.runForEachArray((lines) => Effect.andThen(Ref.update(failure, readFailure(lines)), onLines(lines))),
       Effect.ignore,
     );
   yield* onLines([`$ ${shellQuote([file, ...args])}`]);
@@ -79,8 +74,8 @@ export const runLogged = Effect.fn('llamaBuild.runLogged')(function* (options: {
   }).pipe(Effect.mapError((error) => StepFailed.make({ message: error.message })));
   const ending = yield* Deferred.await(exit);
   if (ending.code === 0) return;
-  const lines = yield* Ref.get(written);
-  return yield* StepFailed.make({ message: Option.getOrElse(failureIn(lines), () => endedBy(name, ending)) });
+  const seen = yield* Ref.get(failure);
+  return yield* StepFailed.make({ message: Option.getOrElse(failureOf(seen), () => endedBy(name, ending)) });
 }, Effect.scoped);
 
 const MAX_OUTPUT = 4 * 1024 * 1024;

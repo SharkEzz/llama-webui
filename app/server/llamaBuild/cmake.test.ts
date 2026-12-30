@@ -2,7 +2,16 @@ import { assert, describe, it } from '@effect/vitest';
 import type { CmakeOption } from '@llama-webui/shared';
 import { Array as Arr, Option, Record as Rec, String as Str } from 'effect';
 import { buildId, outdated } from './builds.ts';
-import { configureArgs, failureIn, importedValues, optionsOf, parseCache, progressOf } from './cmake.ts';
+import {
+  configureArgs,
+  failureOf,
+  importedValues,
+  noFailure,
+  optionsOf,
+  parseCache,
+  progressOf,
+  readFailure,
+} from './cmake.ts';
 
 const entry = (name: string, type: string, value: string, properties: Readonly<Record<string, string>> = {}) => ({
   name,
@@ -116,7 +125,7 @@ describe('the output of a build', () => {
       'a.cpp:1:2: warning: no error here\nKilled',
     ];
     assert.deepStrictEqual(
-      Arr.map(cases, (text) => Option.getOrNull(failureIn(Str.split(text, '\n')))),
+      Arr.map(cases, (text) => Option.getOrNull(failureOf(readFailure(Str.split(text, '\n'))(noFailure)))),
       [
         'No such backend here',
         'a.cpp:1:2: error: no member named x',
@@ -124,6 +133,22 @@ describe('the output of a build', () => {
         null,
       ],
     );
+  });
+
+  it('is read batch by batch, and only what tells the failure is kept', () => {
+    const noise = Arr.makeBy(1000, (i) => `a.cpp:${i}:1: warning: unused`);
+    const batches = [
+      noise,
+      ['x.c:1:1: error: a probe failed'],
+      ['CMake Error at CMakeLists.txt:12 (message):'],
+      ['  No such backend'],
+      ['  here', '', '-- Configuring incomplete, errors occurred!'],
+      noise,
+    ];
+    const seen = Arr.reduce(batches, noFailure, (kept, lines) => readFailure(lines)(kept));
+    assert.strictEqual(Option.getOrNull(failureOf(seen)), 'No such backend here');
+    assert.strictEqual(seen.cmake.length, 20);
+    assert.deepStrictEqual(seen.other, Option.some('x.c:1:1: error: a probe failed'));
   });
 });
 

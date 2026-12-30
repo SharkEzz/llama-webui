@@ -2,7 +2,8 @@
 # cmake stand-in: configures (the replies of the File API, with a few of llama.cpp's options and targets) and builds
 # (programs that answer --version, --help and --list-devices). The option FAKE says what goes wrong: `refuse` (the
 # configuration), `fail` (the compilation), `hang` (a compiler in a process group of its own, as Ninja makes them, that
-# ignores SIGTERM; its pid in <build>/compiler.pid), `broken` (a llama-server that does not run), `slow` (0.3 s).
+# ignores SIGTERM; its pid in <build>/compiler.pid), `broken` (a llama-server that does not run), `unlisted` (a
+# llama-bench whose --list-devices crashes), `slow` (0.3 s). Without --version or --help, llama-server stays up.
 set -e
 
 reply() { cat > "$dir/.cmake/api/v1/reply/$1"; }
@@ -94,9 +95,14 @@ build() {
   if [ "$fake" = broken ]; then
     program llama-server 'echo "libfoo.so.1: cannot open shared object file" >&2; exit 127'
   else
-    program llama-server "echo 'version: 0.$number (build $number, commit $id) source $(cat "$source/version.txt")'"
+    program llama-server "case \"\$1\" in --version | --help) ;; *) exec sleep 1000 ;; esac
+echo 'version: 0.$number (build $number, commit $id) source $(cat "$source/version.txt")'"
   fi
-  program llama-bench 'echo "Available devices:"; echo "  (none)"'
+  if [ "$fake" = unlisted ]; then
+    program llama-bench 'kill -SEGV $$'
+  else
+    program llama-bench 'echo "Available devices:"; echo "  (none)"'
+  fi
   program llama-fit-params 'echo fit'
   echo '[3/3] Linking CXX executable bin/llama-server'
 }

@@ -128,7 +128,8 @@ new one is added to the [Builds](#builds) list, and you choose when to switch.
 3. Click **Build**.
 
 The options are the ones CMake lists for this version on this machine. The first time, llama-webui downloads the
-sources to read them, which takes a few seconds.
+sources to read them, which takes a few seconds. It cannot do it during a [benchmark](/docs/benchmark/) or a [quality
+benchmark](/docs/quality/), and neither can start until it is done.
 
 - **Use the options of my build** reads the options of the build in use from its `CMakeCache.txt`, and keeps the ones
   that differ from the defaults. The build folder must still be there.
@@ -154,8 +155,9 @@ The next builds are faster: only what changed is compiled again.
 
 ### Builds
 
-Each build is checked before it is listed: `llama-server` must start and `llama-bench` must list its devices. One that
-does not run shows why and cannot be used.
+Each build is checked before it is listed: its `llama-server` must start. One that does not run shows why and cannot be
+used. When `llama-bench` cannot list the devices, the output of the build says so, but you can use the build: with some
+versions, that fails while a `llama-server` is running.
 
 - **Use this build** sets **Binary**, on the General tab, to it. A `llama-server` that is running keeps its build until it
   restarts: the notification offers to do it, and tells which binary you had before.

@@ -141,7 +141,8 @@ sweep and the fiber of the work.
 
 `start(spec, { stopServer })` claims the runner (`409` `BenchRunning` `A benchmark is running` when it is busy, and `409`
 `QualityRunning` `A quality benchmark is running` when a [quality run](/developers/server/quality/) holds `llama-server`,
-or `LlamaBuildRunning` `llama.cpp is being compiled` during a [build](/developers/server/llama-build/#a-build): the claim goes
+or `LlamaBuildRunning` `llama.cpp is being compiled` during a [build](/developers/server/llama-build/#a-build) or while
+its options are read: the claim goes
 through `ServerLock.forBench`, which checks both and takes the claim in one step),
 checks that the model, the projector and the draft model exist (`404` `BenchFileMissing` `Model not found: …`,
 `Projector not found: …`, `Draft model not found: …`), then takes the gate: a missing file is refused before anything is stopped. It reads the hardware, creates the row

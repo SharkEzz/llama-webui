@@ -52,16 +52,17 @@ import {
 } from 'effect';
 import type { ChildProcessSpawner } from 'effect/process';
 import { BenchHardware } from '../bench/BenchHardware.ts';
-import { which } from '../bench/which.ts';
+import { which, whichFrom } from '../bench/which.ts';
 import { expandHome } from '../config/Home.ts';
 import { CpuInfo } from '../hardware/CpuInfo.ts';
+import { serverCommand } from '../memory/serverArgs.ts';
 import { LlamaBuildMetrics } from '../runtime/Metrics.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
-import { buildId, copyArtifacts, listBuilds, outdated, recordOf, writeRecord } from './builds.ts';
+import { buildId, copyArtifacts, listBuilds, outdated, recordOf, removeLeftovers, writeRecord } from './builds.ts';
 import {
   askReplies,
   compileArgs,
@@ -106,7 +107,6 @@ type Made = Pick<LlamaBuildRecord, 'id' | 'error'>;
 /** A line longer than this is cut: the command Ninja prints for a failed file can be. */
 const LINE_LENGTH = 4000;
 
-const running = () => LlamaBuildRunning.make({ message: 'llama.cpp is being compiled' });
 const notRunning = () => LlamaBuildNotRunning.make({ message: 'No build is running' });
 const notFound = () => LlamaBuildNotFound.make({ message: 'Build not found' });
 
@@ -115,6 +115,8 @@ type OptionsError =
   | LlamaRepoMissing
   | LlamaTagNotFound
   | LlamaBuildRunning
+  | BenchRunning
+  | QualityRunning
   | LlamaToolMissing
   | GitMissing
   | GitFailed
@@ -133,12 +135,7 @@ export class LlamaBuilder extends Context.Service<
   LlamaBuilder,
   {
     /** The options of the version `to` (a tag, null for the latest): read once per commit, by configuring its sources. */
-    readonly options: (
-      to: string | null,
-    ) => Effect.Effect<
-      LlamaOptions,
-      LlamaRepoMissing | LlamaTagNotFound | LlamaBuildRunning | LlamaToolMissing | GitMissing | GitFailed | CmakeFailed
-    >;
+    readonly options: (to: string | null) => Effect.Effect<LlamaOptions, OptionsError>;
     /** The options of the build in use that differ from the defaults of the version `to`. */
     readonly importOptions: (
       to: string | null,
@@ -193,11 +190,14 @@ export class LlamaBuilder extends Context.Service<
         const buildDir = paths.join(repo.root, 'build');
         const optionsDir = paths.join(repo.root, 'options');
         const buildsDir = paths.join(repo.root, 'builds');
+        yield* removeLeftovers(buildsDir);
 
         const state = yield* SynchronizedRef.make<State>({ fiber: Option.none(), closing: false, runs: 0 });
         const live = yield* SynchronizedRef.make<Live>({ run: null, lines: [], next: 0, unsent: 0, moved: false });
         /** The sources and the build folders: one step uses them at a time. */
         const tree = yield* Semaphore.make(1);
+        /** One read of the options at a time: the next one often finds what it wants read. */
+        const reading = yield* Semaphore.make(1);
         /** The options read, by commit. */
         const known = yield* Ref.make<ReadonlyMap<string, LlamaOptions>>(new Map());
 
@@ -299,9 +299,11 @@ export class LlamaBuilder extends Context.Service<
           if (now.kind === 'external')
             return now.pid === null ? Option.none<string>() : yield* Effect.option(fs.readLink(`/proc/${now.pid}/exe`));
           const last = yield* supervisor.lastCommand;
-          const file = Option.flatMap(last, ({ argv }) => Arr.head(argv));
+          if (Option.isNone(last)) return Option.none<string>();
+          const { argv, cwd } = last.value;
+          const file = yield* whichFrom({ cwd, name: serverCommand(argv).binary });
           return yield* file.pipe(Option.map(real), Effect.transposeOption);
-        });
+        }).pipe(Effect.provideContext(context));
 
         const builds = Effect.gen(function* () {
           const records = yield* Effect.provideContext(listBuilds(buildsDir), context);
@@ -368,22 +370,27 @@ export class LlamaBuilder extends Context.Service<
           const before = yield* kept;
           if (Option.isSome(before)) return before.value;
           const ready = yield* findTools;
-          const { fiber } = yield* SynchronizedRef.get(state);
-          if (Option.isSome(fiber)) return yield* running();
-          return yield* Effect.gen(function* () {
-            // Another page may have asked for them meanwhile.
-            const meanwhile = yield* kept;
-            if (Option.isSome(meanwhile)) return meanwhile.value;
+          const read = Effect.gen(function* () {
             yield* repo.checkout(version.id);
-            const read = yield* configure(ready, optionsDir, {}, () => Effect.void).pipe(
+            const found = yield* configure(ready, optionsDir, {}, () => Effect.void).pipe(
               Effect.andThen(Effect.provideContext(readOptions(optionsDir), context)),
               Effect.mapError(({ message }) => CmakeFailed.make({ message })),
               Effect.ensuring(Effect.ignore(fs.remove(optionsDir, { recursive: true, force: true }))),
             );
-            const reply: LlamaOptions = { version, options: read };
+            const reply: LlamaOptions = { version, options: found };
             yield* Ref.update(known, (all) => new Map(all).set(version.id, reply));
             return reply;
           }).pipe(Semaphore.withPermits(tree, 1));
+          return yield* Effect.gen(function* () {
+            // Another page may have asked for them meanwhile.
+            const meanwhile = yield* kept;
+            if (Option.isSome(meanwhile)) return meanwhile.value;
+            return yield* Effect.acquireUseRelease(
+              lock.takeForOptions,
+              () => read,
+              () => lock.releaseOptions,
+            );
+          }).pipe(Semaphore.withPermits(reading, 1));
         });
 
         const importOptions = Effect.fn('LlamaBuilder.importOptions')(function* (to: string | null) {
@@ -432,7 +439,9 @@ export class LlamaBuilder extends Context.Service<
               }
               yield* write(['$ llama-bench --list-devices']);
               const { error } = yield* hardware.devices(benchBinary(server));
-              return error;
+              // Only told: the listing of a good build can crash while a llama-server holds the cards (#15).
+              if (error !== null) yield* write([`[llama-webui] the devices could not be listed: ${error}`]);
+              return null;
             });
             const error = yield* check.pipe(Effect.catch(({ message }) => Effect.succeed(message)));
             const record: LlamaBuildRecord = {

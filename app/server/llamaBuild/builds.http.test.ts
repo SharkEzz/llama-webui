@@ -2,6 +2,7 @@ import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import {
   type CmakeValues,
+  DEFAULT_SETTINGS,
   LLAMA_BUILD_STEPS,
   LlamaBuild,
   type LlamaBuildRequest,
@@ -9,6 +10,7 @@ import {
   LlamaBuildRunView,
   LlamaImportedOptions,
   LlamaOptions,
+  type Profile,
   Settings,
   type WsMessage,
 } from '@llama-webui/shared';
@@ -31,8 +33,10 @@ import { membersOf } from '../process/session.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
+import { buildCommand } from '../supervisor/command.ts';
+import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ServerTest } from '../testing/http.ts';
-import { FAKE_CMAKE, pidAlive } from '../testing/llama.ts';
+import { FAKE_CMAKE, freePort, pidAlive } from '../testing/llama.ts';
 import { Folder, FolderLive, RepoLive, sh } from '../testing/llamaOrigin.ts';
 import { ServicesTest } from '../testing/services.ts';
 import { WsHub } from '../ws/WsHub.ts';
@@ -65,7 +69,8 @@ const RecordingHub = Layer.effect(
   }),
 );
 
-const BuilderLive = LlamaBuilder.layerWith({ killTimeout: '200 millis', liveEvery: '10 millis' }).pipe(
+const BuilderAlone = LlamaBuilder.layerWith({ killTimeout: '200 millis', liveEvery: '10 millis' });
+const BuilderLive = BuilderAlone.pipe(
   Layer.provide(RecordingHub),
   Layer.provideMerge(Layer.effect(Published, Ref.make<ReadonlyArray<WsMessage>>([]))),
   Layer.provideMerge(RepoLive),
@@ -227,6 +232,88 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/llama-bui
       }
       const outside = yield* send('DELETE', '/builds/..%2Frepo');
       assert.strictEqual(outside.status, 404);
+    }),
+  );
+
+  it.effect('the build llama-server runs is told and cannot be deleted once another one is in use', () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const first = yield* build({}, 'b1');
+      const id = first.run.buildId ?? '';
+      const { binary } = yield* read(Settings)('POST', `/builds/${id}/use`);
+      const profile: Profile = {
+        id: 1,
+        name: 'p',
+        model: 'm.gguf',
+        args: [],
+        env: {},
+        port: yield* freePort,
+        source: 'ui',
+        createdAt: 0,
+        updatedAt: 0,
+      };
+      const supervisor = yield* Supervisor;
+      const command = yield* buildCommand({ profile, settings: { ...DEFAULT_SETTINGS, binary } });
+      yield* supervisor.start(command);
+      const state = yield* supervisor.state;
+      const pid = state.kind === 'starting' ? state.pid : 0;
+      assert.isTrue(pidAlive(pid));
+      const second = yield* build();
+      yield* send('POST', `/builds/${second.run.buildId}/use`);
+      const listed = yield* builds;
+      assert.deepStrictEqual(
+        Arr.map(
+          Arr.filter(listed, (b) => b.running),
+          (b) => [b.id, b.active],
+        ),
+        [[id, false]],
+      );
+      const refused = yield* send('DELETE', `/builds/${id}`);
+      assert.strictEqual(refused.status, 409);
+      assert.deepInclude(refused.json, { _tag: 'LlamaBuildInUse', message: 'llama-server runs this build' });
+      yield* supervisor.stop;
+      assert.isFalse(pidAlive(pid));
+      const removed = yield* send('DELETE', `/builds/${id}`);
+      assert.strictEqual(removed.status, 204);
+    }),
+  );
+
+  it.effect('a build whose devices cannot be listed is told and can be used: llama-server may hold the cards', () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const { run, lines } = yield* build({ FAKE: 'unlisted' });
+      assert.deepInclude(run, { status: 'done', error: null });
+      assert.include(
+        lines,
+        '[llama-webui] the devices could not be listed: llama-bench --list-devices killed by SIGSEGV',
+      );
+      const used = yield* send('POST', `/builds/${run.buildId}/use`);
+      assert.strictEqual(used.status, 200);
+    }),
+  );
+
+  it.effect('a library an earlier build left in the build folder is not copied', () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      yield* build({ FAKE: 'broken' }, 'b1');
+      yield* sh(`cd llama.cpp/build/bin
+echo old > libggml.so.0.9.0
+ln -s libggml.so.0.9.0 libggml.so.0
+ln -s gone libggml.so.7`);
+      const { run } = yield* build();
+      const files = yield* sh(`cd 'llama.cpp/builds/${run.buildId}/bin' && ls libggml.so*`);
+      assert.deepStrictEqual(Str.split(files, '\n'), ['libggml.so', 'libggml.so.1', 'libggml.so.1.3.0']);
+    }),
+  );
+
+  it.effect('a copy cut short by a kill is deleted at the next start, a build is not', () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const { run } = yield* build();
+      yield* sh('mkdir -p llama.cpp/builds/.b1-20260101-000000/bin llama.cpp/builds/.mine');
+      yield* BuilderAlone.pipe(Layer.fresh, Layer.build, Effect.scoped);
+      const left = yield* sh('LC_ALL=C ls -A llama.cpp/builds');
+      assert.deepStrictEqual(Str.split(left, '\n'), ['.mine', run.buildId]);
     }),
   );
 
@@ -422,6 +509,27 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/llama-bui
       yield* send('POST', `/builds/${run.buildId}/use`);
       const own = yield* read(LlamaImportedOptions)('POST', '/options/import', { to: null });
       assert.deepStrictEqual(own.values, { GGML_NATIVE: 'OFF' });
+    }),
+  );
+
+  it.effect('the options are not read during a benchmark or a quality run, unless they are known', () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      yield* read(LlamaOptions)('POST', '/options', { to: 'b1' });
+      const lock = yield* ServerLock;
+      yield* lock.takeForQuality;
+      const known = yield* send('POST', '/options', { to: 'b1' });
+      const quality = yield* send('POST', '/options', { to: 'b2' });
+      assert.deepStrictEqual([known.status, quality.status], [200, 409]);
+      assert.deepInclude(quality.json, { _tag: 'QualityRunning' });
+      yield* lock.releaseQuality;
+      yield* lock.registerBench(Effect.succeed(true));
+      const bench = yield* send('POST', '/options', { to: 'b2' });
+      assert.deepInclude(bench.json, { _tag: 'BenchRunning' });
+      yield* lock.registerBench(Effect.succeed(false));
+      // The lock is given back after a read.
+      yield* read(LlamaOptions)('POST', '/options', { to: 'b2' });
+      yield* lock.takeForQuality;
     }),
   );
 

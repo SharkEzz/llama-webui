@@ -72,7 +72,9 @@ options, is refused with `409` `LlamaToolMissing` when it is not.
 `POST /api/llama-build/options` checks out the version asked, configures it in `<data folder>/llama.cpp/options` with no
 option, and reads the cache CMake describes through its [File API](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html)
 (`cache-v2`): the name, type, default value, help and choices of each option on this machine. The folder is deleted, and
-the reply is kept in memory by commit. An option that is neither `GGML_*` nor `LLAMA_*`, or that llama.cpp marks advanced,
+the reply is kept in memory by commit. CMake would distort a measure: a read that is not in memory holds
+[`ServerLock`](/developers/server/quality/#the-lock-with-the-speed-benchmarks), so it is refused with `409` during a
+benchmark, a quality run or a build. A build asked meanwhile takes its place, and waits for its end. An option that is neither `GGML_*` nor `LLAMA_*`, or that llama.cpp marks advanced,
 is `advanced`.
 
 `POST /api/llama-build/options/import` gives the options of the build in use that differ from these defaults: those of
@@ -92,10 +94,12 @@ followed.
 2. `configure`: `cmake --fresh`, with Ninja when it is there, else make. One `-DNAME=value` argument per option, never a
    shell. `CMAKE_BUILD_RPATH_USE_ORIGIN=ON` comes last: the programs find their libraries next to them once copied.
 3. `compile`: `cmake --build` of `llama-server`, `llama-bench` and `llama-fit-params`. The progress is read from Ninja's
-   `[n/m]` or make's `[ n%]`.
-4. `install`: the programs and the libraries they depend on (`codemodel-v2` of the File API) are copied.
-5. `check`: `llama-server --version` and `--help`, then `llama-bench --list-devices`. A build that fails it is listed with
-   its `error`, and cannot be used.
+   `[n/m]` or make's `[ n%]`. Of its output, only what tells a failure is kept beside the last lines (`readFailure()`).
+4. `install`: the programs and the libraries they depend on (`codemodel-v2` of the File API) are copied, a library with
+   the links that lead to it. An older version of it left in the build folder is not.
+5. `check`: `llama-server --version` and `--help`. A build that fails it is listed with its `error`, and cannot be used.
+   Then `llama-bench --list-devices`, whose failure is only a line of the output: a listing can crash while a
+   `llama-server` holds the cards, whatever the build is worth.
 
 Every build is made in the same folder (`<data folder>/llama.cpp/build`), so the next one compiles only what changed.
 CMake runs under `nice -n 19`. The service keeps the last 5,000 lines and publishes
@@ -111,11 +115,12 @@ for the processes of the session CMake leads, sends them SIGTERM, then SIGKILL t
 
 `<data folder>/llama.cpp/builds/<id>/` holds `bin/` and `build.json` (`LlamaBuildRecord`: the version, the options, the
 duration, the size, the result of the check). The id is `b13811-20261230-074454`. The folder has a temporary name
-(`.<id>`) until the build is complete, so one cut short is never listed.
+(`.<id>`) until the build is complete, so one cut short is never listed; the next start of llama-webui deletes it.
 
 - `POST …/builds/:id/use` sets the `binary` setting. Nothing else changes it, and `llama-server` is not restarted.
 - `DELETE …/builds/:id` is refused (`409` `LlamaBuildInUse`) for the build in use and the one that runs, and during a
-  benchmark.
+  benchmark. The one that runs is the binary of `Supervisor.lastCommand`, behind its `setpriv` (`serverCommand()`), or
+  `/proc/<pid>/exe` for an external server.
 - After a build, `outdated()` deletes the ones past the last three that run, and those that failed the check once a
   newer one is made. The build in use and the one that runs are kept whatever their age.
 
@@ -125,8 +130,8 @@ duration, the size, the result of the check). The id is `b13811-20261230-074454`
 - `http.test.ts`: the endpoints with the real git on a small local origin (`file://`): the clone, a new commit, a failed
   check, an older tag, a build that is not in the clone.
 - `builds.http.test.ts`: the builds, with the real git and [the fake CMake](/developers/contributing/testing/#fake-cmake): a
-  build used then deleted, each way a step fails, a cancel and a shutdown with a compiler that ignores SIGTERM, the
-  exclusion with the benchmarks.
+  build used then deleted, one that runs while another is in use, each way a step fails, a cancel and a shutdown with a compiler that ignores SIGTERM, the
+  exclusion with the benchmarks, what an earlier build or a kill left on the disk.
 - `cmake.test.ts` and `builds.test.ts`: the replies of CMake, and the builds kept.
 - `requirements.test.ts`: tools missing, too old and present, on fake programs.
 - `app/src/lib/llamaBuild.test.ts`, `llamaCompile.test.ts`, `features/settings/commits.test.ts` and

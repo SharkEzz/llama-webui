@@ -31,3 +31,10 @@ export const which = Effect.fn('which')(function* (name: string) {
   }
   return Option.none<string>();
 });
+
+/** The file of the binary `name` launched from the folder `cwd`: a path from that folder, a bare name in `PATH`. */
+export const whichFrom = Effect.fn('whichFrom')(function* (options: { readonly cwd: string; readonly name: string }) {
+  const { cwd, name } = options;
+  const path = yield* Path.Path;
+  return yield* which(Str.includes('/')(name) ? path.resolve(cwd, name) : name);
+});

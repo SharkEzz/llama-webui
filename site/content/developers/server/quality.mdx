@@ -270,14 +270,17 @@ runner is built (`QualityRunsRepo.stopOrphans`), with the error `Interrupted` un
 
 A quality run asks the running server, and a speed benchmark stops it (the gate) or loads another one, so they exclude
 each other. `ServerLock` (`app/server/runtime/ServerLock.ts`) holds a semaphore of one permit, its `holder` (a quality
-run or a build) and the bench runner's `busy` check, which `BenchRunner` registers when it is built:
+run, a build or a read of its options) and the bench runner's `busy` check, which `BenchRunner` registers when it is built:
 
 - a quality run takes the lock (`takeForQuality`) under the permit: `QualityRunning` if one holds it,
   `LlamaBuildRunning` if a build does, `BenchRunning` if the bench is busy, else it holds the lock; the run's end gives it back (`releaseQuality`);
 - a speed benchmark claims the runner through `forBench` (the claim runs under the same permit): `QualityRunning`
   or `LlamaBuildRunning` without claiming while the lock is held;
 - a [build of llama.cpp](/developers/server/llama-build/#a-build) takes it the same way (`takeForBuild`, `releaseBuild`): its
-  compilers would slow down what a benchmark measures.
+  compilers would slow down what a benchmark measures;
+- a read of the [CMake options](/developers/server/llama-build/#the-options) too (`takeForOptions`, `releaseOptions`),
+  refused with `LlamaBuildRunning` `CMake is reading the options of llama.cpp`. A build does not wait for it: it takes
+  the lock over.
 
 `outsideBench(step)` runs a step under the same permit unless the bench is busy: the replacement of a model's files by
 its [update](/developers/server/hugging-face/#model-updates), which no benchmark must see half done.

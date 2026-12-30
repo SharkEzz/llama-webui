@@ -151,6 +151,8 @@ const OptionsErrors = [
   LlamaRepoMissing,
   LlamaTagNotFound,
   LlamaBuildRunning,
+  BenchRunning,
+  QualityRunning,
   LlamaToolMissing,
   GitMissing,
   GitFailed,
@@ -225,7 +227,7 @@ export class LlamaBuildApi extends HttpApiGroup.make('llamaBuild')
       OpenApi.annotations({
         summary: 'Read the options of a version',
         description:
-          'Downloads the sources of the version, configures them with CMake and returns every option with its default value on this machine. Kept in memory per commit; refused during a build unless they are.',
+          'Downloads the sources of the version, configures them with CMake and returns every option with its default value on this machine. Kept in memory per commit; refused during a build or a benchmark unless they are.',
       }),
     ),
     HttpApiEndpoint.post('importOptions', '/api/llama-build/options/import', {
