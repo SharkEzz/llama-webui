@@ -239,6 +239,76 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       }),
   );
 
+  it.effect('start of a profile whose device llama-server does not list is a 409 that names it (#214)', () =>
+    Effect.gen(function* () {
+      const gone = yield* profileOf('gone', { args: ['-dev', 'CUDA0,Vulkan3'] });
+      const refused = yield* launch('start', gone.id);
+      assert.deepStrictEqual(refused, {
+        status: 409,
+        json: {
+          _tag: 'DeviceNotFound',
+          message:
+            'llama-server has no device Vulkan3 (it lists CUDA0, CUDA1): change the devices of the profile, or the llama.cpp build',
+          missing: ['Vulkan3'],
+          available: ['CUDA0', 'CUDA1'],
+        },
+      });
+      const supervisor = yield* Supervisor;
+      const state = yield* supervisor.state;
+      assert.deepStrictEqual(state, { kind: 'idle' });
+      const remembered = yield* defaultProfile;
+      assert.isNull(remembered);
+      const known = yield* profileOf('known', { args: ['-dev', 'cuda1,CUDA0', '-devd', 'none'] });
+      const started = yield* launch('start', known.id);
+      assert.strictEqual(started.status, 202);
+    }),
+  );
+
+  it.effect('the devices are those of the environment of the launch (#214)', () =>
+    Effect.gen(function* () {
+      const settings = yield* SettingsRepo;
+      yield* settings.patch({ env: { CUDA_VISIBLE_DEVICES: '1' } });
+      const hidden = yield* profileOf('hidden', { args: ['-dev', 'CUDA1'] });
+      const refused = yield* launch('start', hidden.id);
+      assert.deepInclude(refused.json, { _tag: 'DeviceNotFound', missing: ['CUDA1'], available: ['CUDA0'] });
+      const none = yield* profileOf('no card', { args: ['-dev', 'CUDA0'], env: { CUDA_VISIBLE_DEVICES: '' } });
+      const empty = yield* launch('start', none.id);
+      assert.deepInclude(empty.json, { _tag: 'DeviceNotFound', missing: ['CUDA0'], available: [] });
+      // The variable of the profile wins over the settings': it shows both cards again.
+      const own = yield* profileOf('own', { args: ['-dev', 'CUDA1'], env: { CUDA_VISIBLE_DEVICES: '0,1' } });
+      const started = yield* launch('start', own.id);
+      assert.strictEqual(started.status, 202);
+    }),
+  );
+
+  it.effect('a switch or a restart to a device that is not listed keeps the running server (#214)', () =>
+    Effect.gen(function* () {
+      const profiles = yield* ProfilesRepo;
+      const running = yield* profileOf('running');
+      yield* launch('start', running.id);
+      const before = yield* stateWhen(kindIs('ready'));
+      const gone = yield* profileOf('gone', { args: ['--device', 'ROCm0'] });
+      const switched = yield* launch('switch', gone.id);
+      assert.strictEqual(switched.status, 409);
+      assert.deepInclude(switched.json, { _tag: 'DeviceNotFound', missing: ['ROCm0'] });
+      const { id, source: _source, createdAt: _createdAt, updatedAt: _updatedAt, ...input } = running;
+      yield* profiles.update({ id, input: { ...input, args: ['-dev', 'ROCm0'] } });
+      const restarted = yield* send('POST', '/api/server/restart');
+      assert.strictEqual(restarted.status, 409);
+      const supervisor = yield* Supervisor;
+      const after = yield* supervisor.state;
+      assert.deepStrictEqual(after, before);
+    }),
+  );
+
+  it.effect('a device list that cannot be read refuses nothing (#214)', () =>
+    Effect.gen(function* () {
+      const profile = yield* profileOf('unlisted', { args: ['-dev', 'Vulkan3'], env: { FAKE_LIST_FAIL: '1' } });
+      const started = yield* launch('start', profile.id);
+      assert.strictEqual(started.status, 202);
+    }),
+  );
+
   it.effect('stop answers 200 once llama-server exited, and keeps the command and the profile of the view', () =>
     Effect.gen(function* () {
       const profile = yield* profileOf('stopped');

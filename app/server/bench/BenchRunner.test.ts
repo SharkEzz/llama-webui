@@ -103,6 +103,7 @@ const hardwareLayer = (hardware: Effect.Effect<typeof HARDWARE> = Effect.succeed
     BenchHardware.of({
       build: () => Effect.succeed(null),
       devices: () => Effect.die('not used'),
+      devicesOf: () => Effect.die('not used'),
       listDevices: () => Effect.die('not used'),
       hardware: () => hardware,
     }),

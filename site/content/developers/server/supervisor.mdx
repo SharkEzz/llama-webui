@@ -11,6 +11,7 @@ to readiness, stops it, and publishes its state to the rest of the server. It is
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `app/server/supervisor/Supervisor.ts`    | `Supervisor`: the state machine, the launch, the output, the health poll, the stop.                                           |
 | `app/server/supervisor/command.ts`       | `buildCommand()`, `commandOf()`, `profilePaths()`, `launchLines()`: from a profile to a `BuiltCommand`.                       |
+| `app/server/supervisor/devices.ts`       | `checkDevices()`: refuses a launch that names a device `llama-server` does not list.                                          |
 | `app/server/supervisor/ExternalWatch.ts` | `ExternalWatch`: detects a `llama-server` llama-webui did not start.                                                          |
 | `app/server/supervisor/http.ts`          | `ServerHandlers`: the `server` group (start, switch, restart, stop, state, props).                                            |
 | `app/server/process/followed.ts`         | `followProgram()`: a long-running program in a scope of its own, followed until it exits.                                     |
@@ -215,6 +216,24 @@ host; the server is on this machine, so no request to it crosses the network. Th
 `ownClient()` (`app/server/http/ownClient.ts`), without which the clients of one app would share the options of the first
 one built, and requests to Hugging Face would go unverified too (`ownClient.test.ts`).
 
+## The device check
+
+`llama-server` exits at once on a device it does not know (`invalid device: Vulkan3`), a reason only its log gives. The
+`start`, `switch` and `restart` handlers therefore call `checkDevices(cmd)` (`app/server/supervisor/devices.ts`) before
+the supervisor, so before a running server is stopped:
+
+- `requestedDevices()` takes the names of `-dev`, `-devd`, `-mmdev` (and their long forms) and of `LLAMA_ARG_DEVICE`.
+  A command without any is launched without a listing.
+- `BenchHardware.devicesOf()` runs `<binary> --list-devices` with the folder and the variables of the launch (about
+  0.25 s). The cached list of `llama-bench` is not used: it is read in llama-webui's own environment, and
+  `CUDA_VISIBLE_DEVICES` in a profile changes the names.
+- `missingDevices()` compares them as `llama-server` does: whatever the case, spaces included. `none` alone asks for no
+  device, and an `RPC…` device is left out: `--rpc` adds it after the listing.
+
+A missing device fails with `DeviceNotFound` (`409`, with `missing` and `available`). A listing that fails is logged and
+refuses nothing: recent builds can crash there while a `llama-server` runs. The relaunch after a
+[benchmark](#benchmarks-and-the-gate) does not go through this check.
+
 ## Starting and readiness
 
 `start(cmd)` runs `doStart` as [one operation](#one-operation-at-a-time):
@@ -324,7 +343,8 @@ The errors are the tagged errors of `ServerApi` (`packages/webui-shared/src/api/
 answer as they are. Before any of them, the handlers refuse with `BenchRunning` `A benchmark is running` (`409`) while
 the [bench runner](#benchmarks-and-the-gate) is busy, and with `QualityRunning` `A quality benchmark is running` (`409`)
 while a [quality run](/developers/server/quality/) asks the server: start, switch, restart and stop all refuse, so the
-server a run measures is not changed under it.
+server a run measures is not changed under it. A launch then goes through the [device check](#the-device-check), and
+looks at the benchmarks once more after it.
 
 ## External servers
 

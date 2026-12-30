@@ -366,7 +366,10 @@ llama.cpp sees.
   `parseDeviceList()` into `BenchDevice`s: `id` (`CUDA0`), `name`, `totalMib`, `freeMib`, and `backend` (the letters
   of the id: `CUDA`, `Vulkan`, `BLAS`…). It gives `{ devices, error }`; `listDevices()` is its `devices`.
 
-The list is cached per binary path and modification time, so a rebuild is read again. A listing is not trusted, and
+- `devicesOf({ binary, cwd, env })` runs `llama-server --list-devices` itself, in the folder and the environment of a
+  launch (5-second timeout, never cached), for the [device check](/developers/server/supervisor/#the-device-check).
+
+The list of `devices` is cached per binary path and modification time, so a rebuild is read again. A listing is not trusted, and
 not cached, when:
 
 - the tool is missing, exits with a non-zero code or is killed by a signal (recent builds crash in `--list-devices`

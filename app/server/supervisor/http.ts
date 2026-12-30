@@ -8,6 +8,7 @@ import {
 } from '@llama-webui/shared';
 import { Effect, type Path } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
+import type { BenchHardware } from '../bench/BenchHardware.ts';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { AppInfo } from '../config/AppInfo.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
@@ -17,6 +18,7 @@ import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { type BuiltCommand, buildCommand } from './command.ts';
+import { checkDevices } from './devices.ts';
 import { Supervisor } from './Supervisor.ts';
 
 /** The endpoints of `/api/server` and the snapshot of `/api/state`, on the supervisor. */
@@ -32,7 +34,7 @@ export const ServerHandlers = HttpApiBuilder.group(
     const ring = yield* LogRing;
     const { bootId } = yield* AppInfo;
     // Taken when the routes are built: a handler then needs nothing from the request.
-    const services = yield* Effect.context<Path.Path | LlamaHttp>();
+    const services = yield* Effect.context<Path.Path | LlamaHttp | BenchHardware>();
 
     /** The command of the profile `id` as it is stored now, on the settings as they are now. */
     const commandFor = Effect.fn('ServerHandlers.commandFor')(function* (id: number) {
@@ -47,6 +49,13 @@ export const ServerHandlers = HttpApiBuilder.group(
       if (yield* lock.qualityRunning) return yield* QualityRunning.make({ message: 'A quality benchmark is running' });
     });
 
+    /**
+     * Looked at before anything is stopped, so that a server that runs is kept when the profile cannot start. The
+     * listing takes time, during which a benchmark can begin: it is refused again after it.
+     */
+    const devicesFound = (cmd: BuiltCommand) =>
+      checkDevices(cmd).pipe(Effect.provideContext(services), Effect.andThen(notBenchmarking));
+
     /** The profile just launched becomes the default one (after a launch that ended `crashed` too). */
     const remember = Effect.fn('ServerHandlers.remember')(function* (cmd: BuiltCommand) {
       const current = yield* settings.get;
@@ -58,6 +67,7 @@ export const ServerHandlers = HttpApiBuilder.group(
     const start = Effect.fn('ServerHandlers.start')(function* (id: number) {
       const cmd = yield* commandFor(id);
       yield* notBenchmarking;
+      yield* devicesFound(cmd);
       yield* supervisor.start(cmd);
       yield* remember(cmd);
       return yield* supervisor.view;
@@ -66,6 +76,7 @@ export const ServerHandlers = HttpApiBuilder.group(
     const switchTo = Effect.fn('ServerHandlers.switch')(function* (id: number) {
       const cmd = yield* commandFor(id);
       yield* notBenchmarking;
+      yield* devicesFound(cmd);
       yield* supervisor.switchTo(cmd);
       yield* remember(cmd);
       return yield* supervisor.view;
@@ -77,6 +88,7 @@ export const ServerHandlers = HttpApiBuilder.group(
       const { profileId } = yield* supervisor.view;
       if (profileId === null) return yield* NoProfileToRestart.make({ message: 'No profile to restart' });
       const cmd = yield* commandFor(profileId);
+      yield* devicesFound(cmd);
       yield* supervisor.switchTo(cmd);
       return yield* supervisor.view;
     }).pipe(Effect.withSpan('ServerHandlers.restart'));
