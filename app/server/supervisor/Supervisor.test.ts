@@ -659,6 +659,35 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     ),
   );
 
+  it.effect('what --moe-cache-fit picked is in the view until the next launch, published once (#213)', () =>
+    fresh()(
+      Effect.gen(function* () {
+        const supervisor = yield* Supervisor;
+        const cmd = yield* startFake({ args: ['-cmoe', '--moe-cache-fit'] });
+        yield* stateWhen(kindIs('ready'));
+        const { moeCache } = yield* supervisor.view;
+        assert.deepStrictEqual(moeCache, {
+          args: Str.split('--moe-cache-mib 8751 --moe-cache-host-mib 0 -lm none -t 6 -tb 6 -ub 8192', ' '),
+          profileUpdatedAt: cmd.profileUpdatedAt,
+        });
+        const views = yield* publishedViews;
+        assert.deepStrictEqual(
+          Arr.map(views, (view) => [view.state.kind, view.moeCache !== undefined]),
+          [
+            ['starting', false],
+            ['starting', true],
+            ['ready', true],
+          ],
+        );
+        const other = yield* launchOf();
+        yield* supervisor.switchTo(other);
+        yield* stateWhen(kindIs('ready'));
+        const next = yield* supervisor.view;
+        assert.notProperty(next, 'moeCache');
+      }),
+    ),
+  );
+
   it.effect('changes streams every new state in order', () =>
     fresh()(
       Effect.gen(function* () {

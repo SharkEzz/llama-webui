@@ -88,7 +88,7 @@ clients reconnect once llama-webui is back, to a new `bootId`. A development res
 | [`pong`](#ping-and-pong)                  | both             | none                                     | In answer to a `ping`.                                                                |
 | [`snapshot`](#snapshot)                   | server to all    | `Snapshot` (`monitor.ts`)                | At every tick (`pollIntervalMs`, 1000 ms by default); the last one after `hello`.     |
 | [`log`](#log)                             | server to all    | `LogLine[]` (`logs.ts`)                  | When lines reach the log ring, batched.                                               |
-| [`server-state`](#server-state)           | server to all    | `ServerView` (`server.ts`)               | On every change of the supervisor's state.                                            |
+| [`server-state`](#server-state)           | server to all    | `ServerView` (`server.ts`)               | On every change of the supervisor's view.                                             |
 | [`bench-progress`](#bench-progress)       | server to all    | `BenchLive \| null` (`bench.ts`)         | On every change of the running benchmark's progress; `null` when the run is over.     |
 | [`bench-run`](#bench-run)                 | server to all    | `BenchRun` (`bench.ts`)                  | When a run starts and when it ends.                                                   |
 | [`bench-deleted`](#bench-deleted)         | server to all    | `{ ids: number[] }`                      | When runs are deleted.                                                                |
@@ -164,8 +164,8 @@ The `ServerView` (`packages/webui-shared/src/server.ts`), the same body as `GET 
 `kind`: `idle`, `starting`, `ready`, `sleeping`, `stopping`, `crashed`, `external`; `starting`, `ready`, `sleeping`
 and `stopping` carry the `host` the server listens on; they and `external` carry `https: true` when the server speaks HTTPS; `starting` can carry the loading `progress` and `waking: true`
 for a reload after an idle sleep; `external` has only its `pid` and its `port`),
-`command` (the last launched command), `authenticated` (whether that command has an API key, never the key) and `profileId`. A message is sent on every change, a new loading `progress`
-included. The fields are described in the [HTTP reference](/developers/api/reference/) (`ServerView` schema).
+`command` (the last launched command), `authenticated` (whether that command has an API key, never the key), `profileId` and, once `llama-server` has logged it, `moeCache` (the arguments
+`--moe-cache-fit` picked for that command). A message is sent on every change, a new loading `progress` included. The fields are described in the [HTTP reference](/developers/api/reference/) (`ServerView` schema).
 
 ### `bench-progress`
 

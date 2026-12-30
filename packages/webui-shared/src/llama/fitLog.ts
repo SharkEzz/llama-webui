@@ -22,6 +22,7 @@ const DENSE_ONLY = 'filling dense-only layers back-to-front';
 const DENSE_TO_FULL = 'converting dense-only layers to full layers';
 /** `--moe-cache-fit` kept every expert in RAM, as `-cmoe` does (`common_moe_cache_fit`, before `--fit`). */
 const MOE_CACHE_FIT = 'same as: -cmoe --moe-cache-mib';
+const MOE_CACHE_PICKED = /common_moe_cache_fit: same as: (.*--moe-cache-mib .*)$/;
 const FIT_START = 'fitting params to device memory ...';
 const FIT_FAILED = 'common_fit_params: failed to fit params';
 const FIT_DONE = 'common_fit_params: fitting params to free memory took';
@@ -36,6 +37,16 @@ const FRACTIONS: Readonly<Record<string, string>> = {
   GATE: 'ffn_down.*',
 };
 const EXPERTS = 'ffn_(up|down|gate_up|gate)_(ch|)exps';
+
+/**
+ * The arguments `--moe-cache-fit` picked, when `line` is the one that ends its report: the sizes of the cache, the load
+ * mode, the threads and the batches, with `-cmoe` when it also chose where the experts go. They give the same launch
+ * without `--moe-cache-fit`. null for any other line; there is none when the model fits without a cache.
+ */
+export function pickedMoeCache(line: string): string[] | null {
+  const picked = MOE_CACHE_PICKED.exec(line);
+  return picked === null ? null : picked[1]!.trim().split(/\s+/);
+}
 
 /** Where a launch put the layers, as far as its log says beside the sizes of the buffers. */
 export interface LaunchLayout {

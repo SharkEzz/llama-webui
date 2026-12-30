@@ -12,12 +12,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { useFlags } from '@/lib/flags';
+import { flagNames, useFlags } from '@/lib/flags';
 import { formatBps, formatBytes } from '@/lib/format';
 import { useTuning } from '@/lib/tuning';
 import {
   benchFromEstimate,
-  flagNames,
   PIN_LABEL,
   PIN_OF_ROW,
   type PinKey,

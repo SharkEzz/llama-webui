@@ -70,6 +70,7 @@ ${body}
     port: 8081,
     profileName: 'p',
     profileId: 1,
+    profileUpdatedAt: 0,
   });
   const assertLines = (name: string, n: number) =>
     Effect.map(text(name), (t) => assert.strictEqual(t === '' ? 0 : Str.split(t, '\n').length, n));

@@ -90,6 +90,12 @@ log(`srv  main: cwd ${process.cwd()}`);
 for (const name of (process.env.FAKE_ECHO_ENV ?? "").split(",").filter(Boolean)) {
   log(`srv  main: env ${name}=${process.env[name] ?? "(unset)"}`);
 }
+// As llama-server: what --moe-cache-fit picked, with -cmoe when the arguments do not place the experts.
+if (args.includes("--moe-cache-fit")) {
+  const placed = args.includes("-cmoe") ? "" : "-cmoe ";
+  log("common_moe_cache_fit: MoE cache arguments, 20400 MiB of experts in the CPU:");
+  log(`common_moe_cache_fit: same as: ${placed}--moe-cache-mib 8751 --moe-cache-host-mib 0 -lm none -t 6 -tb 6 -ub 8192`);
+}
 if (process.env.FAKE_EXIT_LINES !== undefined) {
   for (const l of process.env.FAKE_EXIT_LINES.split("|")) log(l);
   await exit(1);

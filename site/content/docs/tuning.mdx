@@ -157,8 +157,11 @@ something else needs it. Switch the cache off if you run memory-hungry programs 
 </Callout>
 
 `llama-bench` does not have this cache. **Run a benchmark** therefore opens the form on **Server**, and
-[sweeps](/docs/sweeps/) keep exploring `-ncmoe`: one that sets it leaves out the `-cmoe` and `--moe-cache-fit` of the
-profile you started from. In the memory bars, the lighter part is the cache.
+[sweeps](/docs/sweeps/) keep exploring `-ncmoe`: one that sets it leaves out the `-cmoe`, `--moe-cache-fit` and
+cache sizes (`--moe-cache-mib`, `--moe-cache-host-mib`) of the profile you started from. In the memory bars, the lighter part is the cache.
+
+Once the profile runs, the Server page shows the sizes `llama-server` picked and can
+[pin them in the profile](/docs/server/#pin-the-moe-cache).
 
 ### How the estimator places the model
 
@@ -291,7 +294,7 @@ model only adds a warning: it has no effect there.
 
 - **Create profile** saves the recommendation as a [profile](/docs/profiles/) named `<model> — <preset>` (with a number
   added if the name is taken) and opens it. The profile gets the projector, the draft model and its types, the recommended flags, the **Other server flags** (minus
-  those the recommendation already sets, such as `-c`, and those that place the experts: `-cmoe`, `--moe-cache-fit`), and the environment variables of the profile you started from
+  those the recommendation already sets, such as `-c`, and those that place the experts or size their cache: `-cmoe`, `--moe-cache-fit`, `--moe-cache-mib`, `--moe-cache-host-mib`), and the environment variables of the profile you started from
   with those of the **Environment variables** field over them.
 - **Run a benchmark** fills in the [Benchmark](/docs/benchmark/) form with the recommended flags, tool set to
   llama-bench (to **Server** with [the MoE cache](#the-moe-cache), which llama-bench does not have), and opens the page. The context and the **Other server flags** go into the form's **Other server

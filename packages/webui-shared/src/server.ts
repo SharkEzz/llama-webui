@@ -68,9 +68,23 @@ export const ServerState = Schema.Union([
 });
 export type ServerState = typeof ServerState.Type;
 
+/** What `--moe-cache-fit` picked at a launch, and the profile it picked it for. */
+export const PickedMoeCache = Schema.Struct({
+  args: Schema.Array(Schema.String).annotate({
+    description: 'The llama-server arguments equivalent to --moe-cache-fit at that launch, one token per item.',
+  }),
+  profileUpdatedAt: Schema.Int.annotate({
+    description: '`updatedAt` of the launched profile: another value since means the profile has changed.',
+  }),
+}).annotate({
+  identifier: 'PickedMoeCache',
+  description: 'Arguments llama-server picked for its MoE cache, as it logged them.',
+});
+export type PickedMoeCache = typeof PickedMoeCache.Type;
+
 /**
- * The state, the last launched command (shell-quoted, without the setpriv prefix), whether it has an API key, and the
- * profile they belong to.
+ * The state, the last launched command (shell-quoted, without the setpriv prefix), whether it has an API key, the
+ * profile they belong to, and what `--moe-cache-fit` picked for that command.
  */
 export const ServerView = Schema.Struct({
   state: ServerState,
@@ -79,6 +93,11 @@ export const ServerView = Schema.Struct({
     description: 'Whether the last launch command was given an API key. The key itself is never sent.',
   }),
   profileId: Schema.NullOr(Schema.Int).annotate({ description: 'Active or last launched profile ID, or null.' }),
+  moeCache: Schema.optionalKey(
+    PickedMoeCache.annotate({
+      description: 'What --moe-cache-fit picked at the last launch; absent until it is logged, or without that flag.',
+    }),
+  ),
 }).annotate({
   identifier: 'ServerView',
   description: 'Supervisor state, last launched command and associated profile ID.',
@@ -179,12 +198,15 @@ export const servesRequests = (state: ServerState | undefined): state is Serving
 export const serverView = ({
   state,
   last,
+  moeCache,
 }: {
   readonly state: ServerState;
   readonly last: { readonly display: string; readonly profileId: number; readonly apiKey: string | null } | null;
+  readonly moeCache?: PickedMoeCache | null;
 }): ServerView => ({
   state,
   command: last === null ? null : last.display,
   authenticated: last !== null && last.apiKey !== null,
   profileId: 'profileId' in state ? state.profileId : last === null ? null : last.profileId,
+  ...(moeCache === undefined || moeCache === null ? {} : { moeCache }),
 });

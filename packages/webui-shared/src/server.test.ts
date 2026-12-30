@@ -55,6 +55,13 @@ test('serverView: the profile of the state, else of the last command, else null;
   });
 });
 
+test('serverView carries what --moe-cache-fit picked, and no key without it (#213)', () => {
+  const state: ServerState = { kind: 'idle' };
+  const moeCache = { args: ['--moe-cache-mib', '8751'], profileUpdatedAt: 5 };
+  expect(serverView({ state, last: null, moeCache }).moeCache).toEqual(moeCache);
+  expect(serverView({ state, last: null, moeCache: null })).not.toHaveProperty('moeCache');
+});
+
 test('serverView says that the last command has an API key, never the key (#236)', () => {
   const view = serverView({ state: { kind: 'idle' }, last: { display: 'x', profileId: 4, apiKey: 'secret' } });
   expect(view.authenticated).toBe(true);

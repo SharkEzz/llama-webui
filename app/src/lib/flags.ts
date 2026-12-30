@@ -1,4 +1,4 @@
-import { catalogFrom, type FlagCatalog } from '@llama-webui/shared';
+import { catalogFrom, type FlagCatalog, flagOf } from '@llama-webui/shared';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { call, errorMessage } from './api';
@@ -32,4 +32,12 @@ export function useFlags(): { catalog: FlagCatalog | null; error: string | undef
     );
   }, []);
   return { catalog, error };
+}
+
+/**
+ * Every name of a flag, from the catalog of `llama-server --help` (`-fa` and `--flash-attn`); without a catalog,
+ * `mergeFlags` knows only `-c` and `--ctx-size` as the same flag.
+ */
+export function flagNames(catalog: FlagCatalog | null): ((flag: string) => ReadonlyArray<string>) | undefined {
+  return catalog ? (flag) => flagOf(catalog, flag)?.names ?? [flag] : undefined;
 }

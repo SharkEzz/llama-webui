@@ -107,6 +107,21 @@ and projector, the profile's arguments and the flags llama-webui adds, quoted th
 first launch, it says **No launch since llama-webui started.** When the running server listens on an address other
 machines can reach (`--host 0.0.0.0`, a LAN address), a warning below the command says so, and whether it asks for an API key.
 
+#### Pin the MoE cache
+
+When the profile has `--moe-cache-fit` ([the MoE cache](/docs/tuning/#the-moe-cache)), `llama-server` picks the size of
+the cache, the load mode, the threads and the batch sizes at each launch, from the memory free at that time. Once the
+model is loaded, the card shows these arguments under **Picked by `--moe-cache-fit`**, and **Pin in the profile** writes
+them in the profile in place of `--moe-cache-fit`. The running server is left alone: they are used from the next launch.
+
+- **Pin** when you want every launch to be the same, or to adjust one of the values by hand.
+- **Do not pin** when other programs use the same cards from time to time. The pinned sizes no longer follow the free
+  memory: with less of it at a later launch, the model may not load. To go back, put `--moe-cache-fit` in place of the
+  `--moe-cache-…`, `-lm`, `-t`, `-tb`, `-ub` and `-b` arguments of the profile.
+
+Nothing is shown when the model fits on the cards without a cache. If you change the profile after the launch, restart
+it first: the arguments shown were picked for the previous version.
+
 A `llama-server` started [with a certificate](/docs/security/#serve-llama-server-over-https) works the same, a self-signed one included.
 
 ### Compatibility

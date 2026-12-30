@@ -39,6 +39,7 @@ import { getServerProps, propsRetry, type ServerProps, useExternalLoaded } from 
 import { isRunning, restartServer, startProfile, stopServer, switchProfile, useServer } from '@/lib/server';
 import { useNow } from '@/lib/useNow';
 import { CompatCard } from './CompatCard';
+import { MoeCachePin } from './MoeCachePin';
 import { ServerStateBadge } from './ServerStateBadge';
 
 export function ServerPage() {
@@ -371,6 +372,7 @@ function CommandCard({
               {authenticated ? 'and asks for its API key' : 'with no authentication'}.
             </p>
           )}
+          <MoeCachePin />
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">No launch since llama-webui started.</p>

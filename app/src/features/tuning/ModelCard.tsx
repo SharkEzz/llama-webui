@@ -22,13 +22,12 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ModelPicker } from '@/features/models/ModelPicker';
 import { call, errorMessage } from '@/lib/api';
-import { useFlags } from '@/lib/flags';
+import { flagNames, useFlags } from '@/lib/flags';
 import { formatBytes, formatInt, formatParams } from '@/lib/format';
 import type { PickerKind } from '@/lib/models';
 import { useProfiles } from '@/lib/profiles';
-import { replacedProfileParams, isMoePlacement, useTuning, withoutMoePlacement } from '@/lib/tuning';
+import { replacedProfileParams, splitMoePlacement, useTuning } from '@/lib/tuning';
 import { useDraft } from '@/lib/useDraft';
-import { flagNames } from './actions';
 
 const NO_PROFILE = '__none';
 
@@ -84,11 +83,9 @@ export function ModelCard() {
   ];
   const ignored = ignoredByBench(serverArgs);
   // The typed flags the created profile takes from the recommendation instead
+  const placement = splitMoePlacement(profileArgs);
   const dropped = estimateArgs
-    ? [
-        ...profileArgs.filter(isMoePlacement),
-        ...mergeFlags(estimateArgs, withoutMoePlacement(profileArgs), flagNames(catalog)).dropped,
-      ]
+    ? [...placement.dropped, ...mergeFlags(estimateArgs, placement.args, flagNames(catalog)).dropped]
     : [];
 
   return (

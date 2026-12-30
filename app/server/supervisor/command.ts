@@ -21,6 +21,8 @@ export interface BuiltCommand {
   readonly port: number;
   readonly profileName: string;
   readonly profileId: number;
+  /** When the profile was last changed, as it was launched. */
+  readonly profileUpdatedAt: number;
 }
 
 /** Flags that set llama-server's log verbosity; with none, the command adds `-lv 4`. */
@@ -195,6 +197,7 @@ export const commandOf = (options: {
     port,
     profileName: profile.name,
     profileId: profile.id,
+    profileUpdatedAt: profile.updatedAt,
   };
 };
 
