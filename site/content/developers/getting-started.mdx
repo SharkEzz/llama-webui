@@ -221,7 +221,7 @@ more scripts of its own (`check-links`, `demo-seed`, `screenshots`, `og`, `typec
   - `fake/` stand-ins for `llama-server` and `llama-bench`, with their fixtures
   - `llama-server-help-full.txt` the whole `--help` of a recent build, which the lists of flags written by hand are tested against
   - `llama-bench/` `llama-bench` JSON, stderr and `--list-devices` captures
-- `scripts/` `smoke.ts` (the build and the tarball smoke tests), `prepack.ts` (no pack without a build), `install.sh` (builds and installs a clone, with its systemd user service), `release.ts` (versions), `oxlint/directives.ts` (the local oxlint plugin), and the tests of the package and the repository
+- `scripts/` `smoke.ts` (the build and the tarball smoke tests), `prepack.ts` (no pack without a build), `install.sh` (builds and installs a clone, with its systemd user service), `release.ts` (versions), `ci/` (what the workflows run, `llama-tables.ts` among them: the tables copied from llama.cpp against its source), `oxlint/directives.ts` (the local oxlint plugin), and the tests of the package and the repository
 - `docs/` README assets and design plans
 - `package.json` the published package (`bin`, `files`, no dependencies) and the scripts
 - `pnpm-workspace.yaml` the workspace, its `catalog:` and pnpm's settings

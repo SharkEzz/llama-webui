@@ -208,10 +208,11 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
         Arr.makeBy(8, (i) => i % 4 !== 0),
       );
       // Every layer of these.
-      for (const arch of ['deepseek4', 'deepseek41', 'lfm2'])
+      for (const arch of ['deepseek4', 'deepseek41', 'dflash', 'lfm2'])
         assert.deepStrictEqual((yield* layered(arch, 4, window)).swaLayers, [true, true, true, true]);
-      // phi3 has the key and no sliding-window layer.
-      assert.deepStrictEqual((yield* layered('phi3', 4, window)).swaLayers, [false, false, false, false]);
+      // These have the key and no sliding-window layer.
+      for (const arch of ['phi3', 'moshi', 'glm-loop'])
+        assert.deepStrictEqual((yield* layered(arch, 4, window)).swaLayers, [false, false, false, false]);
     }),
   );
 

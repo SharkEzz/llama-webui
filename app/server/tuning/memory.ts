@@ -272,13 +272,13 @@ export type LazyMode = 'on' | 'auto' | 'off';
  * modelled: `auto` falls back to `off` when the model is not memory-mapped and one of its devices cannot use a mapped
  * file (an integrated GPU).
  */
-const LAZY_MIN_BYTES = 4 * 1024 ** 3;
+export const LAZY_MIN_BYTES = 4 * 1024 ** 3;
 
 /**
- * Only these architectures mark the table weight with TENSOR_READ_LAZY (qwen4exp, gemma4; the Engram table of
- * deepseek41 and hy-v4-flash).
+ * Only these architectures mark the table weight with TENSOR_READ_LAZY (qwen4exp and clef2 built on it, gemma4;
+ * the Engram table of deepseek41 and hy-v4-flash).
  */
-const LAZY_ARCHS = new Set(['qwen4exp', 'gemma4', 'deepseek41', 'hy_v4_flash']);
+export const LAZY_ARCHS = new Set(['qwen4exp', 'clef2', 'gemma4', 'deepseek41', 'hy_v4_flash']);
 
 const readOnDemand = (arch: string, t: TensorInfo, mode: LazyMode): boolean =>
   t.name === 'per_layer_token_embd.weight' &&

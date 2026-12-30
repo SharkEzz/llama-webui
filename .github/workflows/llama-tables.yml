@@ -1,0 +1,49 @@
+# Compares the tables llama-webui copies by hand from llama.cpp's source (sliding windows, caches, lazy tables,
+# quantizations, a few constants) with its latest commit: `scripts/ci/llama-tables.ts`. Every week, or by hand
+# (`gh workflow run llama-tables.yml --ref master`). Red when one differs, or when the source is no longer written the
+# way the script reads it: the job's summary names the files to change. It never runs on a pull request, which a change
+# of llama.cpp must not block. No code of llama.cpp is run, only read.
+name: llama.cpp tables
+
+on:
+  schedule:
+    - cron: "47 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: llama-tables
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compare:
+    name: Compare with llama.cpp
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: ggml-org/llama.cpp
+          path: .cache/llama.cpp
+          persist-credentials: false
+          sparse-checkout: |
+            common
+            ggml/include
+            ggml/src
+            include
+            src
+            tools/server
+      - uses: $/.github/actions/setup
+
+      - name: Compare the tables
+        run: |
+          echo "llama.cpp at \`$(git -C .cache/llama.cpp rev-parse --short=9 HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          node scripts/ci/llama-tables.ts --llama .cache/llama.cpp --summary "$GITHUB_STEP_SUMMARY"
