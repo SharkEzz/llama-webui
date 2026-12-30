@@ -60,10 +60,25 @@ export interface KvLayer extends KvSizing {
 }
 
 /**
+ * What a layer of DeepSeek-V4 caches (`llama-kv-cache-dsv4.cpp`): keys and no values, for each slot apart even on a
+ * unified cache: those of its window and a micro-batch, then the compressed ones over the whole context, and the state
+ * of the compressor.
+ */
+const blockKeysBytes = (m: ModelInfo, { layer, ctx, kv, slots, ub }: KvLayer): number => {
+  const context = padCells(ctx);
+  const window = Math.min(context, padCells((m.slidingWindow ?? 0) + ub));
+  const raw = (m.headCountKv[layer] ?? m.headCount) * m.keyLength * window;
+  const keys = m.blockKeys?.[layer] ?? null;
+  const compressed = keys === null ? 0 : keys.width * padCells(context / keys.ratio);
+  return slots * ((raw + compressed) * KV_BYTES[kv.k] + (keys?.state ?? 0) * KV_BYTES.f32);
+};
+
+/**
  * KV cache bytes of a layer (K and V may differ in type); 0 without a cache. As llama.cpp allocates it, checked
  * against the loads of `memory.test.ts`: the context padded to 256 cells; on a sliding-window layer, the window of
  * every slot plus a micro-batch, padded too, within the context (`llama-kv-cache-iswa.cpp`); on a model with an
- * indexer, its key cache (K only, in the K type) over the whole context. Not modelled: slots that do not share a
+ * indexer, its key cache (K only, in the K type) over the whole context. DeepSeek-V4 is the exception (`blockKeysBytes`),
+ * sized from the source and not checked against a load. Not modelled: slots that do not share a
  * cache (an explicit `-np` without `--kv-unified`), `--swa-full`.
  */
 export const kvLayerBytes: {
@@ -71,6 +86,7 @@ export const kvLayerBytes: {
   (m: ModelInfo, layer: KvLayer): number;
 } = dual(2, (m: ModelInfo, { layer: i, ctx, kv, slots, ub }: KvLayer): number => {
   if (!holdsKv(m, i)) return 0;
+  if (m.blockKeys !== null) return blockKeysBytes(m, { layer: i, ctx, kv, slots, ub });
   const heads = m.headCountKv[i] ?? m.headCountKv[0] ?? m.headCount;
   const context = padCells(ctx);
   const swa = m.swaLayers[i] === true;
@@ -151,7 +167,8 @@ const graphParts = (m: ModelInfo, { ctx, slots, ub, flash }: ComputeSizing): Gra
   let windowed = false;
   for (let i = 0; i < m.blockCount; i++) {
     if (!holdsKv(m, i) || m.headCountKv[i] === 0) continue;
-    if (m.slidingWindow !== null && m.swaLayers[i] === true) windowed = true;
+    // The compressed keys of DeepSeek-V4 span the context: counted as a full cache, which is above what they need.
+    if (m.slidingWindow !== null && m.swaLayers[i] === true && m.blockKeys === null) windowed = true;
     else full = true;
   }
   const window = windowed ? Math.min(context, padCells((m.slidingWindow ?? 0) * slots + ub)) : 0;

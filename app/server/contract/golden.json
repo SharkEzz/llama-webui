@@ -1832,7 +1832,7 @@
       "score": 0,
       "passed": 0,
       "failed": 2,
-      "skipped": 15,
+      "skipped": 16,
       "version": "<version>",
       "build": null,
       "serverBuild": null,
@@ -1869,6 +1869,13 @@
           "id": "binary.flags.params",
           "group": "binary",
           "label": "llama-server has the flags of Benchmark and Tuning",
+          "status": "skipped",
+          "detail": "llama-server is not found"
+        },
+        {
+          "id": "binary.flags.values",
+          "group": "binary",
+          "label": "Benchmark and Tuning offer the values of this llama-server",
           "status": "skipped",
           "detail": "llama-server is not found"
         },

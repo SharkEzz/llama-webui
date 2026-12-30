@@ -65,6 +65,13 @@ if (args.includes("--list-devices")) {
   // Two CUDA cards, those of CUDA_VISIBLE_DEVICES when it is set (`0`, `0,1`, empty for none), as the driver hides them.
   if (process.env.FAKE_LIST_FAIL !== undefined) await exit(1);
   const visible = (process.env.CUDA_VISIBLE_DEVICES ?? "0,1").split(",").filter(Boolean);
+  // As llama-server does: it reads the variables that name devices first, and exits on one it does not have.
+  for (const name of ["LLAMA_ARG_DEVICE", "MTMD_BACKEND_DEVICE"]) {
+    const unknown = process.env[name]?.split(",").find((device) => !visible.some((_, i) => device === `CUDA${i}`));
+    if (unknown === undefined || unknown === "none") continue;
+    process.stderr.write(`error while handling environment variable "${name}": invalid device: ${unknown}\n`);
+    await exit(1);
+  }
   const lines = visible.map((_, i) => `  CUDA${i}: NVIDIA Fake (16000 MiB, 15000 MiB free)`);
   process.stdout.write(`Available devices:\n${lines.length > 0 ? lines.join("\n") : "  (none)"}\n`);
   await exit(0);

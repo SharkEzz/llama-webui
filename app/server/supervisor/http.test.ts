@@ -265,6 +265,21 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
     }),
   );
 
+  it.effect('a variable that names a missing device is refused too, though it fails a listing (#264)', () =>
+    Effect.gen(function* () {
+      for (const variable of ['LLAMA_ARG_DEVICE', 'MTMD_BACKEND_DEVICE']) {
+        const gone = yield* profileOf(`gone ${variable}`, { args: ['-dev', 'ROCm0'], env: { [variable]: 'Vulkan3' } });
+        const refused = yield* launch('start', gone.id);
+        assert.strictEqual(refused.status, 409, variable);
+        assert.deepInclude(refused.json, {
+          _tag: 'DeviceNotFound',
+          missing: ['Vulkan3', 'ROCm0'],
+          available: ['CUDA0', 'CUDA1'],
+        });
+      }
+    }),
+  );
+
   it.effect('the devices are those of the environment of the launch (#214)', () =>
     Effect.gen(function* () {
       const settings = yield* SettingsRepo;

@@ -343,4 +343,6 @@ export const MIGRATIONS: Record<string, Migration> = {
   ),
   // a download that replaces the version on disk (an update): its files go in place together, once all are checked
   '0022_downloads_replaces': statements(`ALTER TABLE downloads ADD COLUMN replaces INTEGER NOT NULL DEFAULT 0;`),
+  // the models whose quantization had no name yet are read again
+  '0023_model_cache_quant': statements(`DELETE FROM model_cache WHERE summary_json LIKE '%"quant":"?"%';`),
 };

@@ -1,5 +1,6 @@
-import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from 'effect';
+import { Array as Arr, Effect, Option, Predicate, Record as Rec, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
+import { flagNameOf } from './llama/flags.ts';
 import { LaunchEnv, reservedFlag, reservedFlagMessage, SpecType } from './profile.ts';
 import { LoadProgress } from './server.ts';
 import type { FitVerdict } from './tuning.ts';
@@ -8,6 +9,13 @@ export const CACHE_TYPES = ['f32', 'f16', 'bf16', 'f8_e4m3', 'q8_0', 'q4_0', 'q4
 export type CacheType = (typeof CACHE_TYPES)[number];
 export const SPLIT_MODES = ['none', 'layer', 'row', 'tensor'] as const;
 export const FLASH_ATTN = ['on', 'off', 'auto'] as const;
+/** The flags whose values the app lists itself, which a llama.cpp build may add to or remove. */
+export const LISTED_VALUES: ReadonlyArray<readonly [flag: string, values: ReadonlyArray<string>]> = [
+  ['-sm', SPLIT_MODES],
+  ['-fa', FLASH_ATTN],
+  ['-ctk', CACHE_TYPES],
+  ['-ctv', CACHE_TYPES],
+];
 
 /** An integer between `min` and `max`; `message` replaces every one of its messages when given. */
 const int = (min: number, max = 1_000_000, message?: string) =>
@@ -148,7 +156,7 @@ export type BenchStatus = typeof BenchStatus.Type;
 
 /** The flag of an argument (the part before `=`) when one of the fields covers it, with the field to use. */
 const fieldIssue = (arg: string): Option.Option<string> => {
-  const flag = Arr.headNonEmpty(Str.split(arg, '='));
+  const flag = flagNameOf(arg);
   return Option.map(Option.fromUndefinedOr(BY_FLAG.get(flag)), (field) => `${flag}: use the ${field.short} field`);
 };
 
@@ -192,20 +200,15 @@ export const BENCH_MANAGED_FLAGS: ReadonlyArray<string> = [
 ];
 const BENCH_MANAGED = new Set(BENCH_MANAGED_FLAGS);
 
-/** Both tools normalize underscores in long option names. */
-export const isLazyModeFlag = (flag: string): boolean =>
-  flag === '-lzm' || (Str.startsWith('--')(flag) && Str.replaceAll('_', '-')(flag) === '--lazy-mode');
+export const isLazyModeFlag = (arg: string): boolean => Arr.contains(['-lzm', '--lazy-mode'], flagNameOf(arg));
 
 /**
  * Why an argument of “llama-bench flags” is refused: a flag llama-webui sets, a flag one of the fields covers, or a
  * list or repeated lazy mode (llama-bench runs one test per value where the app reads one result).
  */
 export const benchArgIssue: ArgIssue = ({ arg, index = 0, args = [] }) => {
-  const flag = Arr.headNonEmpty(Str.split(arg, '='));
-  if (
-    isLazyModeFlag(flag) &&
-    Arr.some(Arr.take(args, index), (a) => isLazyModeFlag(Arr.headNonEmpty(Str.split(a, '='))))
-  )
+  const flag = flagNameOf(arg);
+  if (isLazyModeFlag(arg) && Arr.some(Arr.take(args, index), isLazyModeFlag))
     return Option.some('set --lazy-mode only once');
   if (BENCH_MANAGED.has(flag)) return Option.some(`${flag} is set by llama-webui for every llama-bench run`);
   const field = fieldIssue(arg);
@@ -428,11 +431,28 @@ const numberOf = (s: string): Option.Option<number> =>
 const intOf = (s: string): Option.Option<number> => (/^\d+$/.test(s) ? Option.some(Number(s)) : Option.none());
 const listOf = (s: string): Array<string> => Arr.filter(Str.split(s, ','), Str.isNonEmpty);
 
+/** What llama-server also reads for `on`, `off` and `auto` (`is_truthy`, `is_falsey` and `is_autoy` of its `arg.cpp`). */
+const SWITCH: Readonly<Record<string, (typeof FLASH_ATTN)[number]>> = {
+  enabled: 'on',
+  true: 'on',
+  1: 'on',
+  disabled: 'off',
+  false: 'off',
+  0: 'off',
+  '-1': 'auto',
+};
+const switchOf = (raw: string): Option.Option<(typeof FLASH_ATTN)[number]> =>
+  Option.orElse(isOneOf(FLASH_ATTN)(raw), () => Rec.get(SWITCH, raw));
+/** The numbers llama-server reads as `auto` and `all` layers. */
+const NGL_WORDS: Readonly<Record<string, 'auto' | 'all'>> = { '-1': 'auto', '-2': 'all' };
+
 /** Parsed value for a field, or none if unreadable (the flag then stays in `rest`). */
 function readValue(key: Key, raw: string): Option.Option<BenchParams[Key]> {
   switch (key) {
     case 'ngl':
-      return raw === 'all' || raw === 'auto' ? Option.some(raw) : intOf(raw);
+      return raw === 'all' || raw === 'auto'
+        ? Option.some(raw)
+        : Option.orElse(Rec.get(NGL_WORDS, raw), () => intOf(raw));
     case 'ot':
     case 'dev':
       return Option.some(listOf(raw));
@@ -443,7 +463,7 @@ function readValue(key: Key, raw: string): Option.Option<BenchParams[Key]> {
     case 'sm':
       return isOneOf(SPLIT_MODES)(raw);
     case 'fa':
-      return isOneOf(FLASH_ATTN)(raw);
+      return switchOf(raw);
     case 'ctk':
     case 'ctv':
       return isOneOf(CACHE_TYPES)(raw);
@@ -460,7 +480,7 @@ export function paramsFromServerArgs(args: ReadonlyArray<string>): { params: Ben
     const arg = args[i] ?? '';
     const eq = Option.getOrElse(Str.indexOf('=')(arg), () => -1);
     const flag = Str.startsWith('-')(arg) && eq > 0 ? Str.slice(0, eq)(arg) : arg;
-    const field = BY_FLAG.get(flag);
+    const field = BY_FLAG.get(flagNameOf(flag));
     if (field === undefined) {
       rest.push(arg);
       continue;
@@ -471,7 +491,7 @@ export function paramsFromServerArgs(args: ReadonlyArray<string>): { params: Ben
     else if (field.key === 'fa') {
       // -fa without a value (old form) = on.
       const next = args[i + 1];
-      if (next !== undefined && Option.isSome(isOneOf(FLASH_ATTN)(next))) {
+      if (next !== undefined && Option.isSome(switchOf(next))) {
         raw = next;
         taken.push(next);
         i++;
@@ -498,9 +518,9 @@ export function ctxFromArgs(args: ReadonlyArray<string>): number | undefined {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? '';
     let raw: string | undefined;
-    if (arg === '-c' || arg === '--ctx-size') raw = args[++i];
-    else if (Str.startsWith('--ctx-size=')(arg) || Str.startsWith('-c=')(arg))
-      raw = Str.slice(Str.indexOf('=')(arg).pipe(Option.getOrElse(() => -1)) + 1)(arg);
+    if (!Arr.contains(['-c', '--ctx-size'], flagNameOf(arg))) continue;
+    if (Str.includes('=')(arg)) raw = Arr.join(Arr.drop(Str.split(arg, '='), 1), '=');
+    else raw = args[++i];
     if (raw === undefined) continue;
     const n = Number(raw);
     out = Number.isInteger(n) && n > 0 ? n : undefined;
@@ -544,39 +564,36 @@ export const serverArgs = (p: BenchParams): Array<string> => toArgs(p, 'server')
 /** The fields as llama-bench flags (`/` for -dev and -ts, `;` for -ot). */
 export const benchArgs = (p: BenchParams): Array<string> => toArgs(p, 'bench');
 
-/** Speculative flags: --spec-type, --spec-draft-n-max, --spec-default…, the draft model and its placement (#30). */
-const SPECULATIVE: ReadonlyArray<string> = [
-  '-md',
-  '-ngld',
-  '--gpu-layers-draft',
-  '--n-gpu-layers-draft',
-  '-devd',
-  '--device-draft',
-  '-cd',
-  '--ctx-size-draft',
-];
+/**
+ * A speculative flag (#30): `--spec-type`, `--spec-draft-n-max`…, `--draft-p-min`, or a flag of the draft model
+ * (`--model-draft`, `--cache-type-k-draft`…). A short name says nothing: the catalogue gives the long one, and these
+ * three are known without it.
+ */
+const isSpeculative = (flag: string): boolean =>
+  /^--(?:spec|draft)-|^--draft$|^--.+-draft$/.test(flag) || Arr.contains(['-md', '-ngld', '-devd'], flag);
 const IGNORED: ReadonlyArray<{ readonly test: (flag: string) => boolean; readonly why: string }> = [
   { test: (f) => f === '-c' || f === '--ctx-size', why: 'context not allocated' },
-  {
-    test: (f) =>
-      Str.startsWith('--spec-')(f) ||
-      Str.startsWith('--model-draft')(f) ||
-      Str.startsWith('--draft')(f) ||
-      Arr.contains(SPECULATIVE, f),
-    why: 'speculative decoding not measured',
-  },
+  { test: isSpeculative, why: 'speculative decoding not measured' },
   { test: (f) => f === '-cmoe' || f === '--cpu-moe', why: 'use -ncmoe' },
   { test: Str.startsWith('--moe-cache-'), why: 'MoE cache of llama-server only' },
   { test: (f) => f === '-np' || f === '--parallel', why: 'parallel slots' },
 ];
 
-/** Profile flags that change speed or memory and that llama-bench does not reproduce. */
-export function ignoredByBench(rest: ReadonlyArray<string>): Array<{ flag: string; why: string }> {
-  return Arr.flatMap(rest, (arg) => {
+/**
+ * Profile flags that change speed or memory and that llama-bench does not reproduce. `namesOf` gives every name of a
+ * flag, from the catalogue of the build; without it a flag is known by the name it is written with.
+ */
+export function ignoredByBench(options: {
+  readonly args: ReadonlyArray<string>;
+  readonly namesOf?: ((flag: string) => ReadonlyArray<string>) | undefined;
+}): Array<{ flag: string; why: string }> {
+  const { args, namesOf = Arr.of } = options;
+  return Arr.flatMap(args, (arg) => {
     if (!Str.startsWith('-')(arg)) return [];
-    const flag = Arr.headNonEmpty(Str.split(arg, '='));
+    const flag = flagNameOf(arg);
+    const names = namesOf(flag);
     return Option.match(
-      Arr.findFirst(IGNORED, (ignored) => ignored.test(flag)),
+      Arr.findFirst(IGNORED, (ignored) => Arr.some(names, ignored.test)),
       { onNone: () => [], onSome: ({ why }) => [{ flag, why }] },
     );
   });

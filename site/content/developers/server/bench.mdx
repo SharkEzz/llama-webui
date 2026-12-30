@@ -82,9 +82,11 @@ because the tools disagree on list syntax:
   `-ngl 999`.
 
 Neither writes `-ngl auto`: the tool's default applies. In the other direction, `paramsFromServerArgs(args)` splits a
-profile's arguments into fields and the rest, in their original order (`GET /api/bench/from-profile/:id` uses it), and
-`ignoredByBench(rest)` lists the profile flags `llama-bench` does not reproduce: `-c`, the speculative decoding flags,
-`-cmoe`, the MoE cache (`--moe-cache-…`) and `-np`.
+profile's arguments into fields and the rest, in their original order (`GET /api/bench/from-profile/:id` uses it). It
+reads them as `llama-server` does: `--cache_type_k` is `--cache-type-k`, `-fa 1` is `-fa on`, `-ngl -1` is `-ngl auto`.
+`ignoredByBench({ args, namesOf })` lists the profile flags `llama-bench` does not reproduce: `-c`, the speculative
+decoding flags, `-cmoe`, the MoE cache (`--moe-cache-…`) and `-np`. A flag of the draft model is known by its long name
+(`--spec-…`, `--…-draft`); `namesOf`, from the flag catalog of the build, gives that of a short one (`-ctkd`).
 
 ## The server gate
 
@@ -366,7 +368,7 @@ llama.cpp sees.
   `parseDeviceList()` into `BenchDevice`s: `id` (`CUDA0`), `name`, `totalMib`, `freeMib`, and `backend` (the letters
   of the id: `CUDA`, `Vulkan`, `BLAS`…). It gives `{ devices, error }`; `listDevices()` is its `devices`.
 
-- `devicesOf({ binary, cwd, env })` runs `llama-server --list-devices` itself, in the folder and the environment of a
+- `devicesOf({ binary, cwd, env, unset })` runs `llama-server --list-devices` itself, in the folder and the environment of a
   launch (5-second timeout, never cached), for the [device check](/developers/server/supervisor/#the-device-check).
 
 The list of `devices` is cached per binary path and modification time, so a rebuild is read again. A listing is not trusted, and

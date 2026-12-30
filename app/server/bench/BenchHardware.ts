@@ -11,6 +11,7 @@ import {
   Metric,
   Option,
   Path,
+  Record,
   Ref,
   Schema,
   Scope,
@@ -87,12 +88,14 @@ export class BenchHardware extends Context.Service<
     readonly devices: (benchBinary: string) => Effect.Effect<DeviceList>;
     /**
      * The devices a llama-server launched with `binary`, `cwd` and `env` would see, from its own `--list-devices`: a
-     * variable such as `CUDA_VISIBLE_DEVICES` changes them, so nothing is cached. [] with the reason when it fails.
+     * variable such as `CUDA_VISIBLE_DEVICES` changes them, so nothing is cached. [] with the reason when it fails. `unset`: the
+     * variables that name a device, left out of the listing, which fails on one the build lacks.
      */
     readonly devicesOf: (launch: {
       readonly binary: string;
       readonly cwd: string;
       readonly env: Readonly<Record<string, string>>;
+      readonly unset: ReadonlyArray<string>;
     }) => Effect.Effect<DeviceList>;
     /** The devices of `devices`. */
     readonly listDevices: (benchBinary: string) => Effect.Effect<ReadonlyArray<BenchDevice>>;
@@ -264,11 +267,20 @@ export class BenchHardware extends Context.Service<
         });
 
         const devicesOf = Effect.fn('BenchHardware.devicesOf')(
-          function* ({ binary, cwd, env }: { binary: string; cwd: string; env: Readonly<Record<string, string>> }) {
+          function* ({
+            binary,
+            cwd,
+            env,
+            unset,
+          }: {
+            binary: string;
+            cwd: string;
+            env: Readonly<Record<string, string>>;
+            unset: ReadonlyArray<string>;
+          }) {
             const printed = yield* output(binary, '--list-devices', options.launchListTimeout, {
               cwd,
-              // A device the variable names and the build lacks would fail the listing itself.
-              env: { ...env, LLAMA_ARG_DEVICE: undefined },
+              env: { ...env, ...Record.fromIterableWith(unset, (variable) => [variable, undefined]) },
               extendEnv: true,
             });
             const listed = parseDeviceList(printed);

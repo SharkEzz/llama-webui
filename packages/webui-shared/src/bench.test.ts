@@ -1,15 +1,18 @@
-import { Exit, Schema } from 'effect';
+import { Exit, Option, Schema } from 'effect';
 import { expect, test } from 'vitest';
 import { issuesOf } from './api/errors.ts';
 import {
   BenchParams,
   BenchSpec,
+  benchArgIssue,
   benchArgs,
+  ctxFromArgs,
   ignoredByBench,
   isOomError,
   OOM_ERROR,
   paramsFromServerArgs,
   StoredBenchSpec,
+  serverArgIssue,
   serverArgs,
 } from './bench.ts';
 import { STRICT } from './profile.ts';
@@ -53,6 +56,26 @@ test('paramsFromServerArgs splits a real profile into fields and the rest', () =
   });
 });
 
+test('names with underscores and the other words of a value are read as llama-server does (#264)', () => {
+  expect(paramsFromServerArgs(['--n_gpu_layers', '20', '--cache_type_k=q8_0', '-fa', '1', '--jinja'])).toEqual({
+    params: { ngl: 20, ctk: 'q8_0', fa: 'on' },
+    rest: ['--jinja'],
+  });
+  expect(paramsFromServerArgs(['-ngl', '-1', '-fa', 'disabled']).params).toEqual({ ngl: 'auto', fa: 'off' });
+  expect(paramsFromServerArgs(['-ngl', '-2', '-fa', '-1']).params).toEqual({ ngl: 'all', fa: 'auto' });
+  expect(serverArgIssue({ arg: '--n_gpu_layers' })).toEqual(Option.some('--n-gpu-layers: use the -ngl field'));
+  expect(benchArgIssue({ arg: '--n_prompt' })._tag).toBe('Some');
+  expect(ctxFromArgs(['--ctx_size', '4096'])).toBe(4096);
+  expect(ctxFromArgs(['--ctx-size=8192'])).toBe(8192);
+});
+
+test('ignoredByBench knows a short name by those the catalogue gives it (#264)', () => {
+  const args = ['-ctkd', 'q8_0', '--threads-draft', '4'];
+  expect(ignoredByBench({ args }).map((i) => i.flag)).toEqual(['--threads-draft']);
+  const namesOf = (flag: string) => (flag === '-ctkd' ? ['-ctkd', '--cache-type-k-draft'] : [flag]);
+  expect(ignoredByBench({ args, namesOf }).map((i) => i.flag)).toEqual(['-ctkd', '--threads-draft']);
+});
+
 test('an unreadable value stays in the rest with its flag', () => {
   expect(paramsFromServerArgs(['-ngl', 'beaucoup', '-t', '8'])).toEqual({
     params: { t: 8 },
@@ -91,7 +114,7 @@ test('each tool gets its own separators', () => {
 
 test('ignoredByBench flags every speculative flag, not only --spec-type (#30)', () => {
   const args = ['--spec-draft-n-max', '16', '--spec-default', '-md', 'd.gguf', '--n-gpu-layers-draft', '99', '-t', '8'];
-  expect(ignoredByBench(args).map((i) => i.flag)).toEqual([
+  expect(ignoredByBench({ args }).map((i) => i.flag)).toEqual([
     '--spec-draft-n-max',
     '--spec-default',
     '-md',
@@ -100,7 +123,7 @@ test('ignoredByBench flags every speculative flag, not only --spec-type (#30)', 
 });
 
 test('ignoredByBench names the MoE cache, which llama-bench does not have (#213)', () => {
-  expect(ignoredByBench(['-cmoe', '--moe-cache-fit', '--moe-cache-mib', '4096']).map((i) => i.flag)).toEqual([
+  expect(ignoredByBench({ args: ['-cmoe', '--moe-cache-fit', '--moe-cache-mib', '4096'] }).map((i) => i.flag)).toEqual([
     '-cmoe',
     '--moe-cache-fit',
     '--moe-cache-mib',
@@ -108,7 +131,7 @@ test('ignoredByBench names the MoE cache, which llama-bench does not have (#213)
 });
 
 test('ignoredByBench names context and speculative decoding', () => {
-  expect(ignoredByBench(['-c', '40000', '--spec-type', 'draft-mtp', '--jinja']).map((i) => i.flag)).toEqual([
+  expect(ignoredByBench({ args: ['-c', '40000', '--spec-type', 'draft-mtp', '--jinja'] }).map((i) => i.flag)).toEqual([
     '-c',
     '--spec-type',
   ]);

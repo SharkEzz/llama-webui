@@ -207,6 +207,9 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
         (yield* layered('smallthinker', 8, window)).swaLayers,
         Arr.makeBy(8, (i) => i % 4 !== 0),
       );
+      // Every layer of these.
+      for (const arch of ['deepseek4', 'deepseek41', 'lfm2'])
+        assert.deepStrictEqual((yield* layered(arch, 4, window)).swaLayers, [true, true, true, true]);
       // phi3 has the key and no sliding-window layer.
       assert.deepStrictEqual((yield* layered('phi3', 4, window)).swaLayers, [false, false, false, false]);
     }),
@@ -372,6 +375,33 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
       assert.strictEqual((yield* layered('nemochonk', 4, key)).indexerWidth, 128);
       // Not sized for an architecture whose indexer cache was not measured.
       assert.strictEqual((yield* layered('deepseek4', 4, key)).indexerWidth, 0);
+    }),
+  );
+
+  it.effect('the compressed keys of DeepSeek-V4, by the ratio of each layer (#264)', () =>
+    Effect.gen(function* () {
+      const keys = {
+        'attention.key_length': u32(512),
+        'attention.head_count_kv': u32(1),
+        'attention.indexer.key_length': u32(128),
+      };
+      const v4 = yield* layered('deepseek4', 3, {
+        ...keys,
+        'attention.compress_ratios': { type: 'u32[]', value: [0, 4, 128] },
+      });
+      assert.deepStrictEqual(v4.blockKeys, [
+        null,
+        { ratio: 4, width: 640, state: 2 * 8 * 2 * 640 },
+        { ratio: 128, width: 512, state: 2 * 128 * 512 },
+      ]);
+      // V4.1: only the layers the others read.
+      const v41 = yield* layered('deepseek41', 3, {
+        ...keys,
+        'attention.compress_ratios': { type: 'u32[]', value: [0, 2, 2] },
+        'attention.kv_source_layers': { type: 'u32[]', value: [1] },
+      });
+      assert.deepStrictEqual(v41.blockKeys, [null, { ratio: 2, width: 640, state: 2 * 2 * 512 }, null]);
+      assert.isNull((yield* layered('qwen3', 3, keys)).blockKeys);
     }),
   );
 

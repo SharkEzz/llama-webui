@@ -1,4 +1,3 @@
-import { GGMLQuantizationType } from '@huggingface/gguf';
 import {
   type BenchParams,
   bufferBytes,
@@ -22,6 +21,7 @@ import {
   type TensorRule,
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Order, Predicate, String as Str } from 'effect';
+import { tensorTypeName } from '../models/ggml.ts';
 import type { ModelInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
 import {
@@ -517,7 +517,7 @@ const tensorsOf = (placed: ReadonlyArray<Placed>): MemoryLayout['tensors'] => {
     const offset = Math.ceil((ends.get(device) ?? 0) / ALIGNMENT) * ALIGNMENT;
     ends.set(device, offset + bytes);
     const { name, kind, shape, layer, dtype } = piece;
-    const type = GGMLQuantizationType[dtype] ?? `type ${dtype}`;
+    const type = tensorTypeName(dtype) ?? `type ${dtype}`;
     return { layer, tensor: { name, kind, type, shape, device, bytes, offset } };
   });
 };

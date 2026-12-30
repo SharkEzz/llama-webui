@@ -199,7 +199,7 @@ A profile whose model file cannot be read fails to start with the error on the [
 `llama-server has no device Vulkan3 (it lists CUDA0, CUDA1): change the devices of the profile, or the llama.cpp build`.
 A server that was running keeps running.
 
-**Cause:** the profile's `-dev` (or `-devd`, `-mmdev`, `LLAMA_ARG_DEVICE`) names a device that `llama-server` does not
+**Cause:** the profile's `-dev` (or `-devd`, `-mmdev`, `LLAMA_ARG_DEVICE`, `MTMD_BACKEND_DEVICE`) names a device that `llama-server` does not
 list. The names come from the backends of the build, so a rebuild without Vulkan has no `Vulkan3` any more, and from the
 environment variables of the launch: with `CUDA_VISIBLE_DEVICES=1`, the only card left is `CUDA0`.
 

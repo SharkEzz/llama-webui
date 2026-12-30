@@ -4,6 +4,7 @@ import {
   type CacheType,
   type Estimate,
   type Fit,
+  flagNameOf,
   fmtBytes,
   GiB,
   gpuDevices,
@@ -91,8 +92,8 @@ export const MLOCK_ARGS: ReadonlyArray<string> = ['--load-mode', 'mmap+mlock'];
 /** Whether `args` lock the model in memory (`--load-mode mlock` or `mmap+mlock`, `-lm` included). */
 export const locksMemory = (args: ReadonlyArray<string>): boolean =>
   Arr.some(args, (a, i) => {
-    const [flag, inline] = Str.split(a, '=');
-    if (flag !== '--load-mode' && flag !== '-lm') return false;
+    if (!Arr.contains(['--load-mode', '-lm'], flagNameOf(a))) return false;
+    const [, inline] = Str.split(a, '=');
     const value = inline ?? args[i + 1] ?? '';
     return value === 'mlock' || value === 'mmap+mlock';
   });

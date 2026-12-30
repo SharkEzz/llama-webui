@@ -82,9 +82,9 @@ describe('envFieldError', () => {
 
 describe('ignoredFlags', () => {
   test('the server flags llama-bench does not apply, none when the text does not parse', () => {
-    expect(ignoredFlags('-c 40000 --jinja').map((i) => i.flag)).toEqual(['-c']);
-    expect(ignoredFlags('-c "open')).toEqual([]);
-    expect(ignoredFlags('')).toEqual([]);
+    expect(ignoredFlags('-c 40000 --jinja', null).map((i) => i.flag)).toEqual(['-c']);
+    expect(ignoredFlags('-c "open', null)).toEqual([]);
+    expect(ignoredFlags('', null)).toEqual([]);
   });
 });
 

@@ -241,10 +241,13 @@ checked.
 `start`, `switch` and `restart` handlers therefore call `checkDevices(cmd)` (`app/server/supervisor/devices.ts`) before
 the supervisor, so before a running server is stopped:
 
-- `requestedDevices()` takes the names of `-dev`, `-devd`, `-mmdev` (and their long forms) and of `LLAMA_ARG_DEVICE`.
+- `requestedDevices()` takes the names of `-dev`, `-devd`, `-mmdev` (and their long forms), of `LLAMA_ARG_DEVICE` and of
+  `MTMD_BACKEND_DEVICE`, and of any other flag or variable whose help refers to `--list-devices` (`deviceFlags()`, from
+  the flag catalog; the names above are enough when `--help` is not read).
   A command without any is launched without a listing.
 - `BenchHardware.devicesOf()` runs `<binary> --list-devices` with the folder and the variables of the launch (about
-  0.25 s). The cached list of `llama-bench` is not used: it is read in llama-webui's own environment, and
+  0.25 s), without the variables that name devices: `llama-server` reads them first and would exit on one it does not
+  have instead of listing. The cached list of `llama-bench` is not used: it is read in llama-webui's own environment, and
   `CUDA_VISIBLE_DEVICES` in a profile changes the names.
 - `missingDevices()` compares them as `llama-server` does: whatever the case, spaces included. `none` alone asks for no
   device, and an `RPC…` device is left out: `--rpc` adds it after the listing.
@@ -423,11 +426,11 @@ Server page: what llama-webui needs of the llama.cpp build in use, as a list of 
 (`packages/webui-shared/src/compat.ts`) counts them: `score` is the share of the checks that pass among those that
 ran, rounded down, and `null` when none ran.
 
-| Group    | Checks                                                                                                                                                                                                                                              |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`, then the flags of every saved profile. |
-| `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`.                                                       |
-| `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; its `build_info` is the build of the binary setting (`sameBuild()`); `/slots` lists a slot.  |
+| Group    | Checks                                                                                                                                                                                                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`, list the values llama-webui knows (`LISTED_VALUES`), then have the flags of every saved profile. |
+| `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`.                                                                                                                 |
+| `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; its `build_info` is the build of the binary setting (`sameBuild()`); `/slots` lists a slot.                                                            |
 
 `SERVER_FLAGS` are the flags `commandOf()` adds to a command, `BENCH_FLAGS` those of a `llama-bench` run and of its
 device listing, and `PARAM_FLAGS` (`packages/webui-shared/src/bench.ts`) the short flags of the parameters Benchmark
@@ -437,6 +440,11 @@ and Tuning translate. `SERVER_PARAM_FLAGS` adds the flags Tuning can pass only t
 that adds every server-only flag (a partial offload with RAM to spare, two NUMA nodes) and compares its flags with
 `SERVER_PARAM_FLAGS`.
 
+`LISTED_VALUES` (`packages/webui-shared/src/bench.ts`) holds the values the app writes itself for `-sm`, `-fa`, `-ctk`
+and `-ctv`. The check compares them with those of the build (`valuesOf()`): it fails with the new ones, which Benchmark
+and Tuning do not offer yet, and with those the build no longer takes
+(`not offered by llama-webui: -ctk q3_0; missing: -sm row`). A flag whose values `--help` does not list is left out.
+
 The flags of the profiles are one check, whatever their number: it fails with the name and the unknown flags of each
 profile that has some (`unknown: Qwen chat (--foo, -bar); Vision (--draft)`), and is skipped without a profile.
 `unknownFlags()` (`packages/webui-shared/src/llama/flags.ts`) finds them as for the editor, with the reserved flags
@@ -445,7 +453,7 @@ with `the argument has been removed` as their help, and does not start with one.
 `--ctx-size=4096`, which it looks up as a whole: the report says `--ctx-size=`, without the value, which may be a key.
 
 A check that cannot run is `skipped` with its reason, and a failure skips the checks that depend on it: a binary that
-is not found skips its five other checks, a `--help` that is not read skips the flags. The `server` group is skipped
+is not found skips its six other checks, a `--help` that is not read skips the flags. The `server` group is skipped
 as a whole when no `llama-server` can be asked (`reach(state)`: none runs, it loads its model, it stops), and while a
 benchmark (`BenchRunner.busy`) or a quality benchmark (`ServerLock.qualityRunning`) holds it. Then, in order:
 

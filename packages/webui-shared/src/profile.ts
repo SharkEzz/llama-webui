@@ -10,6 +10,7 @@ import {
   String as Str,
 } from 'effect';
 import { describeIssue, issuesOf } from './api/errors.ts';
+import { flagNameOf } from './llama/flags.ts';
 import { EnvVars } from './settings.ts';
 
 /** Flags llama-webui passes itself; a profile cannot put them in `args`. */
@@ -31,9 +32,7 @@ export const RESERVED_FLAGS = [
 
 /** The reserved flag `arg` passes, if any: `--host=…` counts as `--host`, `--spec_type` as `--spec-type`. */
 export function reservedFlag(arg: string): string | undefined {
-  const name = Arr.headNonEmpty(Str.split(arg, '='));
-  // In a long name, llama-server takes `_` for `-`.
-  const flag = Str.startsWith('--')(name) ? Str.replaceAll('_', '-')(name) : name;
+  const flag = flagNameOf(arg);
   return Arr.findFirst(RESERVED_FLAGS, (reserved) => reserved === flag).pipe(Option.getOrUndefined);
 }
 
