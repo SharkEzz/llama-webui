@@ -318,7 +318,7 @@ describe('tick', () => {
     return Arr.map(readings, (reading) => {
       const done = run(memory, history, reading);
       memory = done.memory;
-      return done.snapshot.settledPid === undefined ? '-' : done.snapshot.settledPid;
+      return done.snapshot.settledPid ?? '-';
     });
   };
 
@@ -349,7 +349,7 @@ describe('tick', () => {
       '-',
     ]);
     // An external server whose pid is not known.
-    assert.deepStrictEqual(settledPids([ok(1000, null), ok(2000, null)]), ['-', null]);
+    assert.deepStrictEqual(settledPids([ok(1000, null), ok(2000, null)]), ['-', '-']);
   });
 
   it('a reading an NVIDIA reader kept from before the end of the load does not count as read after it', () => {

@@ -558,7 +558,7 @@ test("nodeLive: the card's VRAM counted for the process is no measure of its ove
 
 test('vramSettled: the VRAM was read after the load of the server that runs now', () => {
   const ready = { profile: 'p', profileId: 1, host: '127.0.0.1', port: 9000, since: 0 };
-  const read = (settledPid?: number | null): Snapshot => ({
+  const read = (settledPid?: number): Snapshot => ({
     ...snapshot,
     ...(settledPid === undefined ? {} : { settledPid }),
   });
@@ -567,9 +567,8 @@ test('vramSettled: the VRAM was read after the load of the server that runs now'
   expect(vramSettled({ kind: 'ready', pid: 7, ...ready }, read())).toBe(false);
   expect(vramSettled({ kind: 'ready', pid: 8, ...ready }, read(7))).toBe(false);
   expect(vramSettled({ kind: 'starting', pid: 7, ...ready }, read(7))).toBe(false);
-  // An external server, its pid not always known.
-  expect(vramSettled({ kind: 'external', pid: null, port: 8080 }, read(null))).toBe(true);
-  expect(vramSettled({ kind: 'external', pid: null, port: 8080 }, read())).toBe(false);
+  // The buffers of an external server are not known.
+  expect(vramSettled({ kind: 'external', pid: 7, port: 8080 }, read(7))).toBe(false);
   expect(vramSettled(undefined, null)).toBe(false);
 });
 

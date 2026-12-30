@@ -332,13 +332,11 @@ function gpuTank(g: GpuSample, buf: PlacementBuffer | undefined, judged: boolean
 }
 
 /**
- * The VRAM of `snapshot` was read once the server of `state` had allocated its buffers. Before that (a load that just
+ * The VRAM of `snapshot` was read once the managed server of `state` had allocated its buffers. Before that (a load that just
  * ended, a server that replaced another), it is less than they take, or another server's.
  */
 export function vramSettled(state: ServerState | undefined, snapshot: Snapshot | null): boolean {
-  if (state?.kind !== 'ready' && state?.kind !== 'external') return false;
-  // Both null: an external server whose pid is not known.
-  return snapshot?.settledPid === state.pid;
+  return state?.kind === 'ready' && snapshot?.settledPid === state.pid;
 }
 
 /**
