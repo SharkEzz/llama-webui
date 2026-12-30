@@ -55,13 +55,13 @@ jobs:
           gh pr comment "$PR" --body '`/profiling` does not measure a pull request from a fork: the job would build and run its code on the maintainer'"'"'s machine. Push the branch to this repository to measure it.'
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 0 # the base's commit, and the tags the build's version comes from
           # .cache/profiling holds the state of a pass that was killed: the next one undoes it before it starts.
           clean: false
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
         with:
           cache-pnpm: "false"
 

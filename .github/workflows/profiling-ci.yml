@@ -71,10 +71,10 @@ jobs:
       # The Hub's routes answer 502 at once instead of waiting on the network.
       LLAMA_WEBUI_TEST_OFFLINE: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0 # the base's commit, and the tags the build's version and the weekly reference come from
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
 
       - name: Measure the base, then the head
         id: measure
@@ -133,7 +133,7 @@ jobs:
           always()
           && (github.event_name != 'pull_request' || env.SAME_REPO != 'true')
           && steps.measure.outputs.exit != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           path: .cache/profiling/ci/report.html
           archive: false
