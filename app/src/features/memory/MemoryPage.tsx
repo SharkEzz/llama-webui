@@ -17,11 +17,11 @@ import { useServer } from '@/lib/server';
 import { cn } from '@/lib/utils';
 import { paceOf, visitsOf } from './flow';
 import { FlowBar } from './FlowBar';
-import { backgroundOf, KIND_ORDER, lookOf, parseQuery } from './kinds';
+import { backgroundOf, KIND_ORDER, kindsIn, kindsOf, lookOf, parseQuery } from './kinds';
 import { LayerPanel } from './LayerPanel';
 import { type Filter, isFiltering, kept, layoutMap, type Scale } from './layout';
 import { MapView } from './MapView';
-import type { Selection } from './names';
+import { type Selection, selectionIn } from './names';
 import { useWidth } from './useWidth';
 
 const SCALES: readonly { scale: Scale; label: string }[] = [
@@ -83,12 +83,15 @@ function LoadedMap({ map, phase }: { map: MemoryMap; phase: Phase }) {
   const [ref, width] = useWidth();
   const [params] = useSearchParams();
   const [scale, setScale] = useState<Scale>('shared');
-  const [kinds, setKinds] = useState<ReadonlySet<MemoryKind> | null>(null);
+  const [chosenKinds, setKinds] = useState<ReadonlySet<MemoryKind> | null>(null);
   const [search, setSearch] = useState(() => params.get('device') ?? '');
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [selected, setSelection] = useState<Selection | null>(null);
   /** Null until someone chooses: the token then moves while the server works. */
   const [chosen, setChosen] = useState<boolean | null>(null);
   const reducedMotion = useReducedMotion();
+  // The map can be replaced, by that of another model too: what is gone from it is no longer chosen.
+  const kinds = useMemo(() => kindsIn(map, chosenKinds), [map, chosenKinds]);
+  const selection = useMemo(() => selectionIn(map, selected), [map, selected]);
 
   // The name and the size of a card do not change with a sample: compared one by one, they keep the layout.
   const gpus = useMonitor(
@@ -176,7 +179,7 @@ function KindFilter({
   kinds: ReadonlySet<MemoryKind> | null;
   onChange: (kinds: ReadonlySet<MemoryKind> | null) => void;
 }) {
-  const present = new Set(map.devices.flatMap((d) => d.groups.map((g) => g.kind)));
+  const present = kindsOf(map);
   const toggle = (kind: MemoryKind) => {
     const next = new Set(kinds);
     if (!next.delete(kind)) next.add(kind);

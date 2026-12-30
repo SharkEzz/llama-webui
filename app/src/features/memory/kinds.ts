@@ -1,4 +1,4 @@
-import { MEMORY_KIND_LABEL, type MemoryKind } from '@llama-webui/shared';
+import { MEMORY_KIND_LABEL, type MemoryKind, type MemoryMap } from '@llama-webui/shared';
 
 /** From the bottom of a layer to its top: the same place in every layer, whatever its size. */
 export const KIND_ORDER: readonly MemoryKind[] = [
@@ -13,6 +13,18 @@ export const KIND_ORDER: readonly MemoryKind[] = [
   'on-demand',
   'output',
 ];
+
+/** The kinds a map holds. */
+export const kindsOf = (map: MemoryMap): ReadonlySet<MemoryKind> =>
+  new Set(map.devices.flatMap((d) => d.groups.map((g) => g.kind)));
+
+/** The chosen kinds that `map` still holds, null for all: one that is gone has no button to give it up. */
+export function kindsIn(map: MemoryMap, chosen: ReadonlySet<MemoryKind> | null): ReadonlySet<MemoryKind> | null {
+  const present = kindsOf(map);
+  const left = [...(chosen ?? [])].filter((kind) => present.has(kind));
+  if (left.length === 0) return null;
+  return left.length === chosen?.size ? chosen : new Set(left);
+}
 
 /** What a drawn part looks like: a color, hatched for a cache. */
 export interface Look {
@@ -49,14 +61,15 @@ export const backgroundOf = ({ color, hatched }: Look): string =>
     ? `repeating-linear-gradient(135deg, ${color} 0 2px, color-mix(in oklch, ${color} 40%, transparent) 2px 4px)`
     : color;
 
-/** Names of GGUF tensors and of caches, as someone types them in the search field. */
+/** Names of GGUF tensors and of caches, as someone types them in the search field: the kinds the server gives them. */
 const NAMES: readonly (readonly [RegExp, readonly MemoryKind[]])[] = [
   [/exps/, ['experts']],
-  [/norm/, ['norm']],
-  [/embd/, ['embedding', 'on-demand']],
-  [/^(?:attn|indexer)/, ['attention', 'ssm']],
-  [/^ssm/, ['ssm']],
-  [/^ffn/, ['ffn']],
+  [/embd|^per_layer/, ['embedding', 'on-demand']],
+  [/^output[._]/, ['output']],
+  [/norm|_scale$/, ['norm']],
+  [/^ssm|linear_attn/, ['ssm']],
+  [/^(?:cross_)?attn|^indexer/, ['attention', 'ssm']],
+  [/^ffn|^exp_probs/, ['ffn']],
   [/^cache_[kv]/, ['kv']],
   [/^cache_r/, ['state']],
 ];

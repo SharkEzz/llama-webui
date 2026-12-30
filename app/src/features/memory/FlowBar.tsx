@@ -3,7 +3,7 @@ import { Pause, Play } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { fmt, formatInt, formatRate, plural } from '@/lib/format';
-import { type Pace, routeOf, type Visit } from './flow';
+import { type Pace, routeOf, type Visit, within } from './flow';
 import { deviceName, layerTitle } from './names';
 import { useToken } from './useTokenFlow';
 
@@ -31,7 +31,7 @@ const together = (devices: readonly string[]): string => devices.map(deviceName)
 export function FlowBar({ visits, phase, tps, pace, running, onRun }: FlowBarProps) {
   const id = useId();
   const position = useToken((s) => s.position);
-  const at = position === null ? null : Math.min(visits.length - 1, Math.floor(position));
+  const at = position === null ? null : Math.floor(within(visits, position));
   const visit = at === null ? undefined : visits[at];
   const route = routeOf(visits);
   const where = visit

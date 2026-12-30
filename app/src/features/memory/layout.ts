@@ -116,11 +116,16 @@ function piecesOf(section: Section, groups: readonly MemoryGroup[]): Piece[] {
   return [...pieces.values()];
 }
 
-/** Neighbors too narrow to be seen as one block, as soon as they are wide enough together. No byte is lost. */
+/**
+ * Neighbors too narrow to be seen as one block, as soon as they are wide enough together. No byte is lost. Layers never
+ * join what is outside of them: a block opens one or the other.
+ */
 function joined(pieces: readonly Piece[], perByte: number): Piece[] {
   const out: Piece[] = [];
   let open: Piece | null = null;
   const small = (p: Piece) => p.bytes * perByte < MIN_BLOCK;
+  const isOutside = (p: Piece) => p.layers.length === 0;
+  const isAlike = (a: Piece, b: Piece) => a.section === b.section && isOutside(a) === isOutside(b);
   const merge = (a: Piece, b: Piece): Piece => ({
     section: a.section,
     layers: [...a.layers, ...b.layers],
@@ -128,7 +133,7 @@ function joined(pieces: readonly Piece[], perByte: number): Piece[] {
     bytes: a.bytes + b.bytes,
   });
   for (const piece of pieces) {
-    if (open !== null && open.section === piece.section && small(piece) && small(open)) {
+    if (open !== null && isAlike(open, piece) && small(piece) && small(open)) {
       open = merge(open, piece);
       out[out.length - 1] = open;
       continue;
@@ -164,6 +169,14 @@ function partsOf(groups: readonly MemoryGroup[], rect: Rect): Part[] {
   });
 }
 
+/** The sections of a device that llama-server only gives as a total, in the order they are drawn. */
+export const totalsOf = ({ buffer, gapBytes }: MemoryDevice) => ({
+  gap: gapBytes >= GAP_SHOWN ? gapBytes : 0,
+  compute: buffer.computeBytes,
+  moe: buffer.moeCacheBytes ?? 0,
+  draft: buffer.draftBytes ?? 0,
+});
+
 export function layoutMap(options: {
   map: MemoryMap;
   width: number;
@@ -174,25 +187,27 @@ export function layoutMap(options: {
   const { map, width, scale, capacities } = options;
   const shown = map.devices.filter((d) => bufferBytes(d.buffer) > 0);
   const strips = shown.map((device) => {
-    const { buffer, groups, gapBytes } = device;
+    const { buffer, groups } = device;
+    const totals = totalsOf(device);
     const bytes = bufferBytes(buffer);
     const capacity = buffer.busId === null ? null : (capacities.get(buffer.busId) ?? null);
-    const rest = scale === 'shared' && capacity !== null ? Math.max(0, capacity - bytes) : 0;
     const scalar = (section: Section, n: number): Piece[] =>
       n > 0 ? [{ section, layers: [], groups: [], bytes: n }] : [];
-    const pieces = [
+    const own = [
       ...piecesOf(
         'weights',
         groups.filter((g) => !isCache(g)),
       ),
-      ...scalar('gap', gapBytes >= GAP_SHOWN ? gapBytes : 0),
+      ...scalar('gap', totals.gap),
       ...piecesOf('cache', groups.filter(isCache)),
-      ...scalar('compute', buffer.computeBytes),
-      ...scalar('moe', buffer.moeCacheBytes ?? 0),
-      ...scalar('draft', buffer.draftBytes ?? 0),
-      ...scalar('rest', rest),
+      ...scalar('compute', totals.compute),
+      ...scalar('moe', totals.moe),
+      ...scalar('draft', totals.draft),
     ];
-    return { device, bytes, capacity, pieces, drawn: pieces.reduce((n, p) => n + p.bytes, 0) };
+    // The tensors found for a buffer can take more than its size: the card has the rest of what is drawn.
+    const drawn = own.reduce((n, p) => n + p.bytes, 0);
+    const rest = scale === 'shared' && capacity !== null ? Math.max(0, capacity - drawn) : 0;
+    return { device, bytes, capacity, pieces: [...own, ...scalar('rest', rest)], drawn: drawn + rest };
   });
   const largest = Math.max(1, ...strips.map((s) => s.drawn));
   const pitch = STRIP.title + STRIP.blocks + STRIP.axis + STRIP.gap;

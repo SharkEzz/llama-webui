@@ -1,6 +1,6 @@
-import { HOST_MEMORY, MEMORY_KIND_LABEL } from '@llama-webui/shared';
+import { HOST_MEMORY, MEMORY_KIND_LABEL, type MemoryMap } from '@llama-webui/shared';
 import { plural } from '@/lib/format';
-import { type Block, layerRange, SECTION_LABEL, type Section } from './layout';
+import { type Block, layerRange, SECTION_LABEL, type Section, totalsOf } from './layout';
 
 /** What the panel shows: a layer (null: outside of them) among those of a block, or a section without groups. */
 export type Selection =
@@ -36,6 +36,22 @@ export function isSelected(block: Block, selection: Selection | null): boolean {
   if (selection.kind === 'section') return block.section === selection.section && block.device === selection.device;
   if (block.groups.length === 0) return false;
   return selection.layer === null ? block.layers.length === 0 : block.layers.includes(selection.layer);
+}
+
+/** `selection` in a map that replaced the one it was made on: null when what it shows is gone. */
+export function selectionIn(map: MemoryMap, selection: Selection | null): Selection | null {
+  if (selection === null) return null;
+  if (selection.kind === 'section') {
+    const { section } = selection;
+    const device = map.devices.find((d) => d.buffer.device === selection.device);
+    if (!device) return null;
+    const totals: Partial<Record<Section, number>> = totalsOf(device);
+    return section === 'rest' || (totals[section] ?? 0) > 0 ? selection : null;
+  }
+  const layers = new Set(map.devices.flatMap((d) => d.groups.map((g) => g.layer)));
+  if (!layers.has(selection.layer)) return null;
+  const among = selection.among.filter((layer) => layers.has(layer));
+  return among.length === selection.among.length ? selection : { ...selection, among };
 }
 
 /** What a section without groups is. */

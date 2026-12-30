@@ -1,7 +1,7 @@
 import { bufferBytes, MiB, type MemoryTensor } from '@llama-webui/shared';
 import { describe, expect, test } from 'vitest';
 import { BUS_0, BUS_1, memoryMap } from './fixtures';
-import { parseQuery } from './kinds';
+import { kindsIn, parseQuery } from './kinds';
 import {
   axisOf,
   type Block,
@@ -62,6 +62,34 @@ describe('layoutMap', () => {
         .filter((b) => b.section === 'cache')
         .map((b) => b.layers),
     ).toEqual([[0], [1]]);
+  });
+
+  test('layers never join what is outside of them, which would have no way to be opened', () => {
+    for (const width of [330, 60, 5]) {
+      const drawing = layoutMap({
+        map: memoryMap(),
+        width,
+        scale: 'shared',
+        capacities: new Map([[BUS_0, 80 * 1024 * MiB]]),
+      });
+      for (const { groups } of drawing.strips.flatMap((s) => s.blocks))
+        expect(new Set(groups.map((g) => g.layer === null)).size).toBeLessThan(2);
+    }
+  });
+
+  test('tensors that take more than their buffer leave that much less of the card', () => {
+    const buffer = { device: 'CUDA0', busId: BUS_0, modelBytes: 280 * MiB, kvBytes: 0, computeBytes: 0 };
+    const groups = [{ layer: 0, kind: 'ffn' as const, bytes: 300 * MiB, tensors: 1 }];
+    const [strip] = layoutMap({
+      map: { ...memoryMap(), devices: [{ buffer, groups, gapBytes: -20 * MiB }] },
+      width: 1000,
+      scale: 'shared',
+      capacities: new Map([[BUS_0, 1000 * MiB]]),
+    }).strips;
+    expect(strip?.blocks.map((b) => [b.section, b.bytes / MiB, Math.round(b.rect.w)])).toEqual([
+      ['weights', 300, 300],
+      ['rest', 700, 700],
+    ]);
   });
 
   test('the parts of a layer too low to be seen are one part, at the top', () => {
@@ -152,7 +180,23 @@ test('parseQuery reads a layer, a kind and a tensor name', () => {
   expect(parseQuery(' Layer 12 ')).toEqual({ layer: 12, kinds: null, text: '' });
   expect(parseQuery('blk.3.attn_q')).toEqual({ layer: 3, kinds: ['attention', 'ssm'], text: '' });
   expect(parseQuery('attn_norm').kinds).toEqual(['norm']);
+  expect(parseQuery('blk.3.attn_output_norm.weight').kinds).toEqual(['norm']);
+  expect(parseQuery('attn_output.weight').kinds).toEqual(['attention', 'ssm']);
+  // Outside of the layers, as the server sorts them
+  for (const name of ['output.weight', 'output_norm.weight', 'output_n'])
+    expect(parseQuery(name).kinds).toEqual(['output']);
+  for (const name of ['token_embd.weight', 'per_layer_model_proj.weight'])
+    expect(parseQuery(name).kinds).toEqual(['embedding', 'on-demand']);
   expect(parseQuery('CUDA0')).toEqual({ layer: null, kinds: null, text: 'cuda0' });
+});
+
+test('kindsIn gives up the kinds a new map does not have', () => {
+  const chosen = new Set(['experts', 'ssm'] as const);
+  expect(kindsIn(memoryMap(), chosen)).toEqual(new Set(['experts']));
+  expect(kindsIn(memoryMap(), new Set(['ssm'] as const))).toBeNull();
+  expect(kindsIn(memoryMap(), null)).toBeNull();
+  const present = new Set(['experts'] as const);
+  expect(kindsIn(memoryMap(), present)).toBe(present);
 });
 
 test('neighbor goes along a strip and from one to the other', () => {

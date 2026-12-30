@@ -117,12 +117,17 @@ export function paceOf(tps: number | null): Pace {
   return { passMs: real * slowdown, slowdown };
 }
 
+/** A position kept from a longer model is the last step of this one. */
+export const within = (visits: readonly Visit[], position: number): number =>
+  position < visits.length ? position : visits.length - 1;
+
 /** Steps a block stays lit after the token left it, as a share of the pass. */
 const TRAIL = 0.07;
 
 /** The parts still lit at `position` (in steps), the oldest first, with their strength; the token's own are 1. */
-export function lit(visits: readonly Visit[], position: number): { rect: Rect; strength: number }[] {
-  const at = Math.min(visits.length - 1, Math.floor(position));
+export function lit(visits: readonly Visit[], kept: number): { rect: Rect; strength: number }[] {
+  const position = within(visits, kept);
+  const at = Math.floor(position);
   const length = Math.max(4, visits.length * TRAIL);
   const byRect = new Map<Rect, number>();
   for (let i = Math.max(0, Math.ceil(position - length)); i <= at; i++) {
@@ -136,8 +141,9 @@ export function lit(visits: readonly Visit[], position: number): { rect: Rect; s
 }
 
 /** The hops of the trail at `position`, with their strength. */
-export function litHops(visits: readonly Visit[], position: number): { hop: Hop; strength: number }[] {
-  const at = Math.min(visits.length - 1, Math.floor(position));
+export function litHops(visits: readonly Visit[], kept: number): { hop: Hop; strength: number }[] {
+  const position = within(visits, kept);
+  const at = Math.floor(position);
   const length = Math.max(8, visits.length * TRAIL * 2);
   const out: { hop: Hop; strength: number }[] = [];
   for (let i = Math.max(1, Math.ceil(position - length)); i <= at; i++) {

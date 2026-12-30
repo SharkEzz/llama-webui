@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { memoryMap } from './fixtures';
 import { layoutMap } from './layout';
-import { blockTitle, isSelected, selectionOf } from './names';
+import { blockTitle, isSelected, type Selection, selectionIn, selectionOf } from './names';
 
 const blocks = (width: number, device: string) =>
   layoutMap({ map: memoryMap(), width, scale: 'shared', capacities: new Map() }).strips.find(
@@ -34,4 +34,24 @@ test('a block of several layers keeps the one already open', () => {
   if (!joined) throw new Error('no joined block');
   expect(selectionOf(joined, null)).toEqual({ kind: 'layer', layer: 0, among: [0, 1] });
   expect(selectionOf(joined, { kind: 'layer', layer: 1, among: [1] })).toMatchObject({ layer: 1 });
+});
+
+test('selectionIn keeps what a new map still has', () => {
+  const map = memoryMap();
+  const layer: Selection = { kind: 'layer', layer: 2, among: [2, 3] };
+  expect(selectionIn(map, layer)).toBe(layer);
+  expect(selectionIn(map, { kind: 'layer', layer: 3, among: [3, 4, 5] })).toEqual({
+    kind: 'layer',
+    layer: 3,
+    among: [3],
+  });
+  expect(selectionIn(map, { kind: 'layer', layer: 4, among: [3, 4] })).toBeNull();
+  const outside: Selection = { kind: 'layer', layer: null, among: [] };
+  expect(selectionIn(map, outside)).toBe(outside);
+  for (const section of ['compute', 'rest'] as const) {
+    const total: Selection = { kind: 'section', section, device: 'CUDA0' };
+    expect(selectionIn(map, total)).toBe(total);
+    expect(selectionIn(map, { ...total, device: 'CUDA7' })).toBeNull();
+  }
+  expect(selectionIn(map, { kind: 'section', section: 'draft', device: 'CUDA0' })).toBeNull();
 });

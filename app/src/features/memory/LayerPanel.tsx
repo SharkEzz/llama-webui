@@ -96,7 +96,8 @@ function Layer({ map, layer, search }: { map: MemoryMap; layer: number | null; s
           key={device}
           device={device}
           groups={groups}
-          tensors={read && 'tensors' in read ? read.tensors.filter((t) => t.device === device) : []}
+          // Not the tensors of the map before beside the groups of this one
+          tensors={read && !isStale && 'tensors' in read ? read.tensors.filter((t) => t.device === device) : []}
         />
       ))}
       {read === null ? (

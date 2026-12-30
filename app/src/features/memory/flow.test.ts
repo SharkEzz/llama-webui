@@ -1,7 +1,7 @@
 import { MiB, type MemoryGroup, type MemoryKind, type MemoryMap } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
 import { memoryMap } from './fixtures';
-import { hopsOf, lit, litHops, MIN_PASS_MS, paceOf, routeOf, visitsOf } from './flow';
+import { hopsOf, lit, litHops, MIN_PASS_MS, paceOf, routeOf, visitsOf, within } from './flow';
 import { layoutMap } from './layout';
 
 const map = memoryMap();
@@ -84,8 +84,15 @@ test('lit ends with the block of the token, the others weaker and once each', ()
   expect(now.slice(0, -1).every((l) => l.strength > 0 && l.strength < 1)).toBe(true);
   expect(new Set(now.map((l) => l.rect)).size).toBe(now.length);
   expect(lit(visits, 0)).toEqual([{ rect: visits[0]?.stops[0]?.place.part, strength: 1 }]);
-  // A position kept from a longer model
-  expect(lit(visits, 1e6)).toEqual([]);
+});
+
+test('a position kept from a longer model is the last step', () => {
+  const last = visits.length - 1;
+  expect(within(visits, 1e6)).toBe(last);
+  expect(within(visits, last + 0.4)).toBe(last + 0.4);
+  expect(lit(visits, 1e6)).toEqual(lit(visits, last));
+  expect(litHops(visits, 1e6)).toEqual(litHops(visits, last));
+  expect(lit([], 3)).toEqual([]);
 });
 
 test('litHops shows a change of device just after it', () => {

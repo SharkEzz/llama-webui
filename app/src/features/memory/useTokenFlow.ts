@@ -12,6 +12,13 @@ const REPORT_MS = 100;
 /** A longer frame (a hidden tab) does not make the token jump. */
 const MAX_FRAME_MS = 100;
 
+/** What is used of a canvas. */
+interface Surface {
+  width: number;
+  height: number;
+  getContext: (type: '2d') => CanvasRenderingContext2D | null;
+}
+
 interface FlowDrawing {
   visits: readonly Visit[];
   width: number;
@@ -24,8 +31,8 @@ interface FlowDrawing {
  * Draws the token on `canvas`: moving when `stepsIn` tells how many steps it makes in a frame of so many ms, else where
  * `useToken` says it is. Returns what stops it.
  */
-function followToken(
-  canvas: HTMLCanvasElement,
+export function followToken(
+  canvas: Surface,
   { visits, width, height, ink }: FlowDrawing,
   stepsIn: ((ms: number) => number) | null,
 ): () => void {
@@ -46,6 +53,10 @@ function followToken(
   let position = start ?? 0;
   let before = performance.now();
   let reported = 0;
+  // The slider moves the token too: its last place is the one kept at the end.
+  const unfollow = useToken.subscribe((s) => {
+    position = s.position ?? position;
+  });
   const tick = () => {
     const now = performance.now();
     position = (position + stepsIn(Math.min(MAX_FRAME_MS, now - before))) % visits.length;
@@ -60,6 +71,7 @@ function followToken(
   const timer = setInterval(tick, 1000 / FLOW_FPS);
   return () => {
     clearInterval(timer);
+    unfollow();
     useToken.setState({ position });
   };
 }
