@@ -5,8 +5,9 @@
   </picture>
 </p>
 
-<p align="center">
-[![CI](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml/badge.svg?branch=master&event=check_suite)](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml)
+<span /><p align="center" display="flex" justify-content="center">
+[![CI](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml)
+
 </p>
 
 <p align="center">
