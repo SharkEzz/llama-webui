@@ -255,7 +255,7 @@ function Guide({ map }: { map: MemoryMap }) {
               ? 'The tensors in use, their order and the path of a token come from llama.cpp itself, asked before the launch without loading the model.'
               : 'Computed from the header of the model and the arguments of the server: the path of a token inside a layer is a usual one.'}{' '}
             {map.estimated
-              ? 'Each tensor is split between the cards: the share of each one is an estimate.'
+              ? 'Tensors are split between the cards, or copied on each: the share of each one is an estimate.'
               : 'Which card holds what is worked out from the real size of its buffers.'}
           </li>
           <li>

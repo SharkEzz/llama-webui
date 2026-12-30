@@ -89,7 +89,9 @@ real size. **How to read it** gives the largest difference, usually a few KiB.
 - **A server started by hand** is mapped from its command line. What `--fit`, `--moe-cache-fit` or its
   environment variables moved is not known for it, and shows as **Not attributed**. The path of a token inside a layer
   is then a usual one.
-- **With `-sm tensor` or `-sm row`**, each tensor is split between the cards: the share of each one is an estimate.
+- **With `-sm tensor` or `-sm row`**, tensors are split between the cards: the share of each one is an estimate. With
+  `-sm tensor`, some are copied whole on every card, so the model takes more memory in all than on a single one, and a
+  small card holds more than its share.
 - **Without a map**, the page says why: no model is loaded, it is loading or sleeping, or the sizes of the buffers are
   not known. Those come from the startup lines, which need `-lv 4` (added by default, see
   [Profiles](/docs/profiles/)), or from `/models/sse`.

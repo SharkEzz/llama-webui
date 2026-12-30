@@ -329,7 +329,8 @@ give a device's PCI address, its slice is shown in gray and its bar keeps a sing
 
 With `-sm tensor` (tensor parallelism), `llama-server` groups the GPUs into one `Meta()` device and logs each buffer at
 the size of its largest part. llama-webui spreads it over the GPUs listed in the logs by `-ts` (equal parts without
-it), and the card says **estimate (tensor parallel)**. `llama-server` gives no PCI address for these GPUs: their
+it), and the card says **estimate (tensor parallel)**. As some tensors are copied whole on every card, a card with a
+small share holds more than this: the [Memory map](/docs/memory/) works it out from the tensors. `llama-server` gives no PCI address for these GPUs: their
 slices are gray and their bars keep a single layer, unless the profile sets `NCCL_DEBUG=INFO`, with which NCCL logs
 the address of each CUDA device.
 
