@@ -17,10 +17,10 @@ catalog:
   # The profiling tool (root scripts/profiling) and the site's screenshots drive the same Chromium
   puppeteer-core: ^26.3.0
   # Effect: one exact version, every @effect/* package moves with it
-  effect: 4.2.2
-  "@effect/platform-node": 4.2.2
-  "@effect/sql-sqlite-node": 4.2.2
-  "@effect/vitest": 4.2.2
+  effect: 4.2.3
+  "@effect/platform-node": 4.2.3
+  "@effect/sql-sqlite-node": 4.2.3
+  "@effect/vitest": 4.2.3
   "@effect/tsgo": 0.81.1
   "oxlint-plugin-react-doctor": ^0.9.23
   "oxlint-tailwindcss": ^1.18.0

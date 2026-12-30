@@ -191,10 +191,10 @@ snapshots:
 					"specifier": "^1.10.0",
 					"version": "1.10.0",
 				},
-				"@effect/platform-node": "4.2.2",
-				"@effect/sql-sqlite-node": "4.2.2",
+				"@effect/platform-node": "4.2.3",
+				"@effect/sql-sqlite-node": "4.2.3",
 				"@effect/tsgo": "0.81.1",
-				"@effect/vitest": "4.2.2",
+				"@effect/vitest": "4.2.3",
 				"@fontsource-variable/inter": {
 					"specifier": "^6.0.1",
 					"version": "6.0.1",
@@ -235,7 +235,7 @@ snapshots:
 					"specifier": "^0.5.2",
 					"version": "0.5.2",
 				},
-				"effect": "4.2.2",
+				"effect": "4.2.3",
 				"lucide-react": {
 					"specifier": "^1.96.0",
 					"version": "1.96.0",
@@ -924,13 +924,13 @@ snapshots:
 			"integrity": "sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg==",
 		},
 
-		"@effect/platform-node-shared@4.2.2": {
-			"integrity": "sha512-Q61yhwkWlxfDVQnkl32talb9ZXkeE+Y9TL3l/3iOrpeaSyAz+s2m3HBKlcj9dREdtcaXc4C2IXmWpWkXw3HC5A==",
+		"@effect/platform-node-shared@4.2.3": {
+			"integrity": "sha512-fjg+9pUEB6X5c7LkWFNfah+g538nZa7t5dYcVCI4e/DGUn+MhARSEjx49lTtRDKzYn1RtvPZg0PG0vHxF86c+g==",
 			"engines": {"node": ">=22.19.0"},
 			"peerDependencies": {
 				"effect": {
-					"specifier": "^4.2.2",
-					"version": "4.2.2",
+					"specifier": "^4.2.3",
+					"version": "4.2.3",
 				},
 			},
 			"dependencies": {
@@ -939,13 +939,13 @@ snapshots:
 			},
 		},
 
-		"@effect/platform-node@4.2.2": {
-			"integrity": "sha512-oZq3tVjlIdZrpBq7ZJs1t/HJwCXRqEWb9p3RI1rfNMiWCmiaohq2hSmXmTo3YxmvfFPfBWteCaJccdRuFJ86mQ==",
+		"@effect/platform-node@4.2.3": {
+			"integrity": "sha512-mxcz+0JjZeK0NMuyRHO8LYeqAhq+F9OnoBxEWgNaDNIYPa3SxJPGFXIZXR9vQBtoVRkQj39zse/S89hPXxFafg==",
 			"engines": {"node": ">=22.19.0"},
 			"peerDependencies": {
 				"effect": {
-					"specifier": "^4.2.2",
-					"version": "4.2.2",
+					"specifier": "^4.2.3",
+					"version": "4.2.3",
 				},
 				"redis": {
 					"specifier": ">=5.1.0 <7.0.0",
@@ -953,17 +953,17 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"@effect/platform-node-shared": "4.2.2",
+				"@effect/platform-node-shared": "4.2.3",
 				"undici": "8.14.1",
 			},
 		},
 
-		"@effect/sql-sqlite-node@4.2.2": {
-			"integrity": "sha512-lsYytaC/NWWtFsWT1qH6eFfMb4mqt9fpJJpdYRkhoX8+jz4vNKQHWYketAZyWoqt28E0gLB6owPuZvif5FklnA==",
+		"@effect/sql-sqlite-node@4.2.3": {
+			"integrity": "sha512-BQQ59X8XMFA15JVlrf7whiIuPs+3Wb4ry6mVTMoS3zKcKEGWOPP/CZijO9zHeqK4eAboBoz1wDJcfkIGnlZPSw==",
 			"peerDependencies": {
 				"effect": {
-					"specifier": "^4.2.2",
-					"version": "4.2.2",
+					"specifier": "^4.2.3",
+					"version": "4.2.3",
 				},
 			},
 		},
@@ -1031,12 +1031,12 @@ snapshots:
 			},
 		},
 
-		"@effect/vitest@4.2.2": {
-			"integrity": "sha512-AGtOutaOrjsVsRKEcx+1cn8Q+uySJNGrXS30QlHWEs0RpphJ7oWw6Z8KC0oB2frQk/Te0zwwSBBcr307nvYpzw==",
+		"@effect/vitest@4.2.3": {
+			"integrity": "sha512-+CUFXhWGzpPxSqjBW+crPtbHO8DhjcjJJQY98I7wySjGnd/utzj02K2NkyD6aEmjitvtPejDdv0FYTXkFLZ5pw==",
 			"peerDependencies": {
 				"effect": {
-					"specifier": "^4.2.2",
-					"version": "4.2.2",
+					"specifier": "^4.2.3",
+					"version": "4.2.3",
 				},
 				"vitest": {
 					"specifier": ">=5.0.0 <6.0.0",
@@ -3849,7 +3849,7 @@ snapshots:
 			"dependencies": {
 				"baseline-browser-mapping": "2.11.46",
 				"caniuse-lite": "1.0.30001835",
-				"electron-to-chromium": "1.5.515",
+				"electron-to-chromium": "1.5.516",
 				"node-releases": "2.0.71",
 				"update-browserslist-db": "1.4.1",
 			},
@@ -4171,12 +4171,12 @@ snapshots:
 			"engines": {"node": ">=12"},
 		},
 
-		"effect@4.2.2": {
-			"integrity": "sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==",
+		"effect@4.2.3": {
+			"integrity": "sha512-2PnV/2Esh4NoB315HaDO9XCQDoSOkIXjfcUXbdLfM+or8GG0qfKZD34Kk15t10nbotUvYfj1dbz2RgvWFs/XiA==",
 		},
 
-		"electron-to-chromium@1.5.515": {
-			"integrity": "sha512-WF3ablRiaduQgpJUG2CaaZE/mE9KoJJoe7vbcZ8SgxD1eo3iSEANlgo7UOl34qFxhsFjxq+/9AISR3ySEnrdqw==",
+		"electron-to-chromium@1.5.516": {
+			"integrity": "sha512-qcVQGedSRCTGwKH73iaJeqt8zolKv69/exvw/V3bQrXvsMdlHtN39bQyXd9VbiqnItnpdrpB4Bod6+YSJHIRXg==",
 		},
 
 		"emoji-regex@10.6.0": {
