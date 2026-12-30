@@ -18,7 +18,7 @@
     "@fontsource-variable/inter": "catalog:",
     "@fontsource-variable/jetbrains-mono": "catalog:",
     "@llama-webui/theme": "workspace:*",
-    "@mdx-js/react": "^3.1.1",
+    "@mdx-js/react": "^3.2.0",
     "@react-router/node": "catalog:",
     "class-variance-authority": "catalog:",
     "cmdk": "catalog:",
@@ -30,7 +30,7 @@
     "react-router": "catalog:"
   },
   "devDependencies": {
-    "@mdx-js/rollup": "^3.1.1",
+    "@mdx-js/rollup": "^3.2.0",
     "@react-router/dev": "^8.5.5",
     "@shikijs/rehype": "^4.8.3",
     "@tailwindcss/vite": "catalog:",
@@ -57,7 +57,7 @@
     "tw-animate-css": "catalog:",
     "typescript": "catalog:",
     "unist-util-visit": "^5.2.0",
-    "vfile": "^6.0.3",
+    "vfile": "^6.0.4",
     "vite": "catalog:",
     "yaml": "^2.9.1"
   }
