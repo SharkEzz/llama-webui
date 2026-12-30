@@ -1,19 +1,68 @@
+import { MiB, type MemoryGroup, type MemoryKind, type MemoryMap } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
 import { memoryMap } from './fixtures';
 import { hopsOf, lit, litHops, MIN_PASS_MS, paceOf, routeOf, visitsOf } from './flow';
 import { layoutMap } from './layout';
 
 const map = memoryMap();
-const visits = visitsOf(map.steps, layoutMap({ map, width: 1200, scale: 'shared', capacities: new Map() }));
+const drawing = layoutMap({ map, width: 1200, scale: 'shared', capacities: new Map() });
+const visits = visitsOf(map, drawing);
+const devicesOf = (all: typeof visits) => all.map((v) => v.stops.map((stop) => stop.device));
+
+/** The embeddings in RAM, then a layer split between two cards, its cache on the first one (`-sm row`). */
+const splitMap = (): MemoryMap => {
+  const group = (layer: number | null, kind: MemoryKind) => ({ layer, kind, bytes: 100 * MiB, tensors: 1 });
+  const onCards = (kind: MemoryKind) => ['CUDA0', 'CUDA1'].map((device) => ({ device, layer: 0, kind }));
+  const device = (name: string, groups: MemoryGroup[]) => ({
+    buffer: { device: name, busId: null, modelBytes: groups.length * 100 * MiB, kvBytes: 0, computeBytes: 0 },
+    groups,
+    gapBytes: 0,
+  });
+  return {
+    ...map,
+    estimated: true,
+    devices: [
+      device('Host', [group(null, 'embedding')]),
+      device('CUDA0', [group(0, 'attention'), group(0, 'ffn'), group(0, 'kv')]),
+      device('CUDA1', [group(0, 'attention'), group(0, 'ffn')]),
+    ],
+    steps: [
+      { device: 'Host', layer: null, kind: 'embedding' },
+      ...onCards('attention'),
+      { device: 'CUDA0', layer: 0, kind: 'kv' },
+      ...onCards('ffn'),
+    ],
+  };
+};
+const visitsOfSplit = (split: MemoryMap) =>
+  visitsOf(split, layoutMap({ map: split, width: 1200, scale: 'shared', capacities: new Map() }));
 
 test('visitsOf keeps every step in order, and leaves out one without a place', () => {
-  expect(visits.map((v) => v.step)).toEqual(map.steps);
-  const drawing = layoutMap({ map, width: 1200, scale: 'shared', capacities: new Map() });
-  expect(visitsOf([{ device: 'CUDA9', layer: 0, kind: 'norm' }], drawing)).toEqual([]);
+  expect(visits.flatMap(({ layer, kind, stops }) => stops.map(({ device }) => ({ device, layer, kind })))).toEqual(
+    map.steps,
+  );
+  expect(visits).toHaveLength(map.steps.length);
+  expect(visitsOf({ steps: [{ device: 'CUDA9', layer: 0, kind: 'norm' }], estimated: false }, drawing)).toEqual([]);
+});
+
+test('visitsOf makes one visit of a group split between cards', () => {
+  expect(devicesOf(visitsOfSplit(splitMap()))).toEqual([['Host'], ['CUDA0', 'CUDA1'], ['CUDA0'], ['CUDA0', 'CUDA1']]);
+});
+
+test('visitsOf keeps apart the devices of a group whose tensors are whole', () => {
+  expect(devicesOf(visitsOfSplit({ ...splitMap(), estimated: false }))).toHaveLength(6);
+});
+
+test('cards that share a step light up together, and only reaching them is a change of device', () => {
+  const split = visitsOfSplit(splitMap());
+  expect(routeOf(split)).toEqual({ devices: [['Host'], ['CUDA0', 'CUDA1']], hops: 1 });
+  expect(hopsOf(split)).toHaveLength(2);
+  expect(litHops(split, 1)).toHaveLength(2);
+  expect(lit(split, 1).filter((l) => l.strength === 1)).toHaveLength(2);
 });
 
 test('routeOf counts each change of device, back and forth included', () => {
-  expect(routeOf(map.steps)).toEqual({ devices: ['Host', 'CUDA0', 'CUDA1'], hops: 4 });
+  expect(routeOf(visits)).toEqual({ devices: [['Host'], ['CUDA0'], ['CUDA1']], hops: 4 });
 });
 
 test('hopsOf draws each way between two blocks once', () => {
@@ -31,10 +80,10 @@ test('paceOf slows a measured token down by a round factor, enough to follow it'
 
 test('lit ends with the block of the token, the others weaker and once each', () => {
   const now = lit(visits, 9.4);
-  expect(now.at(-1)).toEqual({ index: 9, strength: 1 });
+  expect(now.at(-1)).toEqual({ rect: visits[9]?.stops[0]?.place.part, strength: 1 });
   expect(now.slice(0, -1).every((l) => l.strength > 0 && l.strength < 1)).toBe(true);
-  expect(new Set(now.map((l) => visits[l.index]?.place.part)).size).toBe(now.length);
-  expect(lit(visits, 0)).toEqual([{ index: 0, strength: 1 }]);
+  expect(new Set(now.map((l) => l.rect)).size).toBe(now.length);
+  expect(lit(visits, 0)).toEqual([{ rect: visits[0]?.stops[0]?.place.part, strength: 1 }]);
   // A position kept from a longer model
   expect(lit(visits, 1e6)).toEqual([]);
 });

@@ -54,14 +54,17 @@ Select a block to open its layer under the map: what each device holds of it, by
 buffer, and a table with the type, shape, size and place of each one. A block of several layers has a button per layer.
 A layer split between two devices shows both.
 
-With the keyboard, <Kbd>Tab</Kbd> reaches the map, <Kbd>←</Kbd> and <Kbd>→</Kbd> go from one block to the next,
+With the keyboard:
 
-<Kbd>↑</Kbd> and <Kbd>↓</Kbd> to another strip, <Kbd>Enter</Kbd> opens the details and <Kbd>Esc</Kbd> closes them.
+- <Kbd>Tab</Kbd> reaches the map;
+- <Kbd>←</Kbd> and <Kbd>→</Kbd> go from one block to the next, <Kbd>↑</Kbd> and <Kbd>↓</Kbd> to another strip;
+- <Kbd>Enter</Kbd> opens the details and <Kbd>Esc</Kbd> closes them.
 
 ## The path of a token
 
 To produce a token, llama.cpp goes through the whole model: the embeddings, each layer in order, then the output. The
-map lights the blocks up in that order. Dashed lines join the strips where the computation changes device.
+map lights the blocks up in that order. Dashed lines join the strips where the computation changes device. When the
+cards share each tensor (`-sm tensor`, `-sm row`), their parts light up together, as one step.
 
 It runs by itself while `llama-server` generates or reads a prompt. **Follow a token** starts it at any time, **Pause**
 stops it, and the slider goes through it step by step. The line below names the layer, the kind and the device.
@@ -83,9 +86,10 @@ real size. **How to read it** gives the largest difference, usually a few KiB.
 
 - **Places are an order, not addresses.** The driver does not tell where a buffer is in the memory of a card. A place is
   the order of the tensors inside the buffer.
-- **A server started by hand** is mapped from its command line. What `--fit` moved is not known for it, and shows as
-  **Not attributed**. The path of a token inside a layer is then a usual one.
-- **With `-sm tensor`**, each tensor is split between the cards: the share of each one is an estimate.
+- **A server started by hand** is mapped from its command line. What `--fit`, `--moe-cache-fit` or its
+  environment variables moved is not known for it, and shows as **Not attributed**. The path of a token inside a layer
+  is then a usual one.
+- **With `-sm tensor` or `-sm row`**, each tensor is split between the cards: the share of each one is an estimate.
 - **Without a map**, the page says why: no model is loaded, it is loading or sleeping, or the sizes of the buffers are
   not known. Those come from the startup lines, which need `-lv 4` (added by default, see
   [Profiles](/docs/profiles/)), or from `/models/sse`.

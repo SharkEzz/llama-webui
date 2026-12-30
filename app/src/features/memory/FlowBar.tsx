@@ -24,15 +24,18 @@ function paceText(phase: Phase, tps: number | null, { slowdown }: Pace): string 
   return 'Nothing is generated now: an example, at a pace of its own.';
 }
 
+/** Devices that work on the same step. */
+const together = (devices: readonly string[]): string => devices.map(deviceName).join(' + ');
+
 /** The controls of the token: play, a slider over the steps of the graph, and where it is. */
 export function FlowBar({ visits, phase, tps, pace, running, onRun }: FlowBarProps) {
   const id = useId();
   const position = useToken((s) => s.position);
   const at = position === null ? null : Math.min(visits.length - 1, Math.floor(position));
-  const step = at === null ? undefined : visits[at]?.step;
-  const route = routeOf(visits.map((v) => v.step));
-  const where = step
-    ? `${layerTitle(step.layer)}, ${MEMORY_KIND_LABEL[step.kind]}, ${deviceName(step.device)}`
+  const visit = at === null ? undefined : visits[at];
+  const route = routeOf(visits);
+  const where = visit
+    ? `${layerTitle(visit.layer)}, ${MEMORY_KIND_LABEL[visit.kind]}, ${together(visit.stops.map((stop) => stop.device))}`
     : 'Not started';
 
   return (
@@ -64,7 +67,7 @@ export function FlowBar({ visits, phase, tps, pace, running, onRun }: FlowBarPro
         </span>
       </div>
       <p className="text-xs text-muted-foreground">
-        <span className="text-foreground">{where}.</span> {route.devices.map(deviceName).join(' → ')},{' '}
+        <span className="text-foreground">{where}.</span> {route.devices.map(together).join(' → ')},{' '}
         {formatInt(route.hops)} {plural(route.hops, 'change')} of device per pass. {paceText(phase, tps, pace)}
       </p>
     </section>

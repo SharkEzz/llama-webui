@@ -107,7 +107,7 @@ function LoadedMap({ map, phase }: { map: MemoryMap; phase: Phase }) {
     () => (width > 0 ? layoutMap({ map, width, scale, capacities }) : null),
     [map, width, scale, capacities],
   );
-  const visits = useMemo(() => (drawing ? visitsOf(map.steps, drawing) : []), [map, drawing]);
+  const visits = useMemo(() => (drawing ? visitsOf(map, drawing) : []), [map, drawing]);
   const filter = useMemo<Filter>(() => ({ kinds, query: parseQuery(search) }), [kinds, search]);
   const pace = paceOf(tps);
   const isBusy = phase === 'generating' || phase === 'prompt';

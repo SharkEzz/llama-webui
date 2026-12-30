@@ -45,6 +45,6 @@ export const SECTION_TEXT: Readonly<Partial<Record<Section, string>>> = {
   moe: 'Experts kept in RAM that llama-server caches on this card (--moe-cache-mib).',
   draft:
     'The draft model of speculative decoding, whole: weights, cache and compute buffers. Its tensors are not mapped.',
-  gap: 'Part of the weights buffer that no tensor explains: what --fit moved on a server started by hand, or a split that cannot be read back.',
+  gap: 'Part of the weights buffer that no tensor explains: what --fit, --moe-cache-fit or an environment variable moved on a server started by hand, or a split that cannot be read back.',
   rest: 'What the card has free, or holds for something else than the buffers of this model.',
 };
