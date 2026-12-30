@@ -1,4 +1,3 @@
-import { shellQuote } from '@llama-webui/shared';
 import { Pin } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -49,7 +48,7 @@ export function MoeCachePin() {
         </Button>
       </div>
       <pre className="overflow-x-auto rounded-md bg-well p-3 font-mono text-xs leading-5 break-all whitespace-pre-wrap text-foreground/90 inset-shadow-well">
-        {shellQuote(pin.picked)}
+        {pin.picked.join(' ')}
       </pre>
       <p className="text-xs text-muted-foreground">
         {pin.changed
