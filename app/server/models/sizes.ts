@@ -30,8 +30,8 @@ export const tensorBytes: {
 });
 
 const LAYER = /^blk\.(\d+)\./;
-/** What --n-cpu-moe moves to the CPU (llama.cpp: ffn_(up|down|gate)_(ch|)exps); shared experts (_shexp) stay. */
-export const EXPERTS = /ffn_(gate|up|down)_(ch)?exps/;
+/** What --n-cpu-moe moves to the CPU (llama.cpp: ffn_(up|down|gate_up|gate)_(ch|)exps); shared experts (_shexp) stay. */
+export const EXPERTS = /ffn_(gate|up|down|gate_up)_(ch)?exps/;
 
 const byIndex = Order.mapInput(Order.Number, (l: LayerSizes) => l.index);
 

@@ -92,6 +92,7 @@ export const NAV: NavSection[] = [
         pages: [
           { path: 'developers/server/supervisor', title: 'Supervisor' },
           { path: 'developers/server/monitor', title: 'Monitor and collectors' },
+          { path: 'developers/server/memory-map', title: 'Memory map' },
           { path: 'developers/server/chat', title: 'Chat runs' },
           { path: 'developers/server/bench', title: 'Benchmarks and sweeps' },
           { path: 'developers/server/quality', title: 'Quality benchmarks' },

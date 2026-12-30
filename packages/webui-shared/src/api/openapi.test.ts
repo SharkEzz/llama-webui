@@ -23,6 +23,8 @@ const EXPECTED_MODELS = [
   'Snapshot',
   'SystemInfo',
   'Topology',
+  'MemoryMap',
+  'MemoryTensor',
   'ConversationSummary',
   'ConversationDetail',
   'ConversationPatch',
@@ -77,7 +79,7 @@ describe('OpenAPI specification completeness', () => {
 
   test('every API group tag has a description', () => {
     const tags = spec.tags;
-    expect(tags).toHaveLength(17);
+    expect(tags).toHaveLength(18);
     const missing = Arr.map(
       Arr.filter(tags, (tag) => !isNonEmptyText(tag.description)),
       (tag) => tag.name,
@@ -99,7 +101,7 @@ describe('OpenAPI specification completeness', () => {
         if (!isNonEmptyText(op.description)) missingDescription.push(label);
       }
     }
-    expect(count).toBe(85);
+    expect(count).toBe(87);
     expect(missingSummary).toEqual([]);
     expect(missingDescription).toEqual([]);
   });

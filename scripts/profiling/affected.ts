@@ -60,6 +60,7 @@ export const AFFECTED: readonly Entry[] = [
   { path: 'app/server/http/', moves: ['startup', 'load', 'wire', 'pages', 'api'] },
   { path: 'app/server/llama/', moves: ['launch', 'generation', 'chat', 'tps'] },
   { path: 'app/server/logs/', moves: ['wire', 'launch', 'pages', 'api'] },
+  { path: 'app/server/memory/', moves: ['launch', 'api'] },
   { path: 'app/server/models/', moves: ['wire', 'pages', 'api'] },
   { path: 'app/server/monitor/', moves: ['idle', 'wire', 'dashboard', 'soak'] },
   { path: 'app/server/process/', moves: ['startup', 'launch', 'collectors'] },

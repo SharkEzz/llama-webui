@@ -5,6 +5,7 @@ import { Console, Effect, Layer, Schedule } from 'effect';
 import * as Db from '../../db/Db.ts';
 import { LlamaHttp } from '../../llama/LlamaHttp.ts';
 import { LogRing } from '../../logs/LogRing.ts';
+import { DryRuns } from '../../memory/DryRuns.ts';
 import { runApp } from '../../runtime/runApp.ts';
 import { SettingsRepo } from '../../settings/SettingsRepo.ts';
 import { buildCommand } from '../../supervisor/command.ts';
@@ -20,7 +21,7 @@ const SilentHub = Layer.succeed(WsHub, {
 });
 
 const Supervised = Supervisor.layer.pipe(
-  Layer.provideMerge(Layer.merge(LogRing.layer, LlamaHttp.layer)),
+  Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer, DryRuns.layerNone)),
   Layer.provide(SilentHub),
   Layer.provide(SettingsRepo.layer),
   Layer.provide(Db.layerAt(':memory:')),

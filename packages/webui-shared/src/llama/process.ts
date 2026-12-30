@@ -23,8 +23,18 @@ export function isLlamaServerOn(argv: readonly string[], port: number): boolean 
   return argv[0] !== undefined && baseName(argv[0]) === 'llama-server' && portFromArgv(argv) === port;
 }
 
-/** llama-bench next to a llama-server binary (bare name → bare name, looked up in the PATH). */
-export function benchBinary(serverBinary: string): string {
+/** `tool` next to a llama-server binary (bare name → bare name, looked up in the PATH). */
+function besideServer(serverBinary: string, tool: string): string {
   const name = baseName(serverBinary);
-  return `${serverBinary.slice(0, serverBinary.length - name.length)}${name.replace('llama-server', 'llama-bench')}`;
+  return `${serverBinary.slice(0, serverBinary.length - name.length)}${name.replace('llama-server', tool)}`;
+}
+
+/** llama-bench next to a llama-server binary. */
+export function benchBinary(serverBinary: string): string {
+  return besideServer(serverBinary, 'llama-bench');
+}
+
+/** llama-fit-params next to a llama-server binary; null when its name does not hold `llama-server`. */
+export function fitParamsBinary(serverBinary: string): string | null {
+  return baseName(serverBinary).includes('llama-server') ? besideServer(serverBinary, 'llama-fit-params') : null;
 }

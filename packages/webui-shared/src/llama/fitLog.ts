@@ -1,0 +1,114 @@
+/**
+ * How a launch of llama-server split its model, read from its log at verbosity 4: the devices, and what its own `--fit`
+ * decided (common/fit.cpp). When a model does
+ * not fit as asked, it gives each device a number of layers, and moves the feed-forward tensors of the last ones to the
+ * next device or to RAM. The log does not print the resulting `-ot` rules, but it gives what they are made from.
+ */
+
+/** The tensors `rule` matches are on `device`, a ggml name (`CUDA1`, `CPU`). */
+export interface TensorRule {
+  pattern: string;
+  device: string;
+}
+
+const FITTED = /common_params_fit_impl: +- (\S+) \(.*\) *: +(\d+) layers(?: \( *(\d+) overflowing\))?,/;
+const FRACTION =
+  /common_params_fit_impl: set ngl_per_device\[(\d+)\]\.\(n_layer, n_part, overflow_type\)=\(\d+, \d+, (ATTN|UP|GATE)\)/;
+/**
+ * The first pass of a MoE model: every layer with its experts in RAM, but for the output on the last device. The fit ends
+ * there when these layers alone do not all fit, and says nothing of the experts.
+ */
+const DENSE_ONLY = 'filling dense-only layers back-to-front';
+const DENSE_TO_FULL = 'converting dense-only layers to full layers';
+const FIT_START = 'fitting params to device memory ...';
+const FIT_FAILED = 'common_fit_params: failed to fit params';
+const FIT_DONE = 'common_fit_params: fitting params to free memory took';
+const USING = /using device (\S+) \(/;
+const OFFLOADED = /offloaded (\d+)\/(\d+) layers to GPU/;
+const HOST = 'CPU';
+
+/** What a layer that only partly fits leaves out (`get_overflow_pattern`), by what it keeps. */
+const FRACTIONS: Readonly<Record<string, string>> = {
+  ATTN: 'ffn_(gate|up|gate_up|down).*',
+  UP: 'ffn_(gate|gate_up|down).*',
+  GATE: 'ffn_down.*',
+};
+const EXPERTS = 'ffn_(up|down|gate_up|gate)_(ch|)exps';
+
+/** Where a launch put the layers, as far as its log says beside the sizes of the buffers. */
+export interface LaunchLayout {
+  /** The devices the model is split over, in the order of the split. */
+  devices: string[];
+  /** The tensors `--fit` moved off the device of their layer, as `-ot` rules; none when it changed nothing or failed. */
+  rules: TensorRule[];
+}
+
+/** The layout of the main model, from the lines of one launch (a draft model loads after it). */
+export function launchLayout(lines: readonly string[]): LaunchLayout {
+  let fitted = new Map<string, { layers: number; partial: number }>();
+  let fractions = new Map<number, string>();
+  let devices = new Set<string>();
+  let fitting = false;
+  let denseOnly = false;
+  for (const line of lines) {
+    if (line.includes(FIT_START)) fitting = true;
+    if (line.includes(FIT_FAILED)) {
+      fitted = new Map();
+      fractions = new Map();
+      denseOnly = false;
+    }
+    if (line.includes(DENSE_ONLY)) denseOnly = true;
+    if (line.includes(DENSE_TO_FULL)) denseOnly = false;
+    if (line.includes(FIT_DONE)) {
+      // At -lv 5, the probes of the fit list the devices too.
+      fitting = false;
+      devices = new Set();
+    }
+    const device = FITTED.exec(line);
+    if (device !== null) {
+      fitted.set(device[1]!, { layers: Number(device[2]), partial: Number(device[3] ?? 0) });
+      continue;
+    }
+    const fraction = FRACTION.exec(line);
+    if (fraction !== null) {
+      fractions.set(Number(fraction[1]), fraction[2]!);
+      continue;
+    }
+    const using = USING.exec(line);
+    if (using !== null) {
+      devices.add(using[1]!);
+      continue;
+    }
+    const offloaded = fitting ? null : OFFLOADED.exec(line);
+    if (offloaded !== null) {
+      const first = Number(offloaded[2]) - Number(offloaded[1]);
+      // The fit starts with the last device: its lines are not in the order of the split.
+      const split = [...devices].map((name, id) => {
+        const { layers, partial } = fitted.get(name) ?? { layers: 0, partial: 0 };
+        const dense = id < devices.size - 1 ? layers : Math.max(0, layers - 1);
+        return { name, layers, partial: denseOnly ? dense : partial };
+      });
+      return { devices: [...devices], rules: rulesOf(split, fractions, first) };
+    }
+  }
+  return { devices: [...devices], rules: [] };
+}
+
+/** As `set_ngl_tensor_split_tbo` lays them out: from the first offloaded layer, the partial ones end each device's. */
+function rulesOf(
+  devices: readonly { name: string; layers: number; partial: number }[],
+  fractions: ReadonlyMap<number, string>,
+  first: number,
+): TensorRule[] {
+  const rules: TensorRule[] = [];
+  let layer = first;
+  devices.forEach(({ layers, partial }, id) => {
+    layer += layers - partial;
+    for (let i = 0; i < partial; i++, layer++) {
+      const kept = i === 0 ? FRACTIONS[fractions.get(id) ?? ''] : undefined;
+      const next = kept === undefined ? undefined : devices[id + 1];
+      rules.push({ pattern: `blk\\.${layer}\\.${kept ?? EXPERTS}`, device: next?.name ?? HOST });
+    }
+  });
+  return rules;
+}

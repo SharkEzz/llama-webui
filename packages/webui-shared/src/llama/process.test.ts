@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { benchBinary, isLlamaServerOn, parseCmdline } from './process.ts';
+import { benchBinary, fitParamsBinary, isLlamaServerOn, parseCmdline } from './process.ts';
 
 test('benchBinary sits next to the server binary', () => {
   expect(benchBinary('/x/bin/llama-server')).toBe('/x/bin/llama-bench');
@@ -9,6 +9,12 @@ test('benchBinary sits next to the server binary', () => {
   expect(benchBinary('./llama-server')).toBe('./llama-bench');
   // Only the name changes, not a folder named like the binary
   expect(benchBinary('/opt/llama-server/llama-server')).toBe('/opt/llama-server/llama-bench');
+});
+
+test('fitParamsBinary sits next to the server binary, when it is named as one', () => {
+  expect(fitParamsBinary('/x/bin/llama-server')).toBe('/x/bin/llama-fit-params');
+  expect(fitParamsBinary('llama-server')).toBe('llama-fit-params');
+  expect(fitParamsBinary('/x/llama-server/my-wrapper.sh')).toBeNull();
 });
 
 test('parseCmdline reads a /proc cmdline', () => {

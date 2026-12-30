@@ -218,6 +218,15 @@ export const p2pInEnvironment = (env?: Record<string, string>): Effect.Effect<bo
 export const apiKeyInEnvironment = (env?: Record<string, string>): Effect.Effect<string | null> =>
   Effect.map(inEnvironment(API_KEY_VARIABLE, env), Option.getOrNull);
 
+/** The variables `names` that llama-webui's own environment sets, which llama-server inherits. */
+export const variablesInEnvironment = (names: ReadonlyArray<string>): Effect.Effect<Record<string, string>> =>
+  Effect.forEach(names, (name) =>
+    Effect.map(
+      inEnvironment(name),
+      Option.map((value) => [name, value] as const),
+    ),
+  ).pipe(Effect.map((found) => Record.fromEntries(Arr.getSomes(found))));
+
 /** The files `LLAMA_ARG_SSL_KEY_FILE` and `LLAMA_ARG_SSL_CERT_FILE` name in `env`. */
 export const sslFilesInEnvironment = (env?: Record<string, string>): Effect.Effect<SslFiles> =>
   Effect.all({

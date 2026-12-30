@@ -13,6 +13,7 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Duration,
   Effect,
   Equal,
@@ -38,6 +39,7 @@ import { baseUrlOf, health, type Located, locate, readProps, refusesKey, targetO
 import { findLlamaServerPid, isAlive } from '../llama/procScan.ts';
 import { isIdleNoise, linesOf } from '../logs/lines.ts';
 import { LogRing } from '../logs/LogRing.ts';
+import { DryRuns } from '../memory/DryRuns.ts';
 import { causeMessage, type Ending, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/followed.ts';
 import { LlamaMetrics } from '../runtime/Metrics.ts';
@@ -145,6 +147,7 @@ export class Supervisor extends Context.Service<
     | WsHub
     | SettingsRepo
     | LlamaHttp
+    | DryRuns
     | ChildProcessSpawner.ChildProcessSpawner
     | FileSystem.FileSystem
     | Path.Path
@@ -156,6 +159,7 @@ export class Supervisor extends Context.Service<
         const hub = yield* WsHub;
         const settings = yield* SettingsRepo;
         const fs = yield* FileSystem.FileSystem;
+        const dryRuns = yield* DryRuns;
         const context = yield* Effect.context<
           LlamaHttp | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
         >();
@@ -171,6 +175,8 @@ export class Supervisor extends Context.Service<
           externalScope: Option.none(),
         });
         const lock = yield* Semaphore.make(1);
+        /** Done when the layer ends: a dry run in progress is left there. */
+        const closing = yield* Deferred.make<void>();
         const states = yield* PubSub.unbounded<ServerState>();
         const memories = yield* PubSub.unbounded<ModelMemory | null>();
 
@@ -605,6 +611,10 @@ export class Supervisor extends Context.Service<
           if (!(yield* fs.exists(cmd.cwd).pipe(Effect.orElseSucceed(() => false)))) {
             return yield* launchFailed(cmd, `directory not found: ${cmd.cwd}`);
           }
+          // Before the model takes the cards: the dry run opens a context on them.
+          yield* dryRuns.prepare(cmd).pipe(Effect.raceFirst(Deferred.await(closing)));
+          // llama-webui stops: the server would only be started to be stopped.
+          if (yield* Deferred.isDone(closing)) return;
           const [binary = '', ...args] = cmd.argv;
           const spawned = yield* followProgram({
             command: ChildProcess.make(binary, args, {
@@ -749,16 +759,20 @@ export class Supervisor extends Context.Service<
 
         // The end of the layer: after the operation in progress, llama-server is stopped as a stop does.
         yield* Effect.addFinalizer(() =>
-          Semaphore.withPermits(
-            lock,
-            1,
-          )(
-            Effect.gen(function* () {
-              const now = yield* SynchronizedRef.get(held);
-              if (Option.isNone(now.proc)) return;
-              yield* Effect.logInfo('stopping llama-server…');
-              yield* doStop;
-            }),
+          Deferred.succeed(closing, undefined).pipe(
+            Effect.andThen(
+              Semaphore.withPermits(
+                lock,
+                1,
+              )(
+                Effect.gen(function* () {
+                  const now = yield* SynchronizedRef.get(held);
+                  if (Option.isNone(now.proc)) return;
+                  yield* Effect.logInfo('stopping llama-server…');
+                  yield* doStop;
+                }),
+              ),
+            ),
           ),
         );
 

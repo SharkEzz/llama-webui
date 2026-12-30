@@ -39,7 +39,10 @@ code or signal.
 Below the details, pick a profile in the list. It preselects the profile of the running server, otherwise the last
 profile you started. The buttons depend on the state:
 
-- **Start**: launches the selected profile. Available when no server is running, including after a crash.
+- **Start**: launches the selected profile. Available when no server is running, including after a crash. The first
+  launch of a model with given arguments starts a fraction of a second later: llama.cpp's `llama-fit-params`, when it is
+  next to `llama-server`, first tells llama-webui how the model is laid out, without loading it. If that
+  takes more than 3 seconds, the start goes on without it, and the next start tries again.
 - **Switch**: shown when a server is running and you select another profile. After you confirm, llama-webui stops the
   running server and starts the selected profile.
 - **Restart**: reads the profile again, so changes you saved since the launch are applied, then stops and starts the

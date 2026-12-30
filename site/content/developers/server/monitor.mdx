@@ -394,7 +394,8 @@ gives what an MTP context holds apart (`beside`, never published): it is left ou
 These sizes are what `llama-server` asked for, not what is in VRAM. The web compares them with `procVramBytes`
 (`gpuTank()` in `app/src/features/topology/flows.ts`): what the process holds beyond them is overhead, unless
 `procVramUpperBound` says it is not a measure, and buffers it does not hold are reported as not in VRAM, once
-`settledPid` says the VRAM was read after the load (`vramSettled()`) and not for a GPU inside the processor.
+`settledPid` says the VRAM was read after the load (`vramSettled()`) and not for a GPU inside the processor. The
+[memory map](/developers/server/memory-map/) tells which tensors each of these buffers holds.
 
 `Placement` reads the log ring when its layer is built, and keeps the last load it read with the PID of its
 server, so once the launch lines have left the ring it still knows the placement of the same PID. It keeps the sizes as
