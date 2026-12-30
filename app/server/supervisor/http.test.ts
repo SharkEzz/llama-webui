@@ -316,27 +316,40 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       const running = yield* profileOf('clean');
       yield* launch('start', running.id);
       const before = yield* stateWhen(kindIs('ready'));
-      const old = yield* profileOf('old', { env: { LLAMA_ARG_MMPROJ: '/m/p.gguf', LLAMA_ARG_ENDPOINT_SLOTS: '0' } });
+      const old = yield* profileOf('old', {
+        env: { LLAMA_ARG_MMPROJ: '/m/p.gguf', LLAMA_ARG_SPEC_TYPE: 'draft-mtp', LLAMA_ARG_PORT: '1' },
+      });
       const switched = yield* launch('switch', old.id);
       assert.deepStrictEqual(switched, {
         status: 409,
         json: {
           _tag: 'VariableReserved',
           message:
-            'The variables of the profile set LLAMA_ARG_MMPROJ, LLAMA_ARG_ENDPOINT_SLOTS, which llama-webui manages: remove them and use the profile fields (Multimodal projector) instead',
-          variables: ['LLAMA_ARG_MMPROJ', 'LLAMA_ARG_ENDPOINT_SLOTS'],
+            'The variables of the profile set LLAMA_ARG_MMPROJ, LLAMA_ARG_SPEC_TYPE, which llama-webui manages: remove them and use the profile fields (Multimodal projector, Speculative decoding) instead',
+          variables: ['LLAMA_ARG_MMPROJ', 'LLAMA_ARG_SPEC_TYPE'],
         },
       });
-      yield* sql`INSERT INTO settings(key, value_json) VALUES ('env', '{"LLAMA_ARG_ENDPOINT_PROPS":"1"}')`;
+      yield* sql`INSERT INTO settings(key, value_json) VALUES ('env', '{"LLAMA_ARG_MODEL_DRAFT":"/m/d.gguf"}')`;
       const restarted = yield* send('POST', '/api/server/restart');
       assert.strictEqual(restarted.status, 409);
       assert.deepInclude(restarted.json, {
         _tag: 'VariableReserved',
-        message: 'The variables of Settings set LLAMA_ARG_ENDPOINT_PROPS, which llama-webui manages: remove it',
+        message:
+          'The variables of Settings set LLAMA_ARG_MODEL_DRAFT, which llama-webui manages: remove it and use the profile fields (Draft model) instead',
       });
       const supervisor = yield* Supervisor;
       const after = yield* supervisor.state;
       assert.deepStrictEqual(after, before);
+    }),
+  );
+
+  it.effect('a stored variable of a flag llama-webui always passes has no effect and refuses no launch (#187)', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO settings(key, value_json) VALUES ('env', '{"LLAMA_ARG_HOST":"0.0.0.0","LLAMA_ARG_MODEL":"x"}')`;
+      const profile = yield* profileOf('harmless', { env: { LLAMA_ARG_PORT: '1', LLAMA_ARG_ENDPOINT_SLOTS: '0' } });
+      const started = yield* launch('start', profile.id);
+      assert.strictEqual(started.status, 202);
     }),
   );
 

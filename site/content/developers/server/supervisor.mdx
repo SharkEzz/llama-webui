@@ -223,8 +223,10 @@ one built, and requests to Hugging Face would go unverified too (`ownClient.test
 `llama-server` reads its variables before its arguments, so `LLAMA_ARG_MMPROJ` adds a projector to a profile that has
 none. `ProfileInput`, `BenchSpec`, `SweepSpec` and `SettingsRepo.patch` refuse the variables of `RESERVED_VARIABLES`, but
 a row written before may hold one. `checkVariables()` (`app/server/supervisor/variables.ts`) then refuses the launch
-with `VariableReserved` (`409`, with `variables`), whose message names the profile field to use. Nothing is rewritten in
-the database: the settings have no such field to move a value to.
+with `VariableReserved` (`409`, with `variables`), whose message names the profile field to use. Only the variables with
+a `field` count: those of the projector, the draft model and the speculative types. llama-webui always passes the other
+flags, which win over their variable, and one harmless `LLAMA_ARG_PORT` in the settings would block every profile.
+Nothing is rewritten in the database: the settings have no such field to move a value to.
 
 `start`, `switch` and `restart` call it on the variables of the profile, then of the settings, before a running server
 is stopped. The benchmarks call it for their runs on `llama-server` (`checkRunVariables()`), with the variables of the

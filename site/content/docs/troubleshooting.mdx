@@ -213,9 +213,9 @@ not found either: separate the devices with a comma alone.
 `The variables of the profile set LLAMA_ARG_MMPROJ, which llama-webui manages: remove it and use the profile fields (Multimodal projector) instead`.
 A server that was running keeps running.
 
-**Cause:** `llama-server` reads some of its flags from variables. This one would load a projector, a draft model or
-another setting that the profile does not show. Such variables can no longer be saved, but older profiles and settings
-may still hold one.
+**Cause:** `llama-server` reads some of its flags from variables. `LLAMA_ARG_MMPROJ`, `LLAMA_ARG_SPEC_DRAFT_MODEL`,
+`LLAMA_ARG_MODEL_DRAFT` and `LLAMA_ARG_SPEC_TYPE` would add a projector, a draft model or a speculative type that the
+profile does not show. They can no longer be saved, but older profiles and settings may still hold one.
 
 **Fix:** remove the variable from the **Environment variables** of the [profile](/docs/profiles/), or of
 [Settings](/docs/settings/#environment-variables) when the message says so, and fill in the profile field it names.

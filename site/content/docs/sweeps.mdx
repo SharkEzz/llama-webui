@@ -90,7 +90,7 @@ of the two verdicts.
 ## Run the sweep
 
 Click **Run sweep**. It is disabled when there is nothing to run, when a field of the **Model** card has an error
-(flags that do not parse, a refused flag, a variable without `=`), when a sweep is already running, or when an
+(flags that do not parse, a refused flag, a variable without `=` or refused), when a sweep is already running, or when an
 external `llama-server` is using the GPUs.
 
 If a profile is running, a **Stop llama-server?** dialog asks first: the server is stopped once for the whole sweep and
@@ -155,7 +155,10 @@ Each of the best exploration configurations runs again as a server [benchmark](/
 with the sweep's `p`, `n` and `r`, its draft model and speculative types, its **Other server flags** (`-c`…) and its
 environment variables. These runs appear in
 **Validation (server)**, and in the Benchmark history with a label that starts with `validation ·`. Validation needs at
-least one successful exploration run, and asks to stop the running model again if there is one.
+least one successful exploration run, and asks to stop the running model again if there is one. It is refused when an
+older profile, or Settings, still holds
+[a variable that llama-webui manages](/docs/troubleshooting/#a-variable-that-llama-webui-manages), which llama-bench
+does not read: remove it, then validate.
 
 When the profile you started from sets no context, the sweep carries the recommendation's `-c`: the **Model** card
 shows it among the other flags, with **-c from the recommendation**. The validation runs and the profiles created from
@@ -189,7 +192,8 @@ with the sweep's context. Click **Create anyway** to save it regardless. Validat
 If llama-webui stops while a sweep runs (you stop it, it crashes, the machine reboots), the item in progress and the
 sweep are marked **interrupted**; the items still queued are kept. Open the sweep from the **Sweeps** list and click
 **Resume**: interrupted items go back in the queue and the sweep carries on from where it stopped. Resuming takes over
-the GPUs again, so it asks to stop a running model first.
+the GPUs again, so it asks to stop a running model first. With validation runs left, it is refused for the same
+variables as a validation.
 
 ## Sweeps list
 

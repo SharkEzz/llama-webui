@@ -40,18 +40,19 @@ export function reservedFlag(arg: string): string | undefined {
 export const reservedFlagMessage = (flag: string) => `${flag} is managed by llama-webui (use the profile fields)`;
 
 /**
- * The variables llama-server reads as a reserved flag, with the profile field to use instead, if there is one.
- * llama-server reads its variables before its arguments, so one of these takes effect where llama-webui passes no flag.
+ * The variables llama-server reads as a reserved flag. It reads them before its arguments: those of a flag llama-webui
+ * always passes have no effect (`field` null), the others add what the profile does not show, and `field` is the field
+ * of the profile to use instead.
  */
 export const RESERVED_VARIABLES: Readonly<
   Record<string, { readonly flag: (typeof RESERVED_FLAGS)[number]; readonly field: string | null }>
 > = {
-  LLAMA_ARG_HOST: { flag: '--host', field: 'Host' },
-  LLAMA_ARG_PORT: { flag: '--port', field: 'Port' },
+  LLAMA_ARG_HOST: { flag: '--host', field: null },
+  LLAMA_ARG_PORT: { flag: '--port', field: null },
   LLAMA_ARG_ENDPOINT_METRICS: { flag: '--metrics', field: null },
   LLAMA_ARG_ENDPOINT_SLOTS: { flag: '--slots', field: null },
   LLAMA_ARG_ENDPOINT_PROPS: { flag: '--props', field: null },
-  LLAMA_ARG_MODEL: { flag: '--model', field: 'Model' },
+  LLAMA_ARG_MODEL: { flag: '--model', field: null },
   LLAMA_ARG_MMPROJ: { flag: '--mmproj', field: 'Multimodal projector' },
   LLAMA_ARG_SPEC_DRAFT_MODEL: { flag: '--spec-draft-model', field: 'Draft model' },
   // The name of builds before `--spec-draft-model`.
