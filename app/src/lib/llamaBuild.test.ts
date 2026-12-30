@@ -87,3 +87,25 @@ test('a second check asked for during the first is not sent, and a slow read doe
   expect(asked.filter((route) => route.startsWith('POST'))).toHaveLength(1);
   expect(build.getState().status?.behind).toBe(5);
 });
+
+test('a read sent during a clone or a check does not throw its reply away, whichever ends first', async () => {
+  for (const readEndsFirst of [true, false]) {
+    const read = Promise.withResolvers<Response>();
+    const cloning = Promise.withResolvers<Response>();
+    const { build } = store((route) => (route.startsWith('GET') ? read.promise : cloning.promise));
+    const clone = build.getState().clone();
+    const load = build.getState().load();
+    const ends = [
+      async () => {
+        read.resolve(json(200, status({ cloned: false, busy: 'clone' })));
+        await load;
+      },
+      async () => {
+        cloning.resolve(json(200, status({ behind: 5 })));
+        await clone;
+      },
+    ];
+    for (const end of readEndsFirst ? ends : ends.toReversed()) await end();
+    expect(build.getState().status).toMatchObject({ cloned: true, behind: 5, busy: null });
+  }
+});

@@ -28,23 +28,27 @@ export interface LlamaBuildCalls {
 
 /** The store of the llama.cpp clone, making its calls through `calls`. */
 export const makeLlamaBuildStore = ({ call }: LlamaBuildCalls) => {
-  /** The number of the last request sent: an older one that ends after it does not undo what it said. */
+  /** Counts the reads sent and the changes made: a read that ends after a newer one of either says nothing new. */
   let last = 0;
   return create<LlamaBuildState>((set, get) => {
-    /** Sends `request` and keeps its reply, unless a newer one was sent meanwhile. */
-    const keep = async (request: () => Promise<LlamaBuildStatus>) => {
+    const read = async () => {
       const mine = ++last;
-      const status = await request();
+      const status = await call((api) => api.llamaBuild.status());
       if (mine === last) set({ status });
       return status;
     };
-    const read = () => keep(() => call((api) => api.llamaBuild.status()));
+    /** A clone or a check: its reply is always kept, and the reads sent before it came are not. */
+    const change = async (request: () => Promise<LlamaBuildStatus>) => {
+      const status = await request();
+      last++;
+      set({ status });
+    };
     /** `request` as the page's one piece of work; a second one asked for meanwhile is not sent. */
     const work = async (working: 'clone' | 'check', request: () => Promise<LlamaBuildStatus>) => {
       if (get().working !== null) return;
       set({ working });
       try {
-        await keep(request);
+        await change(request);
       } catch (e) {
         toast.error(errorMessage(e));
       } finally {
@@ -63,7 +67,7 @@ export const makeLlamaBuildStore = ({ call }: LlamaBuildCalls) => {
         try {
           const { busy, cloned } = await read();
           if (busy === 'clone') await clone();
-          else if (cloned) await keep(() => call((api) => api.llamaBuild.check({ payload: { force: false } })));
+          else if (cloned) await change(() => call((api) => api.llamaBuild.check({ payload: { force: false } })));
         } catch {
           // The settings are edited without it.
         }

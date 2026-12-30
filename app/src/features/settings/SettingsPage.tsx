@@ -1,6 +1,6 @@
 import { isLoopback, type Settings, type SystemInfo, type ThemeMode } from '@llama-webui/shared';
 import { ListChecks } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { GLASS } from '@/components/glass/glass';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -19,7 +19,9 @@ import { useTheme } from '@/lib/theme';
 import { useDraft } from '@/lib/useDraft';
 import { cn } from '@/lib/utils';
 import { EnvField, GpuSwitches, SwitchRow, TextField } from './fields';
-import { LlamaCppTab } from './LlamaCppTab';
+
+// Loaded when its tab is opened: its search and popover stay out of the page's chunk.
+const LlamaCppTab = lazy(async () => ({ default: (await import('./LlamaCppTab')).LlamaCppTab }));
 
 const INTERVALS = [250, 500, 1000, 2000].map((ms) => ({ value: String(ms), label: `${ms} ms` }));
 const CONCURRENT_DOWNLOADS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }));
@@ -66,7 +68,9 @@ export function SettingsPage() {
             <General settings={settings} errors={errors} save={save} />
           </TabsContent>
           <TabsContent value="llama.cpp">
-            <LlamaCppTab settings={settings} save={save} />
+            <Suspense fallback={<Skeleton className="h-72" />}>
+              <LlamaCppTab settings={settings} save={save} />
+            </Suspense>
           </TabsContent>
           <TabsContent value="monitoring">
             <Monitoring settings={settings} save={save} />
