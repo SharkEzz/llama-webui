@@ -483,6 +483,17 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   // The compatibility check, on the binary that is not there: both programs missing, no llama-server to ask.
   add('read', 'POST /api/compat/run', bare('POST', '/api/compat/run'));
 
+  // llama.cpp: not cloned, and offline (a clone fails before git runs).
+  add('read', 'GET /api/llama-build (not cloned)', bare('GET', '/api/llama-build'));
+  add('read', 'GET /api/llama-build/requirements', bare('GET', '/api/llama-build/requirements'), { machine: true });
+  add('refusal', 'POST /api/llama-build/clone (offline)', bare('POST', '/api/llama-build/clone'));
+  add('write', 'POST /api/llama-build/check (not cloned)', json('POST', '/api/llama-build/check', '{"force":true}'));
+  add('violation', 'POST /api/llama-build/check (no force)', json('POST', '/api/llama-build/check', '{}'));
+  add('refusal', 'GET /api/llama-build/commits (not cloned)', bare('GET', '/api/llama-build/commits'));
+  add('violation', 'GET /api/llama-build/commits (not a tag)', bare('GET', '/api/llama-build/commits?to=--all'));
+  add('refusal', 'GET /api/llama-build/tags (not cloned)', bare('GET', '/api/llama-build/tags?q=b13'));
+  add('violation', 'GET /api/llama-build/tags (not a tag)', bare('GET', '/api/llama-build/tags?q=master'));
+
   // The Hub: no token, offline (every call to the Hub fails before it leaves: `fetch failed`).
   add('read', 'GET /api/hf/status', bare('GET', '/api/hf/status'));
   add('refusal', 'GET /api/hf/search (offline)', bare('GET', '/api/hf/search?q=qwen'));

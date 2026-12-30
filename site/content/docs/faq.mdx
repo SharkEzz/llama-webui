@@ -44,7 +44,8 @@ build is the safe choice, since flag names change between llama.cpp versions. Th
 
 Yes. Give its path in the **Binary** field of the setup checklist, or later on the **General** tab of
 [Settings](/docs/settings/#general), for example `/home/you/llama.cpp/build/bin/llama-server`. Keep `llama-bench` in
-the same folder: benchmarks, sweeps and the GPU list of Tuning need it. llama-webui does not build or update llama.cpp.
+the same folder: benchmarks, sweeps and the GPU list of Tuning need it. llama-webui does not build or update llama.cpp, but it
+tells you [how far behind your build is](/docs/settings/#llamacpp).
 
 ## Running models
 
@@ -82,7 +83,9 @@ without opening the port.
 ### Does it send anything over the internet?
 
 There is no telemetry and no analytics, and the fonts ship with the app. llama-webui only connects to Hugging Face
-(`https://huggingface.co`, or the mirror set with `HF_ENDPOINT`):
+and, if you ask for it, to GitHub.
+
+To Hugging Face (`https://huggingface.co`, or the mirror set with `HF_ENDPOINT`):
 
 - when you open the **Download from Hugging Face** sheet on the Models page, to check your token, search and list a
   repository's files;
@@ -93,6 +96,13 @@ There is no telemetry and no analytics, and the fonts ship with the app. llama-w
 - while it downloads a file you picked;
 - when it starts, to resume a download that was not finished.
 
+To GitHub (`https://github.com/ggml-org/llama.cpp`), with `git`:
+
+- when you click **Download llama.cpp** on the [llama.cpp tab](/docs/settings/#llamacpp) of the Settings page: before
+  that, nothing is asked of GitHub;
+- then, when you open the Settings page, at most every 6 hours, to look for new commits (a setting of that tab turns
+  this off), and when you click **Check for updates** there.
+
 `llama-server` is another program: some of its own flags, such as `-hf`, download models when you put them in a
 profile.
 
@@ -102,12 +112,13 @@ profile.
 
 In one folder, `~/.local/share/llama-webui` by default (or the one given with `--data-dir`), in a SQLite database
 named `llama-webui.sqlite`. It holds the settings, profiles, conversations, benchmark runs and sweeps, and the download
-queue. Monitoring history and logs stay in memory and are lost when llama-webui restarts. Models stay in your models
+queue. The history of llama.cpp, if you downloaded it, is next to it in `llama.cpp/`. Monitoring history and logs stay in memory and are lost when llama-webui restarts. Models stay in your models
 folder. See [Data directory](/docs/configuration/#data-directory).
 
 ### How do I back up my data?
 
-Stop llama-webui, then copy the data folder: the database, with its `-wal` and `-shm` files if they are there. To keep
+Stop llama-webui, then copy the data folder: the database, with its `-wal` and `-shm` files if they are there (`llama.cpp/` can be
+downloaded again). To keep
 only your profiles, click **Export all** on the Profiles page: it downloads them as a JSON file that **Import**, on
 the same page, reads back. An import never overwrites a profile with the same name. See
 [Import and export](/docs/profiles/#import-and-export).

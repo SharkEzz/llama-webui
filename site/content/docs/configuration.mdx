@@ -174,7 +174,8 @@ llama-webui keeps its data in one folder, chosen in this order:
 4. `~/.local/share/llama-webui`.
 
 The folder is created if it does not exist. It holds one SQLite database, `llama-webui.sqlite`, next to the
-`llama-webui.sqlite-wal` and `llama-webui.sqlite-shm` files SQLite uses while it is open.
+`llama-webui.sqlite-wal` and `llama-webui.sqlite-shm` files SQLite uses while it is open, and, once you downloaded it
+from the [llama.cpp tab](/docs/settings/#llamacpp) of the Settings page, the history of llama.cpp in `llama.cpp/`.
 
 | Stored in the database                   | Not stored                                                                  |
 | ---------------------------------------- | --------------------------------------------------------------------------- |
@@ -248,6 +249,9 @@ collector (when OTLP export is enabled) through the proxy the usual variables na
 The lowercase names work too. `localhost`, `127.0.0.1` and `::1` are always reached directly, so the requests to
 `llama-server` and a local OTLP collector never go through the proxy. If a profile makes `llama-server` listen on
 another address of the machine (`--host 192.168.1.20`), add that address to `NO_PROXY`.
+
+The [llama.cpp tab](/docs/settings/#llamacpp) reaches GitHub with `git`, which reads these variables too, and its own
+configuration (`http.proxy`).
 
 ## OpenTelemetry (OTLP)
 

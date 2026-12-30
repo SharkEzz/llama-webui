@@ -1,8 +1,9 @@
+import { FilterChip } from '@/components/FilterChip';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { OUTCOME_LOOK, OUTCOMES } from './outcomes';
-import { FilterChip, RowList } from './RowList';
+import { RowList } from './RowList';
 import { chipCounts, correctText, errorsOf, type OutcomeFilter, type QuestionRow } from './rows';
 
 const ANY = '__any__';

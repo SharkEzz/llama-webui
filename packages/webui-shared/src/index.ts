@@ -54,6 +54,14 @@ export {
   HfUnreachable,
   HubErrors,
 } from './api/HfApi.ts';
+export {
+  GitFailed,
+  GitMissing,
+  LlamaBuildApi,
+  LlamaBuildUnknown,
+  LlamaRepoMissing,
+  LlamaTagNotFound,
+} from './api/LlamaBuildApi.ts';
 export { LogsApi } from './api/LogsApi.ts';
 export { MemoryApi, NoMemoryMap } from './api/MemoryApi.ts';
 export {
@@ -139,6 +147,7 @@ export * from './llama/health.ts';
 export * from './llama/metrics.ts';
 export * from './llama/models.ts';
 export * from './llama/process.ts';
+export * from './llamaBuild.ts';
 export * from './logs.ts';
 export * from './memoryMap.ts';
 export * from './models.ts';

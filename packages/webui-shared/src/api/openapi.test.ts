@@ -38,6 +38,9 @@ const EXPECTED_MODELS = [
   'ModelUpdates',
   'ModelCommits',
   'ModelPathRequest',
+  'LlamaBuildStatus',
+  'LlamaCommits',
+  'LlamaRequirements',
   'HfStatus',
   'HfSearchHit',
   'HfRepo',
@@ -79,7 +82,7 @@ describe('OpenAPI specification completeness', () => {
 
   test('every API group tag has a description', () => {
     const tags = spec.tags;
-    expect(tags).toHaveLength(18);
+    expect(tags).toHaveLength(19);
     const missing = Arr.map(
       Arr.filter(tags, (tag) => !isNonEmptyText(tag.description)),
       (tag) => tag.name,
@@ -101,7 +104,7 @@ describe('OpenAPI specification completeness', () => {
         if (!isNonEmptyText(op.description)) missingDescription.push(label);
       }
     }
-    expect(count).toBe(87);
+    expect(count).toBe(93);
     expect(missingSummary).toEqual([]);
     expect(missingDescription).toEqual([]);
   });

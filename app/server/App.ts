@@ -19,6 +19,7 @@ import { HfGguf } from './hf/HfGguf.ts';
 import { HfHttp } from './hf/HfHttp.ts';
 import { HttpLive } from './http/HttpLive.ts';
 import { LlamaHttp } from './llama/LlamaHttp.ts';
+import { LlamaRepo } from './llamaBuild/LlamaRepo.ts';
 import { LogRing } from './logs/LogRing.ts';
 import { DryRuns } from './memory/DryRuns.ts';
 import { Memory } from './memory/Memory.ts';
@@ -64,7 +65,8 @@ import { WsHub } from './ws/WsHub.ts';
  * asks: its shutdown step saves the run in progress `interrupted` and stops it while llama-server still answers, before
  * the supervisor stops it. Its datasets (`QualityDatasets`, downloaded from the Hub through `HfHttp` into the data folder)
  * sit beside the Hub's client. The dry runs of the models (`DryRuns`) are under the supervisor, which asks for one before
- * each launch; the memory map (`Memory`) is over the placement it is checked against.
+ * each launch; the memory map (`Memory`) is over the placement it is checked against. The clone of llama.cpp
+ * (`LlamaRepo`, in the data folder) sits beside the models' updates: a clone or a fetch in progress ends with it.
  */
 const Services = ExternalWatch.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(BenchRunner.layer, TuningHardware.layer, TuningMemo.layer, Memory.layer)),
@@ -76,6 +78,7 @@ const Services = ExternalWatch.layer.pipe(
       QualityRunner.layer,
       Downloads.layer,
       ModelUpdates.layer,
+      LlamaRepo.layer,
     ),
   ),
   Layer.provideMerge(Supervisor.layer),

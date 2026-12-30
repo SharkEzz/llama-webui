@@ -1,22 +1,27 @@
 import { isLoopback, type Settings, type SystemInfo, type ThemeMode } from '@llama-webui/shared';
 import { ListChecks } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { GLASS } from '@/components/glass/glass';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { call } from '@/lib/api';
-import { formatDuration } from '@/lib/format';
+import { formatDuration, formatInt } from '@/lib/format';
+import { useLlamaBuild } from '@/lib/llamaBuild';
 import { type SettingsErrors, useSettingsEditor } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
 import { useDraft } from '@/lib/useDraft';
 import { cn } from '@/lib/utils';
 import { EnvField, GpuSwitches, SwitchRow, TextField } from './fields';
+
+// Loaded when its tab is opened: its search and popover stay out of the page's chunk.
+const LlamaCppTab = lazy(async () => ({ default: (await import('./LlamaCppTab')).LlamaCppTab }));
 
 const INTERVALS = [250, 500, 1000, 2000].map((ms) => ({ value: String(ms), label: `${ms} ms` }));
 const CONCURRENT_DOWNLOADS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }));
@@ -29,6 +34,10 @@ const THEMES: { value: ThemeMode; label: string }[] = [
 /** Settings saved field by field (PATCH /api/settings); validation error shown under the field. */
 export function SettingsPage() {
   const { settings, errors, save } = useSettingsEditor();
+  const behind = useLlamaBuild((s) => s.status?.behind ?? 0);
+  useEffect(() => {
+    void useLlamaBuild.getState().open();
+  }, []);
 
   return (
     <div className="flex flex-col gap-4">
@@ -44,11 +53,24 @@ export function SettingsPage() {
         <Tabs defaultValue="general">
           <TabsList className={cn(GLASS, 'h-9 max-w-full scrollbar-none justify-start overflow-x-auto p-1 *:px-3')}>
             <TabsTrigger value="general">General</TabsTrigger>
+            <TabsTrigger value="llama.cpp">
+              llama.cpp
+              {behind > 0 && (
+                <Badge variant="secondary" className="num" title={`${formatInt(behind)} commits behind`}>
+                  {formatInt(behind)}
+                </Badge>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="monitoring">Monitoring</TabsTrigger>
             <TabsTrigger value="appearance">Appearance</TabsTrigger>
           </TabsList>
           <TabsContent value="general">
             <General settings={settings} errors={errors} save={save} />
+          </TabsContent>
+          <TabsContent value="llama.cpp">
+            <Suspense fallback={<Skeleton className="h-72" />}>
+              <LlamaCppTab settings={settings} save={save} />
+            </Suspense>
           </TabsContent>
           <TabsContent value="monitoring">
             <Monitoring settings={settings} save={save} />

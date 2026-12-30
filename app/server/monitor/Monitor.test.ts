@@ -174,6 +174,12 @@ const next = (within: Duration.Input = '2 seconds') =>
 /** Drops the snapshots published so far. */
 const drain = Published.use((published) => Effect.asVoid(Queue.clear(published)));
 
+/**
+ * Drops the snapshots published so far and the next one, whose tick may have begun before the call: those that follow
+ * come from ticks begun after it.
+ */
+const drainTicks = Effect.andThen(drain, next());
+
 /** A profile of the fake on a free port, with `env` (its `FAKE_*` variables), started by the supervisor and loaded: its pid. */
 const startFakeWith = Effect.fnUntraced(function* (
   env: Readonly<Record<string, string>>,
@@ -254,7 +260,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
           );
           assert.strictEqual(asleep.kind, 'sleeping');
           // Asleep, it is left alone: still asleep four ticks later, without slots.
-          yield* drain;
+          yield* drainTicks;
           const later = yield* Effect.all([next(), next(), next(), next()]);
           assert.deepStrictEqual(
             Arr.map(later, (s) => (s.slots === null ? s.health : 'slots read')),
@@ -286,6 +292,8 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
             Effect.timeout('3 seconds'),
           );
           const port = asleep.kind === 'sleeping' ? asleep.port : -1;
+          // A tick begun before the sleep still has slots to give.
+          yield* drainTicks;
           const stopping = yield* Effect.forkChild(supervisor.stop);
           yield* supervisor.state.pipe(
             Effect.repeat({ until: (s) => s.kind === 'stopping', schedule: Schedule.spaced('10 millis') }),

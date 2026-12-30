@@ -99,6 +99,7 @@ export const NAV: NavSection[] = [
           { path: 'developers/server/quality', title: 'Quality benchmarks' },
           { path: 'developers/server/tuning', title: 'Tuning' },
           { path: 'developers/server/hugging-face', title: 'Hugging Face downloads' },
+          { path: 'developers/server/llama-build', title: 'llama.cpp versions' },
           { path: 'developers/server/database', title: 'Database' },
           { path: 'developers/server/security', title: 'Security' },
         ],

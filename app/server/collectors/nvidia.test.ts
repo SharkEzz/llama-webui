@@ -91,12 +91,14 @@ const withFakes = <A, E>(
 
 /**
  * A fake nvidia-smi: the GPU stream prints `stream`, the compute-apps query runs `apps`. `stamped <file>` prints the
- * cards of a file as read now, with the `timestamp` nvidia-smi ends each line with (in the time zone it is given).
+ * cards of a file as read now, with the `timestamp` nvidia-smi ends each line with (in the time zone it is given). Its
+ * milliseconds are cut from `%N`: the `%3N` of some versions of uutils, the `date` of Ubuntu, drops the leading zeros
+ * (uutils/coreutils#15697).
  */
 const fakeSmi = (ws: Effect.Success<typeof workspace>, stream: string, apps: string) =>
   ws.script(
     'nvidia-smi',
-    `stamped() { sed "s|$|, $(date '+%Y/%m/%d %H:%M:%S.%3N')|" "$DIR/$1"; }
+    `stamped() { at=$(date '+%Y/%m/%d %H:%M:%S.%N'); sed "s|$|, \${at%??????}|" "$DIR/$1"; }
 case "$*" in
   *--query-compute-apps*) ${apps} ;;
   *) ${stream} ;;

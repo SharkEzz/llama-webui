@@ -379,7 +379,7 @@ has to give the same replies. `contract.test.ts` prepares a temporary data direc
 small model, the fake `llama-server` as the `binary` setting), then starts the production build on it with
 `launch()`. Two test settings, read by the services, replace what depends on the machine:
 `LLAMA_WEBUI_TEST_MONITOR=stub` gives a monitor without collectors (`Monitor.layer`), and
-`LLAMA_WEBUI_TEST_OFFLINE=1` makes every Hugging Face request fail as offline (`HfHttp.layer`), hence the `502`
+`LLAMA_WEBUI_TEST_OFFLINE=1` makes every request to Hugging Face (`HfHttp.layer`) and GitHub (`LlamaRepo.layer`) fail as offline, hence the `502`
 `HfUnreachable` of the Hub's routes. It sends every case, then compares each reply with
 `app/server/contract/golden.json`.
 

@@ -151,7 +151,7 @@ the environment variables. `ServerView` only says whether there is one (`authent
 
 ## Processes and arguments
 
-Every program llama-webui starts (`llama-server`, `llama-bench`, `nvidia-smi`, `perf`, the NVML sampler…) goes through
+Every program llama-webui starts (`llama-server`, `llama-bench`, `nvidia-smi`, `perf`, `git`, the NVML sampler…) goes through
 Effect's `ChildProcess` (`effect/process`, the long-running ones through `followProgram()` in
 `app/server/process/followed.ts`) with an argument array, never through a shell. A profile argument such as
 `$(whoami)` reaches `llama-server` as a literal string. `shellQuote()` (`packages/webui-shared/src/shell.ts`) only
@@ -189,6 +189,8 @@ take a `modelPath` or an `mmprojPath` (`estimate`, `plan`, `inputs`, `disk-speed
 - **Profile paths**: a profile's model, projector and working directory can be anywhere (they open the rule above). `profilePaths()` resolves
   them the way `llama-server` will (`~` expanded, relative to the profile's `cwd`) wherever llama-webui reads the
   model itself, for example for benchmarks.
+- **llama.cpp's clone** goes to `<data folder>/llama.cpp/repo`, from a fixed address. The only text of a request that
+  reaches git is a tag, `b` and 1 to 9 digits (`LlamaTag`), always written as `refs/tags/<tag>`: never an option.
 - **Hugging Face downloads** are the only writes into a user-chosen folder, and they are confined. `repoDir()` accepts
   only an `org/name` repository ID matching `HF_REPO_RE` (checked by the request's schema: `400` `RequestInvalid`
   `Invalid data: Invalid repository id: …`) and maps it to

@@ -440,7 +440,7 @@ a setting the monitor or the collectors depend on also goes into `MonitorSetting
   </Step>
   <Step title="Add it to the Settings page">
 
-`app/src/features/settings/SettingsPage.tsx` has three tabs (**General**, **Monitoring**, **Appearance**). Add a field
+`app/src/features/settings/SettingsPage.tsx` has four tabs (**General**, **llama.cpp**, **Monitoring**, **Appearance**). Add a field
 from `fields.tsx` (`TextField`, `SwitchRow`) to the right section and save it with `save({ key: value })` from
 `useSettingsEditor()` (`app/src/lib/settings.ts`). When the server refuses the value (`SettingsInvalid`), `errors.<key>`
 holds the message of its issue, which `TextField` shows under the field. The first-run checklist

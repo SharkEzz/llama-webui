@@ -45,11 +45,11 @@ benchmarks.
 
 - **Not a model runtime.** llama-webui does not run models itself. It starts and watches your own llama.cpp build:
   `llama-server`, and `llama-bench` for benchmarks. You pick the backend (CUDA, ROCm, Vulkan, CPU) when you build
-  llama.cpp, and you update it yourself.
+  llama.cpp, and you update it yourself; the [Settings](/docs/settings/#llamacpp) page tells how far behind it is.
 - **Not a hosted or multi-user service.** It runs on your machine, with no account and no authentication. It listens
   on `127.0.0.1` by default, and whoever can reach it can start processes on the machine: read
-  [Security](/docs/security/) before opening it to your network. The only outside service it contacts is Hugging
-  Face, when you search for or download models.
+  [Security](/docs/security/) before opening it to your network. The only outside services it contacts are
+  Hugging Face, for your models, and GitHub, once you ask it to follow llama.cpp.
 - **Not a model router.** It runs one `llama-server` at a time. Starting another profile switches the server to it,
   and a benchmark stops the running server for its duration, then starts it again.
 - **Not a proxy.** Other tools (editor plugins, agents, scripts) keep talking to `llama-server` directly on its own

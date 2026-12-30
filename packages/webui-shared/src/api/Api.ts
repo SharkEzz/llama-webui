@@ -7,6 +7,7 @@ import { DownloadsApi } from './DownloadsApi.ts';
 import { FlagsApi } from './FlagsApi.ts';
 import { HealthApi } from './HealthApi.ts';
 import { HfApi } from './HfApi.ts';
+import { LlamaBuildApi } from './LlamaBuildApi.ts';
 import { LogsApi } from './LogsApi.ts';
 import { MemoryApi } from './MemoryApi.ts';
 import { ModelsApi } from './ModelsApi.ts';
@@ -59,6 +60,7 @@ export class Api extends HttpApi.make('llama-webui')
   .add(QualityApi)
   .add(SetupApi)
   .add(CompatApi)
+  .add(LlamaBuildApi)
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: 'error', errors: 'all' })
   .annotateMerge(OpenApi.annotations({ title: 'llama-webui API', description: API_DESCRIPTION }))
   .middleware(RequestErrors) {}

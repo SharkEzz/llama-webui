@@ -2,6 +2,7 @@ import { QUALITY_CATALOGUE, type QualityComparison, type QualityRun } from '@lla
 import { ArrowLeft, ArrowLeftRight, ListChecks, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { FilterChip } from '@/components/FilterChip';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,7 +16,7 @@ import { CompareVerdict } from './CompareVerdict';
 import { formatHalfWidth, formatScore } from './format';
 import { type Pick, QuestionText, SampleLine, SampleTabs } from './QuestionView';
 import { ReplyView } from './ReplyView';
-import { FilterChip, RowList } from './RowList';
+import { RowList } from './RowList';
 import {
   type CompareFilter,
   compareCounts,
