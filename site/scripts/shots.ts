@@ -103,6 +103,13 @@ async function selectOption(page: Page, trigger: string, option: string) {
   await page.waitForSelector('[role="option"]', { hidden: true });
 }
 
+/** Opens the llama.cpp tab of the Settings, whose name ends with the number of commits its build is behind. */
+async function openLlamaCpp(page: Page) {
+  await click(page, '::-p-xpath(//*[@role="tab"][starts-with(normalize-space(.), "llama.cpp")])');
+  await page.waitForSelector(byText('Build requirements'), { timeout: 15_000 });
+  await page.waitForSelector(byText('Use this build'), { timeout: 15_000 });
+}
+
 async function scrollMainToBottom(page: Page) {
   await page.evaluate(() => {
     for (const el of document.querySelectorAll('*')) {
@@ -286,5 +293,44 @@ export const SHOTS: Shot[] = [
     path: '/settings',
     readyText: 'Run setup again',
     prepare: (page) => clickButton(page, 'Monitoring', '[role="tab"]'),
+  },
+  // The llama.cpp tab, once `demo-seed builds` ran on the instance.
+  {
+    name: 'settings-llama-cpp',
+    path: '/settings',
+    readyText: 'Run setup again',
+    prepare: async (page) => {
+      // The browser keeps the CMake options of the next shot from one theme to the other: start without any.
+      await page.evaluate(() => localStorage.removeItem('llama-webui:llama-build'));
+      await page.reload();
+      await openLlamaCpp(page);
+    },
+  },
+  {
+    name: 'settings-llama-cpp-options',
+    path: '/settings',
+    readyText: 'Run setup again',
+    prepare: async (page) => {
+      await openLlamaCpp(page);
+      await clickButton(page, 'CMake options');
+      // CMake is asked for them the first time.
+      await page.waitForSelector(byText('as CMake lists them on this machine'), { timeout: 60_000 });
+      await clickButton(page, 'Use the options of my build');
+      await page.waitForSelector('[aria-label="Options changed"]', { timeout: 15_000 });
+      // Its notification covers the page for a few seconds.
+      await page.waitForSelector('[data-sonner-toast]', { timeout: 15_000 });
+      await page.waitForSelector('[data-sonner-toast]', { hidden: true, timeout: 15_000 });
+      // The last line above the Build card.
+      await scrollTo(page, 'About 3 GiB', 'start');
+    },
+  },
+  {
+    name: 'settings-llama-cpp-builds',
+    path: '/settings',
+    readyText: 'Run setup again',
+    prepare: async (page) => {
+      await openLlamaCpp(page);
+      await scrollTo(page, 'Last build', 'start');
+    },
   },
 ];

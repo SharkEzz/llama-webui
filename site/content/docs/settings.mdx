@@ -85,6 +85,11 @@ environment until you restart it.
 
 The llama.cpp tab tells how old your llama.cpp build is and what changed since, and compiles a new one for you. It is about [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) and its `master` branch.
 
+<Screenshot
+  name="settings-llama-cpp"
+  alt="The llama.cpp tab, with 32 on its label: a Version card that says 32 commits behind, with your build b13810 and the latest b13842; a Build requirements card that lists git, CMake, the compilers, Ninja, make, ccache, nvcc and the disk space, all found; a Build card with its version, its CMake options folded and a Build the latest commit button."
+/>
+
 ### Version
 
 The first time, click **Download llama.cpp**: llama-webui downloads the project's history (about 65 MB, without the
@@ -127,6 +132,11 @@ new one is added to the [Builds](#builds) list, and you choose when to switch.
    your GPUs: `GGML_CUDA`, `GGML_VULKAN`, `GGML_HIP`…
 3. Click **Build**.
 
+<Screenshot
+  name="settings-llama-cpp-options"
+  alt="The Build card with its CMake options open: GGML_CUDA=ON as the only change, buttons to use the options of the current build, import, export and reset them, a search box with the Changed and Advanced filters, and the list of options, each with its description and a switch."
+/>
+
 The options are the ones CMake lists for this version on this machine. The first time, llama-webui downloads the
 sources to read them, which takes a few seconds. It cannot do it during a [benchmark](/docs/benchmark/) or a [quality
 benchmark](/docs/quality/), and neither can start until it is done.
@@ -158,6 +168,11 @@ The next builds are faster: only what changed is compiled again.
 Each build is checked before it is listed: its `llama-server` must start. One that does not run shows why and cannot be
 used. When its `llama-bench` cannot list the GPUs, the build is marked **GPUs not listed**, with the reason, but you can
 use it: with some versions, that fails while a `llama-server` is running. If it was not, check the GPU options of the build.
+
+<Screenshot
+  name="settings-llama-cpp-builds"
+  alt="The last build, b13841, with its five steps done in 1 min 45 s and the end of its output; the Builds card with b13841, a Use this build button and a bin button, and b13810 marked In use; the Commits card with its search box, its areas and the newest commits."
+/>
 
 - **Use this build** sets **Binary**, on the General tab, to it. A `llama-server` that is running keeps its build until it
   restarts: the notification offers to do it, and tells which binary you had before.

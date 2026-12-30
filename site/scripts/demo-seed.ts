@@ -13,6 +13,9 @@
  *   generate  starts a long generation and returns at once (to capture live telemetry), server running
  *   quality   deletes the instance's quality runs, then runs MMLU-Pro 200 on two quantizations of one model (its own
  *             two profiles, same flags), waiting for each: the Quality pages' shots compare them
+ *   builds    clones llama.cpp and compiles two versions of it with CUDA (several minutes, every core), then uses the
+ *             older one, for the llama.cpp tab of the Settings: capture the other Settings shots before, and run setup
+ *             after to go back to the llama-server of the PATH
  *   stop      stops llama-server
  *
  * The demo instance itself runs with a neutral home so no personal path shows up:
@@ -99,6 +102,9 @@ const QUALITY_PROFILES = [
   quantization('Qwen4 35B-A3B · Q4_K_M', 'Qwen4-looped/models/ggml-org-Q4_K_M/Qwen4-35B-A3B-Q4_K_M.gguf'),
 ];
 
+/** The versions of llama.cpp compiled by `builds`, the one in use first: what it lacks is on the page. */
+const LLAMA_TAGS = ['b13810', 'b13841'];
+
 interface Profile {
   id: number;
   name: string;
@@ -155,7 +161,7 @@ async function upsertProfile(profile: { name: string }) {
 async function setup() {
   await api('/api/settings', {
     method: 'PATCH',
-    body: { onboardingDone: true, port: 8091, hiddenGpus: [IGPU_KEY] },
+    body: { onboardingDone: true, binary: 'llama-server', port: 8091, hiddenGpus: [IGPU_KEY] },
   });
   const existing = new Map((await api<Profile[]>('/api/profiles')).map((p) => [p.name, p.id]));
   for (const profile of PROFILES) {
@@ -327,12 +333,50 @@ async function quality() {
   }
 }
 
+interface LlamaRun {
+  status: string;
+  error: string | null;
+  buildId: string | null;
+}
+
+/** Compiles this version of llama.cpp with CUDA: the id of its build. */
+async function compile(tag: string): Promise<string> {
+  await api('/api/llama-build/run', { body: { to: tag, values: { GGML_CUDA: 'ON' }, jobs: null } });
+  for (;;) {
+    const { run } = await api<{ run: LlamaRun }>('/api/llama-build/run');
+    if (run.status === 'running') await sleep(2000);
+    else if (run.status === 'done' && run.buildId !== null) return run.buildId;
+    else throw new Error(`llama.cpp ${tag} ${run.status}: ${run.error ?? ''}`);
+  }
+}
+
+async function builds() {
+  await api('/api/llama-build/clone', { method: 'POST' });
+  const ids: string[] = [];
+  for (const tag of LLAMA_TAGS) {
+    const id = await compile(tag);
+    ids.push(id);
+    console.log(`llama.cpp ${tag}: ${id}`);
+  }
+  await api(`/api/llama-build/builds/${ids[0]}/use`, { method: 'POST' });
+}
+
 async function stop() {
   await api('/api/server/stop', { body: {} });
   console.log('llama-server stopping');
 }
 
-const STEPS: Record<string, () => Promise<void>> = { setup, bench, sweep, start, chat, generate, quality, stop };
+const STEPS: Record<string, () => Promise<void>> = {
+  setup,
+  bench,
+  sweep,
+  start,
+  chat,
+  generate,
+  quality,
+  builds,
+  stop,
+};
 if (positionals.length === 0) throw new Error(`usage: demo-seed.ts <${Object.keys(STEPS).join('|')}>…`);
 for (const step of positionals) {
   const run = STEPS[step];
