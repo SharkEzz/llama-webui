@@ -49,6 +49,7 @@ to date with the endpoints and schemas they describe.
 | `package.json` scripts, repository layout                                                                                                                                                                                                                                                                             | [Development setup](/developers/getting-started/)                                                                                                                                                                                                                                        |
 | `app/server/testing/**`, `app/server/contract/**`, `testdata/**`, the black-box suites (fakes, fixtures, the contract suite)                                                                                                                                                                                          | [Testing](/developers/contributing/testing/)                                                                                                                                                                                                                                             |
 | A new domain, service, shutdown step, `/ws` message or page (`docs/superpowers/poc-effect/conventions.md`)                                                                                                                                                                                                            | [How-to guides](/developers/contributing/how-to/)                                                                                                                                                                                                                                        |
+| `scripts/ci/llama-*.ts`, `.github/workflows/llama-tables.yml`, a table copied from llama.cpp's source                                                                                                                                                                                                                 | [Tables copied from llama.cpp](/developers/contributing/workflow/#tables-copied-from-llamacpp), [Tuning](/developers/server/tuning/) (server)                                                                                                                                            |
 | `scripts/profiling/`, `.github/workflows/profiling.yml`, `.github/workflows/profiling-ci.yml` (a scenario, an option, the noise table, the report, the comment command, the deterministic job, the `--affected` table)                                                                                                | [Profiling](/developers/contributing/profiling/)                                                                                                                                                                                                                                         |
 | Requirements, installation (README)                                                                                                                                                                                                                                                                                   | [Requirements](/docs/getting-started/requirements/), [Installation](/docs/getting-started/installation/)                                                                                                                                                                                 |
 | `scripts/install.sh` (an option, a file it installs, the systemd unit)                                                                                                                                                                                                                                                | [Installation](/docs/getting-started/installation/#install-from-a-clone), [Launch options](/docs/configuration/#in-a-systemd-service), [Troubleshooting](/docs/troubleshooting/#llama-webui-does-not-start)                                                                              |
@@ -297,6 +298,30 @@ app-relevant paths (`paths-ignore` skips docs, site, tests and scripts up front)
 bytes each page loads against the base, red when one grows, not required to merge, with `report.html` published as a
 Pull Request Artifact (`profiling-wire.html`); weekly, `master` against the last release.
 [Profiling](/developers/contributing/profiling/#deterministic-checks-in-ci) has what it measures and its thresholds.
+
+### Tables copied from llama.cpp
+
+`.github/workflows/llama-tables.yml` compares, every Monday and by hand (`workflow_dispatch`), what llama-webui copies
+from llama.cpp's source with its latest commit. It never runs on a pull request, and it reads llama.cpp without building
+or running it. The same check runs on any checkout:
+
+```bash title="Terminal"
+node scripts/ci/llama-tables.ts --llama ~/llama.cpp
+```
+
+It compares, for every architecture, the sliding-window layers, the Householder reflections, the table read on demand
+and the caches of its own; then the names and block sizes of the quantizations, the tensors `--n-cpu-moe` and
+`--n-cpu-ffn` take, the prefixes of the draft models, the default number of slots, the copies of a pipeline between
+cards and the size above which a table is read on demand. The rules of `-sm tensor` (`app/server/memory/tensorSplit.ts`)
+are code, not a table: nothing compares them.
+
+When it is red, the job's summary lists each difference and the files to change:
+
+- **An architecture differs**: read its file in llama.cpp's `src/models/`, then fix its entry. A cache the estimate does
+  not count goes in `UNCOUNTED_CACHES`, a sliding window no period describes in `readWindows`, both in
+  `scripts/ci/llama-tables.ts`: they say that someone has read it.
+- **A comparison was not made**: llama.cpp's source is written in another way, so its reader in
+  `scripts/ci/llama-source.ts` has to follow.
 
 ## Releases
 

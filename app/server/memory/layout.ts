@@ -85,7 +85,7 @@ const ALIGNMENT = 128;
 const EMBEDDINGS = 'token_embd.weight';
 const LAST = Number.MAX_SAFE_INTEGER;
 /** What `--n-cpu-ffn` keeps in RAM (`LLM_FFN_DENSE_REGEX`). */
-const DENSE_FFN = /\.ffn_(?:up|down|gate)\./;
+export const DENSE_FFN = /\.ffn_(?:up|down|gate)\./;
 const KV_ON_CARDS = ['-kvo', '--kv-offload'];
 const KV_IN_RAM = ['-nkvo', '--no-kv-offload'];
 

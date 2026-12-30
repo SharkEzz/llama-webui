@@ -130,22 +130,25 @@ const times = <A>(n: number, f: (i: number) => A): Array<A> => (n >= 1 ? Arr.mak
 const RECURRENT = /^blk\.(\d+)\.(ssm_|.*linear_attn)/;
 
 /** A sliding-window period: one full-attention layer per `period` layers, the last of each, or the first (`denseFirst`). */
-interface SwaPeriod {
+export interface SwaPeriod {
   readonly period: number;
   readonly denseFirst?: true;
 }
 
 /**
  * The period llama.cpp gives an architecture whose header writes none (`load_swa_pattern` of its `src/models/*.cpp`,
- * read at 4943bdb97). phi3 has the key and no sliding-window layer (a period of 1); every layer of deepseek4, and
- * every attention layer of lfm2, is one (0).
+ * read at 4943bdb97). phi3, moshi and glm-loop have the key and no sliding-window layer (a period of 1); every layer
+ * of deepseek4 and of a dflash draft for it, and every attention layer of lfm2, is one (0). Not counted: the cache
+ * glm-loop adds for each layer it runs twice. `scripts/ci/llama-tables.ts` compares this table, and the others copied
+ * here, with llama.cpp every week.
  */
-const SWA_PERIODS: Readonly<Record<string, SwaPeriod>> = {
+export const SWA_PERIODS: Readonly<Record<string, SwaPeriod>> = {
   afmoe: { period: 4 },
   cohere2: { period: 4 },
   cohere2moe: { period: 4, denseFirst: true },
   deepseek4: { period: 0 },
   deepseek41: { period: 0 },
+  dflash: { period: 0 },
   ergo: { period: 4 },
   'exaone-moe': { period: 4 },
   exaone4: { period: 4 },
@@ -154,6 +157,7 @@ const SWA_PERIODS: Readonly<Record<string, SwaPeriod>> = {
   gemma2: { period: 2 },
   gemma3: { period: 6 },
   gemma3n: { period: 5 },
+  'glm-loop': { period: 1 },
   'gpt-oss': { period: 2 },
   laguna: { period: 4, denseFirst: true },
   lfm2: { period: 0 },
@@ -161,6 +165,7 @@ const SWA_PERIODS: Readonly<Record<string, SwaPeriod>> = {
   llama4: { period: 4 },
   mellum: { period: 4 },
   'modern-bert': { period: 3, denseFirst: true },
+  moshi: { period: 1 },
   'muse-glimmer': { period: 4 },
   olmo2: { period: 4 },
   phi3: { period: 1 },
@@ -181,10 +186,13 @@ const inWindowPeriod = ({ period, denseFirst }: SwaPeriod, i: number): boolean =
  * raw one when it compresses, nemochonk the raw key alone. The two architectures whose loads were measured: the
  * indexer of another one is not counted.
  */
-const INDEXER_ROWS: Readonly<Record<string, { readonly raw: number; readonly pooled: number }>> = {
+export const INDEXER_ROWS: Readonly<Record<string, { readonly raw: number; readonly pooled: number }>> = {
   qwen4exp: { raw: 1, pooled: 2 },
   nemochonk: { raw: 1, pooled: 1 },
 };
+
+/** The architectures with the cache of DeepSeek-V4. */
+export const BLOCK_KEY_ARCHS = ['deepseek4', 'deepseek41'] as const;
 
 /**
  * The compressed keys of DeepSeek-V4 (`llama-kv-cache-dsv4.cpp`): a layer compresses 4 tokens or 128 into a key, by its
@@ -202,7 +210,7 @@ const blockKeysOf = (options: {
   readonly sources: ReadonlyArray<number>;
 }): ReadonlyArray<BlockKeys | null> | null => {
   const { arch, layers, ratios, key, indexer, sources } = options;
-  if (arch !== 'deepseek4' && arch !== 'deepseek41') return null;
+  if (!Arr.some(BLOCK_KEY_ARCHS, (known) => known === arch)) return null;
   return times(layers, (i) => {
     const ratio = ratios[i] ?? 0;
     if (ratio === 0) return null;
@@ -216,7 +224,7 @@ const blockKeysOf = (options: {
 };
 
 /** Householder reflections of a recurrent layer, fixed by the architecture (`ssm_householder_count`). */
-const HOUSEHOLDERS: Readonly<Record<string, number>> = { nemochonk: 3 };
+export const HOUSEHOLDERS: Readonly<Record<string, number>> = { nemochonk: 3 };
 
 /** The sizes of a recurrent layer's state, as the header's `ssm.*` keys give them. */
 interface SsmSizes {

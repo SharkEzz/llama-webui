@@ -16,6 +16,10 @@ workflows:
     '.github/workflows/claude.yml':
         - 'actions/checkout@v7.0.1'
         - 'anthropics/claude-code-action@578801c3ce6861e02f029cd4c73504d2f8e47014'
+    '.github/workflows/llama-tables.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-node@v7.2.0'
+        - 'pnpm/setup@v3.2.0'
     '.github/workflows/profiling-ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
@@ -35,6 +39,9 @@ workflows:
         - 'actions/setup-node@v7.2.0'
         - 'actions/upload-pages-artifact@v5.0.1'
         - 'pnpm/setup@v3.2.0'
+    '.github/workflows/summary.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'anthropics/claude-code-action@578801c3ce6861e02f029cd4c73504d2f8e47014'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'

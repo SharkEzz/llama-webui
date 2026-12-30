@@ -81,12 +81,15 @@ ends at the end of the file. The estimator uses these `ModelInfo` fields:
 
 Some of these rules are tables copied by hand from llama.cpp, by architecture: `SWA_PERIODS`, `INDEXER_ROWS`,
 `HOUSEHOLDERS` and `blockKeysOf()` in `app/server/models/gguf.ts`, `LAZY_ARCHS` in `app/server/tuning/memory.ts`, the
-type names of `app/server/models/ggml.ts`. `--help` says nothing about them, so neither the Compatibility card nor a test
-sees that one is out of date: for a new architecture, compare the estimate with what a load really takes.
+type names of `app/server/models/ggml.ts`. `--help` says nothing about them, so the Compatibility card cannot see that
+one is out of date. `scripts/ci/llama-tables.ts` compares them with the latest source of llama.cpp
+[every week](/developers/contributing/workflow/#tables-copied-from-llamacpp). It sees that an architecture creates a
+cache of its own, not how much that cache allocates: for a new architecture, also compare the estimate with what a load
+really takes.
 
 </Callout>
 
-`EXPERTS = /ffn_(gate|up|down)_(ch)?exps/` (`app/server/models/sizes.ts`) matches the tensors that `--n-cpu-moe` moves to
+`EXPERTS = /ffn_(gate|up|down|gate_up)_(ch)?exps/` (`app/server/models/sizes.ts`) matches the tensors that `--n-cpu-moe` moves to
 the CPU, as in llama.cpp; shared experts (`_shexp`) stay. For the estimator, a model is a MoE when `expertCount > 0`
 and at least one tensor matches.
 

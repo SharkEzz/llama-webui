@@ -37,6 +37,7 @@ on:
       - ".github/workflows/ci.yml"
       - ".github/workflows/claude.yml"
       - ".github/workflows/claude-code-review.yml"
+      - ".github/workflows/llama-tables.yml"
       - ".github/workflows/profiling.yml"
       - ".github/workflows/release.yml"
       - ".github/workflows/site-deploy.yml"
