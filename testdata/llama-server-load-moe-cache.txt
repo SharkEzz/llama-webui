@@ -1,0 +1,50 @@
+[llama-webui] launch: /home/demo/llama.cpp/build/bin/llama-server -m /home/demo/models/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf -ngl all -cmoe --moe-cache-fit -dev CUDA0 -t 6 -fa on -ctk f16 -ctv f16 -c 32768 --fit off
+0.00.080.155 I srv  llama_server: initializing ...
+0.00.080.165 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.109.159 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.110.953 I srv    load_model: loading model '/home/demo/models/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf'
+0.00.753.763 I common_moe_cache_fit: MoE cache arguments, 20400 MiB of experts in the CPU:
+0.00.753.766 I common_moe_cache_fit:   experts in the CPU     : kept as given
+0.00.753.766 I common_moe_cache_fit:   --ubatch-size          : 8192, with --batch-size 8192 (2090 MiB of compute buffers on the devices, the cache keeps 2054 MiB of experts in them during generation)
+0.00.753.766 I common_moe_cache_fit:   --load-mode            : none (20915 MiB of host weights in pinned memory, 57372 MiB of RAM available)
+0.00.753.767 I common_moe_cache_fit:   --moe-cache-cpu-share  : 0.00 (not measured on this machine)
+0.00.753.767 I common_moe_cache_fit:   --threads              : 6, batch 6 (not changed)
+0.00.753.767 I common_moe_cache_fit:   --moe-cache-mib        : 8751 (15432 free - 2441 model - 1052 context - 2090 compute - 1024 margin - 72, at most the 20915 MiB of host weights)
+0.00.753.767 I common_moe_cache_fit:   --moe-cache-host-mib   : 0 (the host experts are in pinned memory)
+0.00.753.770 I common_moe_cache_fit: same as: --moe-cache-mib 8751 --moe-cache-host-mib 0 --moe-cache-cpu-share 0.00 -lm none -t 6 -tb 6 -ub 8192 -b 8192
+0.00.862.495 W model has unused tensor blk.40.hc_attn_norm.weight (size = 32768 bytes) -- ignoring
+0.00.862.499 W model has unused tensor blk.40.hc_attn_up.weight (size = 1441792 bytes) -- ignoring
+0.00.862.509 W model has unused tensor blk.40.hc_attn_down_inject.weight (size = 1464320 bytes) -- ignoring
+0.00.862.538 W model has unused tensor blk.40.hc_ffn_norm.weight (size = 32768 bytes) -- ignoring
+0.00.862.540 W model has unused tensor blk.40.hc_ffn_up.weight (size = 1441792 bytes) -- ignoring
+0.00.862.550 W model has unused tensor blk.40.hc_ffn_down_inject.weight (size = 1464320 bytes) -- ignoring
+0.00.862.589 W model has unused tensor blk.40.attn_q.weight (size = 11534336 bytes) -- ignoring
+0.00.862.599 W model has unused tensor blk.40.attn_k.weight (size = 720896 bytes) -- ignoring
+0.00.862.609 W model has unused tensor blk.40.attn_v.weight (size = 720896 bytes) -- ignoring
+0.00.862.622 W model has unused tensor blk.40.attn_output.weight (size = 5767168 bytes) -- ignoring
+0.00.862.631 W model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.00.862.633 W model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.00.862.635 W model has unused tensor blk.40.indexer.q_proj.weight (size = 2097152 bytes) -- ignoring
+0.00.862.645 W model has unused tensor blk.40.indexer.k_proj.weight (size = 524288 bytes) -- ignoring
+0.00.862.654 W model has unused tensor blk.40.indexer.q_norm.weight (size = 512 bytes) -- ignoring
+0.00.862.656 W model has unused tensor blk.40.indexer.k_norm.weight (size = 512 bytes) -- ignoring
+0.00.862.657 W model has unused tensor blk.40.ffn_gate_inp.weight (size = 2097152 bytes) -- ignoring
+0.00.862.667 W model has unused tensor blk.40.ffn_down_exps.weight (size = 184549376 bytes) -- ignoring
+0.00.862.686 W model has unused tensor blk.40.ffn_gate_exps.weight (size = 184549376 bytes) -- ignoring
+0.00.862.696 W model has unused tensor blk.40.ffn_up_exps.weight (size = 184549376 bytes) -- ignoring
+0.00.862.706 W model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 8192 bytes) -- ignoring
+0.00.862.716 W model has unused tensor blk.40.ffn_gate_shexp.weight (size = 720896 bytes) -- ignoring
+0.00.862.725 W model has unused tensor blk.40.ffn_up_shexp.weight (size = 720896 bytes) -- ignoring
+0.00.862.736 W model has unused tensor blk.40.ffn_down_shexp.weight (size = 720896 bytes) -- ignoring
+0.00.862.746 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 5767168 bytes) -- ignoring
+0.00.862.756 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+0.00.862.758 W model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+0.00.862.760 W model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+0.00.862.761 W model has unused tensor blk.40.nextn.hc_head_down.weight (size = 1441792 bytes) -- ignoring
+0.00.862.771 W model has unused tensor blk.40.nextn.hc_head_up.weight (size = 1441792 bytes) -- ignoring
+0.07.592.475 I cmn          init: llama threadpool init, n_threads = 6
+0.07.722.596 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 32768, kv_unified = 'true'
+0.07.722.622 I srv    load_model: prompt sharing between slots is enabled (copy at the end of the shared tokens only)
+0.07.724.730 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.07.724.769 I srv  server_run_i: model loaded
+0.07.725.242 I srv  server_on_li: listening on http://localhost:7893

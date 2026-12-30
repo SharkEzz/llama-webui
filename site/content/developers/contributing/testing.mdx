@@ -230,6 +230,7 @@ tested against them rather than against hand-written strings. oxfmt and oxlint d
 | `llama-server-load-mtp-shared.txt`                                                                                    | Startup log of an MTP context that shares the compute buffers of its parent                        | `app/server/monitor/placementLog.test.ts`                                                                 |
 | `llama-server-load-draft.txt`, `llama-server-load-overflow.txt`                                                       | Startup logs with a draft model (and its first request), and of a model larger than the VRAM       | `app/server/monitor/placementLog.test.ts`                                                                 |
 | `llama-server-load-fit.txt`                                                                                           | Startup log of a model `--fit` spread over three cards, part of two layers moved                   | `packages/webui-shared/src/llama/fitLog.test.ts`                                                          |
+| `llama-server-load-moe-cache.txt`                                                                                     | Startup log of a model launched with `-cmoe --moe-cache-fit` on one card                           | `packages/webui-shared/src/llama/fitLog.test.ts`                                                          |
 | `llama-fit-params-help.txt`, `llama-fit-params-dry-run.txt`                                                           | `llama-fit-params --help`, and its output at `-lv 5` with `GGML_SCHED_DEBUG=2` (a few layers kept) | `packages/webui-shared/src/llama/dryRun.test.ts`, `app/server/memory/DryRuns.test.ts`                     |
 | `metrics-idle.txt`, `metrics-after.txt`                                                                               | Prometheus `/metrics`, idle and after generating tokens                                            | `packages/webui-shared/src/llama/metrics.test.ts`                                                         |
 | `slots-idle.json`, `slots-busy.json`                                                                                  | `/slots`, idle and busy                                                                            | `packages/webui-shared/src/llama/metrics.test.ts`                                                         |
@@ -277,6 +278,7 @@ it was given:
 - Asleep, it behaves as `llama-server` does: `/health`, `/metrics` and `/props` still answer, and a request that
   needs the model (`/slots`, `/completion`, `/v1/chat/completions`) wakes it and waits until the model is back,
   without a `503`.
+- With `--moe-cache-fit`, it logs the arguments it picked, as `llama-server` does.
 - With `LLAMA_API_KEY` in its environment or `--api-key <key>` in its arguments (a comma-separated list each, their keys
   add up), every path but `/health` answers `401` `Invalid API Key` to a request without one of these keys in
   `Authorization: Bearer`, as `llama-server` does.

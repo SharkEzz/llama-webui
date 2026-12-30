@@ -6,7 +6,7 @@ import {
   replacedProfileParams,
   sweepSpecOf,
   useTuning,
-  withoutMoePlacement,
+  splitMoePlacement,
 } from './tuning';
 
 afterEach(() => {
@@ -78,7 +78,10 @@ test('a sweep carries the typed server flags, llama-bench flags and variables (#
 
 test('the flags of a profile made with the MoE cache do not stay beside -ncmoe (#213)', () => {
   const flags = ['--jinja', '-cmoe', '--cpu_moe', '--moe-cache-fit', '--moe-cache-mib', '4096'];
-  expect(withoutMoePlacement(flags)).toEqual(['--jinja', '--moe-cache-mib', '4096']);
+  expect(splitMoePlacement(flags)).toEqual({
+    args: ['--jinja'],
+    dropped: ['-cmoe', '--cpu-moe', '--moe-cache-fit', '--moe-cache-mib'],
+  });
   const state = { ...useTuning.getState(), serverArgs: ['--jinja', '-cmoe', '--moe-cache-fit'] };
   expect(sweepSpecOf({ ...state, space: { ncmoe: [20, 24] } }, '/m/a.gguf').serverArgs).toEqual(['--jinja']);
   expect(sweepSpecOf({ ...state, base: { ncmoe: 20 } }, '/m/a.gguf').serverArgs).toEqual(['--jinja']);

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { launchLayout } from './fitLog.ts';
+import { launchLayout, pickedMoeCache } from './fitLog.ts';
 
 /** Qwen4-35B-A3B without `-c`: `--fit` cuts the context and moves part of two layers to the next card. */
 const FIT = (await readFile(join(import.meta.dirname, '../../../../testdata/llama-server-load-fit.txt'), 'utf8')).split(
@@ -78,4 +78,25 @@ test('launchLayout: no rule when --fit changed nothing or gave up', () => {
   const start = FIT.findIndex((line) => line.includes('successfully fit params'));
   expect(launchLayout([...FIT.slice(0, start), failed, ...FIT.slice(start + 1)]).rules).toStrictEqual([]);
   expect(launchLayout([])).toStrictEqual({ devices: [], rules: [] });
+});
+
+test('pickedMoeCache: the arguments of the one line that ends the report of --moe-cache-fit (#213)', async () => {
+  // Qwen4-35B-A3B with `-cmoe --moe-cache-fit` on one card
+  const log = await readFile(join(import.meta.dirname, '../../../../testdata/llama-server-load-moe-cache.txt'), 'utf8');
+  const picked = log.split('\n').flatMap((line) => {
+    const args = pickedMoeCache(line);
+    return args === null ? [] : [args];
+  });
+  expect(picked).toEqual([
+    '--moe-cache-mib 8751 --moe-cache-host-mib 0 --moe-cache-cpu-share 0.00 -lm none -t 6 -tb 6 -ub 8192 -b 8192'.split(
+      ' ',
+    ),
+  ]);
+});
+
+test('pickedMoeCache: -cmoe comes with the rest when the fit placed the experts itself', () => {
+  const line =
+    '0.01.008.600 I common_moe_cache_fit: same as: -cmoe --moe-cache-mib 19212 --moe-cache-host-mib 0 --moe-cache-cpu-share 0.00 -lm dio -t 6 -tb 6 -ub 8192 -b 8192';
+  expect(pickedMoeCache(line)?.slice(0, 3)).toEqual(['-cmoe', '--moe-cache-mib', '19212']);
+  expect(pickedMoeCache('I common_moe_cache_fit: the MoE cache is not used')).toBeNull();
 });

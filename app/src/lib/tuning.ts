@@ -203,16 +203,33 @@ export function invalidTexts(texts: TuningState['texts']): TextField[] {
 }
 
 const MOE_PLACEMENT = new Set([...MOE_CACHE_ARGS, '--cpu-moe']);
-
-/** Whether `arg` puts every expert in RAM (`-cmoe`), or caches them on the cards (`--moe-cache-fit`). */
-export const isMoePlacement = (arg: string): boolean => MOE_PLACEMENT.has(arg.replaceAll('_', '-'));
+/** The sizes of the MoE cache, each followed by its value. */
+const MOE_CACHE_SIZES = new Set(['--moe-cache-mib', '--moe-cache-host-mib']);
 
 /**
- * `args` without the flags that put every expert in RAM. A profile made with the MoE cache has them: beside the placement
- * of an estimate or the `-ncmoe` of a sweep, they would win over it.
+ * `args` without the flags that put every expert in RAM and those that size their cache, and the flags left out. A
+ * profile made with the MoE cache has them: beside the placement of an estimate or the `-ncmoe` of a sweep, the first
+ * would win over it, and the others would take memory that was not counted.
  */
-export const withoutMoePlacement = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
-  args.filter((arg) => !isMoePlacement(arg));
+export function splitMoePlacement(args: ReadonlyArray<string>): {
+  readonly args: string[];
+  readonly dropped: string[];
+} {
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const [name = '', value] = arg.replaceAll('_', '-').split('=', 2);
+    const sized = MOE_CACHE_SIZES.has(name);
+    if (!sized && !MOE_PLACEMENT.has(name)) {
+      kept.push(arg);
+      continue;
+    }
+    dropped.push(name);
+    if (sized && value === undefined) i++;
+  }
+  return { args: kept, dropped };
+}
 
 type SweepForm = Pick<
   TuningState,
@@ -234,7 +251,7 @@ type SweepForm = Pick<
 /** The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. */
 export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
   const placed = state.base.ncmoe !== undefined || state.space.ncmoe !== undefined;
-  const flags = placed ? withoutMoePlacement(state.serverArgs) : state.serverArgs;
+  const flags = placed ? splitMoePlacement(state.serverArgs).args : state.serverArgs;
   return {
     name:
       state.run.name.trim() ||

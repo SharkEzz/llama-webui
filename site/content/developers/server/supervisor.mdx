@@ -120,6 +120,8 @@ export interface BuiltCommand {
   readonly port: number;
   readonly profileName: string;
   readonly profileId: number;
+  /** When the profile was last changed, as it was launched. */
+  readonly profileUpdatedAt: number;
 }
 ```
 
@@ -277,6 +279,9 @@ refuses nothing: recent builds can crash there while a `llama-server` runs. The 
    and for the second line to know that peer-to-peer was requested.
 6. Both output streams are split into lines (`linesOf()`, `app/server/logs/lines.ts`), the idle noise
    (`update_slots: all slots are idle`) left out, and pushed to the `LogRing` (10,000 lines kept in memory).
+   The line in which `--moe-cache-fit` gives the arguments it picked (`pickedMoeCache()`,
+   `packages/webui-shared/src/llama/fitLog.ts`) is also kept as `moeCache`, with the `profileUpdatedAt` of the command,
+   until the next launch: the Server page offers to pin them in the profile, unless it has changed since.
 7. The state becomes `starting`. One fiber in the program's scope polls `/health` every `healthPoll` (500 ms).
    A second fiber connects to `GET /models/sse` and retries while the socket is binding. Either
    `/health` returning `200` or SSE reporting `loaded` makes the server ready during cold startup. The SSE watcher
@@ -464,15 +469,15 @@ benchmark (`BenchRunner.busy`) or a quality benchmark (`ServerLock.qualityRunnin
 
 `changes` gives a `Stream` of every new state from the subscription on (a `PubSub`). The `Placement` tracker of the
 monitor subscribes to it to recompute the model placement. The `server-state` WebSocket message is published by the
-supervisor itself, on every change, with the `ServerView` as payload ([WebSocket](/developers/api/websocket/)).
+supervisor itself, on every change and when `moeCache` is read, with the `ServerView` as payload ([WebSocket](/developers/api/websocket/)).
 
 Other services read `state` when they need it instead of subscribing: the monitor on every tick, `ChatRuns` to find
 the server to talk to, the bench gate, the external watch, and the endpoints.
 
 Two pure helpers of `packages/webui-shared/src/server.ts` read the state:
 
-- `serverView({ state, last })`: the `ServerView` sent to clients, `{ state, command, authenticated,
-profileId }` (the supervisor's `view`). `command` is the last `display` (without the `setpriv` prefix),
+- `serverView({ state, last, moeCache })`: the `ServerView` sent to clients, `{ state, command, authenticated,
+profileId, moeCache? }` (the supervisor's `view`). `command` is the last `display` (without the `setpriv` prefix),
   `authenticated` whether that command has an API key. `profileId` comes from the state, or from
   the last command after a stop.
 - `activeProfileId(state)`: the profile of the managed server while it is `starting`, `ready`, `sleeping` or

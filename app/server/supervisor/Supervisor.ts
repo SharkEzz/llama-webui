@@ -2,6 +2,8 @@ import {
   type ModelMemory,
   type ModelsSseEvent,
   OperationInProgress,
+  type PickedMoeCache,
+  pickedMoeCache,
   PortInUse,
   ServerAlreadyRunning,
   type ServerState,
@@ -56,6 +58,8 @@ interface Running {
 interface Held {
   readonly state: ServerState;
   readonly last: Option.Option<BuiltCommand>;
+  /** What `--moe-cache-fit` picked for `last`; null until llama-server logs it. */
+  readonly moeCache: PickedMoeCache | null;
   readonly proc: Option.Option<Running>;
   /** Active memory breakdown from `/models/sse`; null when not loaded, sleeping, or unsupported. */
   readonly memory: ModelMemory | null;
@@ -163,6 +167,7 @@ export class Supervisor extends Context.Service<
         const held = yield* SynchronizedRef.make<Held>({
           state: { kind: 'idle' },
           last: Option.none(),
+          moeCache: null,
           proc: Option.none(),
           memory: null,
           lastLoadedMemory: null,
@@ -196,8 +201,9 @@ export class Supervisor extends Context.Service<
 
         /**
          * The one way the state changes: `f` sees what is held and answers what to hold instead, or none (the state is
-         * no longer the one its caller saw). A new state is published as `server-state` and to `changes`, and a new
-         * memory breakdown to `memoryChanges`, under the same lock: clients and subscribers get updates in order.
+         * no longer the one its caller saw). A new state is published as `server-state` and to `changes`, what
+         * `--moe-cache-fit` picked as `server-state` alone, and a new memory breakdown to `memoryChanges`, under the same
+         * lock: clients and subscribers get updates in order.
          * Answers whether `f` changed anything.
          */
         const change = (f: (now: Held) => Option.Option<Held>): Effect.Effect<boolean> =>
@@ -208,8 +214,10 @@ export class Supervisor extends Context.Service<
                 const stateChanged = !Equal.equals(next.state, now.state);
                 const memoryChanged = !Equal.equals(next.memory, now.memory);
                 return Effect.gen(function* () {
-                  if (stateChanged) {
+                  if (stateChanged || !Equal.equals(next.moeCache, now.moeCache)) {
                     yield* hub.publish({ type: 'server-state', payload: viewOf(next) });
+                  }
+                  if (stateChanged) {
                     yield* PubSub.publish(states, next.state);
                     yield* measured(now.state, next.state);
                   }
@@ -234,7 +242,8 @@ export class Supervisor extends Context.Service<
           }
         });
 
-        const viewOf = (h: Held): ServerView => serverView({ state: h.state, last: Option.getOrNull(h.last) });
+        const viewOf = (h: Held): ServerView =>
+          serverView({ state: h.state, last: Option.getOrNull(h.last), moeCache: h.moeCache });
 
         /** The API key of an external server, as the settings are now; an empty one is none. */
         const externalKey = Effect.map(settings.get, ({ apiKey }) => (apiKey === '' ? null : apiKey));
@@ -295,11 +304,22 @@ export class Supervisor extends Context.Service<
           );
         });
 
-        /** What is written to a stream of the process, line by line, into the ring (the idle noise left out). */
-        const read = (bytes: Stream.Stream<Uint8Array, unknown>) =>
+        /** Keeps what `--moe-cache-fit` picked for `running`, when `line` says it. */
+        const keepPicked = (running: Running, line: string): Effect.Effect<unknown> => {
+          const args = pickedMoeCache(line);
+          if (args === null) return Effect.void;
+          return change((now) =>
+            isThis(running)(now)
+              ? Option.some({ ...now, moeCache: { args, profileUpdatedAt: running.cmd.profileUpdatedAt } })
+              : Option.none(),
+          );
+        };
+
+        /** What `running` writes to one of its streams, line by line, into the ring (the idle noise left out). */
+        const read = (running: Running, bytes: Stream.Stream<Uint8Array, unknown>) =>
           linesOf(bytes).pipe(
             Stream.filter((line) => !isIdleNoise(line)),
-            Stream.runForEach(ring.push),
+            Stream.runForEach((line) => Effect.andThen(ring.push(line), keepPicked(running, line))),
             Effect.ignore,
           );
 
@@ -486,7 +506,7 @@ export class Supervisor extends Context.Service<
             return yield* error;
           }
 
-          yield* SynchronizedRef.update(held, (now) => ({ ...now, last: Option.some(cmd) }));
+          yield* SynchronizedRef.update(held, (now) => ({ ...now, last: Option.some(cmd), moeCache: null }));
           if (!(yield* fs.exists(cmd.cwd).pipe(Effect.orElseSucceed(() => false)))) {
             return yield* launchFailed(cmd, `directory not found: ${cmd.cwd}`);
           }
@@ -525,8 +545,11 @@ export class Supervisor extends Context.Service<
               yield* watchManaged(running).pipe(Effect.forkIn(program.scope));
               yield* pollStartup(running, since).pipe(Effect.forkIn(program.scope));
             }),
-            read: ({ handle }) =>
-              Effect.all([read(handle.stdout), read(handle.stderr)], { concurrency: 2, discard: true }),
+            read: (program) =>
+              Effect.all(
+                [read({ program, cmd }, program.handle.stdout), read({ program, cmd }, program.handle.stderr)],
+                { concurrency: 2, discard: true },
+              ),
             onExit: (ended, program) => exited({ program, cmd }, endingOf(ended)),
           }).pipe(Effect.result);
           if (spawned._tag === 'Failure') return yield* launchFailed(cmd, causeMessage(spawned.failure));

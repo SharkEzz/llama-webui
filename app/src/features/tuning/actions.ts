@@ -3,8 +3,6 @@ import {
   CACHE_TYPES,
   type CacheType,
   type Estimate,
-  type FlagCatalog,
-  flagOf,
   MOE_CACHE_ARGS,
   mergeFlags,
   moeCacheParams,
@@ -18,15 +16,7 @@ import { EMPTY_FORM, formFromSpec, useBench } from '@/lib/bench';
 import { useModels } from '@/lib/models';
 import { createProfile, useProfiles } from '@/lib/profiles';
 import { stem } from '@/lib/stem';
-import { useTuning, withoutMoePlacement } from '@/lib/tuning';
-
-/**
- * Every name of a flag, from the catalog of `llama-server --help` (`-fa` and `--flash-attn`); without a catalog,
- * `mergeFlags` knows only `-c` and `--ctx-size` as the same flag.
- */
-export function flagNames(catalog: FlagCatalog | null): ((flag: string) => ReadonlyArray<string>) | undefined {
-  return catalog ? (flag) => flagOf(catalog, flag)?.names ?? [flag] : undefined;
-}
+import { splitMoePlacement, useTuning } from '@/lib/tuning';
 
 /**
  * What the Benchmark form gets of the estimate. llama-bench has no MoE cache: with it, the run goes to llama-server, on
@@ -72,7 +62,7 @@ export async function profileFromEstimate(
         ...(draft ? { draft } : {}),
         ...(specType ? { specType } : {}),
         ...(placed.cwd ? { cwd: placed.cwd } : {}),
-        args: mergeFlags(e.serverArgs, withoutMoePlacement(serverArgs), namesOf).args,
+        args: mergeFlags(e.serverArgs, splitMoePlacement(serverArgs).args, namesOf).args,
         env: { ...origin?.env, ...env },
       });
       toast.success(`Profile “${p.name}” created`);
@@ -96,7 +86,7 @@ export function benchFromEstimate(e: Estimate, namesOf?: (flag: string) => Reado
     useTuning.getState();
   if (!modelPath) return;
   const { kind, params, args } = benchOfEstimate(e, pinned);
-  const rest = mergeFlags(args, withoutMoePlacement(serverArgs), namesOf).args;
+  const rest = mergeFlags(args, splitMoePlacement(serverArgs).args, namesOf).args;
   useBench.setState({
     form: formFromSpec(
       { kind, modelPath, mmprojPath, draftPath, specType, profileId, params, serverArgs: rest, benchArgs, env },

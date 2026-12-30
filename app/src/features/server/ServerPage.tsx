@@ -19,7 +19,7 @@ import {
   Square,
   Terminal,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -40,6 +40,9 @@ import { isRunning, restartServer, startProfile, stopServer, switchProfile, useS
 import { useNow } from '@/lib/useNow';
 import { CompatCard } from './CompatCard';
 import { ServerStateBadge } from './ServerStateBadge';
+
+// Few launches have it, and it reads the flag catalogue: loaded when llama-server picked something.
+const MoeCachePin = lazy(async () => ({ default: (await import('./MoeCachePin')).MoeCachePin }));
 
 export function ServerPage() {
   const { view, busy } = useServer();
@@ -168,6 +171,7 @@ export function ServerPage() {
         command={view?.command ?? null}
         host={view ? stateHost(view.state) : null}
         authenticated={view?.authenticated ?? false}
+        moeCache={view?.moeCache !== undefined}
       />
       <CompatCard />
       <RecentLogs />
@@ -333,10 +337,13 @@ function CommandCard({
   command,
   host,
   authenticated,
+  moeCache,
 }: {
   command: string | null;
   host: string | null;
   authenticated: boolean;
+  /** `--moe-cache-fit` picked arguments at this launch. */
+  moeCache: boolean;
 }) {
   return (
     <GlassCard
@@ -370,6 +377,11 @@ function CommandCard({
               llama-server is reachable from your network (--host {host}),{' '}
               {authenticated ? 'and asks for its API key' : 'with no authentication'}.
             </p>
+          )}
+          {moeCache && (
+            <Suspense fallback={null}>
+              <MoeCachePin />
+            </Suspense>
           )}
         </div>
       ) : (
