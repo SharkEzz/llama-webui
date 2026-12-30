@@ -96,7 +96,7 @@ export const MIGRATIONS: Record<string, Migration> = {
 ```
 
 `SqliteMigrator.run` records the migrations it ran in `effect_sql_migrations` and runs the ones after the last, in one
-transaction: a failed migration leaves the database as it was. A database created by the current code has run the 22
+transaction: a failed migration leaves the database as it was. A database created by the current code has run the 23
 entries.
 
 Entry 18 (`0018_profiles_draft`) is an effect of its own rather than plain statements: it adds the `draft_path` and
