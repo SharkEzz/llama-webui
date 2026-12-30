@@ -8,6 +8,8 @@ import {
   GiB,
   gpuDevices,
   MiB,
+  MOE_CACHE_ARGS,
+  moeCacheParams,
   type PresetId,
   presetOf,
   type Recommendation,
@@ -36,6 +38,13 @@ export interface EstimateInput {
   readonly draftBytes: number;
   /** Values pinned by the user: the search finds the best placement under these constraints. */
   readonly pinned?: BenchParams | undefined;
+  /**
+   * Whether the experts left in RAM go behind the MoE cache of llama-server. By default, only when it can lock them all in
+   * RAM: read from the model file instead, they made it slower than `-ncmoe` (b13840, #213).
+   */
+  readonly moeCache?: boolean | undefined;
+  /** The build has `--moe-cache-fit`; without it, there is no choice to give. */
+  readonly hasMoeCache?: boolean | undefined;
   /** Pinned context (0 counts as none). */
   readonly ctx?: number | undefined;
 }
@@ -44,6 +53,8 @@ type Kv = 'f16' | 'q8_0' | 'f8_e4m3';
 const CTX_STEP = 4096;
 const TS_UNIT = 256 * MiB;
 const DEFAULT_BATCH = 2048;
+/** The RAM llama-server leaves free before it pins the experts. */
+const PINNED_RESERVE = 4 * GiB;
 
 interface Tried {
   readonly params: BenchParams;
@@ -85,6 +96,22 @@ export const locksMemory = (args: ReadonlyArray<string>): boolean =>
     const value = inline ?? args[i + 1] ?? '';
     return value === 'mlock' || value === 'mmap+mlock';
   });
+
+/**
+ * What the MoE cache takes on each card of `fit`. llama-server splits it like the layers (`ts`) and sizes it for the
+ * card that is short first; more than the experts themselves is of no use. Empty when a card has no room for it.
+ */
+const withCache = (fit: Fit, cache: { readonly ts: ReadonlyArray<number>; readonly expertBytes: number }): Fit => {
+  const shares = Arr.map(fit.vram, (_, i) => (fit.vram.length === 1 ? 1 : (cache.ts[i] ?? 0)));
+  const sum = Num.sumAll(shares);
+  const total = Arr.reduce(fit.vram, cache.expertBytes, (least, { budget, bytes }, i) => {
+    const share = shares[i] ?? 0;
+    return share > 0 ? Math.min(least, (Math.max(0, budget - bytes) * sum) / share) : least;
+  });
+  return { ...fit, vram: Arr.map(fit.vram, (v, i) => ({ ...v, cacheBytes: (total * (shares[i] ?? 0)) / sum })) };
+};
+
+const cachedBytes = (fit: Fit): number => Num.sumAll(Arr.map(fit.vram, (v) => v.cacheBytes ?? 0));
 
 const positive = (n: number | undefined): n is number => n !== undefined && n !== 0;
 
@@ -393,6 +420,7 @@ export const estimate = (input: EstimateInput): Estimate => {
       params,
       ctx,
       kv: cache.k,
+      moeCache: null,
       serverArgs: [...serverArgs(params), '-c', String(ctx), '--fit', 'off'],
       rows: [],
       fit: { ...fit, verdict: 'no', reason },
@@ -402,7 +430,31 @@ export const estimate = (input: EstimateInput): Estimate => {
     };
   }
 
-  const { params, ctx, m, fit } = found.value;
+  const { params, ctx } = found.value;
+  /**
+   * The same flags with every expert in RAM and the MoE cache in the VRAM left; none when llama-server has no such cache
+   * or no room for it, when the experts do not all fit in a RAM that must hold them, or when the cards hold the whole
+   * model: the cache is then no faster and only takes RAM (the preset for large models puts experts there regardless).
+   */
+  const cachedPlacement = (): Option.Option<Pick<Tried, 'm' | 'fit'>> => {
+    const placed = pinned.ncmoe !== undefined || params.ot !== undefined || params.sm === 'row';
+    if (input.hasMoeCache !== true || !isMoe || params.ngl !== 'all' || !positive(params.ncmoe) || placed)
+      return Option.none();
+    const withExperts = (n: number) => tryParams({ ...params, ncmoe: n }, ctx, found.value.kv, found.value.ub);
+    if (Option.isSome(withExperts(0))) return Option.none();
+    return Option.flatMap(withExperts(L), (tried) => {
+      const filled = withCache(tried.fit, { ts: params.ts ?? [], expertBytes: tried.m.cpuExpertsBytes });
+      return cachedBytes(filled) > 0 ? Option.some({ m: tried.m, fit: filled }) : Option.none();
+    });
+  };
+  const cached = cachedPlacement();
+  /** As llama.cpp decides (`common_moe_cache_fit`): for CUDA cards alone, with 4 GiB of RAM to spare; else it uses mmap. */
+  const locked =
+    Option.isSome(cached) &&
+    Arr.every(params.dev ?? [], (id) => byId.get(id)?.backend === 'CUDA') &&
+    hw.ramAvailableBytes >= cached.value.m.ram + PINNED_RESERVE;
+  const moeCache = Option.isSome(cached) && (input.moeCache ?? locked);
+  const { m, fit } = moeCache ? cached.value : found.value;
   // Rows from the final flags: a pinned -fa or cache type wins over the searched one (#36).
   const cache = cacheOf(params);
   const kv = cache.k;
@@ -431,7 +483,16 @@ export const estimate = (input: EstimateInput): Estimate => {
   };
   const totalBudget = Num.sumAll(Arr.map(fit.vram, (v) => v.budget));
   const cards = Arr.join(m.used, ', ');
-  if (params.ngl === 'all' && Option.isSome(ncmoe))
+  if (moeCache) {
+    row(
+      '-cmoe',
+      '',
+      locked
+        ? `all experts in RAM: ${fmtBytes(m.cpuExpertsBytes)} locked, which other programs cannot use`
+        : `all experts in RAM (${fmtBytes(m.cpuExpertsBytes)}), read from the model file as they are needed`,
+    );
+    row('--moe-cache-fit', '', `the most used experts are copied to ${cards}, about ${fmtBytes(cachedBytes(fit))}`);
+  } else if (params.ngl === 'all' && Option.isSome(ncmoe))
     row(
       '-ncmoe',
       String(ncmoe.value),
@@ -499,17 +560,26 @@ export const estimate = (input: EstimateInput): Estimate => {
           : 'the budget allows it, no loss',
   );
   row('-t', String(threads), `${threads} physical ${threads === 1 ? 'core' : 'cores'}`);
-  row(
-    '-b / -ub',
-    `${batch} / ${params.ub}`,
-    params.ub === 512 && batch === DEFAULT_BATCH ? 'default' : 'faster prompt processing, enough VRAM headroom',
-  );
+  if (moeCache && pinned.ub === undefined && pinned.b === undefined)
+    row('-b / -ub', '', 'picked by llama-server when it loads the model, up to 8192');
+  else if (moeCache && pinned.ub === undefined) row('-b / -ub', String(batch), 'pinned; -ub is picked by llama-server');
+  else if (moeCache && pinned.b === undefined)
+    row('-b / -ub', String(params.ub), 'pinned; -b is picked by llama-server');
+  else
+    row(
+      '-b / -ub',
+      `${batch} / ${params.ub}`,
+      params.ub === 512 && batch === DEFAULT_BATCH ? 'default' : 'faster prompt processing, enough VRAM headroom',
+    );
   row('--fit', 'off', 'what gets measured is exactly what gets written');
   if (mlock) row('--load-mode', 'mmap+mlock', 'whole model locked in memory, enough RAM');
   if (numa) row('--numa', 'distribute', 'several NUMA nodes');
 
   if (params.ngl !== 0 && layersInRam > 0) warnings.push(`slow generation: ${layersInRam} of ${L} layers in RAM`);
-  if (Option.isSome(ncmoe)) warnings.push(`${firstLayers(ncmoe.value)} in RAM: slower generation`);
+  if (moeCache) {
+    warnings.push('all experts in RAM: slower generation than a model that fits on the cards');
+    if (!locked) warnings.push('llama-server cannot lock the experts in RAM: the cache may be slower than -ncmoe');
+  } else if (Option.isSome(ncmoe)) warnings.push(`${firstLayers(ncmoe.value)} in RAM: slower generation`);
   if (params.ngl === 0) warnings.push('not enough VRAM: everything in RAM');
   if (ramOverflowBytes > 0)
     warnings.push(
@@ -537,8 +607,9 @@ export const estimate = (input: EstimateInput): Estimate => {
     params,
     ctx,
     kv,
+    moeCache: Option.isSome(cached) ? moeCache : null,
     serverArgs: [
-      ...serverArgs(params),
+      ...(moeCache ? [...serverArgs(moeCacheParams({ params, pinned })), ...MOE_CACHE_ARGS] : serverArgs(params)),
       '-c',
       String(ctx),
       '--fit',

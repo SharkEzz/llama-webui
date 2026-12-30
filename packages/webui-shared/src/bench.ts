@@ -567,6 +567,7 @@ const IGNORED: ReadonlyArray<{ readonly test: (flag: string) => boolean; readonl
     why: 'speculative decoding not measured',
   },
   { test: (f) => f === '-cmoe' || f === '--cpu-moe', why: 'use -ncmoe' },
+  { test: Str.startsWith('--moe-cache-'), why: 'MoE cache of llama-server only' },
   { test: (f) => f === '-np' || f === '--parallel', why: 'parallel slots' },
 ];
 

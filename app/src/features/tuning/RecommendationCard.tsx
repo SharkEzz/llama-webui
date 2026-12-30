@@ -7,8 +7,10 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useFlags } from '@/lib/flags';
 import { formatBps, formatBytes } from '@/lib/format';
@@ -116,6 +118,7 @@ export function RecommendationCard() {
               <AlertDescription>{estimate.reason}</AlertDescription>
             </Alert>
           )}
+          {estimate.moeCache !== null && <MoeCacheSwitch checked={estimate.moeCache} />}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             {estimate.ok ? (
               <RowsTable estimate={estimate} pinned={pinned} />
@@ -157,6 +160,32 @@ export function RecommendationCard() {
         </div>
       )}
     </GlassCard>
+  );
+}
+
+/** Who places the experts that do not fit on the cards: llama-server (its MoE cache) or `-ncmoe`. */
+function MoeCacheSwitch({ checked }: { checked: boolean }) {
+  return (
+    <div className="flex items-start gap-3">
+      <Switch
+        id="tuning-moe-cache"
+        checked={checked}
+        onCheckedChange={(on) => useTuning.getState().setMoeCache(on)}
+        aria-describedby="tuning-moe-cache-hint"
+      />
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="tuning-moe-cache">
+          <span>
+            Cache the experts on the cards (<span className="font-mono">--moe-cache-fit</span>)
+          </span>
+        </Label>
+        <p id="tuning-moe-cache-hint" className="text-xs text-muted-foreground">
+          Faster when the RAM can lock every expert, which other programs then cannot use; slower when it cannot.
+          llama-bench cannot measure it: the benchmark runs on llama-server, and sweeps use{' '}
+          <span className="font-mono">-ncmoe</span>.
+        </p>
+      </div>
+    </div>
   );
 }
 

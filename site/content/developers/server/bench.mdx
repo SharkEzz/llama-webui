@@ -84,7 +84,7 @@ because the tools disagree on list syntax:
 Neither writes `-ngl auto`: the tool's default applies. In the other direction, `paramsFromServerArgs(args)` splits a
 profile's arguments into fields and the rest, in their original order (`GET /api/bench/from-profile/:id` uses it), and
 `ignoredByBench(rest)` lists the profile flags `llama-bench` does not reproduce: `-c`, the speculative decoding flags,
-`-cmoe` and `-np`.
+`-cmoe`, the MoE cache (`--moe-cache-…`) and `-np`.
 
 ## The server gate
 

@@ -5,7 +5,9 @@ import {
   type Estimate,
   type FlagCatalog,
   flagOf,
+  MOE_CACHE_ARGS,
   mergeFlags,
+  moeCacheParams,
   type Profile,
   presetOf,
   profileModelPath,
@@ -24,6 +26,31 @@ import { useTuning } from '@/lib/tuning';
  */
 export function flagNames(catalog: FlagCatalog | null): ((flag: string) => ReadonlyArray<string>) | undefined {
   return catalog ? (flag) => flagOf(catalog, flag)?.names ?? [flag] : undefined;
+}
+
+/**
+ * The other server flags of the page, without those that place the experts when the estimate chose how: a profile made
+ * with the MoE cache would otherwise keep it beside `-ncmoe`.
+ */
+export const otherFlags = (e: Pick<Estimate, 'moeCache'>, serverArgs: ReadonlyArray<string>): ReadonlyArray<string> =>
+  e.moeCache === null ? serverArgs : serverArgs.filter((arg) => arg !== '--cpu-moe' && !MOE_CACHE_ARGS.includes(arg));
+
+/**
+ * What the Benchmark form gets of the estimate. llama-bench has no MoE cache: with it, the run goes to llama-server, on
+ * the flags of the recommendation.
+ */
+export function benchOfEstimate(
+  e: Estimate,
+  pinned: BenchParams,
+): { kind: 'bench' | 'server'; params: BenchParams; args: string[] } {
+  const ctx = ['-c', String(e.ctx)];
+  return e.moeCache
+    ? {
+        kind: 'server',
+        params: moeCacheParams({ params: e.params, pinned }),
+        args: [...MOE_CACHE_ARGS, ...ctx, '--fit', 'off'],
+      }
+    : { kind: 'bench', params: e.params, args: ctx };
 }
 
 /**
@@ -52,7 +79,7 @@ export async function profileFromEstimate(
         ...(draft ? { draft } : {}),
         ...(specType ? { specType } : {}),
         ...(placed.cwd ? { cwd: placed.cwd } : {}),
-        args: mergeFlags(e.serverArgs, serverArgs, namesOf).args,
+        args: mergeFlags(e.serverArgs, otherFlags(e, serverArgs), namesOf).args,
         env: { ...origin?.env, ...env },
       });
       toast.success(`Profile “${p.name}” created`);
@@ -68,16 +95,18 @@ export async function profileFromEstimate(
 }
 
 /**
- * Prefills the Benchmark form with the estimate (llama-bench; “Server” keeps the -c and the other flags), the
+ * Prefills the Benchmark form with the estimate (`benchOfEstimate`; “Server” keeps the -c and the other flags), the
  * llama-bench flags and the variables typed on the page.
  */
 export function benchFromEstimate(e: Estimate, namesOf?: (flag: string) => ReadonlyArray<string>): void {
-  const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, benchArgs, env } = useTuning.getState();
+  const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, benchArgs, env, pinned } =
+    useTuning.getState();
   if (!modelPath) return;
-  const rest = mergeFlags(['-c', String(e.ctx)], serverArgs, namesOf).args;
+  const { kind, params, args } = benchOfEstimate(e, pinned);
+  const rest = mergeFlags(args, otherFlags(e, serverArgs), namesOf).args;
   useBench.setState({
     form: formFromSpec(
-      { modelPath, mmprojPath, draftPath, specType, profileId, params: e.params, serverArgs: rest, benchArgs, env },
+      { kind, modelPath, mmprojPath, draftPath, specType, profileId, params, serverArgs: rest, benchArgs, env },
       EMPTY_FORM,
     ),
     errors: {},

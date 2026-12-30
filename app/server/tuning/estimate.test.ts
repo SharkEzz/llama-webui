@@ -229,6 +229,104 @@ describe('estimate', () => {
   });
 });
 
+describe('the MoE cache (#213)', () => {
+  // 86 GiB of experts for three cards of 15 GiB each.
+  const model = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 1.8 * GiB, otherBytesPerLayer: 50 * MiB });
+  const hw = hw3({ ramAvailableGiB: 100 });
+  const argsOf = (e: ReturnType<typeof estimate>) => Arr.join(e.serverArgs, ' ');
+
+  it('replaces -ncmoe, -b and -ub when the build has it, and params keep them for llama-bench', () => {
+    const plain = run({ model, hw });
+    const e = run({ model, hw, hasMoeCache: true, moeCache: true });
+    assert.isNull(plain.moeCache);
+    assert.isTrue(e.moeCache);
+    assert.include(argsOf(e), '-cmoe --moe-cache-fit -c 32768 --fit off');
+    for (const flag of ['-ncmoe', '-b', '-ub']) assert.notInclude(e.serverArgs, flag);
+    assert.deepStrictEqual(e.params, plain.params);
+    assert.isTrue(Option.isNone(rowOf(e, '-ncmoe')));
+    assert.include(Option.getOrThrow(rowOf(e, '--moe-cache-fit')).why, 'copied to CUDA0, CUDA1, Vulkan3');
+  });
+
+  it('fills the VRAM left on the cards without going over, and counts every expert in RAM', () => {
+    const e = run({ model, hw, hasMoeCache: true, moeCache: true });
+    const plain = run({ model, hw });
+    assert.isAbove(e.fit.ramBytes, plain.fit.ramBytes);
+    assert.isAbove(e.fit.ramBytes, 86 * GiB);
+    for (const v of e.fit.vram) {
+      assert.isAbove(v.cacheBytes ?? 0, GiB, v.device);
+      assert.isAtMost(v.bytes + (v.cacheBytes ?? 0), v.budget + 1, v.device);
+    }
+  });
+
+  it('is not larger than the experts', () => {
+    const small = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 300 * MiB, otherBytesPerLayer: 30 * MiB });
+    const e = run({
+      model: small,
+      hw,
+      hasMoeCache: true,
+      moeCache: true,
+      preset: 'context',
+      pinned: { dev: ['CUDA0'] },
+    });
+    assert.isTrue(e.moeCache);
+    const cache = Arr.reduce(e.fit.vram, 0, (sum, v) => sum + (v.cacheBytes ?? 0));
+    assert.isAtMost(cache, 48 * 300 * MiB + 1);
+  });
+
+  it('gives way to -ncmoe when it is switched off, and says there is a choice', () => {
+    const e = run({ model, hw, hasMoeCache: true, moeCache: false });
+    assert.isFalse(e.moeCache);
+    assert.deepStrictEqual({ ...e, moeCache: null }, run({ model, hw }));
+  });
+
+  it('is the default only when llama-server can lock every expert in RAM: CUDA cards, 4 GiB to spare', () => {
+    const byDefault = (ramAvailableGiB: number, dev: ReadonlyArray<string>) =>
+      run({ model, hw: hw3({ ramAvailableGiB }), hasMoeCache: true, pinned: { dev } });
+    assert.isTrue(byDefault(100, ['CUDA0', 'CUDA1']).moeCache);
+    assert.isFalse(byDefault(89, ['CUDA0', 'CUDA1']).moeCache);
+    assert.isFalse(byDefault(100, ['CUDA0', 'CUDA1', 'Vulkan3']).moeCache);
+    const asked = run({
+      model,
+      hw: hw3({ ramAvailableGiB: 89 }),
+      hasMoeCache: true,
+      moeCache: true,
+      pinned: { dev: ['CUDA0', 'CUDA1'] },
+    });
+    assert.isTrue(asked.moeCache);
+    assert.isTrue(hasWarning(asked, 'may be slower than -ncmoe'));
+  });
+
+  it('there is no choice with a pinned -ncmoe or -ot, a dense model, a model the cards hold, or too little RAM', () => {
+    const none = (why: string, o: Partial<EstimateInput>) =>
+      assert.isNull(run({ model, hw, hasMoeCache: true, moeCache: true, ...o }).moeCache, why);
+    none('-ncmoe', { pinned: { ncmoe: 44 } });
+    none('-ot', { pinned: { ot: ['blk\\.[0-9]\\.ffn_.*_exps=CPU'] } });
+    none('dense', { model: fakeModel({ layers: 60, otherBytesPerLayer: 900 * MiB }) });
+    // The preset for large models puts an expert layer in RAM whatever the size of the model.
+    const small = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 300 * MiB, otherBytesPerLayer: 30 * MiB });
+    assert.isAbove(run({ model: small, hw, preset: 'big' }).params.ncmoe ?? 0, 0);
+    none('fits', { model: small, preset: 'big' });
+    // The experts -ncmoe leaves in RAM fit there, all of them do not.
+    const tight = hw3({ ramAvailableGiB: 80 });
+    assert.isAbove(run({ model, hw: tight }).params.ncmoe ?? 0, 0);
+    none('RAM', { hw: tight });
+  });
+
+  it('keeps a pinned -ub, and says that locked RAM is lost to other programs', () => {
+    const cuda = { ub: 1024, dev: ['CUDA0', 'CUDA1'] };
+    const e = run({ model, hw, hasMoeCache: true, moeCache: true, pinned: cuda });
+    assert.include(argsOf(e), '-ub 1024');
+    assert.notInclude(e.serverArgs, '-b');
+    assert.include(Option.getOrThrow(rowOf(e, '-cmoe')).why, 'locked, which other programs cannot use');
+    // llama-server does not pin the experts with less than 4 GiB to spare, nor for a Vulkan card.
+    for (const o of [{ hw: hw3({ ramAvailableGiB: 89 }), pinned: cuda }, { hw }])
+      assert.include(
+        Option.getOrThrow(rowOf(run({ model, hasMoeCache: true, moeCache: true, ...o }), '-cmoe')).why,
+        'as they are needed',
+      );
+  });
+});
+
 describe('locksMemory', () => {
   it('reads --load-mode and -lm, separate or after =: llama.cpp dropped --mlock', () => {
     assert.isTrue(locksMemory(['-c', '4096', '--load-mode', 'mmap+mlock']));

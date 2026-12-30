@@ -40,6 +40,18 @@ test('the profile flags replaced by the recommendation leave out those pinned to
   expect(replacedProfileParams(profile, profile)).toEqual({});
 });
 
+test('the MoE cache is left to the server until it is switched, and again for another model (#213)', () => {
+  vi.useFakeTimers();
+  expect(useTuning.getState().moeCache).toBeNull();
+  useTuning.getState().setModel('/m/a.gguf');
+  useTuning.getState().setMoeCache(false);
+  useTuning.getState().setModel('/m/a.gguf', '/m/mmproj.gguf');
+  expect(useTuning.getState().moeCache).toBe(false);
+  useTuning.getState().setModel('/m/b.gguf');
+  expect(useTuning.getState().moeCache).toBeNull();
+  vi.clearAllTimers();
+});
+
 test('a sweep carries the typed server flags, llama-bench flags and variables (#175)', () => {
   const state = {
     ...useTuning.getState(),

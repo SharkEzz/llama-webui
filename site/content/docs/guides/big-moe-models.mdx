@@ -23,16 +23,17 @@ same proportion: the active share of the experts left in RAM.
 
 ## The flags involved
 
-| Flag                     | Long form                                          | What it does in llama.cpp                                                           | How llama-webui uses it                                                                                              |
-| ------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `-ncmoe N`               | `--n-cpu-moe N`                                    | Keeps the MoE weights of the first N layers on the CPU.                             | The preset's main lever: it picks N for you. A field on the Benchmark page, a row in sweeps.                         |
-| `-cmoe`                  | `--cpu-moe`                                        | Keeps all MoE weights on the CPU.                                                   | Never recommended. A llama-bench run ignores it and the form suggests `-ncmoe` (the layer count moves every expert). |
-| `-ngl`                   | `--gpu-layers`, `--n-gpu-layers`                   | Maximum number of layers in VRAM: a number, `auto` or `all`.                        | `all`: every layer on the GPUs, except the experts `-ncmoe` moves to RAM.                                            |
-| `-ot`                    | `--override-tensor`                                | Puts the tensors whose name matches a pattern on a given buffer (`pattern=buffer`). | Never recommended, but counted by the estimator (the first matching rule wins). Sweeps suggest expert patterns.      |
-| `-dev`, `-ts`            | `--device`, `--tensor-split`                       | The cards to use, and each card's share of the layers.                              | Every dedicated card, split by usable VRAM.                                                                          |
-| `-ctk`, `-ctv`, `-fa`    | `--cache-type-k`, `--cache-type-v`, `--flash-attn` | KV cache types; flash attention.                                                    | `q8_0` with `-fa on`: half the KV cache of `f16`.                                                                    |
-| `--fit off`              |                                                    |                                                                                     | Always added: what gets measured is exactly what gets written.                                                       |
-| `--load-mode mmap+mlock` |                                                    | Locks the model in RAM.                                                             | Never added together with `-ncmoe`.                                                                                  |
+| Flag                     | Long form                                          | What it does in llama.cpp                                                           | How llama-webui uses it                                                                                                        |
+| ------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `-ncmoe N`               | `--n-cpu-moe N`                                    | Keeps the MoE weights of the first N layers on the CPU.                             | The preset's main lever: it picks N for you. A field on the Benchmark page, a row in sweeps.                                   |
+| `--moe-cache-fit`        |                                                    | Caches the most used experts of the CPU in the VRAM left.                           | With `-cmoe`, in place of `-ncmoe`, when the RAM can lock every expert (see [The MoE cache](/docs/tuning/#the-moe-cache)).     |
+| `-cmoe`                  | `--cpu-moe`                                        | Keeps all MoE weights on the CPU.                                                   | Only with `--moe-cache-fit`. A llama-bench run ignores it and the form suggests `-ncmoe` (the layer count moves every expert). |
+| `-ngl`                   | `--gpu-layers`, `--n-gpu-layers`                   | Maximum number of layers in VRAM: a number, `auto` or `all`.                        | `all`: every layer on the GPUs, except the experts `-ncmoe` moves to RAM.                                                      |
+| `-ot`                    | `--override-tensor`                                | Puts the tensors whose name matches a pattern on a given buffer (`pattern=buffer`). | Never recommended, but counted by the estimator (the first matching rule wins). Sweeps suggest expert patterns.                |
+| `-dev`, `-ts`            | `--device`, `--tensor-split`                       | The cards to use, and each card's share of the layers.                              | Every dedicated card, split by usable VRAM.                                                                                    |
+| `-ctk`, `-ctv`, `-fa`    | `--cache-type-k`, `--cache-type-v`, `--flash-attn` | KV cache types; flash attention.                                                    | `q8_0` with `-fa on`: half the KV cache of `f16`.                                                                              |
+| `--fit off`              |                                                    |                                                                                     | Always added: what gets measured is exactly what gets written.                                                                 |
+| `--load-mode mmap+mlock` |                                                    | Locks the model in RAM.                                                             | Never added together with `-ncmoe`.                                                                                            |
 
 ## How llama-webui picks the split
 
@@ -49,6 +50,10 @@ With the **100 GB model** preset, the estimator:
    [When the model is larger than your RAM](#when-the-model-is-larger-than-your-ram)).
 
 For a dense model, the same preset puts fewer layers on the GPUs (`-ngl` N) instead, and then falls back to the CPU.
+
+When `llama-server` can lock every expert in RAM (NVIDIA cards alone, 4 GiB of RAM to spare), the recommendation gives
+`-cmoe --moe-cache-fit` in place of the `-ncmoe` found above, which is faster there. The rest of this guide is about
+`-ncmoe`, which stays the choice for a model larger than your RAM.
 
 The other presets first try to fit the whole model on the cards, then use `-ncmoe` too, but they refuse weights in RAM
 beyond the available RAM. With enough RAM they reach a similar placement; **100 GB model** is the one that still answers
