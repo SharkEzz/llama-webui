@@ -34,6 +34,7 @@ import {
 } from '../tuning/memory.ts';
 import { lazyModeOf } from '../tuning/placement.ts';
 import { isWithFirstLayer, layerOf, weightKind } from './kinds.ts';
+import { type TensorSplit, tensorSplit } from './tensorSplit.ts';
 
 /*
  * Which tensor is in which buffer. llama.cpp gives each device a run of consecutive layers and logs the size of each
@@ -225,13 +226,24 @@ interface Weights {
   readonly layerDevice: ReadonlyArray<string>;
 }
 
-/** `pieces` placed so that each buffer is filled; split between the cards in proportion to them with `split`. */
+/** The part of each card in a tensor split between them, from the room their buffers have for it. */
+type PartsOf = (piece: Piece, room: ReadonlyArray<number>) => ReadonlyArray<number>;
+
+const sharesOf = (room: ReadonlyArray<number>): ReadonlyArray<number> => {
+  const total = Num.sumAll(Arr.map(room, (bytes) => Math.max(0, bytes)));
+  return Arr.map(room, (bytes) => Option.getOrElse(Num.divide(Math.max(0, bytes), total), () => 0));
+};
+
+/** `-sm row`: in proportion to the buffers, as the log does not say on how many rows each tensor is cut. */
+const byRoom: PartsOf = (_, room) => sharesOf(room);
+
+/** `pieces` placed so that each buffer is filled; with `split`, those on the cards are split between them. */
 const placeWeights = (options: {
   readonly pieces: ReadonlyArray<Piece>;
   readonly devices: ReadonlyArray<PlacementBuffer>;
   readonly layers: number;
   readonly first: number;
-  readonly split: boolean;
+  readonly split: Option.Option<PartsOf>;
 }): Weights => {
   const { pieces, layers } = options;
   const cards = Arr.filter(options.devices, (b) => b.device !== HOST_MEMORY);
@@ -244,17 +256,21 @@ const placeWeights = (options: {
   }
   const room = Arr.map(cards, (b) => ({ device: b.device, bytes: b.modelBytes - (fixed.get(b.device) ?? 0) }));
   const layerDevice = layerDevices({ sizes, first: options.first, room });
-  const total = Num.sumAll(Arr.map(room, (r) => Math.max(0, r.bytes)));
   const placed = Arr.flatMap(pieces, (piece): Array<Placed> => {
     const device = Option.getOrElse(
       piece.fixed,
       () => layerDevice[Option.getOrElse(piece.follows, () => layers)] ?? HOST_MEMORY,
     );
-    if (!options.split || Option.isSome(piece.fixed) || device === HOST_MEMORY || total === 0)
+    if (Option.isNone(options.split) || Option.isSome(piece.fixed) || device === HOST_MEMORY)
       return [{ piece, device, bytes: piece.bytes }];
-    return Arr.flatMap(room, (r) =>
-      r.bytes > 0 ? [{ piece, device: r.device, bytes: (piece.bytes * r.bytes) / total }] : [],
+    const parts = options.split.value(
+      piece,
+      Arr.map(room, (r) => r.bytes),
     );
+    return Arr.flatMap(room, (r, i) => {
+      const bytes = piece.bytes * (parts[i] ?? 0);
+      return bytes > 0 ? [{ piece, device: r.device, bytes }] : [];
+    });
   });
   return { placed, layerDevice };
 };
@@ -315,21 +331,26 @@ const cachesOf = ({
   return [...own, ...Arr.map(head, ({ layer }) => ({ layer, kind: 'kv' as const }))];
 };
 
+/** A cache, or the part of it that a device holds, with what it needs next to the others. */
+interface CachePart extends Cache {
+  readonly weight: number;
+}
+
 /**
- * The caches of each device, its real bytes shared between its layers in proportion to what each one needs. A cache is on
- * the device of its layer, with `-sm row` too (llama.cpp only splits the weights), but on every card with `-sm tensor`.
+ * The caches on each device. A cache is on the device of its layer, with `-sm row` too (llama.cpp only splits the
+ * weights); with `-sm tensor` it is split between `cards`, like the heads that read it.
  */
-const cacheGroups = (options: {
+const cachesOn = (options: {
   readonly input: LayoutInput;
   readonly params: BenchParams;
   readonly rest: ReadonlyArray<string>;
   readonly layerDevice: ReadonlyArray<string>;
-  /** Each cache is split between the cards. */
-  readonly split: boolean;
+  readonly cards: ReadonlyArray<string>;
+  readonly split: Option.Option<TensorSplit>;
   /** The MTP head is loaded. */
   readonly withHead: boolean;
-}): ((b: PlacementBuffer) => Array<MemoryGroup>) => {
-  const { input, params, rest, layerDevice, split, withHead } = options;
+}): ((device: string) => ReadonlyArray<CachePart>) => {
+  const { input, params, rest, layerDevice, cards, split, withHead } = options;
   const { model, args } = input;
   // `kvLayerBytes` counts no cache for an MTP head: `cachesOf` says which layers have one.
   const sized = { ...model, nextnLayers: 0 };
@@ -351,15 +372,55 @@ const cacheGroups = (options: {
     device: inRam ? HOST_MEMORY : (layerDevice[layer] ?? HOST_MEMORY),
     weight: kind === 'kv' ? kvLayerBytes(sized, { ...sizing, layer }) : (model.ssmStateBytesPerSeq * slots) / recurrent,
   }));
-  return ({ device, kvBytes }) => {
-    const own = Arr.filter(caches, (c) =>
-      split && c.device !== HOST_MEMORY ? device !== HOST_MEMORY : c.device === device,
-    );
-    const total = Num.sumAll(Arr.map(own, (c) => c.weight));
-    return total === 0 || kvBytes === 0
-      ? []
-      : Arr.map(own, ({ layer, kind, weight }) => ({ layer, kind, bytes: (kvBytes * weight) / total, tensors: 0 }));
-  };
+  return (device) =>
+    Arr.flatMap(caches, ({ layer, kind, device: own, weight }) => {
+      if (Option.isNone(split) || own === HOST_MEMORY) return own === device ? [{ layer, kind, weight }] : [];
+      const card = cards.indexOf(device);
+      const part = (kind === 'kv' ? split.value.cache(layer) : split.value.shares)[card] ?? 0;
+      return part > 0 ? [{ layer, kind, weight: weight * part }] : [];
+    });
+};
+
+/** The real bytes of the caches of a device, shared between its layers in proportion to what each one needs. */
+const cacheGroups = (caches: ReadonlyArray<CachePart>, kvBytes: number): Array<MemoryGroup> => {
+  const total = Num.sumAll(Arr.map(caches, (c) => c.weight));
+  return total === 0 || kvBytes === 0
+    ? []
+    : Arr.map(caches, ({ layer, kind, weight }) => ({ layer, kind, bytes: (kvBytes * weight) / total, tensors: 0 }));
+};
+
+const largestOf = <A>(items: ReadonlyArray<A>, of: (item: A) => number): number =>
+  Arr.reduce(items, 0, (n, item) => Math.max(n, of(item)));
+
+/** How much larger the largest weights' buffer of `cards` is than the largest part `found` for one of them. */
+const largestGap = (cards: ReadonlyArray<PlacementBuffer>, found: ReadonlyMap<string, number>): number =>
+  largestOf(cards, (b) => b.modelBytes) - largestOf(cards, (b) => found.get(b.device) ?? 0);
+
+/**
+ * With `-sm tensor`, llama-server only logs the size of the largest part, and the placement gives the other cards their
+ * share of it. They hold more than that, as some tensors are whole on every card: their size is what is found for them,
+ * off by as much as on the card with the largest part.
+ */
+const resized = (options: {
+  readonly devices: ReadonlyArray<PlacementBuffer>;
+  readonly found: ReadonlyMap<string, number>;
+  readonly caches: (device: string) => ReadonlyArray<CachePart>;
+}): ReadonlyArray<PlacementBuffer> => {
+  const { devices, found, caches } = options;
+  const cards = Arr.filter(devices, (b) => b.estimated === true);
+  const gap = largestGap(cards, found);
+  const kvBytes = largestOf(cards, (b) => b.kvBytes);
+  const needOf = ({ device }: PlacementBuffer) => Num.sumAll(Arr.map(caches(device), (c) => c.weight));
+  const most = largestOf(cards, needOf);
+  return Arr.map(devices, (b) =>
+    b.estimated === true
+      ? {
+          ...b,
+          modelBytes: Math.max(0, (found.get(b.device) ?? 0) + gap),
+          kvBytes: Option.getOrElse(Num.divide(kvBytes * needOf(b), most), () => b.kvBytes),
+        }
+      : b,
+  );
 };
 
 /** The tensors of one device by layer and kind, in the order of the first of each. */
@@ -467,8 +528,6 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   const { params, rest } = paramsFromServerArgs(args);
   const devices = devicesOf(input, params);
   if (Arr.every(devices, (b) => b.modelBytes === 0)) return Option.none();
-  const splitCaches = params.sm === 'tensor' || Arr.some(devices, (b) => b.estimated === true);
-  const split = splitCaches || params.sm === 'row';
   const layers = model.blockCount;
   const offloaded = Option.match(Option.fromNullishOr(placement.layers), {
     onSome: (l) => l.offloaded,
@@ -511,6 +570,18 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   );
   const ram = Arr.filter(devices, (b) => b.device === HOST_MEMORY);
   const cards = Arr.filter(devices, (b) => b.device !== HOST_MEMORY);
+  const inTensors =
+    params.sm === 'tensor' || Arr.some(cards, (b) => b.estimated === true)
+      ? Option.some(tensorSplit({ model, shares: sharesOf(Arr.map(cards, (b) => b.modelBytes)) }))
+      : Option.none<TensorSplit>();
+  const split = inTensors.pipe(
+    Option.map(
+      ({ tensor }): PartsOf =>
+        (piece) =>
+          tensor(piece, piece.layer),
+    ),
+    Option.orElse(() => (params.sm === 'row' ? Option.some(byRoom) : Option.none<PartsOf>())),
+  );
   // Without an output of its own, a model computes its logits with the token embeddings: the card gets a copy, unless a
   // rule on their name, which holds for both, places them.
   const tied = Arr.some(pieces, (p) => p.name === 'output.weight')
@@ -523,7 +594,7 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
     onSome: (embeddings) => withCopy({ pieces, embeddings, fixed: Option.none() }),
   });
   // An MTP head is loaded only with its speculative type, which the dry run does not know: the buffers tell, unless
-  // their own sizes are estimates.
+  // the weights are placed from the buffers themselves (`-sm row`).
   const heads = layers - model.nextnLayers;
   const unused = new Set(Option.match(input.dryRun, { onNone: () => [], onSome: (dry) => dry.unused }));
   const isUnused = (p: Piece) =>
@@ -531,8 +602,12 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   const inUse = Arr.filter(all, (p) => !isUnused(p));
   const place = (candidate: ReadonlyArray<Piece>) => placeWeights({ pieces: candidate, devices, layers, first, split });
   const usual = place(inUse);
-  const whole = split || inUse.length === all.length ? usual : place(all);
-  const withHead = missed(whole, cards) < missed(usual, cards);
+  const isByRoom = Option.isSome(split) && Option.isNone(inTensors);
+  const whole = isByRoom || inUse.length === all.length ? usual : place(all);
+  // With `-sm tensor`, only the size of the largest part is known.
+  const off = (weights: Weights) =>
+    Option.isSome(inTensors) ? Math.abs(largestGap(cards, totals(weights.placed))) : missed(weights, cards);
+  const withHead = off(whole) < off(usual);
   const single = withHead ? whole : usual;
   // In RAM, both uses share one tensor unless llama.cpp computes the output from a repacked one (`CPU_REPACK`), which
   // depends on the processor, the type of the tensor and the build: the buffers tell.
@@ -545,17 +620,18 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   const weights = missed(twice, ram) < missed(single, ram) ? twice : single;
 
   const found = totals(weights.placed);
-  const caches = cacheGroups({
+  const caches = cachesOn({
     input,
     params,
     rest,
     layerDevice: weights.layerDevice,
-    split: splitCaches,
+    cards: Arr.map(cards, (b) => b.device),
+    split: inTensors,
     withHead,
   });
-  const memory = Arr.map(devices, (buffer): MemoryDevice => ({
+  const memory = Arr.map(resized({ devices, found, caches }), (buffer): MemoryDevice => ({
     buffer,
-    groups: [...weightGroups(weights.placed, buffer.device), ...caches(buffer)],
+    groups: [...weightGroups(weights.placed, buffer.device), ...cacheGroups(caches(buffer.device), buffer.kvBytes)],
     gapBytes: buffer.modelBytes - (found.get(buffer.device) ?? 0),
   }));
   return Option.some({
@@ -563,7 +639,7 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
       model: model.name,
       layers: withHead ? layers : heads,
       source: Option.isSome(input.dryRun) ? 'dry-run' : 'computed',
-      estimated: split,
+      estimated: Option.isSome(split),
       devices: memory,
       steps: stepsOf({ input, placed: weights.placed, devices: memory, layers }),
     },

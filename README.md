@@ -5,6 +5,11 @@
   </picture>
 </p>
 
+<span /><p align="center" display="flex" justify-content="center">
+[![CI](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml)
+
+</p>
+
 <p align="center">
   <strong>A local control room for <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>'s <code>llama-server</code>.</strong><br>
   Launch models, watch every GPU in real time, chat, benchmark, and find the best offload settings for your hardware,<br>
@@ -90,6 +95,9 @@ and an alert when a link nears its capacity. GPUs and memory have a bar filled t
 block opens all its figures. The wheel zooms and a drag moves the drawing, to look closer at a part of the machine.
 Two panels show the current phase (loading, prompt, generation) and **how the model is split
 across devices**, parsed from `llama-server`'s startup logs.
+
+The **Memory map** page goes further: every layer of the loaded model on its device, drawn to scale and cut by kind of
+tensor, down to the tensors of a layer, with the path a token takes through them.
 
 <p align="center">
   <img src="docs/assets/screenshots/topology.jpg" alt="Hardware topology with live PCIe, NVMe and DRAM traffic and model placement per device" width="100%">

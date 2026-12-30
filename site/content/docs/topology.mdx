@@ -142,6 +142,9 @@ The block stays outlined while its details are open, and they keep following the
 block to move them there. Select the block again, press <Kbd>Esc</Kbd>, click elsewhere or use **Close the
 details** to close them.
 
+While a model is loaded, the details of the memory and of each GPU it uses also have **Open in the memory map**: the
+[Memory map](/docs/memory/) shows which layers and which tensors are there.
+
 | Block      | Details                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GPU        | **Utilization**, **VRAM**, the **Model**, **KV cache**, **MoE cache**, **Compute buffers** and **Draft model** sizes `llama-server` asked for, **Runtime overhead**, **Not in VRAM** when buffers are missing from it, **Other VRAM**, **llama-server (VRAM)**, **Temperature**, **Power**, **Memory controller**, **Fan**, **Power limit**, **Graphics clock**, **Memory clock**, **PCIe link**, **Host → GPU** and **GPU → host** traffic, **Peer-to-peer** (or **No peer-to-peer with** a card the driver refuses it to) |
@@ -326,7 +329,8 @@ give a device's PCI address, its slice is shown in gray and its bar keeps a sing
 
 With `-sm tensor` (tensor parallelism), `llama-server` groups the GPUs into one `Meta()` device and logs each buffer at
 the size of its largest part. llama-webui spreads it over the GPUs listed in the logs by `-ts` (equal parts without
-it), and the card says **estimate (tensor parallel)**. `llama-server` gives no PCI address for these GPUs: their
+it), and the card says **estimate (tensor parallel)**. As some tensors are copied whole on every card, a card with a
+small share holds more than this: the [Memory map](/docs/memory/) works it out from the tensors. `llama-server` gives no PCI address for these GPUs: their
 slices are gray and their bars keep a single layer, unless the profile sets `NCCL_DEBUG=INFO`, with which NCCL logs
 the address of each CUDA device.
 

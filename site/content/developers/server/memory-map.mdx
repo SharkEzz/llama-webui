@@ -13,6 +13,7 @@ for a buffer must add up to its size.
 | `app/server/memory/DryRuns.ts`                                 | `DryRuns`: `llama-fit-params` before a launch, stopped after the first graph, its results cached                                                   |
 | `app/server/memory/Memory.ts`                                  | `Memory`: the map of the active server, managed or external                                                                                        |
 | `app/server/memory/layout.ts`                                  | `memoryLayout()`: every tensor on a device, a pure function                                                                                        |
+| `app/server/memory/tensorSplit.ts`                             | `tensorSplit()`: the part of each card in a tensor and in a cache with `-sm tensor`, a pure function                                               |
 | `app/server/memory/kinds.ts`                                   | `weightKind()`, `layerOf()`: the kind and the layer of a tensor, from its name                                                                     |
 | `app/server/memory/serverArgs.ts`                              | `serverCommand()`, `modelOfArgs()`: the binary, the arguments and the model of a command; `argsOfEnvironment()`: the flags its variables stand for |
 | `app/server/memory/http.ts`                                    | `MemoryHandlers`                                                                                                                                   |
@@ -22,7 +23,8 @@ for a buffer must add up to its size.
 The endpoints are in the [HTTP reference](/developers/api/reference/) (`Memory` group): `GET /api/memory-map` answers
 the groups, `null` when no model is loaded, and `GET /api/memory-map/tensors?layer=N` the tensors of one layer (those
 outside the layers without `layer`), a `409` `NoMemoryMap` when no model is loaded. A model has around a thousand
-tensors: the map only counts them, and nothing of it goes through `/ws`.
+tensors: the map only counts them, and nothing of it goes through `/ws`. The
+[page](/developers/frontend/#the-memory-map-page) reads it again when the placement or the server changes.
 
 ## Where each part comes from
 
@@ -84,11 +86,31 @@ llama.cpp gives each device a run of consecutive layers. `memoryLayout()`:
    A rule on that name holds for both. Where both are on the same device, llama.cpp uses the same tensor twice, except
    in RAM when it repacks the output for the processor (`CPU_REPACK`): the copy is kept only when the RAM buffers are
    closer to the total with it;
-5. keeps the layers of an MTP head only when the buffers are closer to the total with them.
+5. keeps the layers of an MTP head only when the buffers are closer to the total with them (never with `-sm row`).
 
 The KV cache and the recurrent state of a device keep their real size, shared between its layers in proportion to what
 each one needs (`kvLayerBytes()`, [Tuning](/developers/server/tuning/)). A layer that reads the cache of an earlier one
 has none. A loaded MTP head has its own, as large as that of a layer: llama.cpp opens a second context for it.
+
+### Split between the cards
+
+With `-sm tensor`, llama.cpp cuts most tensors between the cards. `tensorSplit()` follows its rules
+(`llama_meta_device_get_split_state`):
+
+- the feed-forward, the experts, the linear attention and `output.weight` are cut in proportion to `-ts`, in equal parts
+  without it;
+- the attention is cut between whole groups of heads, those that share a key. The first card changes from one layer to
+  the next, to even them out. A model whose heads all share one key (Gemma 4 E2B) has the whole attention of a layer on
+  one card. The KV cache of the layer is with its heads;
+- everything else is **copied whole on every card**: the norms, the shared experts, the projections of the per-layer
+  embeddings, and the token embeddings when they are also the output.
+
+`llama-server` only logs the size of the largest part (`Meta()`), and
+[`Placement`](/developers/server/monitor/#model-placement) gives the other cards their share of it by `-ts`. With the
+copies, they hold more than that. The map corrects it: the size of a card is the sum of what is found for it, with the
+gap of the largest part. The buffers of the map can then differ from those of Topology.
+
+With `-sm row`, each card gets the share of each tensor that its buffer has of the total.
 
 ### What `--fit` moved
 
@@ -109,17 +131,23 @@ from `-lv 4` on, the verbosity llama-webui adds to a launch.
 ## Checking the result
 
 `gapBytes` is the size of the weights' buffer of a device minus the tensors found for it: above 0, bytes that no tensor
-explains; below, tensors that are not all there. It is part of the reply rather than spread over the groups. On Qwen4-35B-A3B over
-three cards, with and without `--fit`, `-ot`, `-ncmoe`, `-ngl`, `--moe-cache-fit`, a DFlash draft or its MTP head, it
-stays under 0.1 MiB on every buffer, RAM included. On Gemma 4 E2B over the same cards, it does too; in RAM only, with a
-repacked output, it is 0.3 MiB.
+explains; below, tensors that are not all there. It is part of the reply rather than spread over the groups, and the
+[Memory map page](/docs/memory/) draws it as **Not attributed** from 1 MiB. On Qwen4-35B-A3B over three cards, with and
+without `--fit`, `-ot`, `-ncmoe`, `-ngl`, `--moe-cache-fit`, a DFlash draft or its MTP head, it stays under 0.1 MiB on
+every buffer, RAM included. On Gemma 4 E2B over the same cards, it does too; in RAM only, with a repacked output, it is
+0.3 MiB. With `-sm tensor`, over three cards, even or with `-ts 2,1,2`, it is 0.01 MiB on Gemma 4 E2B and on
+Muse-Glimmer-1.5-30B, and 3.5 MiB out of 5.6 GiB on Qwen4-35B-A3B with `-ncmoe 16`.
 
 ## Limits
 
-- **`-sm tensor` and `-sm row`** split each tensor between the cards. Each card gets the share its buffer has of the total,
-  and the map says `estimated`: rows are cut on a granularity that the log does not give, so a gap of a few percent
-  is normal. With `-sm tensor` each card also holds a part of each cache, and `steps` has one entry per card. With
-  `-sm row` a cache stays whole, on the card of its layer.
+- **`-sm tensor` and `-sm row`**: the map says `estimated`, and `steps` has one entry per card that works on a group. With
+  `-sm tensor`, only the size of the largest part is real, and the architectures that llama.cpp cuts with rules of their
+  own (DeepSeek 4, GLM-5 Next) can show a gap. With `-sm row`, rows are cut on a granularity that the log does not give:
+  a gap of a few percent is normal. A cache stays whole there, on the card of its layer.
+- **The rules of `-sm tensor` are a copy** of those of llama.cpp, read at `2bbde6cd1`: nothing it logs gives them. If
+  they change, the largest part no longer adds up. After an update of llama.cpp, look at the largest difference in
+  **How to read it** with a model split this way: bytes counted twice show there, not as **Not attributed**. An error on
+  the other cards alone does not show, as their size is worked out.
 - **An external server** has no dry run, and llama-webui does not have its log: its command comes from
   `/proc/<pid>/cmdline`, its buffers from `/models/sse`, the map is `computed`. What its `--fit` or `--moe-cache-fit` moved is not known
   and shows as a gap, as does what its environment variables move: `/proc/<pid>/environ` is not read, it can hold
@@ -136,6 +164,7 @@ repacked output, it is 0.3 MiB.
 - `packages/webui-shared/src/llama/dryRun.test.ts` and `fitLog.test.ts` read real outputs of `testdata/`
   (`llama-fit-params-*.txt`, `llama-server-load-fit.txt`).
 - `app/server/memory/layout.test.ts` covers the split on models with round sizes, and `weightKind()`.
+- `app/server/memory/tensorSplit.test.ts` covers the rules of `-sm tensor`.
 - `app/server/memory/serverArgs.test.ts` covers the flags the environment variables stand for.
 - `app/server/memory/DryRuns.test.ts` runs a fake `llama-fit-params`: its arguments and environment, the cache, a
   missing or failing tool, the early stop and the timeout, the process dead at the end, and a tool stuck past its kill

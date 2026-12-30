@@ -7,7 +7,9 @@ import { weightKind } from './kinds.ts';
 import { type LayoutInput, memoryLayout } from './layout.ts';
 
 /** 8 layers of 100 MiB of attention and 300 MiB of experts, 300 MiB of embeddings, 301 MiB of output. */
-const MODEL = fakeModel({ layers: 8, experts: 8 });
+const FAKE = fakeModel({ layers: 8, experts: 8 });
+/** Its tensors with a shape that `-sm tensor` can cut in thirds. */
+const MODEL: ModelInfo = { ...FAKE, tensors: Arr.map(FAKE.tensors, (t) => ({ ...t, shape: [3072, 3072] })) };
 
 const buffer = (device: string, modelMib: number, more: Partial<PlacementBuffer> = {}): PlacementBuffer => ({
   device,
@@ -257,41 +259,83 @@ describe('memoryLayout', () => {
     expect(Arr.filter(layout.map.steps, (s) => s.kind === 'kv')).toHaveLength(6);
   });
 
-  test('-sm tensor: every card holds its share of each layer, as an estimate', () => {
-    const layout = layoutOf({
-      buffers: [
-        buffer('CPU_Mapped', 300),
-        buffer('CUDA0', 2334, { estimated: true }),
-        buffer('CUDA1', 1167, { estimated: true }),
-      ],
-      args: ['-sm', 'tensor'],
-    });
-    expect(layout.map.estimated).toBe(true);
-    expect(layersOn(layout, 'CUDA1', 'attention')).toHaveLength(8);
-    expect(gaps(layout)).toStrictEqual([
-      ['Host', 0],
-      ['CUDA0', 0],
-      ['CUDA1', 0],
-    ]);
-  });
-
-  test('-sm tensor: every card holds a part of each cache, and a token goes through all of them', () => {
-    const buffers = [
+  describe('-sm tensor', () => {
+    /** Layers of 100 MiB of attention in two groups of heads and 300 of experts; an output of 300, its norm of 1. */
+    const split: ModelInfo = { ...MODEL, headCountKv: Arr.replicate(2, 8), swaLayers: Arr.replicate(false, 8) };
+    /** Two cards, twice as much on the first (`-ts 2,1`): only the size of its part, the largest, is a real one. */
+    const cards = (largest: number, kvMib = 0) => [
       buffer('CPU_Mapped', 300),
-      buffer('CUDA0', 2334, { estimated: true, kvBytes: 16 * MiB }),
-      buffer('CUDA1', 1167, { estimated: true, kvBytes: 8 * MiB }),
+      buffer('CUDA0', largest, { estimated: true, kvBytes: kvMib * MiB }),
+      buffer('CUDA1', largest / 2, { estimated: true, kvBytes: (kvMib * MiB) / 2 }),
     ];
-    const { map } = layoutOf({ buffers, args: ['-sm', 'tensor'] });
-    const caches = Arr.map(map.devices, (d) =>
-      Arr.flatMap(d.groups, (g) => (g.kind === 'kv' ? [Num.round(g.bytes / MiB, 2)] : [])),
-    );
-    expect(caches).toStrictEqual([[], Arr.replicate(2, 8), Arr.replicate(1, 8)]);
-    expect(Arr.filter(map.steps, (s) => s.layer === 3)).toStrictEqual(
-      Arr.flatMap(['attention', 'kv', 'experts'] as const, (kind) => [
-        { device: 'CUDA0', layer: 3, kind },
-        { device: 'CUDA1', layer: 3, kind },
-      ]),
-    );
+    const sizes = (layout: Layout) => Arr.map(layout.map.devices, (d) => Num.round(d.buffer.modelBytes / MiB, 2));
+    const args = ['-sm', 'tensor'];
+
+    test('every card has its share of each layer and a copy of the norms', () => {
+      // CUDA0: 2/3 of the experts and of the output, 1 or 2 of the 2 groups of heads of each layer in turn, the norm.
+      const layout = layoutOf({ model: split, buffers: cards(1600 + 600 + 200 + 1), args });
+      expect(layout.map.estimated).toBe(true);
+      expect(gaps(layout)).toStrictEqual([
+        ['Host', 0],
+        ['CUDA0', 0],
+        ['CUDA1', 0],
+      ]);
+      expect(layersOn(layout, 'CUDA1', 'experts')).toHaveLength(8);
+      const norms = Arr.filter(layout.tensors, ({ tensor }) => tensor.name === 'output_norm.weight');
+      expect(Arr.map(norms, ({ tensor }) => [tensor.device, tensor.bytes / MiB])).toStrictEqual([
+        ['CUDA0', 1],
+        ['CUDA1', 1],
+      ]);
+    });
+
+    test('the size of the other cards is what is found for them, off by the same gap', () => {
+      const exact = sizes(layoutOf({ model: split, buffers: cards(2401), args }));
+      const off = layoutOf({ model: split, buffers: cards(2411), args });
+      expect(sizes(off)).toStrictEqual(Arr.map(exact, (n, i) => (i === 0 ? n : n + 10)));
+      expect(gaps(off)).toStrictEqual([
+        ['Host', 0],
+        ['CUDA0', 10],
+        ['CUDA1', 10],
+      ]);
+    });
+
+    test('a model without an output of its own has its embeddings whole on every card', () => {
+      const model = { ...split, tensors: Arr.filter(split.tensors, (t) => t.name !== 'output.weight') };
+      const layout = layoutOf({ model, buffers: cards(1600 + 600 + 1 + 300), args });
+      const copies = Arr.flatMap(layout.tensors, ({ tensor }) =>
+        tensor.name === 'token_embd.weight' ? [[tensor.device, tensor.bytes / MiB]] : [],
+      );
+      expect(copies).toStrictEqual([
+        ['Host', 300],
+        ['CUDA0', 300],
+        ['CUDA1', 300],
+      ]);
+    });
+
+    test('keeps the layers of an MTP head when the largest part is closer with them', () => {
+      const model = { ...split, nextnLayers: 1 };
+      expect(layoutOf({ model, buffers: cards(2401), args }).map.layers).toBe(8);
+      expect(layoutOf({ model, buffers: cards(2401 - 300), args }).map.layers).toBe(7);
+    });
+
+    test('a cache is on the cards that hold the heads of its layer, and a token goes through them', () => {
+      const { map } = layoutOf({ model: split, buffers: cards(2401, 16), args });
+      const kv = (device: string) =>
+        Arr.flatMap(map.devices, (d) =>
+          d.buffer.device === device ? Arr.filter(d.groups, (g) => g.kind === 'kv') : [],
+        );
+      const attention = Arr.map(['CUDA0', 'CUDA1'], (device) =>
+        Arr.flatMap(map.devices, (d) =>
+          d.buffer.device === device ? Arr.flatMap(d.groups, (g) => (g.kind === 'attention' ? [g.layer] : [])) : [],
+        ),
+      );
+      expect(Arr.map(['CUDA0', 'CUDA1'], (device) => Arr.map(kv(device), (g) => g.layer))).toStrictEqual(attention);
+      expect(Num.round(Num.sumAll(Arr.map(kv('CUDA0'), (g) => g.bytes)) / MiB, 2)).toBe(16);
+      const cardsOf = (kind: string) =>
+        Arr.flatMap(map.steps, (s) => (s.layer === 3 && s.kind === kind ? [s.device] : []));
+      expect(cardsOf('experts')).toStrictEqual(['CUDA0', 'CUDA1']);
+      expect(cardsOf('kv')).toStrictEqual(cardsOf('attention'));
+    });
   });
 
   test('-sm row: only the weights are split, a cache stays on the card of its layer', () => {

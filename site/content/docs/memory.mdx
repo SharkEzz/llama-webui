@@ -1,0 +1,101 @@
+---
+title: Memory map
+description: What each graphics card and the RAM hold of the loaded model, drawn to scale by layer and by kind of tensor, and the path a token takes through it.
+---
+
+The Memory map page draws what `llama-server` holds: one strip per graphics card and one for the RAM, where the area
+of a block is its size. It shows on which device each layer is, what takes the room in it, and the order in which a
+token goes through all of it. [Topology](/docs/topology/) shows how full each card is and what crosses the links; this
+page opens the model's share of it.
+
+The page is in **Monitoring** in the sidebar. The details of a GPU or of the memory on Topology also have a link to it,
+**Open in the memory map**, which points out that device.
+
+## The strips
+
+Each strip goes, from left to right, through what `llama-server` allocated on the device:
+
+| Section             | What it is                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Weights**         | The model, a column per layer in the order of the buffer, and the tensors outside the layers (embeddings, output)         |
+| **Not attributed**  | Bytes of the weights that no tensor explains, from 1 MiB. Rare: see [How far to trust it](#how-far-to-trust-it)           |
+| **Caches**          | The KV cache, and the state of recurrent layers, by layer. Their size follows the context size (`-c`) and the cache types |
+| **Compute buffers** | Working memory for the intermediate results, reserved when the model loads. `llama-server` only gives its total           |
+| **MoE cache**       | Experts kept in RAM that `llama-server` caches on the card (`--moe-cache-mib`)                                            |
+| **Draft model**     | The draft model of [speculative decoding](/docs/guides/speculative-decoding/), as one block                               |
+| Rest of the card    | What the card has free, or holds for something else: other programs, the runtime's own memory. Topology tells them apart  |
+
+A column is cut by kind of tensor, the largest part of a mixture-of-experts model being its **Experts**. The legend
+above the strips names the kinds; a hatched part is a cache, in the color of the layers it serves. Layers too narrow
+to be seen are drawn as one block, and so are the parts of a layer too low to be seen: none of their bytes is left out.
+
+Point at a block, or give it the focus, to read its size and the share of each kind.
+
+### Scale
+
+- **Same scale**: a gigabyte has the same width on every strip, so the cards compare.
+- **Fill the width**: each strip takes the whole width, without the rest of the card. Use it to read a small card next
+  to a large one.
+
+## Finding something
+
+The kinds of the legend are buttons: select one or several to fade the others. The search field takes:
+
+- a layer: `12`, `layer 12` or `blk.12`;
+- a kind: `experts`, `kv`;
+- the name of a tensor, or its start: `attn_q`, `blk.3.ffn_down_exps`;
+- a device: `CUDA1`, `RAM`.
+
+Below the strips, the page says how many blocks match and how much memory they take together.
+
+## The tensors of a layer
+
+Select a block to open its layer under the map: what each device holds of it, by kind, its tensors in the order of the
+buffer, and a table with the type, shape, size and place of each one. A block of several layers has a button per layer.
+A layer split between two devices shows both.
+
+With the keyboard:
+
+- <Kbd>Tab</Kbd> reaches the map;
+- <Kbd>←</Kbd> and <Kbd>→</Kbd> go from one block to the next, <Kbd>↑</Kbd> and <Kbd>↓</Kbd> to another strip;
+- <Kbd>Enter</Kbd> opens the details and <Kbd>Esc</Kbd> closes them.
+
+## The path of a token
+
+To produce a token, llama.cpp goes through the whole model: the embeddings, each layer in order, then the output. The
+map lights the blocks up in that order. Dashed lines join the strips where the computation changes device. When the
+cards share each tensor (`-sm tensor`, `-sm row`), their parts light up together, as one step.
+
+It runs by itself while `llama-server` generates or reads a prompt. **Follow a token** starts it at any time, **Pause**
+stops it, and the slider goes through it step by step. The line below names the layer, the kind and the device.
+
+A token takes a few milliseconds, too fast to follow: the page slows it down by a round factor and says so, as in
+`42.7 tok/s measured: a token every 23.4 ms, shown 200× slower`. With the system's reduced motion setting, nothing moves
+until you ask for it.
+
+<Callout type="note">
+
+The order is the one of llama.cpp's own graph. The time spent on each step is not measured: `llama-server` does not give
+it, so every step lasts the same on screen.
+
+</Callout>
+
+## How far to trust it
+
+`llama-server` logs the size of its buffers, not what is in them. llama-webui works it out from the header of the model
+and from llama.cpp itself, asked before each launch, then adds up the tensors of each buffer and compares them with its
+real size. **How to read it** gives the largest difference, usually a few KiB.
+
+- **Places are an order, not addresses.** The driver does not tell where a buffer is in the memory of a card. A place is
+  the order of the tensors inside the buffer.
+- **A server started by hand** is mapped from its command line. What `--fit`, `--moe-cache-fit` or its
+  environment variables moved is not known for it, and shows as **Not attributed**. The path of a token inside a layer
+  is then a usual one.
+- **With `-sm tensor` or `-sm row`**, tensors are split between the cards: the share of each one is an estimate. With
+  `-sm tensor`, some are copied whole on every card, so the model takes more memory in all than on a single one, and a
+  small card holds more than its share.
+- **Without a map**, the page says why: no model is loaded, it is loading or sleeping, or the sizes of the buffers are
+  not known. Those come from the startup lines, which need `-lv 4` (added by default, see
+  [Profiles](/docs/profiles/)), or from `/models/sse`.
+
+How it is computed: [Memory map](/developers/server/memory-map/) in the developer documentation.

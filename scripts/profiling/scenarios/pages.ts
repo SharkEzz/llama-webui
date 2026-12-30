@@ -8,6 +8,7 @@ export const PAGE_PATHS = [
   '/server',
   '/system',
   '/topology',
+  '/memory',
   '/logs',
   '/models',
   '/profiles',

@@ -88,7 +88,10 @@ export const MemoryMap = Schema.Struct({
    * (`llama-fit-params`); `computed`: worked out from the header and the arguments.
    */
   source: Schema.Literals(['dry-run', 'computed']),
-  /** The tensors are split between the devices (`-sm tensor`, `-sm row`): each share is an estimate. */
+  /**
+   * The tensors are split between the devices (`-sm tensor`, `-sm row`): each share is an estimate, and with
+   * `-sm tensor` the size of a buffer too, but for the largest one.
+   */
   estimated: Schema.Boolean,
   devices: Schema.Array(MemoryDevice),
   /** In the order of the graph, one entry per group in a row and per device that holds a part of it. */

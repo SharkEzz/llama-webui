@@ -168,7 +168,8 @@ repetition: for a 106 GiB model and 3 repetitions, about 100 seconds per configu
 Create a profile from the recommendation (or from the best sweep run), start it and chat with it. On the
 [Dashboard](/docs/dashboard/), **Generation** shows the speed and the
 **Model disk** reading shows how fast the model file is read: steady reads during generation mean the overflow is being
-re-read. The [Topology](/docs/topology/) page shows how `llama-server` actually split the model across your devices.
+re-read. The [Topology](/docs/topology/) page shows how `llama-server` actually split the model across your devices, and the
+[Memory map](/docs/memory/) which layers have their experts in RAM.
 
   </Step>
 </Steps>

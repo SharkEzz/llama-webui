@@ -1,10 +1,12 @@
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
-import type { TopologyGraph } from '@llama-webui/shared';
+import { HOST_MEMORY, type ModelPlacement, type TopologyGraph, type TopologyNode } from '@llama-webui/shared';
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
+import { Link } from 'react-router';
 import type { Tone } from '@/components/glass/tones';
 import { Button } from '@/components/ui/button';
 import { PopoverContent, PopoverTitle } from '@/components/ui/popover';
+import { useTopology } from '@/lib/topology';
 import { KIND_LABEL, toneOfNode, toneVar } from './constants';
 import { detailPopover } from './detailPopover';
 import { detailOf, type NodeLive } from './flows';
@@ -24,11 +26,20 @@ export function DetailPopover(props: DetailProps) {
   );
 }
 
+/** The name the memory map has for the memory of `node`: null when the loaded model has nothing there. */
+function mappedDevice(node: TopologyNode, placement: ModelPlacement | null): string | null {
+  if (placement === null) return null;
+  if (node.kind === 'ram') return HOST_MEMORY;
+  if (node.busId === undefined) return null;
+  return placement.buffers.find((b) => b.busId === node.busId)?.device ?? null;
+}
+
 /**
  * Every figure of a block. Its values change with each sample: nothing is announced (`aria-live="off"`), a screen
  * reader reads them when asked.
  */
 function Details({ id, graph, live, tones }: DetailProps & { id: string | null }) {
+  const placement = useTopology((s) => s.placement);
   const detail = graph && live ? detailOf(graph, live, id) : null;
   // A block that left the graph has no details any more: the popover closes with it
   const gone = id !== null && detail === null;
@@ -39,6 +50,7 @@ function Details({ id, graph, live, tones }: DetailProps & { id: string | null }
 
   const { node, live: figures } = detail;
   const kind = KIND_LABEL[node.kind];
+  const device = mappedDevice(node, placement);
   return (
     <PopoverContent
       side="right"
@@ -82,6 +94,14 @@ function Details({ id, graph, live, tones }: DetailProps & { id: string | null }
             </div>
           ))}
         </dl>
+      )}
+      {device !== null && (
+        <Link
+          to={`/memory?device=${encodeURIComponent(device)}`}
+          className="self-start rounded-xs text-xs font-medium text-primary-ink underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Open in the memory map
+        </Link>
       )}
     </PopoverContent>
   );
