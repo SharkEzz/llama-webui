@@ -70,6 +70,7 @@ without any expansion:
 
 - Separate arguments with spaces. Put a value that contains spaces or special characters in single or double quotes,
   or escape a character with a backslash.
+- Put a space between a flag and its value: `--ctx-size 4096`. `llama-server` does not start with `--ctx-size=4096`.
 - `$VARIABLES`, `~` and wildcards are passed to `llama-server` as written. `llama-server` is not run through a shell.
 - An unclosed quote or a trailing backslash shows **Could not parse:** with the reason, and the profile cannot be
   saved until you fix it.
@@ -93,12 +94,12 @@ and shows **Flag help unavailable:** with the error.
 
 ### Highlighting and warnings
 
-| Shown as                     | Meaning                                                                                                                                               |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Blue flag                    | A flag your `llama-server` knows.                                                                                                                     |
-| Amber flag, dotted underline | A flag your `llama-server` does not list. A warning, **Unknown to this llama-server:**, names it. You can still save: it may come from another build. |
-| Rose flag, wavy underline    | A flag llama-webui sets itself (see below). An error explains which field to use instead, and the profile cannot be saved.                            |
-| Green text                   | A quoted value.                                                                                                                                       |
+| Shown as                     | Meaning                                                                                                                                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Blue flag                    | A flag your `llama-server` knows.                                                                                                                                                                        |
+| Amber flag, dotted underline | A flag your `llama-server` does not list, or lists as removed, or a value written after `=`. A warning, **Unknown to this llama-server:**, names it. You can still save: it may come from another build. |
+| Rose flag, wavy underline    | A flag llama-webui sets itself (see below). An error explains which field to use instead, and the profile cannot be saved.                                                                               |
+| Green text                   | A quoted value.                                                                                                                                                                                          |
 
 ## Environment variables
 
@@ -128,7 +129,7 @@ llama-server -m <model> [-mm <projector>] [-md <draft model>] [--spec-type <type
 | `--metrics`, `--slots`, `--props` | Turn on the endpoints the [Dashboard](/docs/dashboard/), the [Server](/docs/server/) page and [Chat](/docs/chat/) read.                                                                           |
 | `-lv 4`                           | Logs the buffer sizes the [Topology](/docs/topology/) page reads. Only added when your arguments set no verbosity (`-lv`, `-v`) and the environment has no `LLAMA_ARG_LOG_VERBOSITY`: yours wins. |
 
-Because these come from the profile fields, you cannot write them in the arguments: the editor flags them, and saving
+Because these come from the profile fields, you cannot write them in the arguments: the editor flags them, `--spec_type` like `--spec-type`, and saving
 is refused (`-lv 4` is the exception: you can set another verbosity). The binary itself is the one set in Settings,
 with `~` expanded. The [Server](/docs/server/) page shows the exact command of
 the last launch.

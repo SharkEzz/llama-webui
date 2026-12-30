@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import type { Flag } from '../api/FlagsApi.ts';
 import {
+  acceptsFlag,
   catalogFrom,
   catalogOfHelp,
   complete,
@@ -111,7 +112,53 @@ describe('unknownFlags', () => {
   test('flags the installed llama-server does not list; values and negative numbers are not flags', () => {
     expect(
       unknownFlags(catalog, ['--foo', '-ngl', '99', '--keep', '-1', '--ctx-size=4096', '--bar=1', '-']),
-    ).toStrictEqual(['--foo', '--bar']);
+    ).toStrictEqual(['--foo', '--ctx-size=', '--bar=']);
+  });
+
+  test('the value of a flag is not a flag, even when it starts with a dash (#225)', () => {
+    expect(unknownFlags(catalog, ['--ctx-size', '-x', '--foo', '-y'])).toStrictEqual(['--foo', '-y']);
+    // The flag takes no value: what follows is an argument of its own.
+    expect(unknownFlags(catalog, ['--swa-full', '-y'])).toStrictEqual(['-y']);
+  });
+
+  test('a value after = is refused by llama-server, and never shown: it can be a key (#225)', () => {
+    // b13840: `error: invalid argument: --ctx-size=4096`
+    expect(unknownFlags(catalog, ['--ctx-size=4096', '-c=1', '--api-key=secret', '-y'])).toStrictEqual([
+      '--ctx-size=',
+      '-c=',
+      '--api-key=',
+      '-y',
+    ]);
+    // A flag and its value saved as one argument, through the API or an import.
+    expect(unknownFlags(catalog, ['--api-key secret', '--api-key a=b', '--x=a b'])).toStrictEqual([
+      '--api-key …',
+      '--api-key …',
+      '--x=',
+    ]);
+    // In a value, = is part of it.
+    expect(unknownFlags(catalog, ['-ot', 'exps=CPU', '--ctx-size', '-a=b'])).toStrictEqual([]);
+  });
+
+  test('a long flag may be written with underscores, as llama-server takes it (#225)', () => {
+    expect(unknownFlags(catalog, ['--ctx_size', '4096', '--swa_full', '--no_such'])).toStrictEqual(['--no_such']);
+  });
+
+  test('a flag the help lists as removed is unknown: llama-server refuses to start with it (#225)', () => {
+    // As b13840 prints them.
+    const removed = parseHelp(
+      [
+        '----- common params -----',
+        '',
+        '--draft, --draft-n, --draft-max N       the argument has been removed. use --spec-draft-n-max or',
+        '                                        --spec-ngram-mod-n-max',
+        '                                        (env: LLAMA_ARG_DRAFT_MAX)',
+        '--cache-disk-max-size N                 set the maximum size of the disk prompt cache directory in MiB, the',
+        '                                        oldest files are removed first (default: -1, -1 - no limit)',
+      ].join('\n'),
+    );
+    expect(unknownFlags(removed, ['--draft-max', '-1', '--cache-disk-max-size', '8'])).toStrictEqual(['--draft-max']);
+    expect(acceptsFlag(removed, '--draft')).toBe(false);
+    expect(acceptsFlag(removed, '--cache-disk-max-size')).toBe(true);
   });
 });
 

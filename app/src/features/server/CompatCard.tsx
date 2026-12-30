@@ -77,7 +77,7 @@ export function CompatCard() {
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
           Checks that this llama.cpp build still gives what llama-webui relies on: the flags of llama-server and
-          llama-bench, and the API of the running llama-server.
+          llama-bench, those of your profiles, and the API of the running llama-server.
         </p>
         {error !== null && (
           <Alert variant="destructive">

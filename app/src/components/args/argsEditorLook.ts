@@ -19,7 +19,7 @@ import { Option } from 'effect';
 export const reservedIssue: ArgIssue = ({ arg }) =>
   Option.map(Option.fromUndefinedOr(reservedFlag(arg)), reservedFlagMessage);
 
-/** The refused arguments' messages, once each, and the flags the catalog does not know that are not refused. */
+/** The refused arguments' messages, once each, and the flags llama-server does not take (`unknownFlags`) besides. */
 export function argsProblems(
   parsed: string[] | { error: string },
   catalog: FlagCatalog | null,
@@ -36,7 +36,9 @@ export function argsProblems(
     }
   });
   const refused = [...messages];
-  const unknown = catalog ? [...new Set(unknownFlags(catalog, parsed))].filter((f) => !refusedFlags.has(f)) : [];
+  const unknown = catalog
+    ? [...new Set(unknownFlags(catalog, parsed))].filter((f) => !refusedFlags.has(f.replace('=', '')))
+    : [];
   return { refused, unknown };
 }
 

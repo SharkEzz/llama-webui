@@ -1,15 +1,20 @@
 import {
+  acceptsFlag,
   benchBinary,
   type CompatCheck,
   type CompatGroup,
   type CompatReport,
   compatReport,
+  type FlagCatalog,
   PARAM_FLAGS,
   parseBenchHelp,
   parsePrometheus,
+  type Profile,
+  reservedFlag,
   sameBuild,
   ServerProps,
   type ServerState,
+  unknownFlags,
 } from '@llama-webui/shared';
 import { Array as Arr, Effect, Option, Result, Schema, String as Str } from 'effect';
 import type { HttpClientResponse } from 'effect/http';
@@ -23,6 +28,7 @@ import { Flags } from '../flags/Flags.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { baseUrlOf, readProps, targetOf } from '../llama/probes.ts';
 import { boundedText } from '../process/bounded.ts';
+import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
@@ -77,6 +83,7 @@ const BINARY = {
   help: define('binary', 'help', 'llama-server --help lists its flags'),
   managed: define('binary', 'flags.managed', 'llama-server has the flags llama-webui passes'),
   params: define('binary', 'flags.params', 'llama-server has the flags of Benchmark and Tuning'),
+  profiles: define('binary', 'flags.profiles', 'llama-server has the flags of the profiles'),
 };
 const BENCH = {
   found: define('bench', 'found', 'llama-bench is found next to llama-server'),
@@ -118,11 +125,27 @@ const hasFlags = (check: Check, flags: ReadonlyArray<string>, known: (flag: stri
     : pass(check, plural(flags.length, 'flag'));
 };
 
+/**
+ * Every flag of the arguments of `profiles` is one llama-server takes, or the check fails naming each profile with its
+ * unknown flags. The reserved flags an old profile may hold are left out, as in the profile editor, which refuses them.
+ */
+const profileFlags = (catalog: FlagCatalog, profiles: ReadonlyArray<Profile>): CompatCheck => {
+  if (!Arr.isReadonlyArrayNonEmpty(profiles)) return skipped(BINARY.profiles, 'there is no profile');
+  const lost = Arr.filterMap(profiles, ({ name, args }) => {
+    const unknown = Arr.filter(Arr.dedupe(unknownFlags(catalog, args)), (flag) => reservedFlag(flag) === undefined);
+    return Arr.isArrayNonEmpty(unknown) ? Result.succeed(`${name} (${Arr.join(unknown, ', ')})`) : Result.failVoid;
+  });
+  return Arr.isArrayNonEmpty(lost)
+    ? fail(BINARY.profiles, `unknown: ${Arr.join(lost, '; ')}`)
+    : pass(BINARY.profiles, plural(profiles.length, 'profile'));
+};
+
 /** The checks of the `binary` setting, and its build when `--version` gives it. */
 const binaryChecks = Effect.gen(function* () {
   const settings = yield* SettingsRepo;
   const hardware = yield* BenchHardware;
   const flags = yield* Flags;
+  const profiles = yield* ProfilesRepo;
   const { binary: setting } = yield* settings.get;
   const binary = yield* expandHome(setting);
   const resolved = yield* resolveBinary(binary);
@@ -132,13 +155,13 @@ const binaryChecks = Effect.gen(function* () {
     const absent = 'llama-server is not found';
     const checks = [
       fail(BINARY.found, `not found: ${setting} (the binary setting)`),
-      ...allSkipped([BINARY.version, BINARY.help, BINARY.managed, BINARY.params], absent),
+      ...allSkipped([BINARY.version, BINARY.help, BINARY.managed, BINARY.params, BINARY.profiles], absent),
     ];
     return { checks, binary, build: null };
   }
   const build = yield* hardware.build(binary);
   const catalog = yield* Effect.option(flags.catalog);
-  const known = (flag: string) => Option.exists(catalog, (c) => c.byName.has(flag));
+  const saved = yield* profiles.list;
   const unread = 'llama-server --help is not read';
   const checks = [
     pass(BINARY.found, executable.value),
@@ -147,9 +170,17 @@ const binaryChecks = Effect.gen(function* () {
       onNone: () => fail(BINARY.help, 'it failed, or listed no flag'),
       onSome: (c) => pass(BINARY.help, plural(c.flags.length, 'flag')),
     }),
-    ...(Option.isNone(catalog)
-      ? allSkipped([BINARY.managed, BINARY.params], unread)
-      : [hasFlags(BINARY.managed, SERVER_FLAGS, known), hasFlags(BINARY.params, SERVER_PARAM_FLAGS, known)]),
+    ...Option.match(catalog, {
+      onNone: () => allSkipped([BINARY.managed, BINARY.params, BINARY.profiles], unread),
+      onSome: (c) => {
+        const known = (flag: string) => acceptsFlag(c, flag);
+        return [
+          hasFlags(BINARY.managed, SERVER_FLAGS, known),
+          hasFlags(BINARY.params, SERVER_PARAM_FLAGS, known),
+          profileFlags(c, saved),
+        ];
+      },
+    }),
   ];
   return { checks, binary, build };
 }).pipe(Effect.withSpan('Compat.binaryChecks'));

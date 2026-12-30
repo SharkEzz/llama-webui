@@ -19,9 +19,11 @@ export const RESERVED_FLAGS = [
   '--spec-type',
 ] as const;
 
-/** The reserved flag `arg` passes (`--host=…` counts as `--host`), if any. */
+/** The reserved flag `arg` passes, if any: `--host=…` counts as `--host`, `--spec_type` as `--spec-type`. */
 export function reservedFlag(arg: string): string | undefined {
-  const flag = Arr.headNonEmpty(Str.split(arg, '='));
+  const name = Arr.headNonEmpty(Str.split(arg, '='));
+  // In a long name, llama-server takes `_` for `-`.
+  const flag = Str.startsWith('--')(name) ? Str.replaceAll('_', '-')(name) : name;
   return Arr.findFirst(RESERVED_FLAGS, (reserved) => reserved === flag).pipe(Option.getOrUndefined);
 }
 

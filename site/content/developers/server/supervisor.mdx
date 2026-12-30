@@ -361,7 +361,7 @@ refuse it (`ExternalServerRunning`).
 ## The flag catalog
 
 `Flags` (`app/server/flags/Flags.ts`) reads what the installed `llama-server` accepts, for the profile editor's
-completion and warnings:
+completion and warnings, and for the compatibility check:
 
 - `catalog` runs `<binary> --help` (the `binary` setting, `~` expanded) within 5 seconds, at most 16 MiB of output,
   and parses its standard output with `parseHelp()` (`packages/webui-shared/src/llama/flags.ts`). It fails with `FlagsUnavailable`
@@ -371,7 +371,7 @@ completion and warnings:
   llama.cpp rebuilt at the same path is read again. A failure is retried on the next call.
 
 `GET /api/flags` returns `{ flags }`, or `503` `FlagsUnavailable`. The catalog never blocks anything: an argument it
-does not know is only flagged in the editor.
+does not know is only flagged, in the editor and by the compatibility check.
 
 ## The compatibility check
 
@@ -381,11 +381,11 @@ Server page: what llama-webui needs of the llama.cpp build in use, as a list of 
 (`packages/webui-shared/src/compat.ts`) counts them: `score` is the share of the checks that pass among those that
 ran, rounded down, and `null` when none ran.
 
-| Group    | Checks                                                                                                                                                                                                                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`.                                       |
-| `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`.                                                      |
-| `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; its `build_info` is the build of the binary setting (`sameBuild()`); `/slots` lists a slot. |
+| Group    | Checks                                                                                                                                                                                                                                              |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `binary` | The `binary` setting resolves to an executable; `--version` gives a build (`BenchHardware.build`); `--help` gives the catalog (`Flags.catalog`), which must contain `SERVER_FLAGS` and `SERVER_PARAM_FLAGS`, then the flags of every saved profile. |
+| `bench`  | `llama-bench` is next to the binary (`benchBinary`); `--list-devices` is read (`BenchHardware.devices`); `--help` lists flags (`parseBenchHelp()`); it has `BENCH_FLAGS`, then `PARAM_FLAGS`.                                                       |
+| `server` | `serverChecks(baseUrl)`: `/health` answers 200; `/metrics` has a `llamacpp:` metric; `/props` decodes as `ServerProps`, with the fields the app reads; its `build_info` is the build of the binary setting (`sameBuild()`); `/slots` lists a slot.  |
 
 `SERVER_FLAGS` are the flags `commandOf()` adds to a command, `BENCH_FLAGS` those of a `llama-bench` run and of its
 device listing, and `PARAM_FLAGS` (`packages/webui-shared/src/bench.ts`) the short flags of the parameters Benchmark
@@ -395,8 +395,15 @@ and Tuning translate. `SERVER_PARAM_FLAGS` adds the flags Tuning can pass only t
 that adds every server-only flag (a partial offload with RAM to spare, two NUMA nodes) and compares its flags with
 `SERVER_PARAM_FLAGS`.
 
+The flags of the profiles are one check, whatever their number: it fails with the name and the unknown flags of each
+profile that has some (`unknown: Qwen chat (--foo, -bar); Vision (--draft)`), and is skipped without a profile.
+`unknownFlags()` (`packages/webui-shared/src/llama/flags.ts`) finds them as for the editor, with the reserved flags
+left out. A flag counts when `llama-server` takes it (`acceptsFlag()`): llama.cpp still lists some flags it removed,
+with `the argument has been removed` as their help, and does not start with one. Nor does it start with
+`--ctx-size=4096`, which it looks up as a whole: the report says `--ctx-size=`, without the value, which may be a key.
+
 A check that cannot run is `skipped` with its reason, and a failure skips the checks that depend on it: a binary that
-is not found skips its four other checks, a `--help` that is not read skips the flags. The `server` group is skipped
+is not found skips its five other checks, a `--help` that is not read skips the flags. The `server` group is skipped
 as a whole when no `llama-server` can be asked (`reach(state)`: none runs, it loads its model, it stops), and while a
 benchmark (`BenchRunner.busy`) or a quality benchmark (`ServerLock.qualityRunning`) holds it. Then, in order:
 
@@ -477,6 +484,6 @@ port). The gate (`app/server/bench/gate.ts`), made by the `BenchRunner`, coordin
   everything and is asked no chat completion, no `/health`, asleep, a `501`, a `/props` without a field, malformed
   slots), and the flag lists against `commandOf()` and the `--help` of a real `llama-bench`
   (`testdata/llama-bench/help.txt`). `http.test.ts` beside it: the endpoint with no binary, with script binaries,
-  with a binary that lost a flag, and on an external fake server.
+  with a binary that lost a flag, with profiles whose flags it does not have, and on an external fake server.
 - `app/server/lifecycle.test.ts`, against the production build: `SIGTERM` with a `llama-server` running stops it in
   under 2 s, and an exit without the finalizers leaves no `llama-server`.
