@@ -100,6 +100,8 @@ export const DeviceBudget = Schema.Struct({
   /** Usable: total minus the margin (CUDA context, fragmentation) and minus `otherBytes`. */
   budget: Schema.Finite,
   totalBytes: Schema.Finite,
+  /** What the MoE cache takes of the budget that `bytes` leaves (`Estimate.moeCache`): copies of the experts in RAM. */
+  cacheBytes: Schema.optionalKey(Schema.Finite),
   /** VRAM held by other processes than the managed llama-server; missing or 0 when unknown. */
   otherBytes: Schema.optionalKey(Schema.Finite),
 }).annotate({ identifier: 'DeviceBudget', description: 'Estimated memory allocation and usable budget on one GPU.' });
@@ -137,6 +139,22 @@ export const Recommendation = Schema.Struct({ flag: Schema.String, value: Schema
 );
 export type Recommendation = typeof Recommendation.Type;
 
+/**
+ * What makes llama-server keep every expert in RAM and copy the most used ones to the cards, in the VRAM left. With
+ * `-cmoe`, a cache it cannot set up leaves a model that still loads; without it, the whole model would go to the cards.
+ */
+export const MOE_CACHE_ARGS: ReadonlyArray<string> = ['-cmoe', '--moe-cache-fit'];
+
+/**
+ * The parameters given beside `MOE_CACHE_ARGS`: no `-ncmoe`, and `-b` and `-ub` only when they are `pinned`, for
+ * llama-server to pick them.
+ */
+export const moeCacheParams = (from: { readonly params: BenchParams; readonly pinned: BenchParams }): BenchParams => {
+  const { ncmoe: _ncmoe, b: _b, ub: _ub, ...rest } = from.params;
+  const { b, ub } = from.pinned;
+  return { ...rest, ...(b === undefined ? {} : { b }), ...(ub === undefined ? {} : { ub }) };
+};
+
 export const Estimate = Schema.Struct({
   ok: Schema.Boolean,
   reason: Schema.NullOr(Schema.String),
@@ -145,6 +163,12 @@ export const Estimate = Schema.Struct({
   ctx: Schema.Int,
   /** K cache type of the configuration (pinned `ctk` included). */
   kv: Schema.Literals(CACHE_TYPES),
+  /**
+   * Whether `serverArgs` keep the experts in RAM behind a cache on the cards (`MOE_CACHE_ARGS`) in place of `-ncmoe`,
+   * which `params` hold either way: llama-bench has no such cache. null when there is no choice: every expert fits on
+   * the cards, `-ncmoe` or `-ot` is pinned, or the llama.cpp build does not know the flag.
+   */
+  moeCache: Schema.NullOr(Schema.Boolean),
   /** serverArgs(params) (-t, -b and -ub included), then -c, --fit off, and --load-mode mmap+mlock and --numa when relevant. */
   serverArgs: Schema.Array(Schema.String),
   rows: Schema.Array(Recommendation),
@@ -259,6 +283,11 @@ export const EstimateRequest = Schema.Struct({
   draftPath: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   preset: PresetId,
   pinned: Schema.optionalKey(BenchParams),
+  /**
+   * Whether the experts in RAM go behind the MoE cache of llama-server (true) or are placed by `-ncmoe` (false); when
+   * missing, the cache is used if llama-server can lock every expert in RAM.
+   */
+  moeCache: Schema.optionalKey(Schema.Boolean),
   ctx: Schema.optionalKey(
     Schema.Int.check(
       Schema.isGreaterThanOrEqualTo(512, { message: 'at least 512' }),

@@ -99,6 +99,14 @@ test('ignoredByBench flags every speculative flag, not only --spec-type (#30)', 
   ]);
 });
 
+test('ignoredByBench names the MoE cache, which llama-bench does not have (#213)', () => {
+  expect(ignoredByBench(['-cmoe', '--moe-cache-fit', '--moe-cache-mib', '4096']).map((i) => i.flag)).toEqual([
+    '-cmoe',
+    '--moe-cache-fit',
+    '--moe-cache-mib',
+  ]);
+});
+
 test('ignoredByBench names context and speculative decoding', () => {
   expect(ignoredByBench(['-c', '40000', '--spec-type', 'draft-mtp', '--jinja']).map((i) => i.flag)).toEqual([
     '-c',

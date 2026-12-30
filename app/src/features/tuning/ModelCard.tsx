@@ -26,7 +26,7 @@ import { useFlags } from '@/lib/flags';
 import { formatBytes, formatInt, formatParams } from '@/lib/format';
 import type { PickerKind } from '@/lib/models';
 import { useProfiles } from '@/lib/profiles';
-import { replacedProfileParams, useTuning } from '@/lib/tuning';
+import { replacedProfileParams, isMoePlacement, useTuning, withoutMoePlacement } from '@/lib/tuning';
 import { useDraft } from '@/lib/useDraft';
 import { flagNames } from './actions';
 
@@ -84,7 +84,12 @@ export function ModelCard() {
   ];
   const ignored = ignoredByBench(serverArgs);
   // The typed flags the created profile takes from the recommendation instead
-  const dropped = estimateArgs ? mergeFlags(estimateArgs, profileArgs, flagNames(catalog)).dropped : [];
+  const dropped = estimateArgs
+    ? [
+        ...profileArgs.filter(isMoePlacement),
+        ...mergeFlags(estimateArgs, withoutMoePlacement(profileArgs), flagNames(catalog)).dropped,
+      ]
+    : [];
 
   return (
     <GlassCard title="Model" icon={Box}>

@@ -1,9 +1,10 @@
-import { Api, BenchRunning, type ChecksReport } from '@llama-webui/shared';
+import { acceptsFlag, Api, BenchRunning, type ChecksReport } from '@llama-webui/shared';
 import { Array as Arr, Clock, Effect, type FileSystem, Option, type Path, String as Str } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import type { ChildProcessSpawner } from 'effect/process';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { expandHome } from '../config/Home.ts';
+import { Flags } from '../flags/Flags.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { checkModelPath } from '../models/allowedPath.ts';
 import type { GgufReader } from '../models/GgufReader.ts';
@@ -44,6 +45,7 @@ export const TuningHandlers = HttpApiBuilder.group(
     const logs = yield* LogRing;
     const settings = yield* SettingsRepo;
     const runner = yield* BenchRunner;
+    const flags = yield* Flags;
     // Taken when the routes are built: a handler then needs nothing from the request.
     const services = yield* Effect.context<Taken>();
 
@@ -113,6 +115,12 @@ export const TuningHandlers = HttpApiBuilder.group(
       readonly draftPath?: string | null | undefined;
     }) => loadTuningInputs(files).pipe(Effect.provideService(TuningHardware, hardware));
 
+    /** Whether the llama.cpp build has `--moe-cache-fit`; a `--help` that cannot be read counts as none. */
+    const hasMoeCache = flags.catalog.pipe(
+      Effect.map((catalog) => acceptsFlag(catalog, '--moe-cache-fit')),
+      Effect.orElseSucceed(() => false),
+    );
+
     return handlers
       .handle('checks', ({ query }) => checks(query.model).pipe(Effect.provideContext(services)))
       .handle('hardware', () => hardware.read)
@@ -120,6 +128,7 @@ export const TuningHandlers = HttpApiBuilder.group(
       .handle('estimate', ({ payload }) =>
         Effect.gen(function* () {
           const { model, mmproj, draft, hw } = yield* inputs(payload);
+          const cache = yield* hasMoeCache;
           const result = estimate({
             model,
             hw,
@@ -128,6 +137,8 @@ export const TuningHandlers = HttpApiBuilder.group(
             draftBytes: draft,
             pinned: payload.pinned,
             ctx: payload.ctx,
+            moeCache: payload.moeCache,
+            hasMoeCache: cache,
           });
           // Kept even when it does not fit: the checks read the cards it would run on.
           yield* memo.estimates.set(payload.modelPath, result);

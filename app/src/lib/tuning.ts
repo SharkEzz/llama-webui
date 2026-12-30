@@ -11,6 +11,7 @@ import {
   draftTypeOf,
   type Estimate,
   gpuDevices,
+  MOE_CACHE_ARGS,
   type PlanResult,
   type PresetId,
   type Profile,
@@ -57,6 +58,8 @@ interface TuningState {
   profileParams: BenchParams;
   preset: PresetId;
   pinned: Partial<BenchParams>;
+  /** The MoE cache of llama-server, or `-ncmoe`, for the experts that do not fit on the cards; null: the server picks. */
+  moeCache: boolean | null;
   estimate: Estimate | null;
   estimating: boolean;
   estimateError: string | null;
@@ -88,6 +91,7 @@ interface TuningState {
   setPreset: (id: PresetId) => void;
   pin: (patch: Partial<BenchParams>) => void;
   unpin: (key: keyof BenchParams) => void;
+  setMoeCache: (moeCache: boolean) => void;
   setSpace: (patch: Partial<SweepSpace>) => void;
   setBase: (base: BenchParams) => void;
   setIncludeUnfit: (v: boolean) => void;
@@ -198,6 +202,18 @@ export function invalidTexts(texts: TuningState['texts']): TextField[] {
   return TEXT_FIELDS.filter((field) => fromText(field, texts[field]) === undefined);
 }
 
+const MOE_PLACEMENT = new Set([...MOE_CACHE_ARGS, '--cpu-moe']);
+
+/** Whether `arg` puts every expert in RAM (`-cmoe`), or caches them on the cards (`--moe-cache-fit`). */
+export const isMoePlacement = (arg: string): boolean => MOE_PLACEMENT.has(arg.replaceAll('_', '-'));
+
+/**
+ * `args` without the flags that put every expert in RAM. A profile made with the MoE cache has them: beside the placement
+ * of an estimate or the `-ncmoe` of a sweep, they would win over it.
+ */
+export const withoutMoePlacement = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
+  args.filter((arg) => !isMoePlacement(arg));
+
 type SweepForm = Pick<
   TuningState,
   | 'run'
@@ -217,6 +233,8 @@ type SweepForm = Pick<
 
 /** The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. */
 export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
+  const placed = state.base.ncmoe !== undefined || state.space.ncmoe !== undefined;
+  const flags = placed ? withoutMoePlacement(state.serverArgs) : state.serverArgs;
   return {
     name:
       state.run.name.trim() ||
@@ -230,7 +248,7 @@ export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
     base: state.base,
     space: state.space,
     // The recommendation's context when the profile sets none: the validation would get the model's full one (#24).
-    serverArgs: withCtx(state.serverArgs, state.estimate?.ctx),
+    serverArgs: withCtx(flags, state.estimate?.ctx),
     benchArgs: state.benchArgs,
     env: state.env,
     p: state.run.p,
@@ -246,7 +264,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     estimateTimer = setTimeout(() => void runEstimate(), DEBOUNCE_MS);
   };
   const runEstimate = async () => {
-    const { modelPath, mmprojPath, draftPath, preset, pinned } = get();
+    const { modelPath, mmprojPath, draftPath, preset, pinned, moeCache } = get();
     if (!modelPath) {
       set({ estimate: null, estimating: false, estimateError: null });
       return;
@@ -258,7 +276,9 @@ export const useTuning = create<TuningState>()((set, get) => {
     });
     try {
       const estimate = await call((api) =>
-        api.tuning.estimate({ payload: { modelPath, mmprojPath, draftPath, preset, pinned } }),
+        api.tuning.estimate({
+          payload: { modelPath, mmprojPath, draftPath, preset, pinned, ...(moeCache === null ? {} : { moeCache }) },
+        }),
       );
       if (seq === estimateSeq) set({ estimate, estimateError: null });
     } catch (e) {
@@ -306,6 +326,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     profileParams: {},
     preset: 'chat',
     pinned: {},
+    moeCache: null,
     estimate: null,
     estimating: false,
     estimateError: null,
@@ -337,7 +358,14 @@ export const useTuning = create<TuningState>()((set, get) => {
     },
 
     setModel(path, mmproj = null) {
-      set({ modelPath: path, mmprojPath: mmproj, estimate: null, plan: null });
+      // What suits one model depends on its size: another one starts from the server's choice.
+      set({
+        modelPath: path,
+        mmprojPath: mmproj,
+        ...(path === get().modelPath ? {} : { moeCache: null }),
+        estimate: null,
+        plan: null,
+      });
       refresh();
     },
 
@@ -373,6 +401,7 @@ export const useTuning = create<TuningState>()((set, get) => {
         set({
           profileId: id,
           modelPath: d.modelPath,
+          moeCache: null,
           mmprojPath: d.mmprojPath,
           draftPath: d.draftPath,
           specType: d.specType,
@@ -409,6 +438,11 @@ export const useTuning = create<TuningState>()((set, get) => {
       const pinned = { ...get().pinned };
       delete pinned[key];
       set({ pinned });
+      scheduleEstimate();
+    },
+
+    setMoeCache(moeCache) {
+      set({ moeCache });
       scheduleEstimate();
     },
 

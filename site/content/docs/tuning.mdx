@@ -113,6 +113,10 @@ has three columns: **Flag**, **Value** and **Why**.
 | `--load-mode mmap+mlock` | `-ngl` leaves whole layers in RAM         | Locks the model in memory. Only when no `-ncmoe` is used, nothing overflows RAM and at least 2 GiB of RAM is left.                                                                          |
 | `--numa`                 | The CPU has several NUMA nodes            | `distribute`.                                                                                                                                                                               |
 
+With a MoE model whose experts do not all fit on the cards, two more rows can replace `-ncmoe`: `-cmoe` and
+`--moe-cache-fit` (see [The MoE cache](#the-moe-cache)). `-b / -ub` then shows no value: `llama-server` picks both when
+it loads the model.
+
 Warnings below the table point out what costs speed: layers or experts left in RAM, a model that overflows RAM, a card
 with a thin margin, or a device or `-ot` pattern the estimator does not recognize. Another one says that llama-server
 will give up pipeline parallelism to load (see [Compute buffers](#compute-buffers)).
@@ -124,6 +128,37 @@ the card that runs out of VRAM.
 
 Pinned values show as such in the table: a pinned `-fa auto` reads `auto`, a pinned `-ctk q4_0` reads `q4_0 / q8_0`
 when the V cache keeps the searched type.
+
+### The MoE cache
+
+Recent llama.cpp builds have another way to run a MoE model larger than your VRAM. Instead of fixing which layers keep
+their experts on the cards (`-ncmoe`), `--moe-cache-fit` keeps every expert in RAM and copies the most used ones to the
+cards, in all the VRAM that is left. The **Cache the experts on the cards** switch, above the table, chooses between the
+two. It appears when some experts have to stay in RAM and your build knows the flag.
+
+It is on by default only when `llama-server` can lock every expert in RAM: the model runs on NVIDIA cards alone (CUDA),
+and at least 4 GiB of RAM stays available once it is loaded. Otherwise the recommendation keeps `-ncmoe`, and you can
+still switch the cache on. Measured on one machine (RTX 5070 Ti, 5060 Ti and 3070, llama.cpp b13840, 32,768 tokens of
+context), in generated tokens per second:
+
+| Model and RAM                                            | `-ncmoe` | MoE cache |
+| -------------------------------------------------------- | -------- | --------- |
+| Qwen4-35B-A3B (34 GiB) on one card, 56 GiB available     | 75       | 126       |
+| Qwen3.8-Flash-Next (63 GiB) on 3 cards, 56 GiB available | 42       | 66        |
+| Qwen4-35B-A3B on one card, 16 GiB available              | 76       | 46        |
+| Qwen3.8-Flash-Next on 3 cards, 24 GiB available          | 39       | 39        |
+
+<Callout type="important" title="The RAM is locked">
+
+The experts then take their full size in RAM, about 33 GiB for the second model, and Linux cannot give that memory to
+other programs until the server stops. With `-ncmoe`, the model is read through the disk cache, which Linux frees when
+something else needs it. Switch the cache off if you run memory-hungry programs beside the model.
+
+</Callout>
+
+`llama-bench` does not have this cache. **Run a benchmark** therefore opens the form on **Server**, and
+[sweeps](/docs/sweeps/) keep exploring `-ncmoe`: one that sets it leaves out the `-cmoe` and `--moe-cache-fit` of the
+profile you started from. In the memory bars, the lighter part is the cache.
 
 ### How the estimator places the model
 
@@ -256,10 +291,10 @@ model only adds a warning: it has no effect there.
 
 - **Create profile** saves the recommendation as a [profile](/docs/profiles/) named `<model> — <preset>` (with a number
   added if the name is taken) and opens it. The profile gets the projector, the draft model and its types, the recommended flags, the **Other server flags** (minus
-  those the recommendation already sets, such as `-c`), and the environment variables of the profile you started from
+  those the recommendation already sets, such as `-c`, and those that place the experts: `-cmoe`, `--moe-cache-fit`), and the environment variables of the profile you started from
   with those of the **Environment variables** field over them.
 - **Run a benchmark** fills in the [Benchmark](/docs/benchmark/) form with the recommended flags, tool set to
-  llama-bench, and opens the page. The context and the **Other server flags** go into the form's **Other server
+  llama-bench (to **Server** with [the MoE cache](#the-moe-cache), which llama-bench does not have), and opens the page. The context and the **Other server flags** go into the form's **Other server
   flags** (switch the tool to **Server** to measure with them), and the llama-bench flags and the variables into their
   fields. The run does not start until you click **Run**.
 - **Start from the recommendation**, in the **Search space** card below, uses it as the base of a

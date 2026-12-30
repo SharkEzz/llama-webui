@@ -355,6 +355,33 @@ win when it frees room for a longer context. When none of these fits, it goes on
 one does. With several cache types (`-fa off` pinned), each one goes through this search and the next type only wins
 with a strictly larger context: `f8_e4m3` is chosen only when `f16` cannot reach the model's context.
 
+### The MoE cache
+
+When the configuration found has an `-ncmoe`, `cachedPlacement()` looks at the same flags with every expert in RAM
+(`-ncmoe L`) and the cache of `--moe-cache-fit` in the VRAM left. It gives none, and `Estimate.moeCache` is `null`, when:
+
+- the build does not list `--moe-cache-fit` (`hasMoeCache`, from the [flag catalog](/developers/server/supervisor/#the-flag-catalog));
+- `-ncmoe`, `-ot` or `-sm row` is pinned;
+- the cards hold the whole model with these flags: the `big` preset moves an expert layer to RAM even then, and the
+  cache is no faster there;
+- the experts do not fit in the available RAM (the `big` preset accepts it), or a card has no VRAM left for the cache.
+
+Otherwise `moeCache` is a boolean: the request's own `moeCache`, or by default whether llama-server can lock the experts
+in RAM. That rule copies `common_moe_cache_fit()` of llama.cpp: CUDA cards alone, and 4 GiB of RAM to spare
+(`PINNED_RESERVE`). Without it, llama-server maps the model file and uploads the experts from there: on b13840, that was
+slower than `-ncmoe` or no faster.
+
+When it is `true`, `serverArgs` have `MOE_CACHE_ARGS` (`-cmoe --moe-cache-fit`) in place of `-ncmoe`, and no `-b` nor
+`-ub` unless they are pinned (`moeCacheParams()`). `-cmoe` is not needed by the flag, but with `--fit off` it is what
+keeps the model loadable when llama-server gives up on the cache: without it, the whole model would go to the cards.
+`params` keep `-ncmoe`, `-b` and `-ub` either way, for `llama-bench` and the sweeps. The web app takes `-cmoe` and
+`--moe-cache-fit` out of the source profile's flags (`withoutMoePlacement()`, `app/src/lib/tuning.ts`) for the profile and
+the benchmark made from an estimate, and for a sweep that sets `-ncmoe`: they would win over that placement.
+
+`withCache()` sets `cacheBytes` on each card of `fit.vram`: llama-server splits the cache like the layers (`-ts`) and
+sizes it for the card that runs out first, up to the size of the experts. The compute buffers of the larger micro-batch
+that llama-server picks are not modelled: it lends them to the cache during generation.
+
 ### Flags and why
 
 The result (`Estimate`) has the flags (`params`), `ctx`, `kv` (the final K cache type, a pinned `ctk` included),
@@ -365,6 +392,8 @@ and one row per flag with a "why" string. The rows are built from the final flag
 | Flag                | Why                                                                                                                                                                                                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-ncmoe`            | `experts of the first N layers in RAM (…)`; with `big`: `…; attention, norms and remaining experts on <cards>`                                                                                                                                                      |
+| `-cmoe`             | `all experts in RAM: … locked, which other programs cannot use`, or `all experts in RAM (…), read from the model file as they are needed`                                                                                                                           |
+| `--moe-cache-fit`   | `the most used experts are copied to <cards>, about …`                                                                                                                                                                                                              |
 | `-ngl`              | `all`: `… of weights fit in … usable`, or `all layers on GPU, except the experts above` with `-ncmoe`; a number: `the output and N − 1 of L layers fit, the rest in RAM`; `0`: `not a single layer fits: everything in RAM`                                         |
 | `-dev`              | `single card: no PCIe hop`, or `N cards, each with its own compute buffers`                                                                                                                                                                                         |
 | `-ts`               | `split by the usable VRAM of each card`                                                                                                                                                                                                                             |
@@ -372,7 +401,7 @@ and one row per flag with a "why" string. The rows are built from the final flag
 | `-fa`               | The final value. `on`: `faster attention, smaller compute buffers` (`f32`, `f16`, `bf16`, `f8_e4m3`), `required for the quantized KV cache` (any other type); pinned `auto`: `pinned: llama.cpp decides`; pinned `off`: `pinned: attention without flash attention` |
 | `-ctk / -ctv`       | The final types (`q4_0 / q8_0` when they differ). `pinned`, or `the budget allows it, no loss` (`f16`), `cache halved, negligible loss` (quantized), `cache halved, works without flash attention` (`f8_e4m3`)                                                      |
 | `-t`                | `N physical cores`                                                                                                                                                                                                                                                  |
-| `-b / -ub`          | `default` for 2048 / 512, otherwise `faster prompt processing, enough VRAM headroom`                                                                                                                                                                                |
+| `-b / -ub`          | With the MoE cache, no value and `picked by llama-server when it loads the model, up to 8192`. Otherwise `default` for 2048 / 512, otherwise `faster prompt processing, enough VRAM headroom`                                                                       |
 | `--fit`             | `what gets measured is exactly what gets written`                                                                                                                                                                                                                   |
 | `--load-mode`       | `whole model locked in memory, enough RAM`                                                                                                                                                                                                                          |
 | `--numa distribute` | `several NUMA nodes`                                                                                                                                                                                                                                                |
@@ -388,7 +417,9 @@ fit.
 ### Warnings and failures
 
 `warnings` collects the placement issues and these messages: `slow generation: X of L layers in RAM`,
-`experts of the first N layers in RAM: slower generation`, `not enough VRAM: everything in RAM`,
+`experts of the first N layers in RAM: slower generation`, or with the MoE cache
+`all experts in RAM: slower generation than a model that fits on the cards` and, when they cannot be locked,
+`llama-server cannot lock the experts in RAM: the cache may be slower than -ncmoe`, `not enough VRAM: everything in RAM`,
 `overflows RAM by …: NVMe read ≈ … per generated token`, the `tight` reason when RAM does not overflow, and
 `dense model: -ncmoe has no effect` when `-ncmoe` is pinned on a dense model,
 `not enough VRAM for the 4 copies of pipeline parallelism: …` when `pipeline` is `dropped`, and

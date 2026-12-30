@@ -1,6 +1,13 @@
 import type { BenchDevice } from '@llama-webui/shared';
 import { afterEach, expect, test, vi } from 'vitest';
-import { invalidTexts, otSuggestions, replacedProfileParams, sweepSpecOf, useTuning } from './tuning';
+import {
+  invalidTexts,
+  otSuggestions,
+  replacedProfileParams,
+  sweepSpecOf,
+  useTuning,
+  withoutMoePlacement,
+} from './tuning';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -40,6 +47,18 @@ test('the profile flags replaced by the recommendation leave out those pinned to
   expect(replacedProfileParams(profile, profile)).toEqual({});
 });
 
+test('the MoE cache is left to the server until it is switched, and again for another model (#213)', () => {
+  vi.useFakeTimers();
+  expect(useTuning.getState().moeCache).toBeNull();
+  useTuning.getState().setModel('/m/a.gguf');
+  useTuning.getState().setMoeCache(false);
+  useTuning.getState().setModel('/m/a.gguf', '/m/mmproj.gguf');
+  expect(useTuning.getState().moeCache).toBe(false);
+  useTuning.getState().setModel('/m/b.gguf');
+  expect(useTuning.getState().moeCache).toBeNull();
+  vi.clearAllTimers();
+});
+
 test('a sweep carries the typed server flags, llama-bench flags and variables (#175)', () => {
   const state = {
     ...useTuning.getState(),
@@ -55,6 +74,16 @@ test('a sweep carries the typed server flags, llama-bench flags and variables (#
     benchArgs: ['--numa', 'distribute'],
     env: { A: '1' },
   });
+});
+
+test('the flags of a profile made with the MoE cache do not stay beside -ncmoe (#213)', () => {
+  const flags = ['--jinja', '-cmoe', '--cpu_moe', '--moe-cache-fit', '--moe-cache-mib', '4096'];
+  expect(withoutMoePlacement(flags)).toEqual(['--jinja', '--moe-cache-mib', '4096']);
+  const state = { ...useTuning.getState(), serverArgs: ['--jinja', '-cmoe', '--moe-cache-fit'] };
+  expect(sweepSpecOf({ ...state, space: { ncmoe: [20, 24] } }, '/m/a.gguf').serverArgs).toEqual(['--jinja']);
+  expect(sweepSpecOf({ ...state, base: { ncmoe: 20 } }, '/m/a.gguf').serverArgs).toEqual(['--jinja']);
+  // Nothing else places the experts: the flags typed are kept.
+  expect(sweepSpecOf(state, '/m/a.gguf').serverArgs).toEqual(state.serverArgs);
 });
 
 test('a field keeps its last valid value while its text does not parse or holds a refused flag (#175)', () => {
