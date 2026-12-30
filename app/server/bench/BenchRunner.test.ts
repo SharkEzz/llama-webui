@@ -990,6 +990,49 @@ describe('BenchRunner', () => {
     }).pipe(withRunner(), fresh),
   );
 
+  it.live('a stored variable of a reserved flag refuses the runs on llama-server, not llama-bench (#187)', () =>
+    Effect.gen(function* () {
+      const runner = yield* BenchRunner;
+      const runs = yield* BenchRunsRepo;
+      const sweeps = yield* SweepsRepo;
+      const profiles = yield* ProfilesRepo;
+      const model = yield* Model;
+      yield* useFake();
+      yield* startA;
+      const env = { LLAMA_ARG_SPEC_TYPE: 'draft-mtp' };
+      const profile = yield* profiles.create({ name: 'old', model, args: [], env });
+      const spec = yield* specOf({ kind: 'server', modelPath: model, profileId: profile.id, r: 1 });
+      const message =
+        'The variables of the profile set LLAMA_ARG_SPEC_TYPE, which llama-webui manages: remove it and use the profile fields (Speculative decoding) instead';
+      const run = yield* Effect.flip(runner.start(spec, { stopServer: true }));
+      assert.deepStrictEqual([run._tag, run.message], ['VariableReserved', message]);
+      const sweepSpec = yield* sweepSpecOf({
+        name: 's',
+        modelPath: model,
+        profileId: profile.id,
+        preset: 'chat',
+        r: 1,
+        space: { ncmoe: [1] },
+      });
+      const sweep = yield* sweeps.create(sweepSpec);
+      const [first] = yield* runs.enqueue(sweep.id, [
+        { spec: { ...spec, kind: 'bench' }, label: '-ncmoe 1', fit: 'fits' },
+        { spec, label: 'validation', fit: 'fits' },
+      ]);
+      const measured = { tps: 100, stddev: 0, tokens: 10 };
+      if (first !== undefined) yield* runs.finish(first.id, { status: 'ok', pp: measured, tg: measured });
+      yield* sweeps.setStatus(sweep.id, 'interrupted');
+      const resumed = yield* Effect.flip(runner.resume(sweep.id, { stopServer: true }));
+      assert.strictEqual(resumed._tag, 'VariableReserved');
+      const validated = yield* Effect.flip(runner.validate(sweep.id, { n: 1, stopServer: true }));
+      assert.strictEqual(validated._tag, 'VariableReserved');
+      yield* gateWas([]);
+      const bench = yield* runner.start({ ...spec, kind: 'bench' }, { stopServer: true });
+      assert.strictEqual(bench.status, 'running');
+      yield* runEnded;
+    }).pipe(withRunner(), fresh),
+  );
+
   it.live('a run without its draft model is refused (#174)', () =>
     Effect.gen(function* () {
       const runner = yield* BenchRunner;

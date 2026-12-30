@@ -116,7 +116,7 @@ Every `/api/*` error is a JSON object with a `_tag`, the name of the error, and 
 Each error is a `Schema.TaggedError` of the shared package, and its status is part of its declaration
 (`httpApiStatus`). An endpoint lists the errors it can answer (`error: [ProfileNotFound, ProfileNameTaken]`), and the
 API reference pages list them with each endpoint. A few carry more fields: `PortInUse` also has `port`, and `by` and
-`pid` when the port's owner is known; `DeviceNotFound` has `missing` and `available`; `RequestInvalid` and `SettingsInvalid` have `issues`.
+`pid` when the port's owner is known; `DeviceNotFound` has `missing` and `available`; `VariableReserved` has `variables`; `RequestInvalid` and `SettingsInvalid` have `issues`.
 
 Match on the status and the `_tag`, never on the `message` text: messages are written for people and can change. The
 web app follows the same rule (`errorTag()` in `app/src/lib/api.ts`).

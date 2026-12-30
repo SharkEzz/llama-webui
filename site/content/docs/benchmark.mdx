@@ -94,7 +94,8 @@ the field instead.
 Unlike the server flags, this field has no completion nor flag help: llama-webui has no list of llama-bench's flags.
 
 **Environment variables** accept only shell names (letters, digits and `_`, not starting with a digit): a line without
-`=` or with another name is an error on the field, and nothing is sent.
+`=` or with another name is an error on the field, and nothing is sent. So is a variable that stands for a
+[flag llama-webui sets itself](/docs/profiles/#flags-llama-webui-sets-itself), such as `LLAMA_ARG_MMPROJ`.
 
 Both tools get the environment variables of [Settings](/docs/settings/#environment-variables). When you start from
 a profile, a server run uses the profile's working directory, and both tools also get the profile's environment

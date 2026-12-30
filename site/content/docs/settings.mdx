@@ -73,8 +73,9 @@ Models page looks for [new versions](/docs/models/#updates) by itself.
 ### Environment variables
 
 The **Environment variables** card, under the llama-server card, takes one `KEY=value` per line, for example `CUDA_VISIBLE_DEVICES=0,1` or
-`GGML_CUDA_P2P=1`. Empty lines are ignored; a line without `=` or with an invalid name shows an error and nothing is
-saved until you fix it. Removing a line removes the variable.
+`GGML_CUDA_P2P=1`. Empty lines are ignored; a line without `=`, with an invalid name or with a variable that stands for a
+[flag llama-webui sets itself](/docs/profiles/#flags-llama-webui-sets-itself) (`LLAMA_ARG_MMPROJ`…) shows an error and
+nothing is saved until you fix it. Removing a line removes the variable.
 
 These variables are given to every profile you start, and to benchmark runs and [Tuning](/docs/tuning/) sweeps
 (`llama-server` and `llama-bench` alike), on top of the environment llama-webui was started with. A

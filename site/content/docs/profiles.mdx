@@ -104,7 +104,8 @@ and shows **Flag help unavailable:** with the error.
 ## Environment variables
 
 The **Environment variables** box takes one `KEY=value` per line, for example `CUDA_VISIBLE_DEVICES=0,1`. Empty lines
-are ignored. A line without `=` or with an invalid name is underlined, and the profile cannot be saved until you fix
+are ignored. A line without `=`, with an invalid name or with a variable that stands for a
+[flag llama-webui sets itself](#flags-llama-webui-sets-itself) is an error, and the profile cannot be saved until you fix
 it.
 
 `llama-server` inherits the environment llama-webui was started with, then the global variables of
@@ -130,7 +131,9 @@ llama-server -m <model> [-mm <projector>] [-md <draft model>] [--spec-type <type
 | `-lv 4`                           | Logs the buffer sizes the [Topology](/docs/topology/) page reads. Only added when your arguments set no verbosity (`-lv`, `-v`) and the environment has no `LLAMA_ARG_LOG_VERBOSITY`: yours wins. |
 
 Because these come from the profile fields, you cannot write them in the arguments: the editor flags them, `--spec_type` like `--spec-type`, and saving
-is refused (`-lv 4` is the exception: you can set another verbosity). The binary itself is the one set in Settings,
+is refused (`-lv 4` is the exception: you can set another verbosity). The variables `llama-server` reads as these flags
+(`LLAMA_ARG_MODEL`, `LLAMA_ARG_MMPROJ`, `LLAMA_ARG_SPEC_DRAFT_MODEL`, `LLAMA_ARG_SPEC_TYPE`, `LLAMA_ARG_HOST`,
+`LLAMA_ARG_PORT`…) are refused in **Environment variables** in the same way. The binary itself is the one set in Settings,
 with `~` expanded. The [Server](/docs/server/) page shows the exact command of
 the last launch.
 

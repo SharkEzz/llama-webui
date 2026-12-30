@@ -207,6 +207,19 @@ environment variables of the launch: with `CUDA_VISIBLE_DEVICES=1`, the only car
 (see [How devices are named](/docs/guides/mixed-gpus/#how-devices-are-named)). A name after a space (`CUDA0, CUDA1`) is
 not found either: separate the devices with a comma alone.
 
+### A variable that llama-webui manages
+
+**What you see:** **Start**, **Switch**, **Restart** or a benchmark on **Server** is refused with
+`The variables of the profile set LLAMA_ARG_MMPROJ, which llama-webui manages: remove it and use the profile fields (Multimodal projector) instead`.
+A server that was running keeps running.
+
+**Cause:** `llama-server` reads some of its flags from variables. `LLAMA_ARG_MMPROJ`, `LLAMA_ARG_SPEC_DRAFT_MODEL`,
+`LLAMA_ARG_MODEL_DRAFT` and `LLAMA_ARG_SPEC_TYPE` would add a projector, a draft model or a speculative type that the
+profile does not show. They can no longer be saved, but older profiles and settings may still hold one.
+
+**Fix:** remove the variable from the **Environment variables** of the [profile](/docs/profiles/), or of
+[Settings](/docs/settings/#environment-variables) when the message says so, and fill in the profile field it names.
+
 ### Out of memory while loading
 
 **What you see:** the server crashes during **Starting…**, and the Logs show lines with `out of memory`,

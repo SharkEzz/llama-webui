@@ -70,6 +70,7 @@ export {
   LlamaToolMissing,
 } from './api/LlamaBuildApi.ts';
 export { LlamaBuildRunning } from './api/LlamaBuildErrors.ts';
+export { VariableReserved } from './api/LaunchErrors.ts';
 export { LogsApi } from './api/LogsApi.ts';
 export { MemoryApi, NoMemoryMap } from './api/MemoryApi.ts';
 export {

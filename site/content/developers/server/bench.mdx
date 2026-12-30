@@ -51,21 +51,21 @@ its work in fibers of its own scope, and registers a shutdown step (see
 
 A run is described by a `BenchSpec` (`packages/webui-shared/src/bench.ts`):
 
-| Field        | Type                    | Default | Notes                                                                                |
-| ------------ | ----------------------- | ------- | ------------------------------------------------------------------------------------ |
-| `kind`       | `"bench"` or `"server"` |         | The tool: `llama-bench` or a temporary `llama-server`                                |
-| `modelPath`  | string                  |         | Absolute path ending in `.gguf`                                                      |
-| `mmprojPath` | string or null          | `null`  | Projector, loaded by server runs only                                                |
-| `draftPath`  | string or null          | `null`  | Draft model (`-md`), loaded by server runs only                                      |
-| `specType`   | string or null          | `null`  | Speculative types (`--spec-type`, names separated by commas), server runs only       |
-| `profileId`  | integer or null         | `null`  | Source profile: its directory and environment variables are reused                   |
-| `p`          | integer, 1 to 32,768    | `512`   | Prompt tokens                                                                        |
-| `n`          | integer, 1 to 4,096     | `128`   | Generated tokens                                                                     |
-| `r`          | integer, 1 to 20        | `3`     | Repetitions                                                                          |
-| `params`     | `BenchParams`           | `{}`    | The flags both tools understand                                                      |
-| `serverArgs` | string[]                | `[]`    | Other `llama-server` flags; reserved flags and flags covered by a field are rejected |
-| `benchArgs`  | string[]                | `[]`    | Other `llama-bench` flags; see below for what is rejected                            |
-| `env`        | `KEY: value` record     | `{}`    | The run's environment variables, over the source profile's; names are shell names    |
+| Field        | Type                    | Default | Notes                                                                                                                           |
+| ------------ | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`       | `"bench"` or `"server"` |         | The tool: `llama-bench` or a temporary `llama-server`                                                                           |
+| `modelPath`  | string                  |         | Absolute path ending in `.gguf`                                                                                                 |
+| `mmprojPath` | string or null          | `null`  | Projector, loaded by server runs only                                                                                           |
+| `draftPath`  | string or null          | `null`  | Draft model (`-md`), loaded by server runs only                                                                                 |
+| `specType`   | string or null          | `null`  | Speculative types (`--spec-type`, names separated by commas), server runs only                                                  |
+| `profileId`  | integer or null         | `null`  | Source profile: its directory and environment variables are reused                                                              |
+| `p`          | integer, 1 to 32,768    | `512`   | Prompt tokens                                                                                                                   |
+| `n`          | integer, 1 to 4,096     | `128`   | Generated tokens                                                                                                                |
+| `r`          | integer, 1 to 20        | `3`     | Repetitions                                                                                                                     |
+| `params`     | `BenchParams`           | `{}`    | The flags both tools understand                                                                                                 |
+| `serverArgs` | string[]                | `[]`    | Other `llama-server` flags; reserved flags and flags covered by a field are rejected                                            |
+| `benchArgs`  | string[]                | `[]`    | Other `llama-bench` flags; see below for what is rejected                                                                       |
+| `env`        | `KEY: value` record     | `{}`    | The run's environment variables, over the source profile's; names are shell names, and those of the reserved flags are rejected |
 
 `benchArgs` rejects the flags llama-webui sets on every `llama-bench` run (`BENCH_MANAGED_FLAGS`: `-m`, `-o`, `-r`,
 `-p`, `-n`, `--progress`, their long forms, the Hugging Face flags and the flags that print and exit), the flags a field
@@ -145,7 +145,7 @@ or `LlamaBuildRunning` `llama.cpp is being compiled` during a [build](/developer
 its options are read: the claim goes
 through `ServerLock.forBench`, which checks both and takes the claim in one step),
 checks that the model, the projector and the draft model exist (`404` `BenchFileMissing` `Model not found: …`,
-`Projector not found: …`, `Draft model not found: …`), then takes the gate: a missing file is refused before anything is stopped. It reads the hardware, creates the row
+`Projector not found: …`, `Draft model not found: …`), refuses a run on `llama-server` whose stored variables add a projector, a draft model or a speculative type (`409` `VariableReserved`, see [The variable check](/developers/server/supervisor/#the-variable-check)), then takes the gate: nothing is stopped by a refusal. It reads the hardware, creates the row
 with status `running`, the command and the hardware frozen (`BenchRunsRepo.create`), publishes it, and returns it while
 the run continues in a fiber of the runner: the endpoint answers `202`.
 
@@ -485,6 +485,8 @@ A sweep's status (`SweepStatus`) is `running`, `done`, `cancelled` or `interrupt
 - `POST /api/sweeps/:id/resume` (`resume(id, { stopServer })`) checks first that the sweep has an interrupted or queued
   item (`409` `NothingToResume` `Nothing to resume: no interrupted or queued item`: a cancelled sweep has none), then
   takes the gate, puts the interrupted items back in the queue (`requeueInterrupted`) and starts the sweep.
+- Validate, and resume when a validation run is left, refuse the same variables as a one-off run on `llama-server`
+  (`409` `VariableReserved`).
 - Resume, validate and delete refuse a running sweep with `409` `SweepStillRunning` `This sweep is still running:
 cancel it first`.
 

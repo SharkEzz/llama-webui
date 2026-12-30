@@ -228,23 +228,23 @@ Settings are one row per key in `settings`, the value stored as JSON. The keys a
 `Settings` schema (`packages/webui-shared/src/settings.ts`): each field has its default as a decoding default
 (`withDecodingDefaultKey`), so a missing key decodes to it, and `DEFAULT_SETTINGS` holds them all:
 
-| Key                      | Default                                    | Constraint                                                                                         |
-| ------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `binary`                 | `'llama-server'`                           | non-empty                                                                                          |
-| `host`                   | `'127.0.0.1'`                              | non-empty                                                                                          |
-| `port`                   | `8080`                                     | integer, 1 to 65535                                                                                |
-| `modelsDir`              | `'~/models'`                               | non-empty                                                                                          |
-| `maxConcurrentDownloads` | `1`                                        | integer, 1 to 5                                                                                    |
-| `checkModelUpdates`      | `true`                                     | boolean                                                                                            |
-| `checkLlamaUpdates`      | `true`                                     | boolean                                                                                            |
-| `pollIntervalMs`         | `1000`                                     | integer, 250 to 60000                                                                              |
-| `historySeconds`         | `300`                                      | integer, 30 to 1800                                                                                |
-| `hiddenGpus`             | `[]`                                       | PCI bus IDs                                                                                        |
-| `defaultProfileId`       | `null`                                     | integer or `null`                                                                                  |
-| `onboardingDone`         | `false`                                    | boolean                                                                                            |
-| `collectors`             | `{ nvml: true, system: true, disk: true }` | three booleans, each defaulted on its own                                                          |
-| `theme`                  | `'system'`                                 | `system`, `light` or `dark`                                                                        |
-| `env`                    | `{}`                                       | variables added to the environment of what llama-webui starts; each name a shell name (`ENV_NAME`) |
+| Key                      | Default                                    | Constraint                                                                                                                                             |
+| ------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `binary`                 | `'llama-server'`                           | non-empty                                                                                                                                              |
+| `host`                   | `'127.0.0.1'`                              | non-empty                                                                                                                                              |
+| `port`                   | `8080`                                     | integer, 1 to 65535                                                                                                                                    |
+| `modelsDir`              | `'~/models'`                               | non-empty                                                                                                                                              |
+| `maxConcurrentDownloads` | `1`                                        | integer, 1 to 5                                                                                                                                        |
+| `checkModelUpdates`      | `true`                                     | boolean                                                                                                                                                |
+| `checkLlamaUpdates`      | `true`                                     | boolean                                                                                                                                                |
+| `pollIntervalMs`         | `1000`                                     | integer, 250 to 60000                                                                                                                                  |
+| `historySeconds`         | `300`                                      | integer, 30 to 1800                                                                                                                                    |
+| `hiddenGpus`             | `[]`                                       | PCI bus IDs                                                                                                                                            |
+| `defaultProfileId`       | `null`                                     | integer or `null`                                                                                                                                      |
+| `onboardingDone`         | `false`                                    | boolean                                                                                                                                                |
+| `collectors`             | `{ nvml: true, system: true, disk: true }` | three booleans, each defaulted on its own                                                                                                              |
+| `theme`                  | `'system'`                                 | `system`, `light` or `dark`                                                                                                                            |
+| `env`                    | `{}`                                       | variables added to the environment of what llama-webui starts; each name a shell name (`ENV_NAME`); a patch also refuses those of `RESERVED_VARIABLES` |
 
 `host` and `port` are the defaults for `llama-server`, not llama-webui's own address (that comes from the command
 line, see [Configuration](/docs/configuration/)).
@@ -257,7 +257,8 @@ default.
 `SettingsRepo.patch(partial)` runs in one transaction from the read to the writes, so two patches at once do not lose
 each other's fields. It merges `partial` over the current settings (objects field by field, as `collectors`, except
 `env`, replaced as a whole), decodes the whole merged object with `Settings`, reporting every issue (a failure is a
-`400` `SettingsInvalid` with its `issues`), then writes only the keys present in `partial`. Keys a user never
+`400` `SettingsInvalid` with its `issues`), checks a patched `env` against `RESERVED_VARIABLES` (not in the schema: a
+stored `env` with one such variable would be replaced as a whole by the default), then writes only the keys present in `partial`. Keys a user never
 changed have no row, so a new default in the schema applies to them on the next read. Users see these settings on
 the [Settings page](/docs/settings/).
 

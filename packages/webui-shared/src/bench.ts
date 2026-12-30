@@ -1,8 +1,7 @@
 import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import { reservedFlag, reservedFlagMessage, SpecType } from './profile.ts';
+import { LaunchEnv, reservedFlag, reservedFlagMessage, SpecType } from './profile.ts';
 import { LoadProgress } from './server.ts';
-import { EnvVars } from './settings.ts';
 import type { FitVerdict } from './tuning.ts';
 
 export const CACHE_TYPES = ['f32', 'f16', 'bf16', 'f8_e4m3', 'q8_0', 'q4_0', 'q4_1', 'iq4_nl', 'q5_0', 'q5_1'] as const;
@@ -254,7 +253,7 @@ export const benchSpecBase = {
   p: int(1, 32_768).pipe(Schema.withDecodingDefaultKey(Effect.succeed(512))),
   n: int(1, 4096).pipe(Schema.withDecodingDefaultKey(Effect.succeed(128))),
   r: int(1, 20).pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
-  env: EnvVars.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  env: LaunchEnv.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   benchArgs: benchArgsField,
 };
 

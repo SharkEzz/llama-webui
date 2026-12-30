@@ -1,4 +1,4 @@
-import { issuesOf, Settings, SettingsInvalid } from '@llama-webui/shared';
+import { issuesOf, LaunchEnv, Settings, SettingsInvalid } from '@llama-webui/shared';
 import { Array as Arr, Context, Effect, Layer, Predicate, Record as Rec, Schema } from 'effect';
 import { SqlClient, SqlSchema } from 'effect/sql';
 
@@ -20,6 +20,17 @@ const toJson = Schema.encodeEffect(Json);
 /** `merged` as settings, or `SettingsInvalid` with the message of each field it fails on. */
 const validate = (merged: Readonly<Record<string, unknown>>) =>
   decode(merged, { errors: 'all' }).pipe(
+    Effect.mapError((error) => SettingsInvalid.make({ message: 'Invalid settings', issues: issuesOf(error.issue) })),
+  );
+
+const decodeEnv = Schema.decodeUnknownEffect(Schema.Struct({ env: LaunchEnv }));
+
+/**
+ * The variables of a patch, checked as those of a profile. Here and not in the schema of the settings: `get` replaces a
+ * stored value its schema refuses by the default, so every variable stored beside a reserved one would be lost.
+ */
+const checkEnv = (env: Settings['env']) =>
+  decodeEnv({ env }, { errors: 'all' }).pipe(
     Effect.mapError((error) => SettingsInvalid.make({ message: 'Invalid settings', issues: issuesOf(error.issue) })),
   );
 
@@ -80,6 +91,7 @@ export class SettingsRepo extends Context.Service<
         function* (partial: Readonly<Record<string, unknown>>) {
           const current = yield* get;
           const next = yield* validate(merge(current, partial));
+          if ('env' in partial) yield* checkEnv(next.env);
           yield* Effect.forEach(
             Arr.filter(KEYS, (key) => key in partial),
             (key) =>

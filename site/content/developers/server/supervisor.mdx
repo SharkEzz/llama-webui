@@ -12,6 +12,7 @@ to readiness, stops it, and publishes its state to the rest of the server. It is
 | `app/server/supervisor/Supervisor.ts`    | `Supervisor`: the state machine, the launch, the output, the health poll, the stop.                                           |
 | `app/server/supervisor/command.ts`       | `buildCommand()`, `commandOf()`, `profilePaths()`, `launchLines()`: from a profile to a `BuiltCommand`.                       |
 | `app/server/supervisor/devices.ts`       | `checkDevices()`: refuses a launch that names a device `llama-server` does not list.                                          |
+| `app/server/supervisor/variables.ts`     | `checkVariables()`: refuses a launch whose variables stand for a reserved flag.                                               |
 | `app/server/supervisor/ExternalWatch.ts` | `ExternalWatch`: detects a `llama-server` llama-webui did not start.                                                          |
 | `app/server/supervisor/http.ts`          | `ServerHandlers`: the `server` group (start, switch, restart, stop, state, props).                                            |
 | `app/server/process/followed.ts`         | `followProgram()`: a long-running program in a scope of its own, followed until it exits.                                     |
@@ -158,7 +159,8 @@ const server = [
 - **Flags llama-webui adds**: `--metrics`, `--slots` and `--props`, which the [monitor](/developers/server/monitor/)
   and the Server page read. A profile cannot set these, nor `--host`, `--port`, `-m`, `--model`, `-mm`, `--mmproj`,
   `-md`, `--model-draft`, `--spec-draft-model` or `--spec-type`:
-  `ProfileInput` (`packages/webui-shared/src/profile.ts`) rejects them through `RESERVED_FLAGS`.
+  `ProfileInput` (`packages/webui-shared/src/profile.ts`) rejects them through `RESERVED_FLAGS`, and the variables
+  `llama-server` reads as these flags (`LLAMA_ARG_MMPROJ`…) through `RESERVED_VARIABLES`.
 
 The final `argv` prefixes that list with `setpriv --pdeathsig KILL --`. `setpriv` (util-linux) sets the parent-death
 signal and then executes `llama-server`, so the kernel kills `llama-server` if llama-webui dies without stopping it.
@@ -215,6 +217,21 @@ is a required field of `Target`, so a caller that builds one by hand cannot forg
 host; the server is on this machine, so no request to it crosses the network. This holds for `LlamaHttp` alone: each client is an
 `ownClient()` (`app/server/http/ownClient.ts`), without which the clients of one app would share the options of the first
 one built, and requests to Hugging Face would go unverified too (`ownClient.test.ts`).
+
+## The variable check
+
+`llama-server` reads its variables before its arguments, so `LLAMA_ARG_MMPROJ` adds a projector to a profile that has
+none. `ProfileInput`, `BenchSpec`, `SweepSpec` and `SettingsRepo.patch` refuse the variables of `RESERVED_VARIABLES`, but
+a row written before may hold one. `checkVariables()` (`app/server/supervisor/variables.ts`) then refuses the launch
+with `VariableReserved` (`409`, with `variables`), whose message names the profile field to use. Only the variables with
+a `field` count: those of the projector, the draft model and the speculative types. llama-webui always passes the other
+flags, which win over their variable, and one harmless `LLAMA_ARG_PORT` in the settings would block every profile.
+Nothing is rewritten in the database: the settings have no such field to move a value to.
+
+`start`, `switch` and `restart` call it on the variables of the profile, then of the settings, before a running server
+is stopped. The benchmarks call it for their runs on `llama-server` (`checkRunVariables()`), with the variables of the
+run first; `llama-bench` does not read these variables. The environment llama-webui itself was started with is not
+checked.
 
 ## The device check
 
