@@ -1,6 +1,5 @@
 import {
   isLoopback,
-  isServerSleeping,
   loadProgressPct,
   loadStageLabel,
   servesRequests,
@@ -36,7 +35,7 @@ import { copyText } from '@/lib/clipboard';
 import { formatDuration, formatInt, formatPct } from '@/lib/format';
 import { startLogsSync, useLogs } from '@/lib/logs';
 import { useProfiles } from '@/lib/profiles';
-import { getServerProps, isExternalLoaded, propsRetry, type ServerProps } from '@/lib/props';
+import { getServerProps, propsRetry, type ServerProps, useExternalLoaded } from '@/lib/props';
 import { isRunning, restartServer, startProfile, stopServer, switchProfile, useServer } from '@/lib/server';
 import { useNow } from '@/lib/useNow';
 import { CompatCard } from './CompatCard';
@@ -193,7 +192,6 @@ function StateDetails() {
   const progress = stateLoadProgress(s);
   const pct = progress ? loadProgressPct(progress) : null;
   const stageIdx = progress ? progress.stages.indexOf(progress.current) : -1;
-  const sleeping = isServerSleeping(s);
   return (
     <div className="flex flex-col gap-3">
       <dl className="divide-y divide-border">
@@ -242,7 +240,7 @@ function StateDetails() {
           <Progress value={pct} aria-label="Model loading progress" />
         </div>
       )}
-      {sleeping && (
+      {s.kind === 'sleeping' && (
         <p className="text-xs text-muted-foreground">Model unloaded from memory; it will reload on the next request.</p>
       )}
     </div>
@@ -263,8 +261,8 @@ function PropsCard() {
     setError(null);
   }
 
-  // An external server found while it loaded answered 503: asked again once it says it is loaded
-  const loaded = isExternalLoaded(state);
+  // An external server found while it loaded answered 503: asked again once it is loaded
+  const loaded = useExternalLoaded();
   const [retry, setRetry] = useState({ loaded, n: 0 });
   const nextRetry = propsRetry(retry, { loaded, missing: props === null });
   if (nextRetry !== retry) {

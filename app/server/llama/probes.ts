@@ -129,7 +129,7 @@ export class PropsFailed extends Schema.TaggedError<PropsFailed, { readonly Prop
 ) {}
 
 /** llama-server was started with an API key, and the request had none or another one. */
-export const refusesKey = (failure: PropsFailed): boolean => failure.status === 401 || failure.status === 403;
+const refusesKey = (failure: PropsFailed): boolean => failure.status === 401 || failure.status === 403;
 
 const silent = PropsFailed.make({ reason: 'silent', status: null });
 

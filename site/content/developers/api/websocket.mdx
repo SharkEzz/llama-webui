@@ -161,7 +161,7 @@ publishing fiber (`LogRing`, `app/server/logs/LogRing.ts`).
 The `ServerView` (`packages/webui-shared/src/server.ts`), the same body as `GET /api/server/state`: `state` (a `ServerState`, by
 `kind`: `idle`, `starting`, `ready`, `sleeping`, `stopping`, `crashed`, `external`; `starting`, `ready`, `sleeping`
 and `stopping` carry the `host` the server listens on; they and `external` carry `https: true` when the server speaks HTTPS; `starting` can carry the loading `progress` and `waking: true`
-for a reload after an idle sleep; `external` can carry the `status` and `progress` that `/models/sse` reports),
+for a reload after an idle sleep; `external` has only its `pid` and its `port`),
 `command` (the last launched command), `authenticated` (whether that command has an API key, never the key) and `profileId`. A message is sent on every change, a new loading `progress`
 included. The fields are described in the [HTTP reference](/developers/api/reference/) (`ServerView` schema).
 
@@ -252,7 +252,7 @@ A whole `QualityRun` (`packages/webui-shared/src/quality.ts`): sent when the run
 
 Where the loaded model sits, read from the `llama-server` startup logs (`Placement`,
 `app/server/monitor/Placement.ts`). It is sent only when the value changes, and is `null` when no managed server is
-running or its placement is not known (an external server writes nothing to the ring, so its placement is unknown).
+running or its placement is not known (always the case of an external server).
 
 | Field       | Type                           | Description                                                                                                                                                                                             |
 | ----------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -3,8 +3,6 @@ import { expect, test } from 'vitest';
 import { SeqParam } from './api/params.ts';
 import {
   activeProfileId,
-  isServerLoading,
-  isServerSleeping,
   loadProgressPct,
   loadStageLabel,
   ServerProps,
@@ -98,22 +96,16 @@ test('loadStageLabel displays stages that match inherited object keys verbatim',
   expect(loadStageLabel('__proto__')).toBe('__proto__');
 });
 
-test('loading and sleeping helpers handle managed and external states', () => {
+test('stateLoadProgress: the progress of a server that starts, none in another state', () => {
   const progress = { stages: ['text_model'], current: 'text_model', value: 0.3 };
   const starting: ServerState = { kind: 'starting', ...running, since: 1, progress };
   const sleeping: ServerState = { kind: 'sleeping', ...running, since: 2 };
-  const extLoading: ServerState = { kind: 'external', pid: 7, port: 8080, status: 'loading', progress };
-  const extSleeping: ServerState = { kind: 'external', pid: 7, port: 8080, status: 'sleeping' };
-  expect(isServerLoading(starting)).toBe(true);
-  expect(isServerLoading(extLoading)).toBe(true);
-  expect(isServerLoading(sleeping)).toBe(false);
-  expect(isServerSleeping(sleeping)).toBe(true);
-  expect(isServerSleeping(extSleeping)).toBe(true);
   expect(stateLoadProgress(starting)).toEqual(progress);
-  expect(stateLoadProgress(extLoading)).toEqual(progress);
-  expect(stateLoadProgress(extSleeping)).toBeNull();
+  expect(stateLoadProgress({ kind: 'starting', ...running, since: 1 })).toBeNull();
+  expect(stateLoadProgress(sleeping)).toBeNull();
+  expect(stateLoadProgress({ kind: 'external', pid: 7, port: 8080 })).toBeNull();
+  expect(stateLoadProgress(undefined)).toBeNull();
   expect(Schema.encodeResult(ServerState)(sleeping)).toEqual(Result.succeed(sleeping));
-  expect(Schema.encodeResult(ServerState)(extLoading)).toEqual(Result.succeed(extLoading));
 });
 
 test('servesRequests: ready, sleeping, waking up and external take requests, a launch still loading does not', () => {

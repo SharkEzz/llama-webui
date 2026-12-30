@@ -59,8 +59,6 @@ export const ServerState = Schema.Union([
     pid: Schema.NullOr(Schema.Int),
     port: Schema.Int,
     https,
-    status: Schema.optionalKey(ExternalStatus),
-    progress: Schema.optionalKey(LoadProgress),
   }),
 ]);
 ```
@@ -250,13 +248,7 @@ one built, and requests to Hugging Face would go unverified too (`ownClient.test
    the life of the process. Builds that return `404` or `503` from `/models/sse` use the health poll for startup.
    Once the stream has answered for a process, a non-2xx answer to a reconnect is transient: the watcher tries again
    every `healthPoll`, since only the stream sees the end of a wakeup.
-   For external servers, `watchExternal()` checks `/props` before subscribing to SSE, and asks again every
-   `healthPoll` when `/props` fails (a `503` during the first load, a slow or failed answer; a server that no longer
-   answers `/health` is rechecked and leaves `external`). After a `401` or `403` (another API key than that
-   of the settings), it asks again only once the `apiKey` setting changed: the stream would be refused too. A router stays in the generic `external` state because its
-   events describe individual models. A single-model server can report `status`, `progress`, and
-   `supervisor.memory` once its properties are available. A round of either watcher that dies on a defect is logged
-   (`following /models/sse of llama-server`, `… of an external llama-server`) and the next one runs.
+   A round of the watcher that dies on a defect is logged (`following /models/sse of llama-server`) and the next one runs.
 
 Stage-only SSE announcements, such as the start of projector loading, reuse the last stage order from the current load.
 
@@ -360,7 +352,11 @@ next one runs: the watch lasts as long as the app.
 and gives the first whose program is named `llama-server` and whose `--port` (or `--port=`, `8080` when absent) equals
 `port`. The PID is none when nothing matches, for example a server started under another name or in a container.
 
-An external server can be read (chat, monitoring, `/props`) but never stopped: `start` refuses while it answers.
+An external server can be read (chat, monitoring, `/props`) but never stopped: `start` refuses while it answers. It is
+not followed over `/models/sse`: the state holds its port and its PID, nothing of its loading or its sleep. The monitor
+still reads `loading` on `/health` (`phaseOf()`), and the web asks `/props` again once `/health` answers `ok`
+(`useExternalLoaded()`, `propsRetry()`). It has no placement and no memory map, and quality runs, benchmarks and sweeps
+refuse it (`ExternalServerRunning`).
 
 ## The flag catalog
 

@@ -46,8 +46,8 @@ list) and leaves the rest of the tick intact.
 Each tick (`Monitor.tick`):
 
 1. Reads `supervisor.state`. A server is active in `starting`, `ready`, `sleeping`, `stopping` and `external`; its PID comes from
-   the state (it can be `null` for an external server). `/slots` is barred (`noSlots`) while the server sleeps (managed
-   or external), wakes up (`starting` with `waking`, an external server `loading`) or stops: `llama-server` holds a
+   the state (it can be `null` for an external server). `/slots` is barred (`noSlots`) while a managed server sleeps,
+   wakes up (`starting` with `waking`) or stops: `llama-server` holds a
    `GET /slots` until its model is loaded, so the read would wake a sleeping server, or wait out its timeout on every
    tick. `/health` and `/metrics` are still read: both are answered without the model.
 2. `beginTick()`: when the PID differs from the previous tick (restart, other profile, stop), resets everything
@@ -404,7 +404,7 @@ log lines (only those that can change the result, `RELEVANT`), the supervisor's 
 and publishes each change as a `placement` message. A state that only brings a new loading `progress` does not reread
 the ring. During managed sleep and wakeup, placement is published as
 `null`. The cached placement is available again once the same process is ready. When startup buffer logs are missing
-(an external single-model server, or a managed profile with `-lv < 4`),
+(a profile with `-lv < 4`),
 `placementFromMemory()` (`placementMemory.ts`) falls back to the `data.memory` report from `/models/sse` (`source: 'sse'`),
 matching PCI `busId` from `using device` logs or, for recognized local backends, an unambiguous GPU in sysfs.
 Remote RPC buffers have no local PCI mapping. That placement is kept with the PID like one read from the logs: once

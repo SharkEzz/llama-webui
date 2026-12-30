@@ -1,4 +1,4 @@
-import { isServerLoading, isServerSleeping, stateLoadProgress } from '@llama-webui/shared';
+import { phaseOf, stateLoadProgress } from '@llama-webui/shared';
 import { CircleStop } from 'lucide-react';
 import { Link } from 'react-router';
 import { GLASS } from '@/components/glass/glass';
@@ -20,6 +20,7 @@ const rate = (v: number) => num(1).format(v);
 export function DashboardPage() {
   const snapshot = useMonitor((s) => s.snapshot);
   const state = useServer((s) => s.view?.state);
+  const phase = phaseOf(state, snapshot);
   const active = snapshot?.health != null;
   const spec = snapshot?.spec;
   const kv = snapshot?.kv;
@@ -91,9 +92,9 @@ export function DashboardPage() {
         <>
           <ContextCard
             snapshot={snapshot}
-            loading={isServerLoading(state)}
+            loading={phase === 'loading'}
             loadProgress={stateLoadProgress(state)}
-            sleeping={isServerSleeping(state)}
+            sleeping={phase === 'sleeping'}
           />
           <RequestsTable requests={snapshot.recentRequests} />
         </>

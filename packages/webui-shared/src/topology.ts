@@ -151,16 +151,8 @@ export const phaseOf: {
   if (state === undefined || state.kind === 'idle' || state.kind === 'stopping' || state.kind === 'crashed') {
     return 'stopped';
   }
-  if (
-    state.kind === 'starting' ||
-    (state.kind === 'external' && state.status === 'loading') ||
-    snapshot?.health === 'loading'
-  ) {
-    return 'loading';
-  }
-  if (state.kind === 'sleeping' || (state.kind === 'external' && state.status === 'sleeping')) {
-    return 'sleeping';
-  }
+  if (state.kind === 'starting' || snapshot?.health === 'loading') return 'loading';
+  if (state.kind === 'sleeping') return 'sleeping';
   const busy = Arr.filter(snapshot?.slots ?? [], (s) => s.processing);
   if (Arr.isReadonlyArrayEmpty(busy)) return 'idle';
   // No token generated yet: the prompt is being processed. `n_prompt_tokens` won't do: it is the slot's context, which
