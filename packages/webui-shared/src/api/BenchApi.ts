@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
 import { BenchDevice, BenchDraft, BenchLive, BenchRun, BenchSpec } from '../bench.ts';
 import { Profile } from '../profile.ts';
+import { LlamaBuildRunning } from './LlamaBuildErrors.ts';
 import { ModelPathRefused } from './ModelsApi.ts';
 import { IdParam } from './params.ts';
 import { ProfileNameTaken, ProfileNotFound } from './ProfilesApi.ts';
@@ -90,10 +91,11 @@ export class RunNotRunning extends Schema.TaggedError<RunNotRunning, { readonly 
   { httpApiStatus: 409, description: 'RunNotRunning: The specified run is not currently active.' },
 ) {}
 
-/** The refusals of anything that takes the bench: busy, a quality run, a missing file, the three of the gate. */
+/** The refusals of anything that takes the bench: busy, a quality run, a build of llama.cpp, a missing file, the three of the gate. */
 export const BenchStartErrors = [
   BenchRunning,
   QualityRunning,
+  LlamaBuildRunning,
   BenchFileMissing,
   ServerStopTooSlow,
   ExternalServerRunning,

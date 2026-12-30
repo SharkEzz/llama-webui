@@ -1,13 +1,25 @@
 import { Schema } from 'effect';
-import { HttpApiEndpoint, HttpApiGroup, OpenApi } from 'effect/http-api';
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
 import {
+  LlamaBuild,
+  LlamaBuildId,
+  LlamaBuildRequest,
+  LlamaBuildRun,
+  LlamaBuildRunView,
   LlamaBuildStatus,
   LlamaCheckRequest,
   LlamaCommits,
+  LlamaImportedOptions,
+  LlamaOptions,
   LlamaRequirements,
   LlamaTag,
+  LlamaTargetRequest,
   LlamaVersion,
 } from '../llamaBuild.ts';
+import { Settings } from '../settings.ts';
+import { BenchRunning } from './BenchApi.ts';
+import { LlamaBuildRunning } from './LlamaBuildErrors.ts';
+import { QualityRunning } from './QualityErrors.ts';
 
 /** git is not in the `PATH`: `git is not installed`. */
 export class GitMissing extends Schema.TaggedError<GitMissing, { readonly GitMissing: unique symbol }>()(
@@ -56,10 +68,96 @@ export class LlamaTagNotFound extends Schema.TaggedError<
   { httpApiStatus: 404, description: 'LlamaTagNotFound: The llama.cpp clone has no such tag.' },
 ) {}
 
+/** A program or the disk space a build needs is missing: `CMake is not installed`. */
+export class LlamaToolMissing extends Schema.TaggedError<
+  LlamaToolMissing,
+  { readonly LlamaToolMissing: unique symbol }
+>()(
+  'LlamaToolMissing',
+  { message: Schema.String },
+  {
+    httpApiStatus: 409,
+    description: 'LlamaToolMissing: This machine lacks a program or the disk space a build of llama.cpp needs.',
+  },
+) {}
+
+/** CMake refused the sources or this machine: its own message. */
+export class CmakeFailed extends Schema.TaggedError<CmakeFailed, { readonly CmakeFailed: unique symbol }>()(
+  'CmakeFailed',
+  { message: Schema.String },
+  { httpApiStatus: 409, description: 'CmakeFailed: CMake could not configure llama.cpp.' },
+) {}
+
+/** The build in use has no `CMakeCache.txt` beside it. */
+export class BuildOptionsMissing extends Schema.TaggedError<
+  BuildOptionsMissing,
+  { readonly BuildOptionsMissing: unique symbol }
+>()(
+  'BuildOptionsMissing',
+  { message: Schema.String },
+  {
+    httpApiStatus: 404,
+    description: 'BuildOptionsMissing: The options of the build in use cannot be read: it has no `CMakeCache.txt`.',
+  },
+) {}
+
+/** Nothing is being compiled: `No build is running`. */
+export class LlamaBuildNotRunning extends Schema.TaggedError<
+  LlamaBuildNotRunning,
+  { readonly LlamaBuildNotRunning: unique symbol }
+>()(
+  'LlamaBuildNotRunning',
+  { message: Schema.String },
+  { httpApiStatus: 409, description: 'LlamaBuildNotRunning: No build of llama.cpp is in progress.' },
+) {}
+
+/** No build has this id: `Build not found`. */
+export class LlamaBuildNotFound extends Schema.TaggedError<
+  LlamaBuildNotFound,
+  { readonly LlamaBuildNotFound: unique symbol }
+>()(
+  'LlamaBuildNotFound',
+  { message: Schema.String },
+  { httpApiStatus: 404, description: 'LlamaBuildNotFound: No build of llama.cpp exists with the given id.' },
+) {}
+
+/** The build failed its check: it cannot be used. */
+export class LlamaBuildUnusable extends Schema.TaggedError<
+  LlamaBuildUnusable,
+  { readonly LlamaBuildUnusable: unique symbol }
+>()(
+  'LlamaBuildUnusable',
+  { message: Schema.String },
+  { httpApiStatus: 409, description: 'LlamaBuildUnusable: The build of llama.cpp does not run, so it cannot be used.' },
+) {}
+
+/** The build is the one in use, or llama-server runs it. */
+export class LlamaBuildInUse extends Schema.TaggedError<LlamaBuildInUse, { readonly LlamaBuildInUse: unique symbol }>()(
+  'LlamaBuildInUse',
+  { message: Schema.String },
+  {
+    httpApiStatus: 409,
+    description: 'LlamaBuildInUse: The build is the `binary` setting, or the llama-server that runs is its own.',
+  },
+) {}
+
 /** The start of a tag, its `b` or not: `b137`, `137`. */
 const TagSearch = Schema.String.check(Schema.isPattern(/^b?\d{0,9}$/, { message: 'Expected the start of a tag' }));
 
-/** The clone of llama.cpp llama-webui keeps, and how far the build in use is from it. */
+const params = { id: LlamaBuildId };
+
+/** What reading the options of a version may be refused for. */
+const OptionsErrors = [
+  LlamaRepoMissing,
+  LlamaTagNotFound,
+  LlamaBuildRunning,
+  LlamaToolMissing,
+  GitMissing,
+  GitFailed,
+  CmakeFailed,
+] as const;
+
+/** The clone of llama.cpp llama-webui keeps, how far the build in use is from it, and the builds made from it. */
 export class LlamaBuildApi extends HttpApiGroup.make('llamaBuild')
   .add(
     HttpApiEndpoint.get('status', '/api/llama-build', { success: LlamaBuildStatus }).annotateMerge(
@@ -119,10 +217,90 @@ export class LlamaBuildApi extends HttpApiGroup.make('llamaBuild')
           'Looks for the programs a llama.cpp build uses (git, CMake, a compiler, Ninja or make, ccache, nvcc) with their versions, and for the free disk space.',
       }),
     ),
+    HttpApiEndpoint.post('options', '/api/llama-build/options', {
+      payload: LlamaTargetRequest,
+      success: LlamaOptions,
+      error: OptionsErrors,
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Read the options of a version',
+        description:
+          'Downloads the sources of the version, configures them with CMake and returns every option with its default value on this machine. Kept in memory per commit; refused during a build unless they are.',
+      }),
+    ),
+    HttpApiEndpoint.post('importOptions', '/api/llama-build/options/import', {
+      payload: LlamaTargetRequest,
+      success: LlamaImportedOptions,
+      error: [...OptionsErrors, BuildOptionsMissing],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Read the options of the build in use',
+        description:
+          'Returns the options the build of the `binary` setting was made with, when they differ from the defaults of the version `to`: from its `build.json` when llama-webui made it, else from the `CMakeCache.txt` of its build folder.',
+      }),
+    ),
+    HttpApiEndpoint.get('run', '/api/llama-build/run', { success: LlamaBuildRunView }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Get the current or last build run',
+        description:
+          'Returns the build in progress, or the last one since llama-webui started, with the last 5000 lines of its output. Live over `/ws`: `llama-build-run` and `llama-build-log`.',
+      }),
+    ),
+    HttpApiEndpoint.post('start', '/api/llama-build/run', {
+      payload: LlamaBuildRequest,
+      success: LlamaBuildRun.pipe(HttpApiSchema.status(202)),
+      error: [LlamaBuildRunning, BenchRunning, QualityRunning, LlamaRepoMissing, LlamaTagNotFound, LlamaToolMissing],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Compile llama.cpp',
+        description:
+          'Compiles `llama-server`, `llama-bench` and `llama-fit-params` in the background, at the lowest priority (`202 Accepted`), then checks that they run and adds the build to the list. The `binary` setting is not changed. One build at a time, never during a benchmark. A CMake option can name a program that the build runs.',
+      }),
+    ),
+    HttpApiEndpoint.post('cancel', '/api/llama-build/run/cancel', {
+      success: LlamaBuildRun,
+      error: LlamaBuildNotRunning,
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Cancel the build',
+        description: 'Stops the build in progress with every compiler it started, and answers once they are gone.',
+      }),
+    ),
+    HttpApiEndpoint.get('builds', '/api/llama-build/builds', {
+      success: Schema.Array(LlamaBuild),
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'List the builds',
+        description:
+          'Lists the builds of llama.cpp made by llama-webui, newest first. The last three that run are kept, with the one in use.',
+      }),
+    ),
+    HttpApiEndpoint.post('use', '/api/llama-build/builds/:id/use', {
+      params,
+      success: Settings,
+      error: [LlamaBuildNotFound, LlamaBuildUnusable],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Use a build',
+        description:
+          'Sets the `binary` setting to the llama-server of the build and returns the settings. A llama-server that runs keeps its program until it is restarted.',
+      }),
+    ),
+    HttpApiEndpoint.delete('remove', '/api/llama-build/builds/:id', {
+      params,
+      error: [LlamaBuildNotFound, LlamaBuildInUse, BenchRunning],
+    }).annotateMerge(
+      OpenApi.annotations({
+        summary: 'Delete a build',
+        description:
+          'Deletes a build with its programs (`204 No Content`). Refused for the build in use, for the one llama-server runs, and during a benchmark.',
+      }),
+    ),
   )
   .annotateMerge(
     OpenApi.annotations({
       title: 'llama.cpp build',
-      description: 'The clone of llama.cpp llama-webui keeps, for the llama.cpp tab of the Settings page.',
+      description:
+        'The clone of llama.cpp llama-webui keeps and the builds it makes from it, for the llama.cpp tab of the Settings page. Broadcasts `llama-build-run` and `llama-build-log` over `/ws`.',
     }),
   ) {}

@@ -7,11 +7,8 @@ import { boundedText } from '../process/bounded.ts';
 /** How much a git command may print: the log of 2000 commits is under 1 MiB. */
 const MAX_OUTPUT = 16 * 1024 * 1024;
 
-/**
- * Its messages in English whatever the machine's language, no question asked on a terminal nobody reads, and no object
- * fetched behind a read of a clone that holds its files' contents on demand.
- */
-const ENV = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' };
+/** Its messages in English whatever the machine's language, and no question asked on a terminal nobody reads. */
+const ENV = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' };
 
 /** The last line git wrote, without its `fatal: `: what a person needs of a failure. */
 const lastWords = (stderr: string): Option.Option<string> =>
@@ -23,8 +20,13 @@ const lastWords = (stderr: string): Option.Option<string> =>
 export const git = Effect.fn('llamaBuild.git')(function* (options: {
   readonly args: ReadonlyArray<string>;
   readonly timeout: Duration.Input;
+  /**
+   * Whether it may fetch what the clone lacks (it holds the contents of its files on demand): off, as for every read,
+   * nothing is asked of GitHub behind the command.
+   */
+  readonly fetches?: boolean;
 }) {
-  const { args, timeout } = options;
+  const { args, timeout, fetches = false } = options;
   const found = yield* which('git');
   if (Option.isNone(found)) return yield* GitMissing.make({ message: 'git is not installed' });
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -32,7 +34,7 @@ export const git = Effect.fn('llamaBuild.git')(function* (options: {
     const handle = yield* spawner.spawn(
       ChildProcess.make(found.value, args, {
         stdin: 'ignore',
-        env: ENV,
+        env: { ...ENV, GIT_NO_LAZY_FETCH: fetches ? '0' : '1' },
         extendEnv: true,
         forceKillAfter: '1 second',
       }),

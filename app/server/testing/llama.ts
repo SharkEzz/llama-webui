@@ -23,6 +23,9 @@ export const FAKE = resolve(import.meta.dirname, '../../../testdata/fake/fake-ll
 /** `testdata/fake/fake-llama-bench`, the llama-bench beside `FAKE` (see its source for the `FAKE_*` variables). */
 export const FAKE_BENCH = resolve(import.meta.dirname, '../../../testdata/fake/fake-llama-bench');
 
+/** `testdata/fake/fake-cmake`, a CMake that builds nothing real (see its source for what `-DFAKE=` makes it do). */
+export const FAKE_CMAKE = resolve(import.meta.dirname, '../../../testdata/fake/fake-cmake');
+
 /**
  * A private key and its certificate, self-signed, expired and made out to another name: everything a client that
  * verifies certificates refuses.

@@ -6,12 +6,16 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDate, formatInt, formatShortDate, plural } from '@/lib/format';
 import { useLlamaBuild } from '@/lib/llamaBuild';
+import { startCompileSync, useLlamaCompile } from '@/lib/llamaCompile';
+import { BuildCard } from './BuildCard';
+import { BuildsCard } from './BuildsCard';
 import { versionName } from './commits';
 import { CommitsCard } from './CommitsCard';
 import { SwitchRow } from './fields';
 import { RequirementsCard } from './RequirementsCard';
+import { RunCard } from './RunCard';
 
-/** The llama.cpp in use against the one on GitHub, and what compiling it needs. */
+/** The llama.cpp in use against the one on GitHub, the builds made from it, and what compiling it needs. */
 export function LlamaCppTab({
   settings,
   save,
@@ -23,7 +27,11 @@ export function LlamaCppTab({
   // The binary setting may have changed since the page opened.
   useEffect(() => {
     void useLlamaBuild.getState().load();
+    startCompileSync();
+    void useLlamaCompile.getState().load();
   }, []);
+  const run = useLlamaCompile((s) => s.run);
+  const builds = useLlamaCompile((s) => s.builds);
 
   if (!status) return <Skeleton className="h-72" />;
   return (
@@ -40,6 +48,9 @@ export function LlamaCppTab({
         </VersionCard>
         <RequirementsCard />
       </div>
+      {status.latest && <BuildCard latest={status.latest.id} />}
+      {run && <RunCard run={run} />}
+      {builds && builds.length > 0 && <BuildsCard builds={builds} />}
       {status.current && status.latest && <CommitsCard versions={`${status.current.id}:${status.latest.id}`} />}
     </div>
   );

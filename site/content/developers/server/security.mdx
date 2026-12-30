@@ -151,7 +151,7 @@ the environment variables. `ServerView` only says whether there is one (`authent
 
 ## Processes and arguments
 
-Every program llama-webui starts (`llama-server`, `llama-bench`, `nvidia-smi`, `perf`, `git`, the NVML sampler…) goes through
+Every program llama-webui starts (`llama-server`, `llama-bench`, `nvidia-smi`, `perf`, `git`, `cmake`, the NVML sampler…) goes through
 Effect's `ChildProcess` (`effect/process`, the long-running ones through `followProgram()` in
 `app/server/process/followed.ts`) with an argument array, never through a shell. A profile argument such as
 `$(whoami)` reaches `llama-server` as a literal string. `shellQuote()` (`packages/webui-shared/src/shell.ts`) only
@@ -159,7 +159,9 @@ builds the displayed command.
 
 That does not make the API safe to expose: the `binary` setting can name any program, and profiles set its arguments
 (except the reserved flags in `RESERVED_FLAGS`, see [Supervisor](/developers/server/supervisor/#building-the-command))
-and environment variables.
+and environment variables. A [build of llama.cpp](/developers/server/llama-build/#a-build) is the same: each CMake option is one
+`-DNAME=value` argument, its name and its value checked by `CmakeValues`, but an option such as
+`CMAKE_CXX_COMPILER_LAUNCHER` names a program that CMake runs.
 
 ## Paths the API reads and writes
 

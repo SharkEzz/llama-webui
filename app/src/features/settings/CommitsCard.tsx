@@ -1,75 +1,27 @@
 import type { LlamaCommit, LlamaCommits } from '@llama-webui/shared';
-import { ChevronsUpDown, ExternalLink, GitCommitHorizontal } from 'lucide-react';
+import { ExternalLink, GitCommitHorizontal } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { FilterChip } from '@/components/FilterChip';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { call, errorMessage } from '@/lib/api';
 import { formatDate, formatInt, plural } from '@/lib/format';
 import { areaCounts, commitUrl, filterCommits, versionName } from './commits';
+import { TargetPicker } from './TargetPicker';
 
 /** The commits between the build in use and the latest one, or the tag chosen. */
 export function CommitsCard({ versions }: { versions: string }) {
   const [tag, setTag] = useState<string | null>(null);
   return (
-    <GlassCard title="Commits" icon={GitCommitHorizontal} actions={<TargetPicker tag={tag} onSelect={setTag} />}>
+    <GlassCard
+      title="Commits"
+      icon={GitCommitHorizontal}
+      actions={<TargetPicker label="Up to" tag={tag} onSelect={setTag} />}
+    >
       <Commits key={`${versions}:${tag ?? ''}`} tag={tag} />
     </GlassCard>
-  );
-}
-
-/** The version the commits lead to: the latest commit, or a tag searched on the server (there are thousands). */
-function TargetPicker({ tag, onSelect }: { tag: string | null; onSelect: (tag: string | null) => void }) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [tags, setTags] = useState<ReadonlyArray<{ tag: string | null; at: number }> | null>(null);
-  const query = search.trim().toLowerCase();
-  const valid = /^b?\d{0,9}$/.test(query);
-  useEffect(() => {
-    if (!open || !valid) return;
-    const ac = new AbortController();
-    call((api) => api.llamaBuild.tags({ query: query === '' ? {} : { q: query } }), { signal: ac.signal }).then(
-      (found) => !ac.signal.aborted && setTags(found),
-      () => !ac.signal.aborted && setTags([]),
-    );
-    return () => ac.abort();
-  }, [open, query, valid]);
-
-  const choose = (next: string | null) => {
-    onSelect(next);
-    setOpen(false);
-  };
-  const shown = valid ? (tags ?? []) : [];
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="secondary" size="sm" />}>
-        <span className="text-muted-foreground">Up to</span> {tag ?? 'latest commit'} <ChevronsUpDown />
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 p-0">
-        <Command shouldFilter={false}>
-          <CommandInput placeholder="Search a tag, b13810…" value={search} onValueChange={setSearch} />
-          <CommandList className="max-h-72 p-1">
-            {query === '' && (
-              <CommandItem value="latest" onSelect={() => choose(null)}>
-                Latest commit
-              </CommandItem>
-            )}
-            {shown.map((found) => (
-              <CommandItem key={found.tag} value={found.tag ?? ''} onSelect={() => choose(found.tag)}>
-                <span className="num">{found.tag}</span>
-                <span className="ml-auto text-xs text-muted-foreground">{formatDate(found.at)}</span>
-              </CommandItem>
-            ))}
-            <CommandEmpty>{tags === null && valid ? 'Loading…' : 'No such tag'}</CommandEmpty>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
   );
 }
 

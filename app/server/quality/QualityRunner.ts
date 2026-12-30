@@ -2,6 +2,7 @@ import {
   type BenchRunning,
   type DatasetInvalid,
   type ExternalServerRunning,
+  type LlamaBuildRunning,
   QualityConfigChanged,
   type QualityItem,
   type QualityLive,
@@ -193,7 +194,10 @@ export class QualityRunner extends Context.Service<
     /** A new run: the lock taken, the server recorded, the run saved `preparing` and started in the background. */
     readonly start: (
       request: QualityRunRequest,
-    ) => Effect.Effect<QualityRun, QualityRunning | BenchRunning | ServerNotReady | ExternalServerRunning>;
+    ) => Effect.Effect<
+      QualityRun,
+      QualityRunning | BenchRunning | LlamaBuildRunning | ServerNotReady | ExternalServerRunning
+    >;
     /**
      * Runs the missing and `error` items of an `interrupted` or `cancelled` run, or the `error` items of a `done` one, on
      * the same configuration (the same server, prompts and dataset). A dataset that cannot be read at the request refuses
@@ -205,6 +209,7 @@ export class QualityRunner extends Context.Service<
       QualityRun,
       | QualityRunning
       | BenchRunning
+      | LlamaBuildRunning
       | ServerNotReady
       | ExternalServerRunning
       | QualityRunNotFound

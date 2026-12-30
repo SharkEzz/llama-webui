@@ -13,6 +13,7 @@ import {
 } from '../quality.ts';
 import { BenchRunning, ExternalServerRunning } from './BenchApi.ts';
 import { HubErrors } from './HfApi.ts';
+import { LlamaBuildRunning } from './LlamaBuildErrors.ts';
 import { IdParam, QuestionIdParam } from './params.ts';
 import {
   DatasetInvalid,
@@ -30,7 +31,13 @@ import { ServerNotReady } from './ServerApi.ts';
 const params = { id: IdParam };
 
 /** The refusals of anything that starts a quality run: a run or a benchmark going, no server, an external one. */
-const QualityStartErrors = [QualityRunning, BenchRunning, ServerNotReady, ExternalServerRunning] as const;
+const QualityStartErrors = [
+  QualityRunning,
+  BenchRunning,
+  LlamaBuildRunning,
+  ServerNotReady,
+  ExternalServerRunning,
+] as const;
 
 const required = { messageMissingKey: 'required' };
 const SAMPLES = 'samples: 1, 2, 4 or 8';

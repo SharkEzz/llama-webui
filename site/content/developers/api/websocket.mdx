@@ -98,6 +98,8 @@ clients reconnect once llama-webui is back, to a new `bootId`. A development res
 | [`quality-progress`](#quality-progress)   | server to all    | `QualityLive \| null` (`quality.ts`)     | While a quality run asks its questions, at most every 500 ms; `null` when it is over. |
 | [`quality-run`](#quality-run)             | server to all    | `QualityRun` (`quality.ts`)              | When a quality run is created or resumed, starts running, and ends.                   |
 | [`quality-deleted`](#quality-deleted)     | server to all    | `{ id: number }`                         | When a quality run is deleted.                                                        |
+| [`llama-build-run`](#llama-build-run)     | server to all    | `LlamaBuildRun` (`llamaBuild.ts`)        | When a build of llama.cpp starts, changes step, progresses and ends.                  |
+| [`llama-build-log`](#llama-build-log)     | server to all    | `{ runId, lines }`                       | Every 250 ms at most while a build writes.                                            |
 | [`placement`](#placement)                 | server to all    | `ModelPlacement \| null` (`topology.ts`) | When the loaded model's placement changes.                                            |
 | [`download-progress`](#download-progress) | server to all    | `DownloadLive[]` (`hf.ts`)               | While downloads run, at most every 250 ms for the queue; `[]` when idle.              |
 | [`download`](#download)                   | server to all    | `DownloadItem` (`hf.ts`)                 | On every status change of a download, and when it goes to its next file.              |
@@ -247,6 +249,19 @@ A whole `QualityRun` (`packages/webui-shared/src/quality.ts`): sent when the run
 ### `quality-deleted`
 
 `{ id: number }`: the run deleted by `DELETE /api/quality/runs/:id`.
+
+### `llama-build-run`
+
+A whole `LlamaBuildRun` (`packages/webui-shared/src/llamaBuild.ts`), the build of llama.cpp in progress: sent when it
+starts, at each step, when its progress moved (every 250 ms at most) and when it ends. Its fields: `id`, `version`,
+`values`, `jobs`, `status` (`running`, `done`, `failed`, `cancelled`), `step` (`source`, `configure`, `compile`,
+`install`, `check`), `progress` (`{ done, total }`, or `null`), `startedAt`, `finishedAt`, `error` and `buildId`. See
+[llama.cpp versions](/developers/server/llama-build/#a-build).
+
+### `llama-build-log`
+
+`{ runId, lines }`: the lines the build wrote since the last message, each `{ seq, text }`, `seq` counting from 0 in each
+run. `GET /api/llama-build/run` answers the last 5,000.
 
 ### `placement`
 

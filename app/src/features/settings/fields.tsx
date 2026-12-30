@@ -11,6 +11,8 @@ import { useDraft } from '@/lib/useDraft';
 /** Environment variables, `KEY=value` per line, committed on blur when they parse and changed. */
 export function EnvField(props: {
   id: string;
+  label?: string;
+  placeholder?: string;
   hint: ReactNode;
   value: Record<string, string>;
   error?: string | undefined;
@@ -22,16 +24,17 @@ export function EnvField(props: {
   const error = 'error' in parsed ? parsed.error : props.error;
   return (
     <div className="flex flex-col gap-1.5">
+      {props.label && <Label htmlFor={props.id}>{props.label}</Label>}
       <CodeTextarea
         id={props.id}
-        aria-label="Environment variables"
+        aria-label={props.label ?? 'Environment variables'}
         value={draft}
         onChange={setDraft}
         onBlur={() => {
           if (!('error' in parsed) && formatEnv(parsed) !== saved) props.onCommit(parsed);
         }}
         highlight={highlightEnv}
-        placeholder={'CUDA_VISIBLE_DEVICES=0,1\nGGML_CUDA_P2P=1'}
+        placeholder={props.placeholder ?? 'CUDA_VISIBLE_DEVICES=0,1\nGGML_CUDA_P2P=1'}
         aria-invalid={Boolean(error)}
       />
       {error ? (

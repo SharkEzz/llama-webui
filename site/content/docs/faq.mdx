@@ -44,8 +44,8 @@ build is the safe choice, since flag names change between llama.cpp versions. Th
 
 Yes. Give its path in the **Binary** field of the setup checklist, or later on the **General** tab of
 [Settings](/docs/settings/#general), for example `/home/you/llama.cpp/build/bin/llama-server`. Keep `llama-bench` in
-the same folder: benchmarks, sweeps and the GPU list of Tuning need it. llama-webui does not build or update llama.cpp, but it
-tells you [how far behind your build is](/docs/settings/#llamacpp).
+the same folder: benchmarks, sweeps and the GPU list of Tuning need it. llama-webui also
+tells you [how far behind your build is](/docs/settings/#llamacpp), and can [compile a newer one](/docs/settings/#build) next to it.
 
 ## Running models
 
@@ -101,7 +101,11 @@ To GitHub (`https://github.com/ggml-org/llama.cpp`), with `git`:
 - when you click **Download llama.cpp** on the [llama.cpp tab](/docs/settings/#llamacpp) of the Settings page: before
   that, nothing is asked of GitHub;
 - then, when you open the Settings page, at most every 6 hours, to look for new commits (a setting of that tab turns
-  this off), and when you click **Check for updates** there.
+  this off), and when you click **Check for updates** there;
+- when you open the **CMake options** or start a [build](/docs/settings/#build), to download the sources.
+
+A build runs llama.cpp's own scripts, which can download more: by default, the web page of `llama-server` comes from
+Hugging Face (turn `LLAMA_USE_PREBUILT_UI` off to avoid it).
 
 `llama-server` is another program: some of its own flags, such as `-hf`, download models when you put them in a
 profile.

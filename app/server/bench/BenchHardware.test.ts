@@ -154,8 +154,8 @@ describe('BenchHardware', () => {
           Arr.map(unrecognized.devices, (d) => d.id),
           ['CUDA0'],
         );
-        // A build without any device says so, alongside backend diagnostics.
-        yield* script('llama-bench', `printf 'ggml_vulkan: no devices\\nAvailable devices: (none)\\n'`, 3);
+        // A build without any device says so on the next line (`common/arg.cpp`), after backend diagnostics.
+        yield* script('llama-bench', `printf 'ggml_vulkan: no devices\\nAvailable devices:\\n  (none)\\n'`, 3);
         const none = yield* hw.devices(bin);
         assert.isNull(none.error);
         assert.deepStrictEqual(none.devices, []);
