@@ -298,6 +298,24 @@ describe('memoryLayout with a dry run', () => {
   });
   const usual = [buffer('CPU_Mapped', 300), buffer('CUDA0', 3101, { kvBytes: MiB })];
 
+  // The four loads were checked with llama-server on a small model, without a card.
+  test.each([
+    { load: 'Q4_0', args: [], repacked: true },
+    { load: 'Q4_0', args: ['-ot', 'token_embd=CPU'], repacked: true },
+    { load: 'Q4_0', args: ['--no-repack'], repacked: false },
+    { load: 'Q5_0', args: [], repacked: false },
+  ])('tied embeddings in RAM, $load $args: a copy when the output is repacked ($repacked)', ({ args, repacked }) => {
+    const tied: ModelInfo = { ...MODEL, tensors: Arr.filter(MODEL.tensors, (t) => t.name !== 'output.weight') };
+    const buffers = repacked ? [buffer('CPU_Mapped', 301), buffer('CPU_REPACK', 3500)] : [buffer('CPU_Mapped', 3501)];
+    const layout = layoutOf({ model: tied, buffers, args });
+    expect(gaps(layout)).toStrictEqual([['Host', 0]]);
+    const kinds = Arr.flatMap(layout.tensors, ({ tensor }) =>
+      tensor.name === 'token_embd.weight' ? [tensor.kind] : [],
+    );
+    expect(kinds).toStrictEqual(repacked ? ['embedding', 'output'] : ['embedding']);
+    expect(layout.map.steps.at(-1)).toStrictEqual({ device: 'Host', layer: null, kind: 'output' });
+  });
+
   test('leaves the MTP head out, unless the buffer is large enough to hold it', () => {
     const without = layoutOf({ model, dryRun, buffers: usual });
     expect(gaps(without)[1]).toStrictEqual(['CUDA0', 0]);

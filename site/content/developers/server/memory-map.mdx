@@ -80,8 +80,9 @@ llama.cpp gives each device a run of consecutive layers. `memoryLayout()`:
 3. fills the devices with the other layers, in the order of the split (the `using device` lines, else `-dev`). A layer
    belongs to the device whose buffer holds its middle, so a rounding of the logged sizes never moves one;
 4. adds a copy of `token_embd.weight` as the output of a model that has none of its own, created before the layers.
-   Without a card, or with a rule on that name (it holds for both), there is no copy: llama.cpp uses the same tensor
-   twice;
+   A rule on that name holds for both. Where both are on the same device, llama.cpp uses the same tensor twice, except
+   in RAM when it repacks the output for the processor (`CPU_REPACK`): the copy is kept only when the RAM buffers are
+   closer to the total with it;
 5. keeps the layers of an MTP head only when the buffers are closer to the total with them.
 
 The KV cache and the recurrent state of a device keep their real size, shared between its layers in proportion to what

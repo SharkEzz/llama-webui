@@ -253,12 +253,25 @@ const totals = (placed: ReadonlyArray<Placed>): ReadonlyMap<string, number> => {
   return out;
 };
 
-/** How far the weights are from the buffers of the cards. */
-const missed = (weights: Weights, devices: ReadonlyArray<PlacementBuffer>): number => {
+/** How far the weights are from `buffers`. */
+const missed = (weights: Weights, buffers: ReadonlyArray<PlacementBuffer>): number => {
   const found = totals(weights.placed);
-  return Num.sumAll(
-    Arr.map(devices, (b) => (b.device === HOST_MEMORY ? 0 : Math.abs(b.modelBytes - (found.get(b.device) ?? 0)))),
+  return Num.sumAll(Arr.map(buffers, (b) => Math.abs(b.modelBytes - (found.get(b.device) ?? 0))));
+};
+
+/** `pieces` with a copy of `embeddings` as the output, created with the outputs, before the layers. */
+const withCopy = (options: {
+  readonly pieces: ReadonlyArray<Piece>;
+  readonly embeddings: Piece;
+  readonly fixed: Option.Option<string>;
+}): ReadonlyArray<Piece> => {
+  const { pieces, embeddings, fixed } = options;
+  const layer = Option.getOrElse(
+    Arr.findFirstIndex(pieces, (p) => p.layer !== null),
+    () => pieces.length,
   );
+  const at = Math.max(pieces.indexOf(embeddings) + 1, layer);
+  return [...Arr.take(pieces, at), { ...embeddings, kind: 'output', fixed }, ...Arr.drop(pieces, at)];
 };
 
 /** The layers with a cache: as the dry run lists them, else from the header. */
@@ -464,28 +477,18 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
     }),
     Order.mapInput(Order.Number, (p: Piece) => created.get(p.name) ?? LAST),
   );
-  // Without an output of its own, a model computes its logits with the token embeddings: the card gets a copy, created
-  // with the outputs, before the layers. Without a card, or with a rule on their name (it holds for both), llama.cpp uses
-  // the same tensor twice.
-  const onCard = first <= layers && Arr.some(devices, (b) => b.device !== HOST_MEMORY && b.modelBytes > 0);
+  const ram = Arr.filter(devices, (b) => b.device === HOST_MEMORY);
+  const cards = Arr.filter(devices, (b) => b.device !== HOST_MEMORY);
+  // Without an output of its own, a model computes its logits with the token embeddings: the card gets a copy, unless a
+  // rule on their name, which holds for both, places them.
   const tied = Arr.some(pieces, (p) => p.name === 'output.weight')
-    ? Option.none<number>()
-    : Arr.findFirstIndex(pieces, (p) => p.name === EMBEDDINGS && onCard && Option.isNone(ruled(p.name, null)));
-  const all = Option.match(tied, {
+    ? Option.none<Piece>()
+    : Arr.findFirst(pieces, (p) => p.name === EMBEDDINGS);
+  const rule = ruled(EMBEDDINGS, null);
+  const copyOnCard = Option.isNone(rule) && first <= layers && Arr.some(cards, (b) => b.modelBytes > 0);
+  const all = Option.match(copyOnCard ? tied : Option.none(), {
     onNone: () => pieces,
-    onSome: (embeddings) => {
-      const layer = Option.getOrElse(
-        Arr.findFirstIndex(pieces, (p) => p.layer !== null),
-        () => pieces.length,
-      );
-      const at = Math.max(embeddings + 1, layer);
-      const copies = Arr.map(Arr.take(Arr.drop(pieces, embeddings), 1), (p): Piece => ({
-        ...p,
-        kind: 'output',
-        fixed: Option.none(),
-      }));
-      return [...Arr.take(pieces, at), ...copies, ...Arr.drop(pieces, at)];
-    },
+    onSome: (embeddings) => withCopy({ pieces, embeddings, fixed: Option.none() }),
   });
   // An MTP head is loaded only with its speculative type, which the dry run does not know: the buffers tell, unless
   // their own sizes are estimates.
@@ -497,7 +500,17 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   const place = (candidate: ReadonlyArray<Piece>) => placeWeights({ pieces: candidate, devices, layers, first, split });
   const usual = place(inUse);
   const whole = split || inUse.length === all.length ? usual : place(all);
-  const weights = missed(whole, devices) < missed(usual, devices) ? whole : usual;
+  const withHead = missed(whole, cards) < missed(usual, cards);
+  const single = withHead ? whole : usual;
+  // In RAM, both uses share one tensor unless llama.cpp computes the output from a repacked one (`CPU_REPACK`), which
+  // depends on the processor, the type of the tensor and the build: the buffers tell.
+  const copyInRam = !copyOnCard && Option.getOrElse(rule, () => HOST_MEMORY) === HOST_MEMORY;
+  const twice = Option.match(copyInRam ? tied : Option.none(), {
+    onNone: () => single,
+    onSome: (embeddings) =>
+      place(withCopy({ pieces: withHead ? all : inUse, embeddings, fixed: Option.some(HOST_MEMORY) })),
+  });
+  const weights = missed(twice, ram) < missed(single, ram) ? twice : single;
 
   const found = totals(weights.placed);
   const caches = cacheGroups({
@@ -515,7 +528,7 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   return Option.some({
     map: {
       model: model.name,
-      layers: weights === usual ? heads : layers,
+      layers: withHead ? layers : heads,
       source: Option.isSome(input.dryRun) ? 'dry-run' : 'computed',
       estimated: split,
       devices: memory,
