@@ -107,27 +107,31 @@ export function flagSuggestions(catalog: FlagCatalog, word: string, max = Number
 
 /** The flag llama-server reads in an argument: in a long name, it takes `_` for `-` (`--ctx_size`). */
 const readFlag = (catalog: FlagCatalog, arg: string): Flag | undefined =>
-  flagOf(catalog, arg.startsWith('--') ? arg.split('=')[0]!.replaceAll('_', '-') : arg);
+  flagOf(catalog, arg.startsWith('--') ? arg.replaceAll('_', '-') : arg);
 
 /** The help of a flag that is still listed, but only to say what replaces it: llama-server refuses to start with it. */
 const REMOVED = /^the argument has been removed\b/;
 
-/** Whether llama-server takes the flag an argument passes: it is listed, and not as removed. */
+/**
+ * Whether llama-server takes an argument as a flag: it is listed, and not as removed. A value goes in the next argument:
+ * llama-server looks for `--ctx-size=8192` as a whole, and refuses it.
+ */
 export function acceptsFlag(catalog: FlagCatalog, arg: string): boolean {
+  if (arg.includes('=')) return false;
   const flag = readFlag(catalog, arg);
   return flag !== undefined && !REMOVED.test(flag.help);
 }
 
 /**
- * The flags in `args` llama-server does not take (`acceptsFlag`), as written (`--x=1` as `--x`). Values are not flags:
- * `-1`, `-`, and whatever follows a flag that takes a value.
+ * The flags in `args` llama-server does not take (`acceptsFlag`), as written, `--x=1` as `--x=`: its value may be a key.
+ * Values are not flags: `-1`, `-`, and whatever follows a flag that takes a value.
  */
 export function unknownFlags(catalog: FlagCatalog, args: ReadonlyArray<string>): string[] {
   const unknown: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg.length < 2 || !arg.startsWith('-') || /^-\d/.test(arg)) continue;
-    if (!acceptsFlag(catalog, arg)) unknown.push(arg.split('=')[0]!);
+    if (!acceptsFlag(catalog, arg)) unknown.push(arg.includes('=') ? `${arg.split('=')[0]!}=` : arg);
     if (!arg.includes('=') && readFlag(catalog, arg)?.value !== undefined) i++;
   }
   return unknown;

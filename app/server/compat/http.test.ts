@@ -249,11 +249,11 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       assert.strictEqual(statuses(known.checks)['binary.flags.profiles'], 'pass');
       assert.strictEqual(detailOf(known, 'binary.flags.profiles'), '2 profiles');
       yield* saveProfile('Old draft', ['--draft-max', '16', '-c', '4096', '--draft-max', '8', '-bar']);
-      yield* saveProfile('Vision', ['--foo=1']);
+      yield* saveProfile('Vision', ['--foo', '1', '--ctx-size=4096']);
       const report = yield* run;
       assert.strictEqual(
         detailOf(report, 'binary.flags.profiles'),
-        'unknown: Old draft (--draft-max, -bar); Vision (--foo)',
+        'unknown: Old draft (--draft-max, -bar); Vision (--foo, --ctx-size=)',
       );
       // One check, whatever the number of profiles.
       assert.deepInclude(report, { passed: known.passed - 1, failed: 1 });
@@ -266,7 +266,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* writeServer(Arr.filter(ALL_FLAGS, (flag) => flag !== '--props'));
       yield* useBinary('~/bin/llama-server');
       yield* saveProfile('Old', []);
-      yield* sql`UPDATE profiles SET args_json = ${'["--props"]'}`;
+      yield* sql`UPDATE profiles SET args_json = ${'["--props", "--host=0.0.0.0"]'}`;
       const report = yield* run;
       assert.strictEqual(detailOf(report, 'binary.flags.managed'), 'missing: --props');
       assert.strictEqual(statuses(report.checks)['binary.flags.profiles'], 'pass');

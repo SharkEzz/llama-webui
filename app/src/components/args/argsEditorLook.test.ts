@@ -42,6 +42,10 @@ describe('argsProblems', () => {
     });
   });
 
+  test('a value after = is a problem even when the flag is known: llama-server takes it after a space (#225)', () => {
+    expect(argsProblems(parseArgs('--ctx-size=4096 -c 1'), catalog, reservedIssue).unknown).toEqual(['--ctx-size=']);
+  });
+
   test('nothing is unknown without a catalog, and text that does not parse has no problems', () => {
     expect(argsProblems(parseArgs('--nope'), null, reservedIssue)).toEqual({ refused: [], unknown: [] });
     expect(argsProblems(parseArgs('--nope "open'), catalog, reservedIssue)).toEqual({ refused: [], unknown: [] });

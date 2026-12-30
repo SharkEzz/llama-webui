@@ -112,13 +112,25 @@ describe('unknownFlags', () => {
   test('flags the installed llama-server does not list; values and negative numbers are not flags', () => {
     expect(
       unknownFlags(catalog, ['--foo', '-ngl', '99', '--keep', '-1', '--ctx-size=4096', '--bar=1', '-']),
-    ).toStrictEqual(['--foo', '--bar']);
+    ).toStrictEqual(['--foo', '--ctx-size=', '--bar=']);
   });
 
   test('the value of a flag is not a flag, even when it starts with a dash (#225)', () => {
     expect(unknownFlags(catalog, ['--ctx-size', '-x', '--foo', '-y'])).toStrictEqual(['--foo', '-y']);
-    // The value is in the argument, or the flag takes none: what follows is an argument of its own.
-    expect(unknownFlags(catalog, ['--ctx-size=1', '-x', '--swa-full', '-y'])).toStrictEqual(['-x', '-y']);
+    // The flag takes no value: what follows is an argument of its own.
+    expect(unknownFlags(catalog, ['--swa-full', '-y'])).toStrictEqual(['-y']);
+  });
+
+  test('a value after = is refused by llama-server, and never shown: it can be a key (#225)', () => {
+    // b13840: `error: invalid argument: --ctx-size=4096`
+    expect(unknownFlags(catalog, ['--ctx-size=4096', '-c=1', '--api-key=secret', '-y'])).toStrictEqual([
+      '--ctx-size=',
+      '-c=',
+      '--api-key=',
+      '-y',
+    ]);
+    // In a value, = is part of it.
+    expect(unknownFlags(catalog, ['-ot', 'exps=CPU', '--ctx-size', '-a=b'])).toStrictEqual([]);
   });
 
   test('a long flag may be written with underscores, as llama-server takes it (#225)', () => {

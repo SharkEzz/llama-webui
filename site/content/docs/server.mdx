@@ -130,7 +130,7 @@ wake it.
 When **llama-server has the flags of the profiles** fails, the fix is yours: it names each profile with the flags this
 build does not take (`unknown: Qwen chat (--draft-max)`), and `llama-server` would not start with them. Edit those
 arguments on the [Profiles](/docs/profiles/#the-argument-editor) page, where the help of a removed flag often names its
-replacement.
+replacement. A flag shown with `=` (`--ctx-size=`) has its value written after `=`: put a space instead.
 
 Any other check that fails names what is missing. After an update of llama.cpp, it usually means llama-webui has to follow
 that change: [report it](https://github.com/SharkEzz/llama-webui/issues). **Copy report** puts the whole report on

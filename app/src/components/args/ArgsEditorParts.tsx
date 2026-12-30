@@ -68,6 +68,9 @@ export function ArgsMessages({ parseError, refused, unknown, hint }: ArgsMessage
         </p>
       ))}
       {unknown.length > 0 && <p className="text-sm text-warning">Unknown to this llama-server: {unknown.join(', ')}</p>}
+      {unknown.some((flag) => flag.endsWith('=')) && (
+        <p className="text-sm text-warning">llama-server takes a value after a space, not after “=”.</p>
+      )}
       {/* One slot, as before the split: the node is kept when the hint changes kind. */}
       {hint?.kind === 'flag' ? (
         <p className="rounded-md bg-well px-3 py-2 font-mono text-xs leading-5 text-muted-foreground inset-shadow-well">

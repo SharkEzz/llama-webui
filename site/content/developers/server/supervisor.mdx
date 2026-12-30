@@ -399,7 +399,8 @@ The flags of the profiles are one check, whatever their number: it fails with th
 profile that has some (`unknown: Qwen chat (--foo, -bar); Vision (--draft)`), and is skipped without a profile.
 `unknownFlags()` (`packages/webui-shared/src/llama/flags.ts`) finds them as for the editor, with the reserved flags
 left out. A flag counts when `llama-server` takes it (`acceptsFlag()`): llama.cpp still lists some flags it removed,
-with `the argument has been removed` as their help, and does not start with one.
+with `the argument has been removed` as their help, and does not start with one. Nor does it start with
+`--ctx-size=4096`, which it looks up as a whole: the report says `--ctx-size=`, without the value, which may be a key.
 
 A check that cannot run is `skipped` with its reason, and a failure skips the checks that depend on it: a binary that
 is not found skips its five other checks, a `--help` that is not read skips the flags. The `server` group is skipped
