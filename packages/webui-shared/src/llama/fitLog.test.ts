@@ -56,6 +56,20 @@ test('launchLayout: every expert is in RAM when --fit ends on its dense-only pas
   expect(two.rules.map((rule) => rule.pattern)).toStrictEqual([5, 6, 8].map((i) => `blk\\.${i}\\.${EXPERTS}`));
 });
 
+test('launchLayout: --moe-cache-fit keeps every expert in RAM, unless the placement was given', () => {
+  // The line as `common_moe_cache_fit` writes it; --fit then gives up, the tensors being placed already.
+  const launch = (placement: string) =>
+    launchLayout([
+      `I cmn  common_moe_c: same as: ${placement}--moe-cache-mib 9216 --moe-cache-host-mib 0 --moe-cache-cpu-share 0.00 -lm mmap -t 6 -tb 6 -ub 2048`,
+      'W common_fit_params: failed to fit params to free device memory: model_params::tensor_buft_overrides already set by user, abort',
+      'I common_fit_params: fitting params to free memory took 0.50 seconds',
+      'I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free',
+      'I load_tensors: offloaded 42/42 layers to GPU',
+    ]);
+  expect(launch('-cmoe ')).toStrictEqual({ devices: ['CUDA0'], rules: [{ pattern: EXPERTS, device: 'CPU' }] });
+  expect(launch('').rules).toStrictEqual([]);
+});
+
 test('launchLayout: no rule when --fit changed nothing or gave up', () => {
   const using = 'using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free';
   const offloaded = 'load_tensors: offloaded 42/42 layers to GPU';

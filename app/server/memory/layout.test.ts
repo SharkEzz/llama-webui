@@ -226,6 +226,37 @@ describe('memoryLayout', () => {
     expect(layersOn(inRam, 'Host', 'kv')).toStrictEqual([3, 7]);
   });
 
+  test('the projection of the per-layer embeddings is with the first layer, not with the output', () => {
+    // Gemma 4: 26 MiB that its name does not tie to a layer.
+    const proj = { name: 'per_layer_model_proj.weight', bytes: 26 * MiB, dtype: 0, shape: [1], offset: 0 };
+    const model: ModelInfo = { ...MODEL, tensors: [...MODEL.tensors, proj] };
+    const layout = layoutOf({
+      model,
+      buffers: [buffer('CPU_Mapped', 300), buffer('CUDA0', 1626), buffer('CUDA1', 1901)],
+    });
+    expect(Arr.filter(gaps(layout), ([, gap]) => gap !== 0)).toStrictEqual([]);
+    expect(layersOn(layout, 'CUDA0', 'embedding')).toStrictEqual([null]);
+    expect(Arr.take(layout.map.steps, 3)).toStrictEqual([
+      { device: 'Host', layer: null, kind: 'embedding' },
+      { device: 'CUDA0', layer: null, kind: 'embedding' },
+      { device: 'CUDA0', layer: 0, kind: 'attention' },
+    ]);
+    // Without a layer on the cards, it stays in RAM with the first one.
+    const partly = layoutOf({ model, offloaded: 5, buffers: [buffer('CPU_Mapped', 1926), buffer('CUDA0', 1901)] });
+    expect(Arr.filter(gaps(partly), ([, gap]) => gap !== 0)).toStrictEqual([]);
+  });
+
+  test('a layer that reads the cache of another one has none', () => {
+    const model: ModelInfo = { ...MODEL, sharedKvLayers: Arr.makeBy(8, (i) => i >= 6) };
+    const layout = layoutOf({
+      model,
+      buffers: [buffer('CPU_Mapped', 300), buffer('CUDA0', 3501, { kvBytes: 60 * MiB })],
+    });
+    const caches = Arr.flatMap(layout.map.devices, (d) => Arr.filter(d.groups, (g) => g.kind === 'kv'));
+    expect(Arr.map(caches, (g) => [g.layer, g.bytes / MiB])).toStrictEqual(Arr.makeBy(6, (i) => [i, 10]));
+    expect(Arr.filter(layout.map.steps, (s) => s.kind === 'kv')).toHaveLength(6);
+  });
+
   test('-sm tensor: every card holds its share of each layer, as an estimate', () => {
     const layout = layoutOf({
       buffers: [
@@ -325,6 +356,17 @@ describe('memoryLayout with a dry run', () => {
     expect(loaded.map.layers).toBe(8);
   });
 
+  test('a loaded MTP head has a cache of its own, as large as that of a layer', () => {
+    // As in `llama-server-load-mtp.txt`: 252 MiB for the head, and for each attention layer.
+    const buffers = [buffer('CPU_Mapped', 300), buffer('CUDA0', 3501, { kvBytes: 8 * 252 * MiB })];
+    for (const layout of [layoutOf({ model, dryRun, buffers }), layoutOf({ model, buffers })]) {
+      const caches = Arr.flatMap(layout.map.devices, (d) => Arr.filter(d.groups, (g) => g.kind === 'kv'));
+      expect(Arr.map(caches, (g) => [g.layer, g.bytes / MiB])).toStrictEqual(Arr.makeBy(8, (i) => [i, 252]));
+    }
+    const without = layoutOf({ model, dryRun, buffers: usual });
+    expect(layersOn(without, 'CUDA0', 'kv')).toStrictEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
   test('lists the tensors as they were created, one after the other in their buffer', () => {
     const { tensors } = layoutOf({ model, dryRun, buffers: usual });
     const onCard = Arr.flatMap(tensors, ({ tensor }) => (tensor.device === 'CUDA0' ? [tensor] : []));
@@ -401,6 +443,10 @@ test('weightKind sorts the tensors of real models by role', () => {
   const kinds = (names: ReadonlyArray<string>) =>
     Arr.map(names, (name) => weightKind({ model: { ...MODEL, recurrentLayers }, name }));
   expect(kinds(['token_embd.weight', 'per_layer_token_embd.weight'])).toStrictEqual(['embedding', 'embedding']);
+  expect(kinds(['per_layer_model_proj.weight', 'per_layer_proj_norm.weight'])).toStrictEqual([
+    'embedding',
+    'embedding',
+  ]);
   expect(kinds(['output.weight', 'output_norm.weight', 'output_hc_up.weight'])).toStrictEqual(
     Arr.replicate('output', 3),
   );

@@ -32,6 +32,9 @@ export interface ModelInfo {
   readonly headCountKv: ReadonlyArray<number>;
   readonly keyLength: number;
   readonly valueLength: number;
+  /** Those of the sliding-window layers, when the header gives them others (`key_length_swa`); the same without. */
+  readonly keyLengthSwa: number;
+  readonly valueLengthSwa: number;
   readonly contextLength: number;
   readonly vocabSize: number;
   /** 0 when dense. */
@@ -44,6 +47,11 @@ export interface ModelInfo {
    * by its period, else by the period llama.cpp gives the architecture (`SWA_PERIODS`); all false without a window.
    */
   readonly swaLayers: ReadonlyArray<boolean>;
+  /**
+   * One flag per layer: it reads the KV cache of an earlier layer and has none of its own. The header gives the source
+   * of each layer (`kv_source_map`), or how many of the last ones share (`shared_kv_layers`).
+   */
+  readonly sharedKvLayers: ReadonlyArray<boolean>;
   readonly nextnLayers: number;
   /** A `blk.*.ssm_*` or `*linear_attn*` tensor exists. */
   readonly recurrent: boolean;
@@ -343,6 +351,13 @@ export const parseModel = ({
       : Arr.isArray(pattern)
         ? layerFlags(pattern, blockCount)
         : times(blockCount, (i) => inWindowPeriod(period, i));
+  const kvSources = field(meta, k('attention.kv_source_map'));
+  const ownKv = blockCount - num(meta, k('attention.shared_kv_layers'), 0);
+  const sharedKvLayers = times(blockCount, (i) =>
+    Arr.isArray(kvSources) ? i < kvSources.length && Number(kvSources[i]) !== i : i >= ownKv,
+  );
+  const keyLength = num(meta, k('attention.key_length'), headDim);
+  const valueLength = num(meta, k('attention.value_length'), headDim);
   const indexerKey = num(meta, k('attention.indexer.key_length'), 0);
   const compress = field(meta, k('attention.compress_ratios'));
   const ratios = Arr.isArray(compress) ? Arr.getSomes(Arr.map(compress, numberOf)) : [];
@@ -366,8 +381,10 @@ export const parseModel = ({
     embeddingLength,
     headCount,
     headCountKv,
-    keyLength: num(meta, k('attention.key_length'), headDim),
-    valueLength: num(meta, k('attention.value_length'), headDim),
+    keyLength,
+    valueLength,
+    keyLengthSwa: num(meta, k('attention.key_length_swa'), keyLength),
+    valueLengthSwa: num(meta, k('attention.value_length_swa'), valueLength),
     contextLength: num(meta, k('context_length'), 0),
     vocabSize: vocabOf(meta, arch, tensors),
     expertCount: num(meta, k('expert_count'), 0),
@@ -375,6 +392,7 @@ export const parseModel = ({
     fullAttentionInterval,
     slidingWindow,
     swaLayers,
+    sharedKvLayers,
     nextnLayers,
     recurrent,
     recurrentLayers,

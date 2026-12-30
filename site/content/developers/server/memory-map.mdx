@@ -78,7 +78,8 @@ llama.cpp gives each device a run of consecutive layers. `memoryLayout()`:
    for the inputs (`token_embd`, `per_layer_token_embd`). No rule moves a table read on demand (`--lazy-mode`);
 2. leaves in RAM the first layers when fewer than all of them are offloaded (`offloaded N/M layers to GPU`);
 3. fills the devices with the other layers, in the order of the split (the `using device` lines, else `-dev`). A layer
-   belongs to the device whose buffer holds its middle, so a rounding of the logged sizes never moves one;
+   belongs to the device whose buffer holds its middle, so a rounding of the logged sizes never moves one. The projection
+   of the per-layer embeddings (`per_layer_model_proj`, Gemma 3n and 4) goes with the first layer;
 4. adds a copy of `token_embd.weight` as the output of a model that has none of its own, created before the layers.
    A rule on that name holds for both. Where both are on the same device, llama.cpp uses the same tensor twice, except
    in RAM when it repacks the output for the processor (`CPU_REPACK`): the copy is kept only when the RAM buffers are
@@ -86,7 +87,8 @@ llama.cpp gives each device a run of consecutive layers. `memoryLayout()`:
 5. keeps the layers of an MTP head only when the buffers are closer to the total with them.
 
 The KV cache and the recurrent state of a device keep their real size, shared between its layers in proportion to what
-each one needs (`kvLayerBytes()`, [Tuning](/developers/server/tuning/)).
+each one needs (`kvLayerBytes()`, [Tuning](/developers/server/tuning/)). A layer that reads the cache of an earlier one
+has none. A loaded MTP head has its own, as large as that of a layer: llama.cpp opens a second context for it.
 
 ### What `--fit` moved
 
@@ -99,14 +101,18 @@ for the first layer of the last device, and the log does not count them. The fit
 devices from the last to the first, so its lines are put back in the order of the split. These lines are only logged
 from `-lv 4` on, the verbosity llama-webui adds to a launch.
 
+`--moe-cache-fit` runs before `--fit`. When it keeps the experts in RAM, it logs the arguments it stands for
+(`same as: -cmoe --moe-cache-mib …`), read as a rule that puts every expert in RAM.
+
 `Memory` reads them the first time a server is ready and keeps them with its PID: the log ring forgets them in time.
 
 ## Checking the result
 
 `gapBytes` is the size of the weights' buffer of a device minus the tensors found for it: above 0, bytes that no tensor
 explains; below, tensors that are not all there. It is part of the reply rather than spread over the groups. On Qwen4-35B-A3B over
-three cards, with and without `--fit`, `-ot`, `-ncmoe`, `-ngl`, a DFlash draft or its MTP head, it stays under 0.1 MiB
-on every buffer, RAM included.
+three cards, with and without `--fit`, `-ot`, `-ncmoe`, `-ngl`, `--moe-cache-fit`, a DFlash draft or its MTP head, it
+stays under 0.1 MiB on every buffer, RAM included. On Gemma 4 E2B over the same cards, it does too; in RAM only, with a
+repacked output, it is 0.3 MiB.
 
 ## Limits
 
@@ -115,7 +121,7 @@ on every buffer, RAM included.
   is normal. With `-sm tensor` each card also holds a part of each cache, and `steps` has one entry per card. With
   `-sm row` a cache stays whole, on the card of its layer.
 - **An external server** has no dry run, and llama-webui does not have its log: its command comes from
-  `/proc/<pid>/cmdline`, its buffers from `/models/sse`, the map is `computed`. What its `--fit` moved is not known
+  `/proc/<pid>/cmdline`, its buffers from `/models/sse`, the map is `computed`. What its `--fit` or `--moe-cache-fit` moved is not known
   and shows as a gap, as does what its environment variables move: `/proc/<pid>/environ` is not read, it can hold
   keys.
 - **The `config.ini` of llama.cpp** (`/etc/llama/`, `~/.config/llama/`) is not read: what it moves shows as a gap. Set
