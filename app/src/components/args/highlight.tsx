@@ -1,4 +1,4 @@
-import { type FlagCatalog, flagOf, reservedFlag } from '@llama-webui/shared';
+import { acceptsFlag, type FlagCatalog, reservedFlag } from '@llama-webui/shared';
 import type { ReactNode } from 'react';
 
 const isFlag = (t: string) => t.length > 1 && t.startsWith('-') && !/^-\d/.test(t);
@@ -19,7 +19,7 @@ export function highlightArgs(
       const rest = tok.slice(name.length);
       const cls = refused(tok)
         ? 'text-tone-rose underline decoration-wavy decoration-tone-rose/70'
-        : catalog && !flagOf(catalog, tok)
+        : catalog && !acceptsFlag(catalog, tok)
           ? 'text-tone-amber underline decoration-dotted decoration-tone-amber/70'
           : 'text-tone-blue';
       return (

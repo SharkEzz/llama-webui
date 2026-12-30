@@ -116,22 +116,27 @@ and the build of llama.cpp it was measured on (and the build the running server 
 pass, **Incompatible** on the right those that fail, each with what was found (`missing: --props`, `HTTP 501`…).
 **Skipped** lists what could not run, with the reason; a skipped check does not count in the percentage.
 
-| Checked                  | What must hold                                                                                                                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **llama-server binary**  | The binary of [Settings](/docs/settings/) is found, `--version` gives its build, `--help` lists its flags, among them the flags llama-webui passes itself and the flags Benchmark and Tuning translate. |
-| **llama-bench**          | `llama-bench` sits next to `llama-server`, lists its devices, and its `--help` has the flags of a benchmark run and the flags Benchmark and Tuning translate.                                           |
-| **Running llama-server** | `/health` answers, `/metrics` gives llama.cpp metrics, `/props` is read and has the fields llama-webui shows, the server runs the build of the binary of Settings, `/slots` lists the slots.            |
+| Checked                  | What must hold                                                                                                                                                                                                                                                              |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **llama-server binary**  | The binary of [Settings](/docs/settings/) is found, `--version` gives its build, `--help` lists its flags, among them the flags llama-webui passes itself, the flags Benchmark and Tuning translate, and the flags of your [profiles](/docs/profiles/#the-argument-editor). |
+| **llama-bench**          | `llama-bench` sits next to `llama-server`, lists its devices, and its `--help` has the flags of a benchmark run and the flags Benchmark and Tuning translate.                                                                                                               |
+| **Running llama-server** | `/health` answers, `/metrics` gives llama.cpp metrics, `/props` is read and has the fields llama-webui shows, the server runs the build of the binary of Settings, `/slots` lists the slots.                                                                                |
 
 The checks of the running server need one that is ready, started by llama-webui or [external](#an-external-server).
 They are skipped when none runs or while llama-webui loads its model, while a [benchmark](/docs/benchmark/) or a
 [quality benchmark](/docs/quality/) uses it, and, except `/health` and `/metrics`, while it sleeps: the others would
 wake it.
 
-A check that fails names what is missing. After an update of llama.cpp, it usually means llama-webui has to follow
+When **llama-server has the flags of the profiles** fails, the fix is yours: it names each profile with the flags this
+build does not take (`unknown: Qwen chat (--draft-max)`), and `llama-server` would not start with them. Edit those
+arguments on the [Profiles](/docs/profiles/#the-argument-editor) page, where the help of a removed flag often names its
+replacement.
+
+Any other check that fails names what is missing. After an update of llama.cpp, it usually means llama-webui has to follow
 that change: [report it](https://github.com/SharkEzz/llama-webui/issues). **Copy report** puts the whole report on
 the clipboard in Markdown (the percentage, the versions, then the failing, passing and skipped checks), ready to paste
 in the issue. In the card and in the copy, your home folder is written `~` (`~/llama.cpp/build/bin/llama-server`), so
-the report does not show your user name.
+the report does not show your user name. It does show the names of the profiles with unknown flags.
 On an external server, `HTTP 501` on `/metrics` or `/slots` only means it was started without `--metrics` or
 `--slots`. A server that runs another build than the binary of Settings fails its build check: an external server
 started from another llama.cpp, or a server started before you rebuilt llama.cpp (restart it to run the new build).

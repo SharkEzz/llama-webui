@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import type { Flag } from '../api/FlagsApi.ts';
 import {
+  acceptsFlag,
   catalogFrom,
   catalogOfHelp,
   complete,
@@ -112,6 +113,34 @@ describe('unknownFlags', () => {
     expect(
       unknownFlags(catalog, ['--foo', '-ngl', '99', '--keep', '-1', '--ctx-size=4096', '--bar=1', '-']),
     ).toStrictEqual(['--foo', '--bar']);
+  });
+
+  test('the value of a flag is not a flag, even when it starts with a dash (#225)', () => {
+    expect(unknownFlags(catalog, ['--ctx-size', '-x', '--foo', '-y'])).toStrictEqual(['--foo', '-y']);
+    // The value is in the argument, or the flag takes none: what follows is an argument of its own.
+    expect(unknownFlags(catalog, ['--ctx-size=1', '-x', '--swa-full', '-y'])).toStrictEqual(['-x', '-y']);
+  });
+
+  test('a long flag may be written with underscores, as llama-server takes it (#225)', () => {
+    expect(unknownFlags(catalog, ['--ctx_size', '4096', '--swa_full', '--no_such'])).toStrictEqual(['--no_such']);
+  });
+
+  test('a flag the help lists as removed is unknown: llama-server refuses to start with it (#225)', () => {
+    // As b13840 prints them.
+    const removed = parseHelp(
+      [
+        '----- common params -----',
+        '',
+        '--draft, --draft-n, --draft-max N       the argument has been removed. use --spec-draft-n-max or',
+        '                                        --spec-ngram-mod-n-max',
+        '                                        (env: LLAMA_ARG_DRAFT_MAX)',
+        '--cache-disk-max-size N                 set the maximum size of the disk prompt cache directory in MiB, the',
+        '                                        oldest files are removed first (default: -1, -1 - no limit)',
+      ].join('\n'),
+    );
+    expect(unknownFlags(removed, ['--draft-max', '-1', '--cache-disk-max-size', '8'])).toStrictEqual(['--draft-max']);
+    expect(acceptsFlag(removed, '--draft')).toBe(false);
+    expect(acceptsFlag(removed, '--cache-disk-max-size')).toBe(true);
   });
 });
 

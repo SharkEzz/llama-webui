@@ -15,7 +15,9 @@ import {
   String as Str,
 } from 'effect';
 import { HttpClient, HttpClientRequest } from 'effect/http';
+import { SqlClient } from 'effect/sql';
 import { ApiRoutes, serve } from '../http/HttpLive.ts';
+import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ServerTest } from '../testing/http.ts';
@@ -114,6 +116,12 @@ const useBinary = Effect.fnUntraced(function* (binary: string) {
   yield* settings.patch({ binary });
 });
 
+/** A profile saved with these arguments. */
+const saveProfile = Effect.fnUntraced(function* (name: string, args: ReadonlyArray<string>) {
+  const profiles = yield* ProfilesRepo;
+  yield* profiles.create({ name, model: 'm.gguf', args, env: {} });
+});
+
 /** The checks as `id → status`. */
 const statuses = (checks: ReadonlyArray<CompatCheck>) =>
   Rec.fromEntries(Arr.map(checks, (check) => [check.id, check.status] as const));
@@ -132,7 +140,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       const home = yield* Home;
       yield* useBinary(`${home}/bin/llama-server`);
       const report = yield* run;
-      assert.deepInclude(report, { score: 0, passed: 0, failed: 2, skipped: 14, build: null, serverBuild: null });
+      assert.deepInclude(report, { score: 0, passed: 0, failed: 2, skipped: 15, build: null, serverBuild: null });
       // The home directory is written `~`: the report is meant to be pasted in a public issue.
       assert.strictEqual(detailOf(report, 'binary.found'), 'not found: ~/bin/llama-server (the binary setting)');
       assert.strictEqual(detailOf(report, 'bench.found'), 'not found: ~/bin/llama-bench');
@@ -150,7 +158,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* writeBench;
       yield* useBinary('~/bin/llama-server');
       const report = yield* run;
-      assert.deepInclude(report, { score: 100, passed: 10, failed: 0, skipped: 6, build: 'b4242 (abc1234)' });
+      assert.deepInclude(report, { score: 100, passed: 10, failed: 0, skipped: 7, build: 'b4242 (abc1234)' });
       assert.strictEqual(report.version, 'dev');
       const real = yield* fs.realPath(`${home}/bin/llama-server`);
       assert.strictEqual(detailOf(report, 'binary.found'), withoutHome(home)(real));
@@ -220,10 +228,64 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* writeBench;
       yield* useBinary('~/bin/llama-server');
       const report = yield* run;
-      assert.deepInclude(report, { score: 80, passed: 8, failed: 2, skipped: 6 });
+      assert.deepInclude(report, { score: 80, passed: 8, failed: 2, skipped: 7 });
       assert.strictEqual(detailOf(report, 'binary.flags.managed'), 'missing: --props');
       assert.strictEqual(detailOf(report, 'binary.flags.params'), 'missing: -ncmoe');
       assert.strictEqual(statuses(report.checks)['bench.flags.params'], 'pass');
+    }),
+  );
+
+  it.effect('the profiles with a flag this build does not have fail one check, named with their flags (#225)', () =>
+    Effect.gen(function* () {
+      yield* writeServer(ALL_FLAGS);
+      yield* writeBench;
+      yield* useBinary('~/bin/llama-server');
+      const none = yield* run;
+      assert.strictEqual(statuses(none.checks)['binary.flags.profiles'], 'skipped');
+      assert.strictEqual(detailOf(none, 'binary.flags.profiles'), 'there is no profile');
+      yield* saveProfile('Qwen chat', ['-c', '8192', '-ngl', '99']);
+      yield* saveProfile('Plain', []);
+      const known = yield* run;
+      assert.strictEqual(statuses(known.checks)['binary.flags.profiles'], 'pass');
+      assert.strictEqual(detailOf(known, 'binary.flags.profiles'), '2 profiles');
+      yield* saveProfile('Old draft', ['--draft-max', '16', '-c', '4096', '--draft-max', '8', '-bar']);
+      yield* saveProfile('Vision', ['--foo=1']);
+      const report = yield* run;
+      assert.strictEqual(
+        detailOf(report, 'binary.flags.profiles'),
+        'unknown: Old draft (--draft-max, -bar); Vision (--foo)',
+      );
+      // One check, whatever the number of profiles.
+      assert.deepInclude(report, { passed: known.passed - 1, failed: 1 });
+    }),
+  );
+
+  it.effect('a reserved flag of an old profile is left out, as in the profile editor (#225)', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* writeServer(Arr.filter(ALL_FLAGS, (flag) => flag !== '--props'));
+      yield* useBinary('~/bin/llama-server');
+      yield* saveProfile('Old', []);
+      yield* sql`UPDATE profiles SET args_json = ${'["--props"]'}`;
+      const report = yield* run;
+      assert.strictEqual(detailOf(report, 'binary.flags.managed'), 'missing: --props');
+      assert.strictEqual(statuses(report.checks)['binary.flags.profiles'], 'pass');
+    }),
+  );
+
+  it.effect('a flag llama-webui passes that the help lists as removed is missing (#225)', () =>
+    Effect.gen(function* () {
+      const home = yield* Home;
+      const fs = yield* FileSystem.FileSystem;
+      yield* writeServer(ALL_FLAGS);
+      const help = yield* fs.readFileString(`${home}/bin/server-help.txt`);
+      yield* fs.writeFileString(
+        `${home}/bin/server-help.txt`,
+        Str.replace('help of --props', 'the argument has been removed. use --other')(help),
+      );
+      yield* useBinary('~/bin/llama-server');
+      const report = yield* run;
+      assert.strictEqual(detailOf(report, 'binary.flags.managed'), 'missing: --props');
     }),
   );
 
@@ -238,6 +300,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
         'binary.help': 'fail',
         'binary.flags.managed': 'skipped',
         'binary.flags.params': 'skipped',
+        'binary.flags.profiles': 'skipped',
       });
     }),
   );
@@ -253,6 +316,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
         Effect.gen(function* () {
           const outside = yield* fakeOutside({ port });
           const supervisor = yield* Supervisor;
+          yield* saveProfile('Chat', ['-c', '8192']);
           const detected = yield* supervisor.detectExternal(port);
           assert.isTrue(detected);
           const report = yield* run;
@@ -260,12 +324,12 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
             Arr.filter(report.checks, (check) => check.status !== 'pass'),
             [],
           );
-          assert.deepInclude(report, { score: 100, passed: 16, failed: 0, skipped: 0 });
+          assert.deepInclude(report, { score: 100, passed: 17, failed: 0, skipped: 0 });
           assert.deepInclude(report, { build: 'b13468 (87a9305f0)', serverBuild: 'b13468-87a9305f0' });
           // llama.cpp rebuilt at the setting's path while the old build still runs.
           yield* writeServer(ALL_FLAGS, 13500, 'fedcba987');
           const rebuilt = yield* run;
-          assert.deepInclude(rebuilt, { passed: 15, failed: 1, build: 'b13500 (fedcba987)' });
+          assert.deepInclude(rebuilt, { passed: 16, failed: 1, build: 'b13500 (fedcba987)' });
           assert.strictEqual(
             detailOf(rebuilt, 'server.build'),
             'b13468-87a9305f0 runs, the binary setting is b13500 (fedcba987)',

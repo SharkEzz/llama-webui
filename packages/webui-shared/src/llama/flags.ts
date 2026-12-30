@@ -105,11 +105,32 @@ export function flagSuggestions(catalog: FlagCatalog, word: string, max = Number
   return complete(catalog, word).candidates.slice(0, max);
 }
 
-/** The flags in `args` the catalogue does not know, as written (`--x=1` as `--x`). Values are not flags: `-1`, `-`. */
-export function unknownFlags(catalog: FlagCatalog, args: string[]): string[] {
-  return args
-    .filter((a) => a.length > 1 && a.startsWith('-') && !/^-\d/.test(a) && !flagOf(catalog, a))
-    .map((a) => a.split('=')[0]!);
+/** The flag llama-server reads in an argument: in a long name, it takes `_` for `-` (`--ctx_size`). */
+const readFlag = (catalog: FlagCatalog, arg: string): Flag | undefined =>
+  flagOf(catalog, arg.startsWith('--') ? arg.split('=')[0]!.replaceAll('_', '-') : arg);
+
+/** The help of a flag that is still listed, but only to say what replaces it: llama-server refuses to start with it. */
+const REMOVED = /^the argument has been removed\b/;
+
+/** Whether llama-server takes the flag an argument passes: it is listed, and not as removed. */
+export function acceptsFlag(catalog: FlagCatalog, arg: string): boolean {
+  const flag = readFlag(catalog, arg);
+  return flag !== undefined && !REMOVED.test(flag.help);
+}
+
+/**
+ * The flags in `args` llama-server does not take (`acceptsFlag`), as written (`--x=1` as `--x`). Values are not flags:
+ * `-1`, `-`, and whatever follows a flag that takes a value.
+ */
+export function unknownFlags(catalog: FlagCatalog, args: ReadonlyArray<string>): string[] {
+  const unknown: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg.length < 2 || !arg.startsWith('-') || /^-\d/.test(arg)) continue;
+    if (!acceptsFlag(catalog, arg)) unknown.push(arg.split('=')[0]!);
+    if (!arg.includes('=') && readFlag(catalog, arg)?.value !== undefined) i++;
+  }
+  return unknown;
 }
 
 /** One line: names, value, help, without the environment variable that sets it. */
