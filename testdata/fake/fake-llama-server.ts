@@ -61,6 +61,14 @@ if (args.includes("--version")) {
   process.stderr.write("version: 0.0.0-fake (build 1, commit fake)\n");
   await exit(0);
 }
+if (args.includes("--list-devices")) {
+  // Two CUDA cards, those of CUDA_VISIBLE_DEVICES when it is set (`0`, `0,1`, empty for none), as the driver hides them.
+  if (process.env.FAKE_LIST_FAIL !== undefined) await exit(1);
+  const visible = (process.env.CUDA_VISIBLE_DEVICES ?? "0,1").split(",").filter(Boolean);
+  const lines = visible.map((_, i) => `  CUDA${i}: NVIDIA Fake (16000 MiB, 15000 MiB free)`);
+  process.stdout.write(`Available devices:\n${lines.length > 0 ? lines.join("\n") : "  (none)"}\n`);
+  await exit(0);
+}
 const valueOf = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const port = Number(valueOf("--port") ?? 8080);
 const host = valueOf("--host") ?? "127.0.0.1";

@@ -193,6 +193,20 @@ The argument editor of a profile only suggests the flags your binary lists in it
 
 A profile whose model file cannot be read fails to start with the error on the [Server](/docs/server/) page.
 
+### A device is not in the build
+
+**What you see:** **Start**, **Switch** or **Restart** is refused with
+`llama-server has no device Vulkan3 (it lists CUDA0, CUDA1): change the devices of the profile, or the llama.cpp build`.
+A server that was running keeps running.
+
+**Cause:** the profile's `-dev` (or `-devd`, `-mmdev`, `LLAMA_ARG_DEVICE`) names a device that `llama-server` does not
+list. The names come from the backends of the build, so a rebuild without Vulkan has no `Vulkan3` any more, and from the
+environment variables of the launch: with `CUDA_VISIBLE_DEVICES=1`, the only card left is `CUDA0`.
+
+**Fix:** in the [profile](/docs/profiles/), use the names of the message, or rebuild llama.cpp with the missing backend
+(see [How devices are named](/docs/guides/mixed-gpus/#how-devices-are-named)). A name after a space (`CUDA0, CUDA1`) is
+not found either: separate the devices with a comma alone.
+
 ### Out of memory while loading
 
 **What you see:** the server crashes during **Starting…**, and the Logs show lines with `out of memory`,

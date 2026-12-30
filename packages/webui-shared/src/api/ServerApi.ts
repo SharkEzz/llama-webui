@@ -46,6 +46,26 @@ export class PortInUse extends Schema.TaggedError<PortInUse, { readonly PortInUs
   },
 ) {}
 
+/**
+ * The profile names a device (`-dev`…) llama-server does not list, so it would not start: `llama-server has no device
+ * Vulkan3 (it lists CUDA0, CUDA1): …`. Nothing was stopped nor started.
+ */
+export class DeviceNotFound extends Schema.TaggedError<DeviceNotFound, { readonly DeviceNotFound: unique symbol }>()(
+  'DeviceNotFound',
+  {
+    message: Schema.String,
+    /** The devices of the profile that are not listed, as written. */
+    missing: Schema.Array(Schema.String),
+    /** The devices llama-server lists in the environment of the launch. */
+    available: Schema.Array(Schema.String),
+  },
+  {
+    httpApiStatus: 409,
+    description:
+      'DeviceNotFound: The profile names a device that `llama-server --list-devices` does not list. A running server is kept.',
+  },
+) {}
+
 /** A restart with no profile launched before: `No profile to restart`. */
 export class NoProfileToRestart extends Schema.TaggedError<
   NoProfileToRestart,
@@ -97,7 +117,15 @@ export class ServerApi extends HttpApiGroup.make('server')
     HttpApiEndpoint.post('start', '/api/server/start', {
       payload: Launch,
       success: Accepted,
-      error: [ProfileNotFound, BenchRunning, QualityRunning, OperationInProgress, ServerAlreadyRunning, PortInUse],
+      error: [
+        ProfileNotFound,
+        BenchRunning,
+        QualityRunning,
+        DeviceNotFound,
+        OperationInProgress,
+        ServerAlreadyRunning,
+        PortInUse,
+      ],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Start llama-server',
@@ -108,7 +136,7 @@ export class ServerApi extends HttpApiGroup.make('server')
     HttpApiEndpoint.post('switch', '/api/server/switch', {
       payload: Launch,
       success: Accepted,
-      error: [ProfileNotFound, BenchRunning, QualityRunning, OperationInProgress, PortInUse],
+      error: [ProfileNotFound, BenchRunning, QualityRunning, DeviceNotFound, OperationInProgress, PortInUse],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Switch profile',
@@ -117,7 +145,15 @@ export class ServerApi extends HttpApiGroup.make('server')
     ),
     HttpApiEndpoint.post('restart', '/api/server/restart', {
       success: Accepted,
-      error: [BenchRunning, QualityRunning, NoProfileToRestart, ProfileNotFound, OperationInProgress, PortInUse],
+      error: [
+        BenchRunning,
+        QualityRunning,
+        NoProfileToRestart,
+        ProfileNotFound,
+        DeviceNotFound,
+        OperationInProgress,
+        PortInUse,
+      ],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Restart llama-server',

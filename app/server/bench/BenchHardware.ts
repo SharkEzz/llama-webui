@@ -54,6 +54,20 @@ interface Key {
   readonly mtime: number;
 }
 
+/** Why the output of a `--list-devices` that exited with 0 is not trusted, if it is not. */
+const distrust = (listing: {
+  readonly tool: string;
+  readonly text: string;
+  readonly devices: ReadonlyArray<BenchDevice>;
+}): Option.Option<string> => {
+  const { tool, text, devices } = listing;
+  const empty = Arr.findFirst(devices, (d) => GPU_BACKEND.test(d.backend) && d.totalMib <= 0);
+  if (Option.isSome(empty)) return Option.some(`${empty.value.id} listed without memory`);
+  return Arr.isReadonlyArrayEmpty(devices) && !NO_DEVICES.test(text)
+    ? Option.some(`unrecognized output from ${tool} --list-devices`)
+    : Option.none();
+};
+
 /** Why a short command gave no output to read. */
 type OutputFailure =
   | { readonly _tag: 'Spawn'; readonly message: string }
@@ -71,6 +85,15 @@ export class BenchHardware extends Context.Service<
      * crash, GPU without memory) is not kept and gives the last good list ([] if none) with the reason.
      */
     readonly devices: (benchBinary: string) => Effect.Effect<DeviceList>;
+    /**
+     * The devices a llama-server launched with `binary`, `cwd` and `env` would see, from its own `--list-devices`: a
+     * variable such as `CUDA_VISIBLE_DEVICES` changes them, so nothing is cached. [] with the reason when it fails.
+     */
+    readonly devicesOf: (launch: {
+      readonly binary: string;
+      readonly cwd: string;
+      readonly env: Readonly<Record<string, string>>;
+    }) => Effect.Effect<DeviceList>;
     /** The devices of `devices`. */
     readonly listDevices: (benchBinary: string) => Effect.Effect<ReadonlyArray<BenchDevice>>;
     /** The hardware at the start of a run: the CPU (read once), `gpus`, and the build of the `binary` setting. */
@@ -80,6 +103,8 @@ export class BenchHardware extends Context.Service<
   static readonly layerWith = (options: {
     readonly listTimeout: Duration.Input;
     readonly versionTimeout: Duration.Input;
+    /** For the listing of `devicesOf`, which a launch waits for. */
+    readonly launchListTimeout: Duration.Input;
   }): Layer.Layer<
     BenchHardware,
     never,
@@ -111,15 +136,20 @@ export class BenchHardware extends Context.Service<
 
         /**
          * Stdout then stderr of `<binary> <arg>`, killed after `timeout` or as soon as it prints more than 1 MiB; fails
-         * when it cannot start, fails, crashes or prints too much.
+         * when it cannot start, fails, crashes or prints too much. `launch`: the folder and the environment it runs in.
          */
-        const output = (binary: string, arg: string, timeout: Duration.Input) =>
+        const output = (
+          binary: string,
+          arg: string,
+          timeout: Duration.Input,
+          launch: Pick<ChildProcess.CommandOptions, 'cwd' | 'env' | 'extendEnv'> = {},
+        ) =>
           Effect.acquireUseRelease(
             Scope.make(),
             (own) =>
               Effect.gen(function* () {
                 const handle = yield* spawner
-                  .spawn(ChildProcess.make(binary, [arg], { stdin: 'ignore', killSignal: 'SIGKILL' }))
+                  .spawn(ChildProcess.make(binary, [arg], { stdin: 'ignore', killSignal: 'SIGKILL', ...launch }))
                   .pipe(
                     Scope.provide(own),
                     Effect.mapError((e): OutputFailure => ({ _tag: 'Spawn', message: causeMessage(e) })),
@@ -199,15 +229,9 @@ export class BenchHardware extends Context.Service<
             return list;
           }
           const devices = parseDeviceList(listed.success);
-          const empty = Arr.findFirst(devices, (d) => GPU_BACKEND.test(d.backend) && d.totalMib <= 0);
-          const unrecognized = Arr.isArrayEmpty(devices) && !NO_DEVICES.test(listed.success);
-          if (Option.isSome(empty) || unrecognized) {
-            const list: DeviceList = {
-              devices: Option.getOrElse(previous, () => devices),
-              error: Option.isSome(empty)
-                ? `${empty.value.id} listed without memory`
-                : 'unrecognized output from llama-bench --list-devices',
-            };
+          const why = distrust({ tool: 'llama-bench', text: listed.success, devices });
+          if (Option.isSome(why)) {
+            const list: DeviceList = { devices: Option.getOrElse(previous, () => devices), error: why.value };
             yield* fallback;
             return list;
           }
@@ -239,6 +263,22 @@ export class BenchHardware extends Context.Service<
           return yield* Cache.get(deviceLists, key);
         });
 
+        const devicesOf = Effect.fn('BenchHardware.devicesOf')(
+          function* ({ binary, cwd, env }: { binary: string; cwd: string; env: Readonly<Record<string, string>> }) {
+            const printed = yield* output(binary, '--list-devices', options.launchListTimeout, {
+              cwd,
+              // A device the variable names and the build lacks would fail the listing itself.
+              env: { ...env, LLAMA_ARG_DEVICE: undefined },
+              extendEnv: true,
+            });
+            const listed = parseDeviceList(printed);
+            const error = distrust({ tool: 'llama-server', text: printed, devices: listed });
+            const list: DeviceList = { devices: listed, error: Option.getOrNull(error) };
+            return list;
+          },
+          Effect.catch(({ message }) => Effect.succeed<DeviceList>({ devices: [], error: message })),
+        );
+
         const listDevices = (benchBinary: string) => Effect.map(devices(benchBinary), (list) => list.devices);
 
         const hardware = Effect.fn('BenchHardware.hardware')(function* (gpus: ReadonlyArray<HardwareGpu>) {
@@ -253,9 +293,13 @@ export class BenchHardware extends Context.Service<
           return frozen;
         });
 
-        return BenchHardware.of({ build, devices, listDevices, hardware });
+        return BenchHardware.of({ build, devices, devicesOf, listDevices, hardware });
       }),
     );
 
-  static readonly layer = BenchHardware.layerWith({ listTimeout: '15 seconds', versionTimeout: '5 seconds' });
+  static readonly layer = BenchHardware.layerWith({
+    listTimeout: '15 seconds',
+    versionTimeout: '5 seconds',
+    launchListTimeout: '5 seconds',
+  });
 }

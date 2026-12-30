@@ -63,6 +63,9 @@ Available devices:
 Here `ROCm1` is the processor's integrated GPU: its 31 GiB are the system RAM it shares with the CPU, not dedicated
 memory.
 
+A profile that names a device missing from this list is refused at launch, with the names the build has (see
+[Troubleshooting](/docs/troubleshooting/#a-device-is-not-in-the-build)).
+
 You do not need a terminal to read this list in llama-webui. The same devices, read from `llama-bench --list-devices`,
 appear in three places:
 

@@ -94,6 +94,7 @@ export {
 export { IdParam, SeqParam } from './api/params.ts';
 export { RequestErrors } from './api/RequestErrors.ts';
 export {
+  DeviceNotFound,
   NoProfileToRestart,
   OperationInProgress,
   PortInUse,
