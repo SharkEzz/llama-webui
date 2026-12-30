@@ -2,13 +2,14 @@ import { Schema, SchemaTransformation } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from 'effect/http-api';
 import { MemoryMap, MemoryTensor } from '../memoryMap.ts';
 
-/** No model is loaded, or its buffers are not known: `No model is loaded`. */
+/** No model is loaded, its buffers are not known, or its server is external: `No model is loaded`. */
 export class NoMemoryMap extends Schema.TaggedError<NoMemoryMap, { readonly NoMemoryMap: unique symbol }>()(
   'NoMemoryMap',
   { message: Schema.String },
   {
     httpApiStatus: 409,
-    description: 'NoMemoryMap: No model is loaded, or llama-server did not report its buffers.',
+    description:
+      'NoMemoryMap: No model is loaded, llama-server did not report its buffers, or llama-webui did not start it.',
   },
 ) {}
 
@@ -24,7 +25,7 @@ export class MemoryApi extends HttpApiGroup.make('memory')
       OpenApi.annotations({
         summary: 'Get the memory map of the loaded model',
         description:
-          'Returns what each device buffer of the running `llama-server` holds, grouped by layer and kind, checked against the real buffer sizes, with the order a token goes through the groups. `null` when no model is loaded.',
+          'Returns what each device buffer of the running `llama-server` holds, grouped by layer and kind, checked against the real buffer sizes, with the order a token goes through the groups. `null` when no model is loaded, or when llama-webui did not start its `llama-server`.',
       }),
     ),
     HttpApiEndpoint.get('tensors', '/api/memory-map/tensors', {

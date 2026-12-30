@@ -88,14 +88,12 @@ real size. **How to read it** gives the largest difference, usually a few KiB.
 
 - **Places are an order, not addresses.** The driver does not tell where a buffer is in the memory of a card. A place is
   the order of the tensors inside the buffer.
-- **A server started by hand** is mapped from its command line. What `--fit`, `--moe-cache-fit` or its
-  environment variables moved is not known for it, and shows as **Not attributed**. The path of a token inside a layer
-  is then a usual one.
 - **With `-sm tensor` or `-sm row`**, tensors are split between the cards: the share of each one is an estimate. With
   `-sm tensor`, some are copied whole on every card, so the model takes more memory in all than on a single one, and a
   small card holds more than its share.
-- **Without a map**, the page says why: no model is loaded, it is loading or sleeping, or the sizes of the buffers are
-  not known. Those come from the startup lines, which need `-lv 4` (added by default, see
+- **Without a map**, the page says why: no model is loaded, it is loading or sleeping, the server is
+  [external](/docs/server/#an-external-server) (the map needs the command and the log of a server llama-webui started),
+  or the sizes of the buffers are not known. Those come from the startup lines, which need `-lv 4` (added by default, see
   [Profiles](/docs/profiles/)), or from `/models/sse`.
 
 How it is computed: [Memory map](/developers/server/memory-map/) in the developer documentation.
