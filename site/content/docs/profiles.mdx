@@ -129,7 +129,7 @@ llama-server -m <model> [-mm <projector>] [-md <draft model>] [--spec-type <type
 | `--metrics`, `--slots`, `--props` | Turn on the endpoints the [Dashboard](/docs/dashboard/), the [Server](/docs/server/) page and [Chat](/docs/chat/) read.                                                                           |
 | `-lv 4`                           | Logs the buffer sizes the [Topology](/docs/topology/) page reads. Only added when your arguments set no verbosity (`-lv`, `-v`) and the environment has no `LLAMA_ARG_LOG_VERBOSITY`: yours wins. |
 
-Because these come from the profile fields, you cannot write them in the arguments: the editor flags them, and saving
+Because these come from the profile fields, you cannot write them in the arguments: the editor flags them, `--spec_type` like `--spec-type`, and saving
 is refused (`-lv 4` is the exception: you can set another verbosity). The binary itself is the one set in Settings,
 with `~` expanded. The [Server](/docs/server/) page shows the exact command of
 the last launch.

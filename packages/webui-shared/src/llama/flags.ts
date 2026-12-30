@@ -122,8 +122,15 @@ export function acceptsFlag(catalog: FlagCatalog, arg: string): boolean {
   return flag !== undefined && !REMOVED.test(flag.help);
 }
 
+/** An argument up to its first `=` or space: `--x=1` as `--x=`, `--x 1` as `--x …`. */
+const withoutValue = (arg: string): string => {
+  const end = arg.search(/[=\s]/);
+  return end < 0 ? arg : `${arg.slice(0, end)}${arg[end] === '=' ? '=' : ' …'}`;
+};
+
 /**
- * The flags in `args` llama-server does not take (`acceptsFlag`), as written, `--x=1` as `--x=`: its value may be a key.
+ * The flags in `args` llama-server does not take (`acceptsFlag`), as written but without a value, which may be a key:
+ * `--x=1` as `--x=`, and `--x 1` in one argument as `--x …`.
  * Values are not flags: `-1`, `-`, and whatever follows a flag that takes a value.
  */
 export function unknownFlags(catalog: FlagCatalog, args: ReadonlyArray<string>): string[] {
@@ -131,7 +138,7 @@ export function unknownFlags(catalog: FlagCatalog, args: ReadonlyArray<string>):
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg.length < 2 || !arg.startsWith('-') || /^-\d/.test(arg)) continue;
-    if (!acceptsFlag(catalog, arg)) unknown.push(arg.includes('=') ? `${arg.split('=')[0]!}=` : arg);
+    if (!acceptsFlag(catalog, arg)) unknown.push(withoutValue(arg));
     if (!arg.includes('=') && readFlag(catalog, arg)?.value !== undefined) i++;
   }
   return unknown;

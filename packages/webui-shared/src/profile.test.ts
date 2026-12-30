@@ -87,6 +87,13 @@ test('ProfileInput: a reserved flag is refused where it stands, in both forms', 
   ]);
 });
 
+test('ProfileInput: a reserved flag written with underscores is refused too, llama-server reads it the same (#225)', () => {
+  expect(issues({ name: 'a', model: 'm', args: ['--spec_type', 'draft-mtp', '--model_draft=my_a.gguf'] })).toEqual([
+    { path: ['args', '0'], message: '--spec-type is managed by llama-webui (use the profile fields)' },
+    { path: ['args', '2'], message: '--model-draft is managed by llama-webui (use the profile fields)' },
+  ]);
+});
+
 test('ProfileInput: a variable whose name is not a shell name is refused (#175)', () => {
   expect(issues({ name: 'a', model: 'm', env: { 'A-B': '1' } })).toEqual([
     { path: ['env', 'A-B'], message: 'invalid variable name “A-B”' },

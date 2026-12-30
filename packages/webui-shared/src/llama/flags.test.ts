@@ -129,6 +129,12 @@ describe('unknownFlags', () => {
       '--api-key=',
       '-y',
     ]);
+    // A flag and its value saved as one argument, through the API or an import.
+    expect(unknownFlags(catalog, ['--api-key secret', '--api-key a=b', '--x=a b'])).toStrictEqual([
+      '--api-key …',
+      '--api-key …',
+      '--x=',
+    ]);
     // In a value, = is part of it.
     expect(unknownFlags(catalog, ['-ot', 'exps=CPU', '--ctx-size', '-a=b'])).toStrictEqual([]);
   });
