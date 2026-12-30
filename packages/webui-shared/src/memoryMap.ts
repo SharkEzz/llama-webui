@@ -91,7 +91,7 @@ export const MemoryMap = Schema.Struct({
   /** The tensors are split between the devices (`-sm tensor`, `-sm row`): each share is an estimate. */
   estimated: Schema.Boolean,
   devices: Schema.Array(MemoryDevice),
-  /** In the order of the graph, one entry per group in a row. */
+  /** In the order of the graph, one entry per group in a row and per device that holds a part of it. */
   steps: Schema.Array(MemoryStep),
 }).annotate({
   identifier: 'MemoryMap',

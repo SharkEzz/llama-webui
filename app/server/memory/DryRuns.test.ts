@@ -1,18 +1,10 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
-import {
-  Array as Arr,
-  type Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  type Scope,
-  String as Str,
-} from 'effect';
+import { Array as Arr, Duration, Effect, FileSystem, Layer, Option, Path, type Scope, String as Str } from 'effect';
+import { ChildProcessSpawner } from 'effect/process';
 import { GgufReader } from '../models/GgufReader.ts';
 import type { BuiltCommand } from '../supervisor/command.ts';
+import { stuckRelease } from '../testing/stuckRelease.ts';
 import { DryRuns } from './DryRuns.ts';
 
 type Services = DryRuns | FileSystem.FileSystem | Path.Path | Scope.Scope;
@@ -20,7 +12,10 @@ type Services = DryRuns | FileSystem.FileSystem | Path.Path | Scope.Scope;
 /** `test` on dry runs of its own, given up after `timeout`. */
 const fresh = <A, E>(test: Effect.Effect<A, E, Services>, timeout: Duration.Input = '10 seconds') =>
   Layer.build(
-    DryRuns.layerWith({ timeout }).pipe(Layer.provideMerge(GgufReader.layer), Layer.provideMerge(NodeServices.layer)),
+    DryRuns.layerWith({ timeout, stuckTimeout: '300 millis' }).pipe(
+      Layer.provideMerge(GgufReader.layer),
+      Layer.provideMerge(NodeServices.layer),
+    ),
   ).pipe(
     Effect.flatMap((context) => Effect.provideContext(test, context)),
     Effect.scoped,
@@ -30,7 +25,10 @@ const fresh = <A, E>(test: Effect.Effect<A, E, Services>, timeout: Duration.Inpu
  * A folder with a model file and a `llama-fit-params` that counts its runs, saves its arguments and variables, then does
  * `body` (`$DATA`: the real outputs of `testdata/`).
  */
-const workspace = Effect.fnUntraced(function* (body = 'cat "$DATA/llama-fit-params-dry-run.txt" >&2') {
+const workspace = Effect.fnUntraced(function* (
+  body = 'cat "$DATA/llama-fit-params-dry-run.txt" >&2',
+  help = 'exec cat "$DATA/llama-fit-params-help.txt"',
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'lw-dry-run-' });
@@ -41,10 +39,10 @@ const workspace = Effect.fnUntraced(function* (body = 'cat "$DATA/llama-fit-para
     `#!/bin/sh
 DIR='${dir}'
 DATA='${data}'
-if [ "$1" = --help ]; then exec cat "$DATA/llama-fit-params-help.txt"; fi
+if [ "$1" = --help ]; then echo help >> "$DIR/helps"; ${help}; fi
 echo run >> "$DIR/runs"
 echo "$@" > "$DIR/args"
-echo "$GGML_SCHED_DEBUG,$A,$LLAMA_ARG_LOG_FILE" > "$DIR/env"
+echo "$GGML_SCHED_DEBUG,$A,$LLAMA_ARG_LOG_FILE$LLAMA_ARG_LOG_COLORS$LLAMA_ARG_FIT_ESTIMATE" > "$DIR/env"
 ${body}
 `,
   );
@@ -59,7 +57,12 @@ ${body}
     argv: ['setpriv', '--pdeathsig', 'KILL', '--', path.join(dir, binary), '-m', 'm.gguf', ...args],
     display: '',
     cwd: dir,
-    env: { A: '1', LLAMA_ARG_LOG_FILE: path.join(dir, 'server.log') },
+    env: {
+      A: '1',
+      LLAMA_ARG_LOG_FILE: path.join(dir, 'server.log'),
+      LLAMA_ARG_LOG_COLORS: 'on',
+      LLAMA_ARG_FIT_ESTIMATE: 'on',
+    },
     p2p: false,
     apiKey: null,
     https: false,
@@ -68,10 +71,13 @@ ${body}
     profileName: 'p',
     profileId: 1,
   });
-  /** The tool ran `n` times. */
-  const assertRuns = (n: number) =>
-    Effect.map(text('runs'), (t) => assert.strictEqual(t === '' ? 0 : Str.split(t, '\n').length, n));
-  return { dir, fs, path, text, command, assertRuns };
+  const assertLines = (name: string, n: number) =>
+    Effect.map(text(name), (t) => assert.strictEqual(t === '' ? 0 : Str.split(t, '\n').length, n));
+  /** The tool ran `n` times, `--help` apart. */
+  const assertRuns = (n: number) => assertLines('runs', n);
+  /** Its `--help` ran `n` times. */
+  const assertHelps = (n: number) => assertLines('helps', n);
+  return { dir, fs, path, text, command, assertRuns, assertHelps };
 });
 
 /** Whether a dry run of `command` was read. */
@@ -91,8 +97,11 @@ describe('DryRuns', () => {
         const dryRun = yield* prepared(command(['-c', '4096', '--port', '8081', '--metrics']));
         assert.strictEqual(Option.getOrThrow(dryRun).caches.length, 4);
         const args = yield* text('args');
-        assert.strictEqual(args, '-m m.gguf -c 4096 --offline --no-log-prefix --no-log-timestamps -lv 5');
-        // The variables of the profile, but not the log file of its server.
+        assert.strictEqual(
+          args,
+          '-m m.gguf -c 4096 --offline --no-log-jsonl --no-log-prefix --no-log-timestamps -lv 5',
+        );
+        // The variables of the profile, but not those that change what the tool prints, or where.
         const env = yield* text('env');
         assert.strictEqual(env, '2,1,');
       }),
@@ -102,7 +111,7 @@ describe('DryRuns', () => {
   it.live('runs once per model file, arguments and build', () =>
     fresh(
       Effect.gen(function* () {
-        const { command, dir, fs, path, assertRuns } = yield* workspace();
+        const { command, dir, fs, path, assertRuns, assertHelps } = yield* workspace();
         yield* prepared(command());
         const again = yield* prepared(command());
         assert.isTrue(Option.isSome(again));
@@ -112,6 +121,89 @@ describe('DryRuns', () => {
         yield* fs.writeFileString(path.join(dir, 'm.gguf'), 'another model');
         yield* prepared(command());
         yield* assertRuns(3);
+        yield* assertHelps(1);
+      }),
+    ),
+  );
+
+  it.live('does not trust, nor keep, the flags of a --help that fails', () =>
+    fresh(
+      Effect.gen(function* () {
+        const { command, assertRuns, assertHelps } = yield* workspace(
+          undefined,
+          'cat "$DATA/llama-fit-params-help.txt"; exit 3',
+        );
+        const first = yield* has(command());
+        const second = yield* has(command());
+        assert.deepStrictEqual([first, second], [false, false]);
+        yield* assertHelps(2);
+        yield* assertRuns(0);
+      }),
+    ),
+  );
+
+  it.live('finds the tool beside a llama-server named from the folder of the command', () =>
+    fresh(
+      Effect.gen(function* () {
+        const { command, assertRuns } = yield* workspace();
+        const relative = yield* has({ ...command(), argv: ['./llama-server', '-m', 'm.gguf'] });
+        assert.isTrue(relative);
+        yield* assertRuns(1);
+      }),
+    ),
+  );
+
+  /** `test` on a tool that does not end once killed, until `unstick`. */
+  const withStuckTool = Effect.fnUntraced(function* <A, E>(
+    stuckTimeout: Duration.Input,
+    test: (unstick: Effect.Effect<void>) => Effect.Effect<A, E, Services>,
+  ) {
+    const platform = yield* Layer.build(NodeServices.layer);
+    const stuck = yield* stuckRelease.pipe(Effect.provideContext(platform));
+    const context = yield* Layer.build(
+      DryRuns.layerWith({ timeout: '10 seconds', stuckTimeout }).pipe(
+        Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, stuck.spawner)),
+        Layer.provideMerge(GgufReader.layer),
+        Layer.provideMerge(Layer.succeedContext(platform)),
+      ),
+    );
+    return yield* test(stuck.unstick).pipe(Effect.provideContext(context), Effect.ensuring(stuck.unstick));
+  }, Effect.scoped);
+
+  it.live('a tool stuck past its kill: the launch goes on after a while, and none runs beside it', () =>
+    withStuckTool('300 millis', (unstick) =>
+      Effect.gen(function* () {
+        const { command, assertRuns } = yield* workspace();
+        // Its `--help` already does not end: the dry run itself is not started.
+        const [elapsed, first] = yield* Effect.timed(has(command()));
+        assert.isFalse(first);
+        assert.isAtLeast(Duration.toMillis(elapsed), 1200);
+        assert.isBelow(Duration.toMillis(elapsed), 3000);
+        yield* assertRuns(0);
+        const second = yield* has(command());
+        assert.isFalse(second);
+        yield* assertRuns(0);
+        yield* unstick;
+        const third = yield* has(command());
+        assert.isTrue(third);
+        yield* assertRuns(1);
+      }),
+    ),
+  );
+
+  it.live('the wait for a stuck tool ends with the tool, or when llama-webui stops', () =>
+    withStuckTool('30 seconds', (unstick) =>
+      Effect.gen(function* () {
+        const { command } = yield* workspace();
+        const dryRuns = yield* DryRuns;
+        const [stopped, left] = yield* Effect.timed(
+          dryRuns.prepare(command()).pipe(Effect.timeoutOption('1500 millis')),
+        );
+        assert.isTrue(Option.isNone(left));
+        assert.isBelow(Duration.toMillis(stopped), 3000);
+        const waiting = dryRuns.prepare(command()).pipe(Effect.timeoutOption('10 seconds'));
+        const [ended] = yield* Effect.all([waiting, Effect.delay(unstick, '200 millis')], { concurrency: 2 });
+        assert.isTrue(Option.isSome(ended));
       }),
     ),
   );

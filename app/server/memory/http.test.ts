@@ -53,7 +53,7 @@ const when =
 const stateWhen = (ok: (state: ServerState) => boolean) =>
   Effect.flatMap(Supervisor, (supervisor) => supervisor.state.pipe(when(ok)));
 
-const start = Effect.fnUntraced(function* (model: string) {
+const start = Effect.fnUntraced(function* (model: string, env: Readonly<Record<string, string>> = {}) {
   const supervisor = yield* Supervisor;
   const port = yield* freePort;
   const profile: Profile = {
@@ -61,7 +61,7 @@ const start = Effect.fnUntraced(function* (model: string) {
     name: 'fake',
     model,
     args: [],
-    env: {},
+    env,
     port,
     source: 'ui',
     createdAt: 0,
@@ -141,6 +141,30 @@ layer(Handlers, { excludeTestServices: true })('MemoryApi', (it) => {
       });
       const later = yield* client.memory.map();
       assert.deepStrictEqual(later, map);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('places the tensors by the variables of the profile too', () =>
+    Effect.gen(function* () {
+      const client = yield* makeClient;
+      const ring = yield* LogRing;
+      const { file } = yield* modelFolder;
+      yield* start(file, { LLAMA_ARG_OVERRIDE_TENSOR: 'output\\.weight=CUDA1' });
+      yield* Effect.forEach(LOAD, ring.push, { discard: true });
+      yield* stateWhen((state) => state.kind === 'ready');
+      const map = yield* client.memory.map().pipe(when((m) => m !== null));
+      assert.deepStrictEqual(groupsOf(map), [
+        { device: 'Host', gap: 0, groups: [[null, 'embedding', 1]] },
+        { device: 'CUDA1', gap: 0, groups: [[null, 'output', 1]] },
+        {
+          device: 'CUDA0',
+          gap: 0,
+          groups: [
+            [0, 'attention', 1],
+            [1, 'attention', 1],
+          ],
+        },
+      ]);
     }).pipe(Effect.scoped),
   );
 

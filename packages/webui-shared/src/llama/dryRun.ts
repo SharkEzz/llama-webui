@@ -26,6 +26,8 @@ const NOT_KEPT = new Set([
   '--log-file',
   '--log-disable',
   '--log-colors',
+  '--log-jsonl',
+  '--no-log-jsonl',
   '--log-prefix',
   '--no-log-prefix',
   '--log-timestamps',
@@ -45,7 +47,8 @@ const isFlag = (arg: string): boolean => /^--?[a-z]/i.test(arg);
 /**
  * The arguments of the dry run of a server started with `args`: those `catalog` (the `--help` of `llama-fit-params`)
  * knows, each with its values. It refuses to start on a flag of the server alone (`--port`, `-md`, `--spec-type`…).
- * `--offline`: a dry run downloads nothing.
+ * `--offline`: a dry run downloads nothing. `--no-log-jsonl`: a log in JSON, which `LLAMA_ARG_LOG_JSONL` turns on too,
+ * goes to stdout.
  */
 export function dryRunArgs(catalog: FlagCatalog, args: readonly string[]): string[] {
   const kept: string[] = [];
@@ -54,7 +57,8 @@ export function dryRunArgs(catalog: FlagCatalog, args: readonly string[]): strin
     if (isFlag(arg)) keeping = flagOf(catalog, arg) !== undefined && !NOT_KEPT.has(arg.split('=')[0]!);
     if (keeping) kept.push(arg);
   }
-  return [...kept, ...(catalog.byName.has('--offline') ? ['--offline'] : []), ...LOG_ARGS];
+  const own = ['--offline', '--no-log-jsonl'].filter((flag) => catalog.byName.has(flag));
+  return [...kept, ...own, ...LOG_ARGS];
 }
 
 /** The memory a layer keeps between tokens: its keys and values, or the state of a recurrent layer. */
@@ -99,7 +103,7 @@ export function cacheOf(source: string): { layer: number; kind: CacheKind } | nu
 export interface DryRunReader {
   /** Reads the next line of the log; true once the first graph is whole: the rest repeats it. */
   line: (text: string) => boolean;
-  /** What was read, null before a whole graph (another program, a model it cannot open). */
+  /** What was read, null before the end of a graph (another program, a model it cannot open, a run cut short). */
   result: () => DryRun | null;
 }
 
@@ -137,7 +141,7 @@ export function dryRunReader(): DryRunReader {
   return {
     line,
     result: () =>
-      tensors.size > 0 && uses.length > 0
+      done && tensors.size > 0
         ? { tensors: [...tensors], unused: [...unused], caches: [...caches.values()], uses }
         : null,
   };

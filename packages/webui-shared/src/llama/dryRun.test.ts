@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { cacheOf, dryRunArgs, dryRunReader } from './dryRun.ts';
-import { parseHelp } from './flags.ts';
+import { catalogFrom, parseHelp } from './flags.ts';
 
 const fixture = (path: string) => readFile(join(import.meta.dirname, '../../../../testdata', path), 'utf8');
 
@@ -10,7 +10,7 @@ const catalog = parseHelp(await fixture('llama-fit-params-help.txt'));
 /** Qwen4-35B-A3B on three cards, layers 0, 1, 3, 39 and 40 (its MTP head) kept, then the start of the second graph. */
 const LOG = (await fixture('llama-fit-params-dry-run.txt')).split('\n');
 
-const LOGGING = ['--offline', '--no-log-prefix', '--no-log-timestamps', '-lv', '5'];
+const LOGGING = ['--offline', '--no-log-jsonl', '--no-log-prefix', '--no-log-timestamps', '-lv', '5'];
 
 describe('dryRunArgs', () => {
   test('keeps what llama-fit-params knows, each flag with its values, and drops the flags of the server', () => {
@@ -22,9 +22,21 @@ describe('dryRunArgs', () => {
   });
 
   test("its own verbosity replaces the server's, and nothing is written to the server's log file", () => {
-    const args = ['-lv', '3', '-m', 'a.gguf', '--log-file', '/tmp/server.log', '--ctx-size=4096', '-v'];
+    const args = ['-lv', '3', '-m', 'a.gguf', '--log-file', '/tmp/server.log', '--log-jsonl', '--ctx-size=4096', '-v'];
     expect(dryRunArgs(catalog, args)).toStrictEqual(['-m', 'a.gguf', '--ctx-size=4096', ...LOGGING]);
   });
+});
+
+test('dryRunArgs passes its own flags only to a build that has them', () => {
+  const flags = catalog.flags.filter((f) => !f.names.includes('--log-jsonl') && !f.names.includes('--offline'));
+  expect(dryRunArgs(catalogFrom(flags), ['-m', 'a.gguf', '--log-jsonl'])).toStrictEqual([
+    '-m',
+    'a.gguf',
+    '--no-log-prefix',
+    '--no-log-timestamps',
+    '-lv',
+    '5',
+  ]);
 });
 
 describe('dryRunReader', () => {
@@ -64,6 +76,12 @@ describe('dryRunReader', () => {
     expect(uses).toContain('cache_k_l3');
     expect(uses.indexOf('blk.0.ffn_down_exps.')).toBeLessThan(uses.indexOf('blk.3.hc_attn_norm.w'));
     expect(uses.some((name, i) => name === uses[i - 1])).toBe(false);
+  });
+
+  test('gives nothing for a graph cut short', () => {
+    const first = LOG.findIndex((line) => /^node #.*blk\.0\./.test(line));
+    expect(first).toBeGreaterThan(0);
+    expect(read(LOG.slice(0, first + 1))).toStrictEqual({ end: -1, result: null });
   });
 
   test('gives nothing for the log of a program that built no graph', () => {

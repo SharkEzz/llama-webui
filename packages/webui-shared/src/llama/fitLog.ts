@@ -14,6 +14,12 @@ export interface TensorRule {
 const FITTED = /common_params_fit_impl: +- (\S+) \(.*\) *: +(\d+) layers(?: \( *(\d+) overflowing\))?,/;
 const FRACTION =
   /common_params_fit_impl: set ngl_per_device\[(\d+)\]\.\(n_layer, n_part, overflow_type\)=\(\d+, \d+, (ATTN|UP|GATE)\)/;
+/**
+ * The first pass of a MoE model: every layer with its experts in RAM, but for the output on the last device. The fit ends
+ * there when these layers alone do not all fit, and says nothing of the experts.
+ */
+const DENSE_ONLY = 'filling dense-only layers back-to-front';
+const DENSE_TO_FULL = 'converting dense-only layers to full layers';
 const FIT_START = 'fitting params to device memory ...';
 const FIT_FAILED = 'common_fit_params: failed to fit params';
 const FIT_DONE = 'common_fit_params: fitting params to free memory took';
@@ -43,12 +49,16 @@ export function launchLayout(lines: readonly string[]): LaunchLayout {
   let fractions = new Map<number, string>();
   let devices = new Set<string>();
   let fitting = false;
+  let denseOnly = false;
   for (const line of lines) {
     if (line.includes(FIT_START)) fitting = true;
     if (line.includes(FIT_FAILED)) {
       fitted = new Map();
       fractions = new Map();
+      denseOnly = false;
     }
+    if (line.includes(DENSE_ONLY)) denseOnly = true;
+    if (line.includes(DENSE_TO_FULL)) denseOnly = false;
     if (line.includes(FIT_DONE)) {
       // At -lv 5, the probes of the fit list the devices too.
       fitting = false;
@@ -73,9 +83,10 @@ export function launchLayout(lines: readonly string[]): LaunchLayout {
     if (offloaded !== null) {
       const first = Number(offloaded[2]) - Number(offloaded[1]);
       // The fit starts with the last device: its lines are not in the order of the split.
-      const split = [...devices].map((name) => {
+      const split = [...devices].map((name, id) => {
         const { layers, partial } = fitted.get(name) ?? { layers: 0, partial: 0 };
-        return { name, layers, partial };
+        const dense = id < devices.size - 1 ? layers : Math.max(0, layers - 1);
+        return { name, layers, partial: denseOnly ? dense : partial };
       });
       return { devices: [...devices], rules: rulesOf(split, fractions, first) };
     }

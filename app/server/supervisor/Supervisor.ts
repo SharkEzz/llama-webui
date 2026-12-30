@@ -613,6 +613,8 @@ export class Supervisor extends Context.Service<
           }
           // Before the model takes the cards: the dry run opens a context on them.
           yield* dryRuns.prepare(cmd).pipe(Effect.raceFirst(Deferred.await(closing)));
+          // llama-webui stops: the server would only be started to be stopped.
+          if (yield* Deferred.isDone(closing)) return;
           const [binary = '', ...args] = cmd.argv;
           const spawned = yield* followProgram({
             command: ChildProcess.make(binary, args, {

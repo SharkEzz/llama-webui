@@ -228,8 +228,10 @@ one built, and requests to Hugging Face would go unverified too (`ownClient.test
    `external` and fails with the same `PortInUse`; any other service fails with `PortInUse`
    `port <port> is in use by another service`, the state unchanged. All three are `409`.
 4. It records `cmd` as the last command and checks that `cmd.cwd` exists, then has `DryRuns` read what llama.cpp makes
-   of the model ([dry run](/developers/server/memory-map/#the-dry-run): a few tenths of a second, 3 s at most, cached,
-   dropped when the supervisor stops; it never fails the launch). It then starts the program with `followProgram()`: `ChildProcess.make(binary, args, { cwd, env, extendEnv: true, stdin: 'ignore' })`, its output
+   of the model ([dry run](/developers/server/memory-map/#the-dry-run): a few tenths of a second, given up after 3 s,
+   cached). It never fails the launch, which goes on without its result: a tool that does not end once killed, stuck
+   in a driver, holds it up to 10 s more. When llama-webui stops meanwhile, the dry run is dropped and nothing is
+   launched. Otherwise it starts the program with `followProgram()`: `ChildProcess.make(binary, args, { cwd, env, extendEnv: true, stdin: 'ignore' })`, its output
    piped. A spawn that fails (`spawn setpriv ENOENT` when `setpriv` is not installed) or a missing folder logs
    `[llama-webui] launch failed: …` and sets `crashed` with that message (`directory not found: <cwd>` for the
    folder). A `llama-server` binary that is missing or not executable is reported by `setpriv` on its standard error,

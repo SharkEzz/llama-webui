@@ -142,7 +142,7 @@ export const LlamaHttpMetrics = {
 
 /**
  * The caches of the services. A hit is a lookup that loads nothing: `lookups - loads` of the same `cache` (`gguf`,
- * `flags`, `bench_build`, `bench_devices`, `model_cache`, `whoami`, `hf_gguf`).
+ * `flags`, `bench_build`, `bench_devices`, `model_cache`, `whoami`, `hf_gguf`, `fit_flags`, `dry_runs`).
  */
 export const CacheMetrics = {
   /** Attribute `cache`. */

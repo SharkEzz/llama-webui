@@ -9,10 +9,11 @@ import { Array as Arr, Context, Effect, FileSystem, Layer, Option, Path, Ref, St
 import { LogRing } from '../logs/LogRing.ts';
 import { GgufReader } from '../models/GgufReader.ts';
 import { Placement } from '../monitor/Placement.ts';
+import { variablesInEnvironment } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { DryRuns } from './DryRuns.ts';
 import { type MemoryLayout, memoryLayout } from './layout.ts';
-import { modelOfArgs, serverCommand } from './serverArgs.ts';
+import { argsOfEnvironment, modelOfArgs, PLACEMENT_VARIABLES, serverCommand } from './serverArgs.ts';
 
 /** The layout read from the log of a managed server, by its pid: the ring forgets those lines in time. */
 interface Read {
@@ -23,6 +24,8 @@ interface Read {
 /** The server whose model is mapped: its command, its folder, and what llama-webui knows of its launch. */
 interface Target {
   readonly argv: ReadonlyArray<string>;
+  /** What its environment sets, as arguments; not known of an external server. */
+  readonly byEnvironment: ReadonlyArray<string>;
   readonly cwd: string;
   readonly launch: LaunchLayout;
   readonly dryRun: Effect.Success<ReturnType<DryRuns['Service']['of']>>;
@@ -62,6 +65,9 @@ export class Memory extends Context.Service<
         const read = yield* Ref.make(Option.none<Read>());
         const changes = yield* supervisor.changes;
 
+        // What a server launched here inherits, under the variables of its command.
+        const inherited = yield* variablesInEnvironment(PLACEMENT_VARIABLES);
+
         /** What the log says of the launch of `pid`, kept from the first time it was ready. */
         const launchOf = Effect.fnUntraced(function* (pid: number) {
           const known = yield* Ref.get(read).pipe(Effect.map(Option.filter((r) => r.pid === pid)));
@@ -86,7 +92,13 @@ export class Memory extends Context.Service<
           const dir = path.join(options.procRoot, String(pid));
           const cmdline = yield* fs.readFileString(path.join(dir, 'cmdline'));
           const cwd = yield* fs.readLink(path.join(dir, 'cwd'));
-          const target: Target = { argv: parseCmdline(cmdline), cwd, launch: NO_LAUNCH, dryRun: Option.none() };
+          const target: Target = {
+            argv: parseCmdline(cmdline),
+            byEnvironment: [],
+            cwd,
+            launch: NO_LAUNCH,
+            dryRun: Option.none(),
+          };
           return target;
         });
 
@@ -96,10 +108,11 @@ export class Memory extends Context.Service<
           if (state.kind !== 'ready') return Option.none<Target>();
           const command = yield* supervisor.lastCommand;
           if (Option.isNone(command)) return Option.none<Target>();
-          const { argv, cwd } = command.value;
+          const { argv, cwd, env } = command.value;
+          const byEnvironment = argsOfEnvironment({ ...inherited, ...env });
           const launch = yield* launchOf(state.pid);
           const dryRun = yield* dryRuns.of(command.value);
-          return Option.some<Target>({ argv, cwd, launch, dryRun });
+          return Option.some<Target>({ argv, byEnvironment, cwd, launch, dryRun });
         });
 
         const current = Effect.gen(function* () {
@@ -107,8 +120,8 @@ export class Memory extends Context.Service<
           const state = yield* supervisor.state;
           const target = yield* targetOf(state);
           if (buffers === null || Option.isNone(target)) return Option.none<MemoryLayout>();
-          const { argv, cwd, launch, dryRun } = target.value;
-          const { args } = serverCommand(argv);
+          const { argv, byEnvironment, cwd, launch, dryRun } = target.value;
+          const args = [...byEnvironment, ...serverCommand(argv).args];
           const file = modelOfArgs(args);
           if (Option.isNone(file)) return Option.none<MemoryLayout>();
           const model = yield* reader.read(path.resolve(cwd, file.value)).pipe(

@@ -35,6 +35,27 @@ test('launchLayout: the experts of the last layers go to RAM on the last card, a
   ]);
 });
 
+test('launchLayout: every expert is in RAM when --fit ends on its dense-only pass', () => {
+  const full = FIT.findIndex((line) => line.includes('converting dense-only layers'));
+  const end = FIT.findIndex((line) => line.includes('successfully fit params'));
+  const { rules } = launchLayout([...FIT.slice(0, full), ...FIT.slice(end)]);
+  // As `set_ngl_tensor_split_tbo`: the last card has 41 layers, the first of them whole.
+  expect(rules).toHaveLength(40);
+  expect(rules[0]).toStrictEqual({ pattern: `blk\\.1\\.${EXPERTS}`, device: 'CPU' });
+  expect(rules.at(-1)).toStrictEqual({ pattern: `blk\\.40\\.${EXPERTS}`, device: 'CPU' });
+
+  const two = launchLayout([
+    'I common_params_fit_impl: filling dense-only layers back-to-front:',
+    'I common_params_fit_impl:   - CUDA1 (NVIDIA GeForce RTX 3070)   :  2 layers,   6000 MiB used,   1100 MiB free',
+    'I common_params_fit_impl:   - CUDA0 (NVIDIA GeForce RTX 5070 Ti):  2 layers,  14000 MiB used,   1100 MiB free',
+    'I common_fit_params: fitting params to free memory took 0.50 seconds',
+    'I using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free',
+    'I using device CUDA1 (NVIDIA GeForce RTX 3070) (0000:0b:00.0) - 7551 MiB free',
+    'I load_tensors: offloaded 4/9 layers to GPU',
+  ]);
+  expect(two.rules.map((rule) => rule.pattern)).toStrictEqual([5, 6, 8].map((i) => `blk\\.${i}\\.${EXPERTS}`));
+});
+
 test('launchLayout: no rule when --fit changed nothing or gave up', () => {
   const using = 'using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free';
   const offloaded = 'load_tensors: offloaded 42/42 layers to GPU';

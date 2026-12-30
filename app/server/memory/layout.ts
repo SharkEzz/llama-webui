@@ -4,6 +4,7 @@ import {
   bufferBytes,
   type CacheKind,
   cacheOf,
+  ctxFromArgs,
   type DryRun,
   GRAPH_NAME_LENGTH,
   HOST_MEMORY,
@@ -18,6 +19,7 @@ import {
   type ModelPlacement,
   paramsFromServerArgs,
   type PlacementBuffer,
+  type TensorRule,
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Order, Predicate, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
@@ -70,20 +72,39 @@ interface Placed {
 
 /** Tensors start on a multiple of this in a buffer (CUDA's alignment; padding is negligible next to them). */
 const ALIGNMENT = 128;
+const EMBEDDINGS = 'token_embd.weight';
 const LAST = Number.MAX_SAFE_INTEGER;
+/** What `--n-cpu-ffn` keeps in RAM (`LLM_FFN_DENSE_REGEX`). */
+const DENSE_FFN = /\.ffn_(?:up|down|gate)\./;
+const KV_ON_CARDS = ['-kvo', '--kv-offload'];
+const KV_IN_RAM = ['-nkvo', '--no-kv-offload'];
 
 const ownDevice = (device: string): string => (hostDevice(device) ? HOST_MEMORY : device);
 
-/** The value of the last `names` flag of `args` as an integer. */
-const intAfter = (args: ReadonlyArray<string>, names: ReadonlyArray<string>): Option.Option<number> =>
-  Arr.findLastIndex(args, (arg) => Arr.contains(names, arg)).pipe(
-    Option.flatMap((i) => Arr.get(args, i + 1)),
-    Option.map(Number),
-    Option.filter((n) => Number.isSafeInteger(n) && n > 0),
+/** Each argument as a flag with its value: what follows its `=`, else the next argument. */
+const flagsOf = (args: ReadonlyArray<string>): ReadonlyArray<{ readonly flag: string; readonly value: string }> =>
+  Arr.map(args, (arg, i) =>
+    Option.match(Str.startsWith('-')(arg) ? Str.indexOf('=')(arg) : Option.none(), {
+      onNone: () => ({ flag: arg, value: args[i + 1] ?? '' }),
+      onSome: (eq) => ({ flag: Str.slice(0, eq)(arg), value: Str.slice(eq + 1)(arg) }),
+    }),
   );
 
-const has = (args: ReadonlyArray<string>, names: ReadonlyArray<string>): boolean =>
-  Arr.some(args, (arg) => Arr.contains(names, arg));
+const intOf = (value: string): Option.Option<number> =>
+  Option.filter(Option.some(Number(value)), (n) => Number.isSafeInteger(n) && n > 0);
+
+/** The value of the last `names` flag of `args` as an integer. */
+const intAfter = (args: ReadonlyArray<string>, names: ReadonlyArray<string>): Option.Option<number> =>
+  Arr.findLast(flagsOf(args), ({ flag }) => Arr.contains(names, flag)).pipe(
+    Option.flatMap(({ value }) => intOf(value)),
+  );
+
+/** Whether the caches stay in RAM: the last of the flags that say it. */
+const cachesInRam = (args: ReadonlyArray<string>): boolean =>
+  Option.exists(
+    Arr.findLast(args, (arg) => Arr.contains([...KV_ON_CARDS, ...KV_IN_RAM], arg)),
+    (arg) => Arr.contains(KV_IN_RAM, arg),
+  );
 
 const compile = (pattern: string): Option.Option<RegExp> => {
   try {
@@ -93,27 +114,45 @@ const compile = (pattern: string): Option.Option<RegExp> => {
   }
 };
 
-/** The device a tensor is given whatever its layer: the inputs in RAM, then the first rule that matches its name. */
-const fixedDevice = (input: LayoutInput, params: BenchParams, rest: ReadonlyArray<string>) => {
-  const asked = Arr.flatMap(params.ot ?? [], (rule) => {
-    const eq = Option.getOrElse(Str.lastIndexOf('=')(rule), () => -1);
-    return eq < 0 ? [] : [{ pattern: Str.slice(0, eq)(rule), device: Str.slice(eq + 1)(rule) }];
+/** The tensors a rule matches are on its device, whatever their layer. */
+interface Rule {
+  readonly matches: (name: string, layer: number | null) => boolean;
+  readonly device: string;
+}
+
+const ruleOf = ({ pattern, device }: TensorRule): Array<Rule> =>
+  Option.match(compile(pattern), {
+    onNone: () => [],
+    onSome: (re) => [{ matches: (name) => re.test(name), device: ownDevice(device) }],
   });
-  const rules = Arr.flatMap([...asked, ...input.launch.rules], ({ pattern, device }) =>
-    Option.match(compile(pattern), { onNone: () => [], onSome: (re) => [{ re, device: ownDevice(device) }] }),
-  );
-  const moe = has(rest, ['-cmoe', '--cpu-moe']) ? LAST : (params.ncmoe ?? 0);
-  const ffn = Option.getOrElse(intAfter(rest, ['-ncffn', '--n-cpu-ffn']), () => 0);
-  return (name: string, layer: number | null): Option.Option<string> => {
-    const rule = Arr.findFirst(rules, ({ re }) => re.test(name));
-    if (Option.isSome(rule)) return Option.some(rule.value.device);
-    if (isInputTensor(name)) return Option.some(HOST_MEMORY);
-    if (layer === null) return Option.none();
-    const experts = EXPERTS.test(name);
-    const inRam = experts ? layer < moe : layer < ffn && Str.includes('.ffn_')(name);
-    return inRam ? Option.some(HOST_MEMORY) : Option.none();
-  };
-};
+
+/** `names` of the first `count` layers in RAM. */
+const firstInRam = (count: string, names: RegExp): Array<Rule> =>
+  Option.match(intOf(count), {
+    onNone: () => [],
+    onSome: (n) => [{ matches: (name, layer) => layer !== null && layer < n && names.test(name), device: HOST_MEMORY }],
+  });
+
+/**
+ * The rules of the arguments, then what `--fit` moved. llama.cpp keeps `-ot`, `--cpu-moe`, `--n-cpu-moe` and
+ * `--n-cpu-ffn` in one list, in the order they are given, a repeated flag beside the first: the first that matches wins.
+ */
+const rulesOf = ({ args, launch }: LayoutInput): ReadonlyArray<Rule> => [
+  ...Arr.flatMap(flagsOf(args), ({ flag, value }): Array<Rule> => {
+    if (Arr.contains(['-ot', '--override-tensor'], flag))
+      return Arr.flatMap(Str.split(value, ','), (rule) =>
+        Option.match(Str.lastIndexOf('=')(rule), {
+          onNone: () => [],
+          onSome: (eq) => ruleOf({ pattern: Str.slice(0, eq)(rule), device: Str.slice(eq + 1)(rule) }),
+        }),
+      );
+    if (Arr.contains(['-cmoe', '--cpu-moe'], flag))
+      return [{ matches: (name) => EXPERTS.test(name), device: HOST_MEMORY }];
+    if (Arr.contains(['-ncmoe', '--n-cpu-moe'], flag)) return firstInRam(value, EXPERTS);
+    return Arr.contains(['-ncffn', '--n-cpu-ffn'], flag) ? firstInRam(value, DENSE_FFN) : [];
+  }),
+  ...Arr.flatMap(launch.rules, ruleOf),
+];
 
 /** Every buffer in RAM as one, then those of the devices, in the order of the split. */
 const devicesOf = (input: LayoutInput, params: BenchParams): Array<PlacementBuffer> => {
@@ -236,26 +275,32 @@ const cachesOf = ({
       })),
   });
 
-/** The caches of each device, its real bytes shared between its layers in proportion to what each one needs. */
-const cacheGroups = (
-  input: LayoutInput,
-  params: BenchParams,
-  rest: ReadonlyArray<string>,
-  layerDevice: ReadonlyArray<string>,
-): ((b: PlacementBuffer) => Array<MemoryGroup>) => {
+/**
+ * The caches of each device, its real bytes shared between its layers in proportion to what each one needs. A cache is on
+ * the device of its layer, with `-sm row` too (llama.cpp only splits the weights), but on every card with `-sm tensor`.
+ */
+const cacheGroups = (options: {
+  readonly input: LayoutInput;
+  readonly params: BenchParams;
+  readonly rest: ReadonlyArray<string>;
+  readonly layerDevice: ReadonlyArray<string>;
+  /** Each cache is split between the cards. */
+  readonly split: boolean;
+}): ((b: PlacementBuffer) => Array<MemoryGroup>) => {
+  const { input, params, rest, layerDevice, split } = options;
   const { model, args } = input;
   const slots = Option.getOrElse(intAfter(rest, ['-np', '--parallel']), () => SERVER_SLOTS);
   const sizing = {
-    ctx: Option.getOrElse(intAfter(args, ['-c', '--ctx-size']), () => model.contextLength),
+    ctx: ctxFromArgs(args) ?? model.contextLength,
     kv: { k: params.ctk ?? 'f16', v: params.ctv ?? 'f16' },
     slots,
-    ub: Option.getOrElse(intAfter(rest, ['-ub', '--ubatch-size']), () => SERVER_UBATCH),
+    ub: params.ub ?? SERVER_UBATCH,
   } as const;
   const recurrent = Math.max(
     1,
     Arr.countBy(model.recurrentLayers, (flag) => flag),
   );
-  const inRam = has(rest, ['-nkvo', '--no-kv-offload']);
+  const inRam = cachesInRam(rest);
   const caches = Arr.map(cachesOf(input), ({ layer, kind }) => ({
     layer,
     kind,
@@ -263,7 +308,9 @@ const cacheGroups = (
     weight: kind === 'kv' ? kvLayerBytes(model, { ...sizing, layer }) : (model.ssmStateBytesPerSeq * slots) / recurrent,
   }));
   return ({ device, kvBytes }) => {
-    const own = Arr.filter(caches, (c) => c.device === device);
+    const own = Arr.filter(caches, (c) =>
+      split && c.device !== HOST_MEMORY ? device !== HOST_MEMORY : c.device === device,
+    );
     const total = Num.sumAll(Arr.map(own, (c) => c.weight));
     return total === 0 || kvBytes === 0
       ? []
@@ -288,6 +335,19 @@ const weightGroups = (placed: ReadonlyArray<Placed>, device: string): Array<Memo
 /** The order of a layer without a dry run. */
 const COMPUTED_ORDER: ReadonlyArray<MemoryKind> = ['norm', 'attention', 'ssm', 'kv', 'state', 'ffn', 'experts'];
 
+/** What a token goes through at once: a group, on each device that holds a part of what is read. */
+interface Stop {
+  readonly layer: number | null;
+  readonly kind: MemoryKind;
+  readonly devices: ReadonlyArray<string>;
+}
+
+const isSameStop = (a: Stop, b: Stop): boolean =>
+  a.layer === b.layer &&
+  a.kind === b.kind &&
+  a.devices.length === b.devices.length &&
+  Arr.every(a.devices, (device, i) => device === b.devices[i]);
+
 /** The groups a token goes through, in the order of the graph, else of `COMPUTED_ORDER`. */
 const stepsOf = (options: {
   readonly input: LayoutInput;
@@ -296,29 +356,38 @@ const stepsOf = (options: {
   readonly layers: number;
 }): Array<MemoryStep> => {
   const { placed } = options;
-  const where = new Map<string, MemoryStep>();
+  const where = new Map<string, Array<string>>();
   for (const { buffer, groups } of options.devices)
-    for (const { layer, kind } of groups)
-      if (!where.has(`${layer} ${kind}`)) where.set(`${layer} ${kind}`, { device: buffer.device, layer, kind });
-  const held = (layer: number | null, kind: MemoryKind) => Option.fromUndefinedOr(where.get(`${layer} ${kind}`));
-  const byName = new Map<string, Placed>();
+    for (const { layer, kind } of groups) {
+      const key = `${layer} ${kind}`;
+      where.set(key, [...(where.get(key) ?? []), buffer.device]);
+    }
+  const held = (layer: number | null, kind: MemoryKind): Option.Option<Stop> =>
+    Option.map(Option.fromUndefinedOr(where.get(`${layer} ${kind}`)), (devices) => ({ layer, kind, devices }));
+  // The parts of the first tensor of a name: a tied output comes after the embeddings it repeats.
+  const byName = new Map<string, Array<Placed>>();
   for (const p of placed) {
     const cut = Str.slice(0, GRAPH_NAME_LENGTH)(p.piece.name);
-    // The first tensor of a name: a tied output comes after the embeddings it repeats.
-    if (!byName.has(cut)) byName.set(cut, p);
+    const parts = byName.get(cut);
+    if (parts === undefined) byName.set(cut, [p]);
+    else if (parts[0]?.piece === p.piece) parts.push(p);
   }
-  const tied = Arr.findFirst(placed, ({ piece }) => piece.kind === 'output' && isInputTensor(piece.name));
+  const tied = Arr.filter(placed, ({ piece }) => piece.kind === 'output' && isInputTensor(piece.name));
   let inLayers = false;
-  const step = (source: string): Option.Option<MemoryStep> => {
+  const stop = (source: string): Option.Option<Stop> => {
     const cache = Option.fromNullishOr(cacheOf(source));
     if (Option.isSome(cache)) return held(cache.value.layer, cache.value.kind);
-    const found = Option.fromUndefinedOr(byName.get(source));
-    if (Option.exists(found, ({ piece }) => piece.layer !== null)) inLayers = true;
-    const used = inLayers && isInputTensor(source) && Option.isSome(tied) ? tied : found;
-    return Option.map(used, ({ piece, device }) => ({ device, layer: piece.layer, kind: piece.kind }));
+    const found = byName.get(source) ?? [];
+    if (Arr.some(found, ({ piece }) => piece.layer !== null)) inLayers = true;
+    const used = inLayers && isInputTensor(source) && Arr.isReadonlyArrayNonEmpty(tied) ? tied : found;
+    return Option.map(Arr.head(used), ({ piece }) => ({
+      layer: piece.layer,
+      kind: piece.kind,
+      devices: Arr.map(used, ({ device }) => device),
+    }));
   };
-  const steps = Option.match(options.input.dryRun, {
-    onSome: (dry) => Arr.flatMap(dry.uses, (source) => Option.toArray(step(source))),
+  const stops = Option.match(options.input.dryRun, {
+    onSome: (dry) => Arr.flatMap(dry.uses, (source) => Option.toArray(stop(source))),
     onNone: () =>
       Arr.flatMap(
         [
@@ -332,7 +401,8 @@ const stepsOf = (options: {
         Option.toArray,
       ),
   });
-  return Arr.dedupeAdjacentWith(steps, (a, b) => a.device === b.device && a.layer === b.layer && a.kind === b.kind);
+  const passed = Arr.dedupeAdjacentWith(stops, (a, b) => isSameStop(a, b));
+  return Arr.flatMap(passed, ({ layer, kind, devices }) => Arr.map(devices, (device) => ({ device, layer, kind })));
 };
 
 /** The tensors in the order they were created, each at its place in the buffer of its device. */
@@ -353,7 +423,8 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   const { params, rest } = paramsFromServerArgs(args);
   const devices = devicesOf(input, params);
   if (Arr.every(devices, (b) => b.modelBytes === 0)) return Option.none();
-  const split = params.sm === 'tensor' || params.sm === 'row' || Arr.some(devices, (b) => b.estimated === true);
+  const splitCaches = params.sm === 'tensor' || Arr.some(devices, (b) => b.estimated === true);
+  const split = splitCaches || params.sm === 'row';
   const layers = model.blockCount;
   const offloaded = Option.match(Option.fromNullishOr(placement.layers), {
     onSome: (l) => l.offloaded,
@@ -361,7 +432,12 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   });
   const first = Math.max(0, layers + 1 - offloaded);
 
-  const fixed = fixedDevice(input, params, rest);
+  const rules = rulesOf(input);
+  const ruled = (name: string, layer: number | null): Option.Option<string> =>
+    Option.map(
+      Arr.findFirst(rules, (rule) => rule.matches(name, layer)),
+      ({ device }) => device,
+    );
   const onDemand = new Set(
     Arr.map(
       onDemandTensors(
@@ -381,19 +457,36 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
     Arr.map(model.tensors, ({ name, bytes, dtype, shape }): Piece => {
       const layer = layerOf(name);
       const kind = onDemand.has(name) ? 'on-demand' : weightKind({ model, name });
-      return { name, layer, kind, bytes, dtype, shape, fixed: fixed(name, layer) };
+      // An input is in RAM unless a rule moves it; none moves a tensor read on demand.
+      const inRam = isInputTensor(name) ? Option.some(HOST_MEMORY) : Option.none<string>();
+      const fixed = kind === 'on-demand' ? inRam : Option.orElse(ruled(name, layer), () => inRam);
+      return { name, layer, kind, bytes, dtype, shape, fixed };
     }),
     Order.mapInput(Order.Number, (p: Piece) => created.get(p.name) ?? LAST),
   );
-  // Without an output of its own, a model computes its logits with the token embeddings: the card gets a copy.
+  // Without an output of its own, a model computes its logits with the token embeddings: the card gets a copy, created
+  // with the outputs, before the layers. Without a card, or with a rule on their name (it holds for both), llama.cpp uses
+  // the same tensor twice.
+  const onCard = first <= layers && Arr.some(devices, (b) => b.device !== HOST_MEMORY && b.modelBytes > 0);
   const tied = Arr.some(pieces, (p) => p.name === 'output.weight')
-    ? []
-    : Arr.flatMap(pieces, (p) =>
-        p.name === 'token_embd.weight' && first <= layers
-          ? [{ ...p, kind: 'output' as const, fixed: Option.none<string>() }]
-          : [],
+    ? Option.none<number>()
+    : Arr.findFirstIndex(pieces, (p) => p.name === EMBEDDINGS && onCard && Option.isNone(ruled(p.name, null)));
+  const all = Option.match(tied, {
+    onNone: () => pieces,
+    onSome: (embeddings) => {
+      const layer = Option.getOrElse(
+        Arr.findFirstIndex(pieces, (p) => p.layer !== null),
+        () => pieces.length,
       );
-  const all = [...pieces, ...tied];
+      const at = Math.max(embeddings + 1, layer);
+      const copies = Arr.map(Arr.take(Arr.drop(pieces, embeddings), 1), (p): Piece => ({
+        ...p,
+        kind: 'output',
+        fixed: Option.none(),
+      }));
+      return [...Arr.take(pieces, at), ...copies, ...Arr.drop(pieces, at)];
+    },
+  });
   // An MTP head is loaded only with its speculative type, which the dry run does not know: the buffers tell, unless
   // their own sizes are estimates.
   const heads = layers - model.nextnLayers;
@@ -407,7 +500,13 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
   const weights = missed(whole, devices) < missed(usual, devices) ? whole : usual;
 
   const found = totals(weights.placed);
-  const caches = cacheGroups(input, params, rest, weights.layerDevice);
+  const caches = cacheGroups({
+    input,
+    params,
+    rest,
+    layerDevice: weights.layerDevice,
+    split: splitCaches,
+  });
   const memory = Arr.map(devices, (buffer): MemoryDevice => ({
     buffer,
     groups: [...weightGroups(weights.placed, buffer.device), ...caches(buffer)],

@@ -12,6 +12,7 @@ import {
   Array as Arr,
   Clock,
   Context,
+  Deferred,
   type Duration,
   Effect,
   Exit,
@@ -62,12 +63,13 @@ const RecordingHub = Layer.effect(
 interface Options {
   readonly killTimeout?: Duration.Input;
   readonly procRoot?: string;
+  readonly dryRuns?: Layer.Layer<DryRuns>;
 }
 
 /** The supervisor with a short poll, on a ring, the client, a recording hub and the Node platform. */
-const supervisorWith = (options: Options) =>
+const supervisorWith = ({ dryRuns = DryRuns.layerNone, ...options }: Options) =>
   Supervisor.layerWith({ killTimeout: '2 seconds', healthPoll: '50 millis', ...options }).pipe(
-    Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer, DryRuns.layerNone)),
+    Layer.provideMerge(Layer.mergeAll(LogRing.layer, LlamaHttp.layer, dryRuns)),
     Layer.provideMerge(Layer.mergeAll(RecordingHub, SettingsRepo.layer)),
     Layer.provideMerge(Layer.effect(Published, Ref.make<ReadonlyArray<WsMessage>>([]))),
     Layer.provideMerge(Db.layerAt(':memory:')),
@@ -760,6 +762,27 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
         }),
       );
       yield* assertGone(pidOf(plain));
+    }),
+  );
+
+  it.effect('the end of the layer during the dry run of a launch does not start llama-server', () =>
+    Effect.gen(function* () {
+      const running = yield* Deferred.make<void>();
+      const dryRuns = Layer.succeed(DryRuns, {
+        prepare: () => Deferred.succeed(running, undefined).pipe(Effect.andThen(Effect.never)),
+        of: () => Effect.succeedNone,
+      });
+      const published = yield* fresh({ dryRuns })(
+        Effect.gen(function* () {
+          const supervisor = yield* Supervisor;
+          const command = yield* launchOf();
+          yield* supervisor.start(command).pipe(Effect.forkScoped);
+          yield* Deferred.await(running);
+          return yield* Published;
+        }),
+      );
+      const messages = yield* Ref.get(published);
+      assert.deepStrictEqual(messages, []);
     }),
   );
 

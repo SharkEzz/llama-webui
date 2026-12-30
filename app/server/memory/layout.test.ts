@@ -91,6 +91,36 @@ describe('memoryLayout', () => {
     expect(layersOn(layout, 'CUDA1', 'experts')).toStrictEqual([2, 4, 5, 6, 7]);
   });
 
+  test('the rules apply in the order they are given, and a repeated one adds up', () => {
+    const buffers = (host: number, cuda1: number) => [
+      buffer('CPU_Mapped', host),
+      buffer('CUDA0', 1101),
+      buffer('CUDA1', cuda1),
+    ];
+    const ramFirst = layoutOf({ buffers: buffers(900, 1800), args: ['-ncmoe', '2', '-ot', '_exps=CUDA1'] });
+    expect(layersOn(ramFirst, 'Host', 'experts')).toStrictEqual([0, 1]);
+    expect(layersOn(ramFirst, 'CUDA1', 'experts')).toStrictEqual([2, 3, 4, 5, 6, 7]);
+    const cardFirst = layoutOf({ buffers: buffers(300, 2400), args: ['-ot', '_exps=CUDA1', '-ncmoe', '2'] });
+    expect(layersOn(cardFirst, 'CUDA1', 'experts')).toHaveLength(8);
+    const twice = layoutOf({
+      buffers: [buffer('CPU_Mapped', 1800), buffer('CUDA0', 2001)],
+      args: ['-ncmoe', '5', '-ncmoe', '2'],
+    });
+    expect(layersOn(twice, 'Host', 'experts')).toStrictEqual([0, 1, 2, 3, 4]);
+    for (const layout of [ramFirst, cardFirst, twice])
+      expect(Arr.filter(gaps(layout), ([, gap]) => gap !== 0)).toStrictEqual([]);
+  });
+
+  test('no rule moves a table read on demand', () => {
+    const table = { name: 'per_layer_token_embd.weight', bytes: 5 * 1024 * MiB, dtype: 0, shape: [1], offset: 0 };
+    const model: ModelInfo = { ...MODEL, arch: 'qwen4exp', tensors: [table, ...MODEL.tensors] };
+    const layout = layoutOf({ model, buffers: [buffer('CUDA0', 3801)], args: ['-ot', 'token_embd=CUDA0'] });
+    expect(layersOn(layout, 'Host', 'on-demand')).toStrictEqual([null]);
+    expect(layersOn(layout, 'CUDA0', 'embedding')).toStrictEqual([null]);
+    expect(layersOn(layout, 'CUDA0', 'attention')).toHaveLength(8);
+    expect(gaps(layout)[1]).toStrictEqual(['CUDA0', 0]);
+  });
+
   test('keeps the first layers in RAM when they are not all offloaded, and --cpu-moe every expert', () => {
     const partial = layoutOf({ buffers: [buffer('CPU_Mapped', 1500), buffer('CUDA0', 2301)], offloaded: 6 });
     expect(layersOn(partial, 'Host', 'attention')).toStrictEqual([0, 1, 2]);
@@ -118,6 +148,44 @@ describe('memoryLayout', () => {
       ['Host', 0],
       ['CUDA0', 0],
     ]);
+  });
+
+  test('no copy for such a model with a rule on its embeddings, which holds for its output too, or without a card', () => {
+    const tied: ModelInfo = { ...MODEL, tensors: Arr.filter(MODEL.tensors, (t) => t.name !== 'output.weight') };
+    const onCard = layoutOf({ model: tied, buffers: [buffer('CUDA0', 3501)], args: ['-ot', 'token_embd=CUDA0'] });
+    const inRam = layoutOf({
+      model: tied,
+      buffers: [buffer('CPU_Mapped', 300), buffer('CUDA0', 3201)],
+      args: ['-ot', 'token_embd=CPU'],
+    });
+    const noCard = layoutOf({ model: tied, buffers: [buffer('CPU_Mapped', 3501)] });
+    for (const layout of [onCard, inRam, noCard]) {
+      expect(Arr.filter(gaps(layout), ([, gap]) => gap !== 0)).toStrictEqual([]);
+      expect(Arr.filter(layout.tensors, ({ tensor }) => tensor.name === 'token_embd.weight')).toHaveLength(1);
+    }
+  });
+
+  test('sizes the caches with the micro-batch, the context and the slots of the command, `=` form too', () => {
+    const swaLayers = Arr.makeBy(8, (i) => i % 2 === 0);
+    const model: ModelInfo = { ...MODEL, slidingWindow: 1024, swaLayers };
+    /** The cache of a sliding-window layer over that of a full one. */
+    const ratio = (...args: ReadonlyArray<string>) => {
+      const buffers = [buffer('CPU_Mapped', 300), buffer('CUDA0', 3501, { kvBytes: 64 * MiB })];
+      const { map } = layoutOf({ model, buffers, args });
+      const [swa, full] = Arr.flatMap(map.devices, (d) =>
+        Arr.flatMap(d.groups, (g) => (g.kind === 'kv' ? [g.bytes] : [])),
+      );
+      return (swa ?? 0) / (full ?? 1);
+    };
+    expect(ratio('-c', '8192', '-np', '1', '-ub', '1024')).toBe(0.25);
+    expect(ratio('-c', '8192', '-np', '1', '-ub', '3072')).toBe(0.5);
+    expect(ratio('--ctx-size=16384', '--parallel=3', '--ubatch-size=1024')).toBe(0.25);
+  });
+
+  test('the last flag says where the caches are', () => {
+    const buffers = [buffer('CPU_Mapped', 300), buffer('CUDA0', 3501, { kvBytes: MiB })];
+    const layout = layoutOf({ buffers, args: ['-nkvo', '-kvo'] });
+    expect(layersOn(layout, 'CUDA0', 'kv')).toHaveLength(8);
   });
 
   test('shares the real cache of a device between its layers, by what each one needs', () => {
@@ -176,6 +244,38 @@ describe('memoryLayout', () => {
     ]);
   });
 
+  test('-sm tensor: every card holds a part of each cache, and a token goes through all of them', () => {
+    const buffers = [
+      buffer('CPU_Mapped', 300),
+      buffer('CUDA0', 2334, { estimated: true, kvBytes: 16 * MiB }),
+      buffer('CUDA1', 1167, { estimated: true, kvBytes: 8 * MiB }),
+    ];
+    const { map } = layoutOf({ buffers, args: ['-sm', 'tensor'] });
+    const caches = Arr.map(map.devices, (d) =>
+      Arr.flatMap(d.groups, (g) => (g.kind === 'kv' ? [Num.round(g.bytes / MiB, 2)] : [])),
+    );
+    expect(caches).toStrictEqual([[], Arr.replicate(2, 8), Arr.replicate(1, 8)]);
+    expect(Arr.filter(map.steps, (s) => s.layer === 3)).toStrictEqual(
+      Arr.flatMap(['attention', 'kv', 'experts'] as const, (kind) => [
+        { device: 'CUDA0', layer: 3, kind },
+        { device: 'CUDA1', layer: 3, kind },
+      ]),
+    );
+  });
+
+  test('-sm row: only the weights are split, a cache stays on the card of its layer', () => {
+    const buffers = [
+      buffer('CPU_Mapped', 300),
+      buffer('CUDA0', 2334, { kvBytes: 5 * MiB }),
+      buffer('CUDA1', 1167, { kvBytes: 3 * MiB }),
+    ];
+    const layout = layoutOf({ buffers, args: ['-sm', 'row'] });
+    expect(layersOn(layout, 'CUDA0', 'attention')).toHaveLength(8);
+    const [first, second] = [layersOn(layout, 'CUDA0', 'kv'), layersOn(layout, 'CUDA1', 'kv')];
+    expect([...first, ...second]).toStrictEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(second.length).toBeGreaterThan(0);
+  });
+
   test('has no map without the size of a buffer', () => {
     const input = { model: MODEL, args: [], launch: NOTHING, dryRun: Option.none() };
     expect(Option.isNone(memoryLayout({ ...input, placement: placed([]) }))).toBe(true);
@@ -214,6 +314,49 @@ describe('memoryLayout with a dry run', () => {
       ['output.weight', 0],
       ['output_norm.weight', 300],
       ['blk.0.attn_q.weight', 301],
+    ]);
+  });
+
+  test('the copy of tied embeddings is created with the outputs, before the layers', () => {
+    const tied: ModelInfo = { ...model, tensors: Arr.filter(MODEL.tensors, (t) => t.name !== 'output.weight') };
+    const { tensors, map } = layoutOf({
+      model: tied,
+      dryRun: Option.map(dryRun, (dry) => ({
+        ...dry,
+        uses: ['token_embd.weight', 'blk.0.attn_q.weight', 'token_embd.weight'],
+      })),
+      buffers: [buffer('CPU_Mapped', 300), buffer('CUDA0', 3101)],
+    });
+    const onCard = Arr.flatMap(tensors, ({ tensor }) => (tensor.device === 'CUDA0' ? [tensor] : []));
+    expect(Arr.map(Arr.take(onCard, 3), (t) => [t.name, t.kind, t.offset / MiB])).toStrictEqual([
+      ['output_norm.weight', 'output', 0],
+      ['token_embd.weight', 'output', 1],
+      ['blk.0.attn_q.weight', 'attention', 301],
+    ]);
+    expect(map.steps).toStrictEqual([
+      { device: 'Host', layer: null, kind: 'embedding' },
+      { device: 'CUDA0', layer: 0, kind: 'attention' },
+      { device: 'CUDA0', layer: null, kind: 'output' },
+    ]);
+  });
+
+  test('goes through every card that holds a part of a tensor', () => {
+    const buffers = [
+      buffer('CPU_Mapped', 300),
+      buffer('CUDA0', 2000, { estimated: true, kvBytes: MiB }),
+      buffer('CUDA1', 1101, { estimated: true, kvBytes: MiB }),
+    ];
+    const { map } = layoutOf({ model, dryRun, buffers, args: ['-sm', 'tensor'] });
+    expect(Arr.map(map.steps, (s) => `${s.device} ${s.layer} ${s.kind}`)).toStrictEqual([
+      'Host null embedding',
+      'CUDA0 0 attention',
+      'CUDA1 0 attention',
+      'CUDA0 0 kv',
+      'CUDA1 0 kv',
+      'CUDA0 0 experts',
+      'CUDA1 0 experts',
+      'CUDA0 null output',
+      'CUDA1 null output',
     ]);
   });
 

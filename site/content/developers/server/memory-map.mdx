@@ -8,16 +8,16 @@ a token goes through them. `llama-server` logs the size of its buffers, never wh
 out from the GGUF header, the real buffer sizes and what llama.cpp says of the model, then checked: the tensors found
 for a buffer must add up to its size.
 
-| File                                                           | Role                                                                                             |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `app/server/memory/DryRuns.ts`                                 | `DryRuns`: `llama-fit-params` before a launch, stopped after the first graph, its results cached |
-| `app/server/memory/Memory.ts`                                  | `Memory`: the map of the active server, managed or external                                      |
-| `app/server/memory/layout.ts`                                  | `memoryLayout()`: every tensor on a device, a pure function                                      |
-| `app/server/memory/kinds.ts`                                   | `weightKind()`, `layerOf()`: the kind and the layer of a tensor, from its name                   |
-| `app/server/memory/serverArgs.ts`                              | `serverCommand()`, `modelOfArgs()`: the binary, the arguments and the model of a command         |
-| `app/server/memory/http.ts`                                    | `MemoryHandlers`                                                                                 |
-| `packages/webui-shared/src/memoryMap.ts`                       | `MemoryMap`, `MemoryDevice`, `MemoryGroup`, `MemoryStep`, `MemoryTensor`, `MEMORY_KIND_LABEL`    |
-| `packages/webui-shared/src/llama/dryRun.ts`, `llama/fitLog.ts` | The readers of the dry run and of what `--fit` logs                                              |
+| File                                                           | Role                                                                                                                                               |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/server/memory/DryRuns.ts`                                 | `DryRuns`: `llama-fit-params` before a launch, stopped after the first graph, its results cached                                                   |
+| `app/server/memory/Memory.ts`                                  | `Memory`: the map of the active server, managed or external                                                                                        |
+| `app/server/memory/layout.ts`                                  | `memoryLayout()`: every tensor on a device, a pure function                                                                                        |
+| `app/server/memory/kinds.ts`                                   | `weightKind()`, `layerOf()`: the kind and the layer of a tensor, from its name                                                                     |
+| `app/server/memory/serverArgs.ts`                              | `serverCommand()`, `modelOfArgs()`: the binary, the arguments and the model of a command; `argsOfEnvironment()`: the flags its variables stand for |
+| `app/server/memory/http.ts`                                    | `MemoryHandlers`                                                                                                                                   |
+| `packages/webui-shared/src/memoryMap.ts`                       | `MemoryMap`, `MemoryDevice`, `MemoryGroup`, `MemoryStep`, `MemoryTensor`, `MEMORY_KIND_LABEL`                                                      |
+| `packages/webui-shared/src/llama/dryRun.ts`, `llama/fitLog.ts` | The readers of the dry run and of what `--fit` logs                                                                                                |
 
 The endpoints are in the [HTTP reference](/developers/api/reference/) (`Memory` group): `GET /api/memory-map` answers
 the groups, `null` when no model is loaded, and `GET /api/memory-map/tensors?layer=N` the tensors of one layer (those
@@ -33,39 +33,55 @@ tensors: the map only counts them, and nothing of it goes through `/ws`.
 | Tensors in use, their order, order of the graph | The dry run; without one, the header and a fixed order inside a layer (`source: 'computed'`) |
 | Layers with a KV cache or a recurrent state     | The dry run, else the header                                                                 |
 | Tensors that do not follow their layer          | `-ot`, `--n-cpu-moe`, `--cpu-moe`, `--n-cpu-ffn` of the command, and what `--fit` logged     |
+| Size of a layer's cache next to the others      | `-c`, `-np`, `-ub`, `-ctk`, `-ctv` of the command                                            |
 | First and last layer of each device             | The real buffer sizes                                                                        |
+
+`llama-server` reads its variables (`LLAMA_ARG_CPU_MOE`, `LLAMA_ARG_OVERRIDE_TENSOR`, `LLAMA_ARG_CTX_SIZE`…) before its
+command line. For a server llama-webui launched, `argsOfEnvironment()` turns those that place a tensor or size a cache
+into flags put before the arguments, so the arguments win (the rules that place a tensor, `-ot`, `-ncmoe`…, add up
+instead): the variables of llama-webui's own environment, then those of the settings and of the profile.
 
 ## The dry run
 
 `llama-fit-params`, next to `llama-server` in a llama.cpp build, reads a model as `llama-server` does without loading
 its weights. The [supervisor](/developers/server/supervisor/#starting-and-readiness) calls `DryRuns.prepare(cmd)` just
 before it spawns the server. It runs the tool with the arguments of the launch that the tool's own `--help` lists
-(`dryRunArgs()`: no port, no draft model), in the same folder and environment, with `-lv 5` and `GGML_SCHED_DEBUG=2` so
+(`dryRunArgs()`: no port, no draft model, and `--no-log-jsonl`, as a JSON log goes to stdout), in the same folder and
+environment, with `-lv 5` and `GGML_SCHED_DEBUG=2` so
 it prints its tensors and its graph. `dryRunReader()` follows that output and the tool is killed at the end of the first
 graph, a few tenths of a second after its start.
 
 - **Only before a launch.** The tool opens a CUDA context on each card, a few hundred MiB for that short time. Beside a
   loaded model, that could take memory `llama-server` needs.
 - **It never fails a launch.** Without the tool, with a build that prints something else or after 3 seconds, there is no
-  dry run and the map is `computed`. Stopping the server while it runs interrupts it.
+  dry run and the map is `computed`. A log that ends before its first graph does is not used. Shutting down llama-webui
+  interrupts it; a stop of the server waits for the start in progress.
+- **None runs beside another, or beside a launch, if it can be helped.** A tool stuck in a driver call does not end on
+  SIGKILL. The launch then waits up to 10 seconds more for it to be gone, and goes on beside it with a warning in the
+  logs of llama-webui. No dry run starts as long as it lives.
 - **It is kept** (32 results, in memory) for the same tool, model file, folder, arguments and environment: a restart
-  does not run it again.
+  does not run it again. The flags of the tool are kept too, by file and build. A failure is not. Both caches are in
+  [`CacheMetrics`](/developers/architecture/#metrics) (`dry_runs`, `fit_flags`).
 - **It does not say where a layer goes.** That depends on the memory free at that moment, and the tool's own fit does
   not always end like the server's. Only what does not depend on free memory is read from it.
 
-`LLAMA_ARG_LOG_FILE` is removed from its environment, so it does not write to the server's log file. The environment can
+`LLAMA_ARG_LOG_FILE` is removed from its environment, so it does not write to the server's log file, as are
+`LLAMA_ARG_LOG_COLORS` and `LLAMA_ARG_FIT_ESTIMATE`, which change what it prints. The environment can
 hold an API key: neither it nor the key of the cache is logged.
 
 ## Finding the split again
 
 llama.cpp gives each device a run of consecutive layers. `memoryLayout()`:
 
-1. sets apart the tensors whose device is known whatever their layer: the inputs (`token_embd`, `per_layer_token_embd`)
-   in RAM, then the first rule that matches (`-ot`, then the rules of `--fit`), then the experts of `--n-cpu-moe`;
+1. sets apart the tensors whose device is known whatever their layer: the device of the first rule that matches, `-ot`,
+   `--cpu-moe`, `--n-cpu-moe` and `--n-cpu-ffn` in the order they are given, then the rules of `--fit`; without one, RAM
+   for the inputs (`token_embd`, `per_layer_token_embd`). No rule moves a table read on demand (`--lazy-mode`);
 2. leaves in RAM the first layers when fewer than all of them are offloaded (`offloaded N/M layers to GPU`);
 3. fills the devices with the other layers, in the order of the split (the `using device` lines, else `-dev`). A layer
    belongs to the device whose buffer holds its middle, so a rounding of the logged sizes never moves one;
-4. adds a copy of `token_embd.weight` as the output of a model that has none of its own;
+4. adds a copy of `token_embd.weight` as the output of a model that has none of its own, created before the layers.
+   Without a card, or with a rule on that name (it holds for both), there is no copy: llama.cpp uses the same tensor
+   twice;
 5. keeps the layers of an MTP head only when the buffers are closer to the total with them.
 
 The KV cache and the recurrent state of a device keep their real size, shared between its layers in proportion to what
@@ -76,7 +92,9 @@ each one needs (`kvLayerBytes()`, [Tuning](/developers/server/tuning/)).
 When a model does not fit, `--fit` moves part of a layer, or the experts of several, off their device. `launchLayout()`
 reads its log: `set ngl_per_device[id].(n_layer, n_part, overflow_type)=…` and the summary line of each device give the
 number of layers that overflow, always the last ones of a device. The first of them goes to the next device with only a
-part of its feed-forward (`ATTN`, `UP` or `GATE`), the experts of the others go to RAM. The fit goes through the
+part of its feed-forward (`ATTN`, `UP` or `GATE`), the experts of the others go to RAM. When the layers do not all fit
+even without their experts, the fit ends on its first pass (`filling dense-only layers`): every expert goes to RAM, but
+for the first layer of the last device, and the log does not count them. The fit goes through the
 devices from the last to the first, so its lines are put back in the order of the split. These lines are only logged
 from `-lv 4` on, the verbosity llama-webui adds to a launch.
 
@@ -93,10 +111,14 @@ on every buffer, RAM included.
 
 - **`-sm tensor` and `-sm row`** split each tensor between the cards. Each card gets the share its buffer has of the total,
   and the map says `estimated`: rows are cut on a granularity that the log does not give, so a gap of a few percent
-  is normal.
+  is normal. With `-sm tensor` each card also holds a part of each cache, and `steps` has one entry per card. With
+  `-sm row` a cache stays whole, on the card of its layer.
 - **An external server** has no dry run, and llama-webui does not have its log: its command comes from
   `/proc/<pid>/cmdline`, its buffers from `/models/sse`, the map is `computed`. What its `--fit` moved is not known
-  and shows as a gap.
+  and shows as a gap, as does what its environment variables move: `/proc/<pid>/environ` is not read, it can hold
+  keys.
+- **The `config.ini` of llama.cpp** (`/etc/llama/`, `~/.config/llama/`) is not read: what it moves shows as a gap. Set
+  the option in the profile instead.
 - **Physical addresses are not exposed** by the driver. `offset` is the place of a tensor in its buffer, rebuilt from
   the order of creation.
 - **`llama-server` gives no time per tensor.** `steps` is the real order of the graph, without a duration.
@@ -107,6 +129,8 @@ on every buffer, RAM included.
 - `packages/webui-shared/src/llama/dryRun.test.ts` and `fitLog.test.ts` read real outputs of `testdata/`
   (`llama-fit-params-*.txt`, `llama-server-load-fit.txt`).
 - `app/server/memory/layout.test.ts` covers the split on models with round sizes, and `weightKind()`.
+- `app/server/memory/serverArgs.test.ts` covers the flags the environment variables stand for.
 - `app/server/memory/DryRuns.test.ts` runs a fake `llama-fit-params`: its arguments and environment, the cache, a
-  missing or failing tool, the early stop and the timeout, the process dead at the end.
+  missing or failing tool, the early stop and the timeout, the process dead at the end, and a tool stuck past its kill
+  (`stuckRelease`).
 - `app/server/memory/http.test.ts` covers the endpoints with a managed server, and `Memory` with an external one.
