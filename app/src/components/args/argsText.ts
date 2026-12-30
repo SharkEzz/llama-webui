@@ -1,4 +1,5 @@
-import { shellQuote, shellSplit } from '@llama-webui/shared';
+import { reservedVariableIssue, shellQuote, shellSplit } from '@llama-webui/shared';
+import { Option } from 'effect';
 
 const isFlag = (a: string) => a.length > 1 && a.startsWith('-') && !/^-\d/.test(a);
 
@@ -36,7 +37,7 @@ export function formatEnv(env: Readonly<Record<string, string>>): string {
     .join('\n');
 }
 
-/** `KEY=value` per line; empty lines ignored. */
+/** `KEY=value` per line, empty lines ignored; a variable that stands for a reserved flag of llama-server is an error. */
 export function parseEnv(text: string): Record<string, string> | { error: string } {
   const env: Record<string, string> = {};
   for (const [i, raw] of text.split('\n').entries()) {
@@ -46,6 +47,8 @@ export function parseEnv(text: string): Record<string, string> | { error: string
     if (eq <= 0) return { error: `line ${i + 1}: expected KEY=value` };
     const key = line.slice(0, eq).trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return { error: `line ${i + 1}: invalid variable name “${key}”` };
+    const reserved = reservedVariableIssue(key);
+    if (Option.isSome(reserved)) return { error: `line ${i + 1}: ${reserved.value}` };
     env[key] = line.slice(eq + 1);
   }
   return env;

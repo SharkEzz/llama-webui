@@ -1,4 +1,14 @@
-import { Array as Arr, Effect, Option, Predicate, Result, Schema, type SchemaAST, String as Str } from 'effect';
+import {
+  Array as Arr,
+  Effect,
+  Option,
+  Predicate,
+  Record as Rec,
+  Result,
+  Schema,
+  type SchemaAST,
+  String as Str,
+} from 'effect';
 import { describeIssue, issuesOf } from './api/errors.ts';
 import { EnvVars } from './settings.ts';
 
@@ -28,6 +38,49 @@ export function reservedFlag(arg: string): string | undefined {
 }
 
 export const reservedFlagMessage = (flag: string) => `${flag} is managed by llama-webui (use the profile fields)`;
+
+/**
+ * The variables llama-server reads as a reserved flag, with the profile field to use instead, if there is one.
+ * llama-server reads its variables before its arguments, so one of these takes effect where llama-webui passes no flag.
+ */
+export const RESERVED_VARIABLES: Readonly<
+  Record<string, { readonly flag: (typeof RESERVED_FLAGS)[number]; readonly field: string | null }>
+> = {
+  LLAMA_ARG_HOST: { flag: '--host', field: 'Host' },
+  LLAMA_ARG_PORT: { flag: '--port', field: 'Port' },
+  LLAMA_ARG_ENDPOINT_METRICS: { flag: '--metrics', field: null },
+  LLAMA_ARG_ENDPOINT_SLOTS: { flag: '--slots', field: null },
+  LLAMA_ARG_ENDPOINT_PROPS: { flag: '--props', field: null },
+  LLAMA_ARG_MODEL: { flag: '--model', field: 'Model' },
+  LLAMA_ARG_MMPROJ: { flag: '--mmproj', field: 'Multimodal projector' },
+  LLAMA_ARG_SPEC_DRAFT_MODEL: { flag: '--spec-draft-model', field: 'Draft model' },
+  // The name of builds before `--spec-draft-model`.
+  LLAMA_ARG_MODEL_DRAFT: { flag: '--model-draft', field: 'Draft model' },
+  LLAMA_ARG_SPEC_TYPE: { flag: '--spec-type', field: 'Speculative decoding' },
+};
+
+/** The reserved flag the variable `name` stands for, if any. */
+export const reservedVariable = (name: string): string | undefined =>
+  Rec.get(RESERVED_VARIABLES, name).pipe(
+    Option.map(({ flag }) => flag),
+    Option.getOrUndefined,
+  );
+
+/** Why the variable `name` is refused, if it is. */
+export const reservedVariableIssue = (name: string): Option.Option<string> =>
+  Option.map(Option.fromUndefinedOr(reservedVariable(name)), (flag) => `${name}: ${reservedFlagMessage(flag)}`);
+
+/** The variables a person gives to a launch: those that stand for a reserved flag are refused, as in the arguments. */
+export const LaunchEnv = EnvVars.check(
+  Schema.makeFilter((env) =>
+    Arr.flatMap(Rec.keys(env), (name) =>
+      Option.match(reservedVariableIssue(name), {
+        onNone: () => [],
+        onSome: (issue) => [{ path: [name], issue }],
+      }),
+    ),
+  ),
+);
 
 /** The parse options of anything a person wrote: an unknown key is an error, every issue is reported. */
 export const STRICT: SchemaAST.ParseOptions = { onExcessProperty: 'error', errors: 'all' };
@@ -90,8 +143,9 @@ export const ProfileInput = Schema.Struct({
     description:
       'Extra llama-server CLI arguments, one token per item. Cannot contain reserved flags (--host, --port, --metrics, --slots, --props, -m, --model, -mm, --mmproj, -md, --model-draft, --spec-draft-model, --spec-type).',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-  env: EnvVars.annotate({
-    description: 'Environment variables merged on top of llama-webui and global settings.env.',
+  env: LaunchEnv.annotate({
+    description:
+      'Environment variables merged on top of llama-webui and global settings.env. Cannot contain the variables of the reserved flags (LLAMA_ARG_HOST, LLAMA_ARG_PORT, LLAMA_ARG_MODEL, LLAMA_ARG_MMPROJ, LLAMA_ARG_SPEC_DRAFT_MODEL, LLAMA_ARG_SPEC_TYPE…).',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 }).annotate({
   identifier: 'ProfileInput',

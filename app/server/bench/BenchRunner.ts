@@ -23,6 +23,7 @@ import {
   SweepNotRunning,
   SweepStillRunning,
   sweepCtx,
+  type VariableReserved,
   withCtx,
 } from '@llama-webui/shared';
 import {
@@ -57,7 +58,7 @@ import type { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { BenchHardware } from './BenchHardware.ts';
 import { BenchRunsRepo, type QueuedItem } from './BenchRunsRepo.ts';
-import { commandOf, type ExecResult, execute } from './execute.ts';
+import { checkRunVariables, commandOf, type ExecResult, execute } from './execute.ts';
 import { type Gate, makeGate } from './gate.ts';
 import { SweepsRepo } from './SweepsRepo.ts';
 
@@ -183,7 +184,10 @@ export class BenchRunner extends Context.Service<
     /** The model and projector of the current run and of the running sweep. */
     readonly files: Effect.Effect<ReadonlyArray<string>>;
     /** A one-off run: checked, the gate taken, saved `running` and started in the background; the saved run. */
-    readonly start: (spec: BenchSpec, options: { readonly stopServer: boolean }) => Effect.Effect<BenchRun, StartError>;
+    readonly start: (
+      spec: BenchSpec,
+      options: { readonly stopServer: boolean },
+    ) => Effect.Effect<BenchRun, StartError | VariableReserved>;
     /**
      * The one entry of a sweep run. Under the claim: `files` checked, then `check` (its refusals leave nothing stopped),
      * then the gate taken and `prepare` run (it writes the rows, gives the sweep's id; its failure releases the gate);
@@ -199,12 +203,12 @@ export class BenchRunner extends Context.Service<
     readonly resume: (
       id: number,
       options: { readonly stopServer: boolean },
-    ) => Effect.Effect<Sweep, StartError | SweepNotFound | SweepStillRunning | NothingToResume>;
+    ) => Effect.Effect<Sweep, StartError | VariableReserved | SweepNotFound | SweepStillRunning | NothingToResume>;
     /** Validates the `n` best explored items with llama-server runs (and finishes the interrupted ones). */
     readonly validate: (
       id: number,
       options: { readonly n: number; readonly stopServer: boolean },
-    ) => Effect.Effect<Sweep, StartError | SweepNotFound | SweepStillRunning | NothingToValidate>;
+    ) => Effect.Effect<Sweep, StartError | VariableReserved | SweepNotFound | SweepStillRunning | NothingToValidate>;
     /** Cancels the current run when it has this id; in a sweep, the loop moves on to the next item. */
     readonly cancel: (id: number) => Effect.Effect<void, RunNotFound | RunNotRunning>;
     /** Cancels the running sweep: its queue `cancelled`, its current run stopped, the server restarted. */
@@ -528,6 +532,7 @@ export class BenchRunner extends Context.Service<
           return yield* claimed(
             Effect.gen(function* () {
               yield* checkFiles(spec);
+              if (spec.kind === 'server') yield* checkRunVariables(spec).pipe(Effect.provideContext(context));
               // `abandon` covers the acquire itself: an interruption right after the gate is taken still frees it.
               return yield* Effect.gen(function* () {
                 yield* gate.acquire({ stopServer: request.stopServer });
@@ -675,8 +680,11 @@ export class BenchRunner extends Context.Service<
             stopServer: request.stopServer,
             check: Effect.gen(function* () {
               const items = yield* itemsOf(id);
-              if (!Arr.some(items, (r) => r.status === 'interrupted' || r.status === 'queued'))
+              const left = Arr.filter(items, (r) => r.status === 'interrupted' || r.status === 'queued');
+              if (!Arr.isReadonlyArrayNonEmpty(left))
                 return yield* NothingToResume.make({ message: 'Nothing to resume: no interrupted or queued item' });
+              if (Arr.some(left, (r) => r.kind === 'server'))
+                yield* checkRunVariables(sweep.spec).pipe(Effect.provideContext(context));
             }),
             prepare: runs.requeueInterrupted(id).pipe(Effect.as(id)),
           });
@@ -712,6 +720,7 @@ export class BenchRunner extends Context.Service<
           return yield* startSweep({
             files: sweep.spec,
             stopServer: request.stopServer,
+            check: checkRunVariables(sweep.spec).pipe(Effect.provideContext(context)),
             // An interrupted sweep: its interrupted items are requeued with the validation (nothing else would finish
             // them).
             prepare: Effect.gen(function* () {

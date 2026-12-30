@@ -3,6 +3,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/ht
 import { BenchRun } from '../bench.ts';
 import { Sweep, SweepLive, SweepSpec } from '../sweep.ts';
 import { BenchStartErrors } from './BenchApi.ts';
+import { VariableReserved } from './LaunchErrors.ts';
 import { IdParam } from './params.ts';
 import { ModelLoadErrors } from './TuningApi.ts';
 
@@ -143,7 +144,7 @@ export class SweepsApi extends HttpApiGroup.make('sweeps')
       params,
       payload: Schema.Record(Schema.String, Schema.Unknown),
       success: Sweep.pipe(HttpApiSchema.status(202)),
-      error: [SweepNotFound, SweepStillRunning, ...BenchStartErrors, NothingToResume],
+      error: [SweepNotFound, SweepStillRunning, VariableReserved, ...BenchStartErrors, NothingToResume],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Resume an interrupted sweep',
@@ -155,7 +156,7 @@ export class SweepsApi extends HttpApiGroup.make('sweeps')
       params,
       payload: ValidateRequest,
       success: Sweep.pipe(HttpApiSchema.status(202)),
-      error: [SweepNotFound, SweepStillRunning, ...BenchStartErrors, NothingToValidate],
+      error: [SweepNotFound, SweepStillRunning, VariableReserved, ...BenchStartErrors, NothingToValidate],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Validate top sweep results on llama-server',

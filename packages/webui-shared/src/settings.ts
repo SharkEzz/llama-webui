@@ -121,7 +121,8 @@ export const Settings = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.theme)),
   ),
   env: EnvVars.annotate({
-    description: 'Global environment variables passed to every launched llama-server and llama-bench process.',
+    description:
+      'Global environment variables passed to every launched llama-server and llama-bench process. A patch cannot set the variables of the reserved flags (LLAMA_ARG_MODEL, LLAMA_ARG_MMPROJ…).',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.env))),
 }).annotate({
   identifier: 'Settings',

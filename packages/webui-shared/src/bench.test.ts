@@ -197,6 +197,16 @@ test('a variable whose name is not a shell name is refused (#175)', () => {
   ]);
 });
 
+test('a run refuses a variable that stands for a reserved flag, a stored one keeps it (#187)', () => {
+  const env = { LLAMA_ARG_SPEC_TYPE: 'draft-mtp' };
+  expect(issuesFor({ ...base, env })).toEqual([
+    {
+      path: ['env', 'LLAMA_ARG_SPEC_TYPE'],
+      message: 'LLAMA_ARG_SPEC_TYPE: --spec-type is managed by llama-webui (use the profile fields)',
+    },
+  ]);
+});
+
 test('a spec stored before env and benchArgs still decodes (#175)', () => {
   const stored = {
     kind: 'bench',

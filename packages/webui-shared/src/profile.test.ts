@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import { Option, Result, Schema } from 'effect';
 import { expect, test } from 'vitest';
 import { issuesOf } from './api/errors.ts';
-import { ProfileInput, parseProfileImport, STRICT, specTypeIssue } from './profile.ts';
+import {
+  ProfileInput,
+  parseProfileImport,
+  RESERVED_FLAGS,
+  RESERVED_VARIABLES,
+  STRICT,
+  specTypeIssue,
+} from './profile.ts';
 
 const decode = Schema.decodeUnknownResult(ProfileInput, STRICT);
 
@@ -98,6 +105,22 @@ test('ProfileInput: a variable whose name is not a shell name is refused (#175)'
   expect(issues({ name: 'a', model: 'm', env: { 'A-B': '1' } })).toEqual([
     { path: ['env', 'A-B'], message: 'invalid variable name “A-B”' },
   ]);
+});
+
+test('ProfileInput: a variable that stands for a reserved flag is refused like the flag (#187)', () => {
+  expect(issues({ name: 'a', model: 'm', env: { LLAMA_ARG_MMPROJ: '/m/p.gguf', LLAMA_ARG_CTX_SIZE: '4096' } })).toEqual(
+    [
+      {
+        path: ['env', 'LLAMA_ARG_MMPROJ'],
+        message: 'LLAMA_ARG_MMPROJ: --mmproj is managed by llama-webui (use the profile fields)',
+      },
+    ],
+  );
+});
+
+test('each reserved variable names a reserved flag, and each long reserved flag has its variable (#187)', () => {
+  const flags = Object.values(RESERVED_VARIABLES).map(({ flag }) => flag);
+  expect(new Set(flags)).toEqual(new Set(RESERVED_FLAGS.filter((flag) => flag.startsWith('--'))));
 });
 
 test('ProfileInput: an unknown key is refused, so a stored profile is not an input', () => {

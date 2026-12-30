@@ -46,7 +46,8 @@ profile you started. The buttons depend on the state:
   When the profile names devices (`-dev`…), llama-webui first checks them against `llama-server --list-devices`, and
   refuses to start a profile that names one the build does not have:
   `llama-server has no device Vulkan3 (it lists CUDA0, CUDA1): …`. **Switch** and **Restart** check the same, and keep
-  the running server when they refuse.
+  the running server when they refuse. A profile saved by an older version can also be refused for
+  [a variable that llama-webui manages](/docs/troubleshooting/#a-variable-that-llama-webui-manages).
 - **Switch**: shown when a server is running and you select another profile. After you confirm, llama-webui stops the
   running server and starts the selected profile.
 - **Restart**: reads the profile again, so changes you saved since the launch are applied, then stops and starts the

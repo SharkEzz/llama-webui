@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
 import { ServerProps, ServerView } from '../server.ts';
 import { BenchRunning } from './BenchApi.ts';
+import { VariableReserved } from './LaunchErrors.ts';
 import { ProfileNotFound } from './ProfilesApi.ts';
 import { QualityRunning } from './QualityErrors.ts';
 
@@ -121,6 +122,7 @@ export class ServerApi extends HttpApiGroup.make('server')
         ProfileNotFound,
         BenchRunning,
         QualityRunning,
+        VariableReserved,
         DeviceNotFound,
         OperationInProgress,
         ServerAlreadyRunning,
@@ -136,7 +138,15 @@ export class ServerApi extends HttpApiGroup.make('server')
     HttpApiEndpoint.post('switch', '/api/server/switch', {
       payload: Launch,
       success: Accepted,
-      error: [ProfileNotFound, BenchRunning, QualityRunning, DeviceNotFound, OperationInProgress, PortInUse],
+      error: [
+        ProfileNotFound,
+        BenchRunning,
+        QualityRunning,
+        VariableReserved,
+        DeviceNotFound,
+        OperationInProgress,
+        PortInUse,
+      ],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Switch profile',
@@ -150,6 +160,7 @@ export class ServerApi extends HttpApiGroup.make('server')
         QualityRunning,
         NoProfileToRestart,
         ProfileNotFound,
+        VariableReserved,
         DeviceNotFound,
         OperationInProgress,
         PortInUse,

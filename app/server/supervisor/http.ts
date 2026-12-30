@@ -20,6 +20,7 @@ import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { type BuiltCommand, buildCommand } from './command.ts';
 import { checkDevices } from './devices.ts';
 import { Supervisor } from './Supervisor.ts';
+import { checkVariables } from './variables.ts';
 
 /** The endpoints of `/api/server` and the snapshot of `/api/state`, on the supervisor. */
 export const ServerHandlers = HttpApiBuilder.group(
@@ -36,10 +37,14 @@ export const ServerHandlers = HttpApiBuilder.group(
     // Taken when the routes are built: a handler then needs nothing from the request.
     const services = yield* Effect.context<Path.Path | LlamaHttp | BenchHardware>();
 
-    /** The command of the profile `id` as it is stored now, on the settings as they are now. */
+    /** The command of the profile `id` as it is stored now, on the settings as they are now; refused by its variables. */
     const commandFor = Effect.fn('ServerHandlers.commandFor')(function* (id: number) {
       const profile = yield* profiles.get(id);
       const current = yield* settings.get;
+      yield* checkVariables([
+        { of: 'the profile', env: profile.env },
+        { of: 'Settings', env: current.env },
+      ]);
       return yield* buildCommand({ profile, settings: current }).pipe(Effect.provideContext(services));
     });
 

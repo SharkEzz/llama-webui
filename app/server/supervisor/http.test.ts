@@ -14,6 +14,7 @@ import {
   String as Str,
 } from 'effect';
 import { HttpClient, HttpClientRequest } from 'effect/http';
+import { SqlClient } from 'effect/sql';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { AppInfo } from '../config/AppInfo.ts';
 import { ApiRoutes, serve } from '../http/HttpLive.ts';
@@ -306,6 +307,36 @@ layer(Served, { excludeTestServices: true, buildPerTest: true })('ServerApi over
       const profile = yield* profileOf('unlisted', { args: ['-dev', 'Vulkan3'], env: { FAKE_LIST_FAIL: '1' } });
       const started = yield* launch('start', profile.id);
       assert.strictEqual(started.status, 202);
+    }),
+  );
+
+  it.effect('a stored variable of a reserved flag refuses the launch and keeps the running server (#187)', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const running = yield* profileOf('clean');
+      yield* launch('start', running.id);
+      const before = yield* stateWhen(kindIs('ready'));
+      const old = yield* profileOf('old', { env: { LLAMA_ARG_MMPROJ: '/m/p.gguf', LLAMA_ARG_ENDPOINT_SLOTS: '0' } });
+      const switched = yield* launch('switch', old.id);
+      assert.deepStrictEqual(switched, {
+        status: 409,
+        json: {
+          _tag: 'VariableReserved',
+          message:
+            'The variables of the profile set LLAMA_ARG_MMPROJ, LLAMA_ARG_ENDPOINT_SLOTS, which llama-webui manages: remove them and use the profile fields (Multimodal projector) instead',
+          variables: ['LLAMA_ARG_MMPROJ', 'LLAMA_ARG_ENDPOINT_SLOTS'],
+        },
+      });
+      yield* sql`INSERT INTO settings(key, value_json) VALUES ('env', '{"LLAMA_ARG_ENDPOINT_PROPS":"1"}')`;
+      const restarted = yield* send('POST', '/api/server/restart');
+      assert.strictEqual(restarted.status, 409);
+      assert.deepInclude(restarted.json, {
+        _tag: 'VariableReserved',
+        message: 'The variables of Settings set LLAMA_ARG_ENDPOINT_PROPS, which llama-webui manages: remove it',
+      });
+      const supervisor = yield* Supervisor;
+      const after = yield* supervisor.state;
+      assert.deepStrictEqual(after, before);
     }),
   );
 

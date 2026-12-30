@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
 import { BenchDevice, BenchDraft, BenchLive, BenchRun, BenchSpec } from '../bench.ts';
 import { Profile } from '../profile.ts';
+import { VariableReserved } from './LaunchErrors.ts';
 import { LlamaBuildRunning } from './LlamaBuildErrors.ts';
 import { ModelPathRefused } from './ModelsApi.ts';
 import { IdParam } from './params.ts';
@@ -180,7 +181,7 @@ export class BenchApi extends HttpApiGroup.make('bench')
     HttpApiEndpoint.post('run', '/api/bench/run', {
       payload: BenchRunRequest,
       success: BenchRun.pipe(HttpApiSchema.status(202)),
-      error: [ModelPathRefused, ...BenchStartErrors],
+      error: [ModelPathRefused, VariableReserved, ...BenchStartErrors],
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Start a benchmark run',

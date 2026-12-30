@@ -36,6 +36,7 @@ import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/follo
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { type BuiltCommand, buildCommand } from '../supervisor/command.ts';
+import { checkVariables } from '../supervisor/variables.ts';
 import type { BenchFinish } from './BenchRunsRepo.ts';
 import { benchFailure } from './parse.ts';
 import { runTrial, stopGently } from './trial.ts';
@@ -60,7 +61,7 @@ const SAMPLE = '500 millis';
 const MIB = 1024 * 1024;
 
 /** The directory and the variables of the run's source profile; none when it has none or it is gone. */
-const sourceOf = Effect.fn('execute.sourceOf')(function* (spec: BenchSpec) {
+const sourceOf = Effect.fn('execute.sourceOf')(function* (spec: Pick<BenchSpec, 'profileId'>) {
   const profiles = yield* ProfilesRepo;
   if (spec.profileId === null) return Option.none<Profile>();
   return yield* profiles.get(spec.profileId).pipe(Effect.option);
@@ -70,6 +71,19 @@ const sourceOf = Effect.fn('execute.sourceOf')(function* (spec: BenchSpec) {
 const runEnv = (source: Option.Option<Profile>, spec: BenchSpec): Record<string, string> => ({
   ...Option.match(source, { onNone: () => ({}), onSome: (s) => s.env }),
   ...spec.env,
+});
+
+/** Refuses a run on llama-server whose variables stand for a reserved flag; llama-bench does not read them. */
+export const checkRunVariables = Effect.fn('execute.checkRunVariables')(function* (
+  spec: Pick<BenchSpec, 'profileId' | 'env'>,
+) {
+  const settings = yield* (yield* SettingsRepo).get;
+  const source = yield* sourceOf(spec);
+  yield* checkVariables([
+    { of: 'the benchmark', env: spec.env },
+    { of: 'the profile', env: Option.match(source, { onNone: () => ({}), onSome: (s) => s.env }) },
+    { of: 'Settings', env: settings.env },
+  ]);
 });
 
 /**

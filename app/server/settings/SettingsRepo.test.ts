@@ -87,6 +87,30 @@ describe('SettingsRepo', () => {
     ),
   );
 
+  it.effect('settings: a variable of a reserved flag is refused; one stored before keeps its neighbours (#187)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const repo = yield* SettingsRepo;
+        const refused = yield* Effect.flip(repo.patch({ env: { A: '1', LLAMA_ARG_MMPROJ: '/m/p.gguf' } }));
+        assert.deepStrictEqual(refused.issues, [
+          {
+            path: ['env', 'LLAMA_ARG_MMPROJ'],
+            message: 'LLAMA_ARG_MMPROJ: --mmproj is managed by llama-webui (use the profile fields)',
+          },
+        ]);
+        yield* sql`INSERT INTO settings(key, value_json) VALUES ('env', '{"A":"1","LLAMA_ARG_MMPROJ":"/m/p.gguf"}')`;
+        const read = yield* repo.get;
+        assert.deepStrictEqual(read.env, { A: '1', LLAMA_ARG_MMPROJ: '/m/p.gguf' });
+        // Another setting can still be changed, and the variable removed.
+        const other = yield* repo.patch({ port: 9000 });
+        assert.deepStrictEqual(other.env, read.env);
+        const removed = yield* repo.patch({ env: { A: '1' } });
+        assert.deepStrictEqual(removed.env, { A: '1' });
+      }),
+    ),
+  );
+
   it.effect('an object setting is merged field by field (#35)', () =>
     fresh(
       Effect.gen(function* () {

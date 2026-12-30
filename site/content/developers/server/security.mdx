@@ -159,7 +159,7 @@ builds the displayed command.
 
 That does not make the API safe to expose: the `binary` setting can name any program, and profiles set its arguments
 (except the reserved flags in `RESERVED_FLAGS`, see [Supervisor](/developers/server/supervisor/#building-the-command))
-and environment variables. A [build of llama.cpp](/developers/server/llama-build/#a-build) is the same: each CMake option is one
+and environment variables (except those of `RESERVED_VARIABLES`). A [build of llama.cpp](/developers/server/llama-build/#a-build) is the same: each CMake option is one
 `-DNAME=value` argument, its name and its value checked by `CmakeValues`, but an option such as
 `CMAKE_CXX_COMPILER_LAUNCHER` names a program that CMake runs.
 
