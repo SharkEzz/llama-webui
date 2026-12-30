@@ -2083,6 +2083,139 @@
       ]
     }
   },
+  "POST /api/llama-build/options (not cloned)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "LlamaRepoMissing",
+      "message": "llama.cpp is not downloaded yet"
+    }
+  },
+  "POST /api/llama-build/options (not a tag)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a tag like b1234 (to)",
+      "issues": [
+        {
+          "path": [
+            "to"
+          ],
+          "message": "Expected a tag like b1234"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options/import (not cloned)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "LlamaRepoMissing",
+      "message": "llama.cpp is not downloaded yet"
+    }
+  },
+  "GET /api/llama-build/run (none)": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "run": null,
+      "lines": []
+    }
+  },
+  "POST /api/llama-build/run (not cloned)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "LlamaRepoMissing",
+      "message": "llama.cpp is not downloaded yet"
+    }
+  },
+  "POST /api/llama-build/run (not a CMake name)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: invalid CMake variable name “A=1 -B” (values.A=1 -B)",
+      "issues": [
+        {
+          "path": [
+            "values",
+            "A=1 -B"
+          ],
+          "message": "invalid CMake variable name “A=1 -B”"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/run (a value of two lines)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: expected one line, 4096 characters at most (values.GGML_CUDA)",
+      "issues": [
+        {
+          "path": [
+            "values",
+            "GGML_CUDA"
+          ],
+          "message": "expected one line, 4096 characters at most"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/run/cancel (none)": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "LlamaBuildNotRunning",
+      "message": "No build is running"
+    }
+  },
+  "GET /api/llama-build/builds (none)": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  },
+  "POST /api/llama-build/builds/:id/use (unknown)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "LlamaBuildNotFound",
+      "message": "Build not found"
+    }
+  },
+  "DELETE /api/llama-build/builds/:id (unknown)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "LlamaBuildNotFound",
+      "message": "Build not found"
+    }
+  },
   "GET /api/hf/status": {
     "status": 200,
     "headers": {
@@ -5853,6 +5986,318 @@
       "message": "Unknown route"
     }
   },
+  "GET /api/llama-build/options (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/llama-build/options (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/llama-build/options (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/llama-build/options (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/options (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/llama-build/options/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/llama-build/options/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/llama-build/options/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/llama-build/options/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/options/import (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/llama-build/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/llama-build/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/llama-build/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/run (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/llama-build/run/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/llama-build/run/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/llama-build/run/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/llama-build/run/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/run/cancel (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/llama-build/builds (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/llama-build/builds (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/llama-build/builds (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/llama-build/builds (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/builds (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/llama-build/builds/:id/use (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/llama-build/builds/:id/use (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "PUT /api/llama-build/builds/:id/use (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/llama-build/builds/:id/use (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/builds/:id/use (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "GET /api/llama-build/builds/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "HEAD /api/llama-build/builds/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    }
+  },
+  "POST /api/llama-build/builds/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PUT /api/llama-build/builds/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "PATCH /api/llama-build/builds/:id (not an endpoint)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
   "GET /api/profiles/:id (bad id)": {
     "status": 404,
     "headers": {
@@ -6453,6 +6898,46 @@
     "body": {
       "_tag": "QualityRunNotFound",
       "message": "Quality run not found"
+    }
+  },
+  "POST /api/llama-build/builds/:id/use (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "POST /api/llama-build/builds/:id/use (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/builds/:id (bad id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
+    }
+  },
+  "DELETE /api/llama-build/builds/:id (unknown id)": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RouteNotFound",
+      "message": "Unknown route"
     }
   },
   "PATCH /api/settings (malformed JSON)": {
@@ -8073,6 +8558,228 @@
     }
   },
   "POST /api/llama-build/check (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/llama-build/options (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/llama-build/options/import (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options/import (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options/import (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options/import (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/options/import (text/plain)": {
+    "status": 415,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestRefused",
+      "message": "JSON body expected (content-type: application/json)"
+    }
+  },
+  "POST /api/llama-build/run (malformed JSON)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected a valid JSON body",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected a valid JSON body"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/run (JSON that is not an object)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/run (no body, no content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/run (no body, JSON content type)": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "_tag": "RequestInvalid",
+      "message": "Invalid data: Expected object",
+      "issues": [
+        {
+          "path": [],
+          "message": "Expected object"
+        }
+      ]
+    }
+  },
+  "POST /api/llama-build/run (text/plain)": {
     "status": 415,
     "headers": {
       "content-type": "application/json"

@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import { BenchLive, BenchRun } from './bench.ts';
 import { DownloadItem, DownloadLive } from './hf.ts';
+import { LlamaBuildLine, LlamaBuildRun } from './llamaBuild.ts';
 import { LogLine } from './logs.ts';
 import { Snapshot } from './monitor.ts';
 import { QualityLive, QualityRun } from './quality.ts';
@@ -92,6 +93,15 @@ export const WsQualityDeleted = Schema.Struct({
   payload: Schema.Struct({ id: Schema.Int }),
 });
 
+/** The build of llama.cpp, sent when it starts, on each step, on its progress at most every 250 ms, and when it ends. */
+export const WsLlamaBuildRun = Schema.Struct({ type: Schema.Literal('llama-build-run'), payload: LlamaBuildRun });
+
+/** The lines the build of llama.cpp wrote since the last `llama-build-log` message, in order. */
+export const WsLlamaBuildLog = Schema.Struct({
+  type: Schema.Literal('llama-build-log'),
+  payload: Schema.Struct({ runId: Schema.Int, lines: Schema.Array(LlamaBuildLine) }),
+});
+
 /** The messages of the /ws push channel, one member per message; each later milestone adds its own. */
 export const WsMessage = Schema.Union([
   WsHello,
@@ -113,5 +123,7 @@ export const WsMessage = Schema.Union([
   WsQualityProgress,
   WsQualityRun,
   WsQualityDeleted,
+  WsLlamaBuildRun,
+  WsLlamaBuildLog,
 ]);
 export type WsMessage = typeof WsMessage.Type;

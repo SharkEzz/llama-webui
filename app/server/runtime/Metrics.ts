@@ -126,6 +126,12 @@ export const QualityMetrics = {
   crashed: counter('quality_crashed', 'Quality benchmark works that stopped on a defect (logged)'),
 };
 
+/** The builds of llama.cpp. */
+export const LlamaBuildMetrics = {
+  /** Attribute `status`: `done`, `failed`, `cancelled`. */
+  runs: counter('llama_build_runs', 'Builds of llama.cpp that ended, by status'),
+};
+
 /** The requests to Hugging Face's API (the downloads are `DownloadMetrics`). */
 export const HfMetrics = {
   requests: frequency('hf_api_requests', 'Requests to the Hub API, by result: ok, or the tag of the error'),

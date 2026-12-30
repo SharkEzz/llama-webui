@@ -494,6 +494,36 @@ export function cases(ctx: { base: string; asset: string } & Fixtures): Case[] {
   add('refusal', 'GET /api/llama-build/tags (not cloned)', bare('GET', '/api/llama-build/tags?q=b13'));
   add('violation', 'GET /api/llama-build/tags (not a tag)', bare('GET', '/api/llama-build/tags?q=master'));
 
+  const buildRequest = (values: string, to = 'null') => `{"to":${to},"values":${values},"jobs":null}`;
+  add('refusal', 'POST /api/llama-build/options (not cloned)', json('POST', '/api/llama-build/options', '{"to":null}'));
+  add(
+    'violation',
+    'POST /api/llama-build/options (not a tag)',
+    json('POST', '/api/llama-build/options', '{"to":"-x"}'),
+  );
+  add(
+    'refusal',
+    'POST /api/llama-build/options/import (not cloned)',
+    json('POST', '/api/llama-build/options/import', '{"to":null}'),
+  );
+  add('read', 'GET /api/llama-build/run (none)', bare('GET', '/api/llama-build/run'));
+  add('refusal', 'POST /api/llama-build/run (not cloned)', json('POST', '/api/llama-build/run', buildRequest('{}')));
+  add(
+    'violation',
+    'POST /api/llama-build/run (not a CMake name)',
+    json('POST', '/api/llama-build/run', buildRequest('{"A=1 -B":"x"}')),
+  );
+  add(
+    'violation',
+    'POST /api/llama-build/run (a value of two lines)',
+    json('POST', '/api/llama-build/run', buildRequest(String.raw`{"GGML_CUDA":"ON\nX"}`)),
+  );
+  add('refusal', 'POST /api/llama-build/run/cancel (none)', bare('POST', '/api/llama-build/run/cancel'));
+  add('read', 'GET /api/llama-build/builds (none)', bare('GET', '/api/llama-build/builds'));
+  const noBuild = '/api/llama-build/builds/b1-20260101-000000';
+  add('refusal', 'POST /api/llama-build/builds/:id/use (unknown)', bare('POST', `${noBuild}/use`));
+  add('refusal', 'DELETE /api/llama-build/builds/:id (unknown)', bare('DELETE', noBuild));
+
   // The Hub: no token, offline (every call to the Hub fails before it leaves: `fetch failed`).
   add('read', 'GET /api/hf/status', bare('GET', '/api/hf/status'));
   add('refusal', 'GET /api/hf/search (offline)', bare('GET', '/api/hf/search?q=qwen'));

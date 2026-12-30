@@ -55,13 +55,21 @@ export {
   HubErrors,
 } from './api/HfApi.ts';
 export {
+  BuildOptionsMissing,
+  CmakeFailed,
   GitFailed,
   GitMissing,
   LlamaBuildApi,
+  LlamaBuildInUse,
+  LlamaBuildNotFound,
+  LlamaBuildNotRunning,
   LlamaBuildUnknown,
+  LlamaBuildUnusable,
   LlamaRepoMissing,
   LlamaTagNotFound,
+  LlamaToolMissing,
 } from './api/LlamaBuildApi.ts';
+export { LlamaBuildRunning } from './api/LlamaBuildErrors.ts';
 export { LogsApi } from './api/LogsApi.ts';
 export { MemoryApi, NoMemoryMap } from './api/MemoryApi.ts';
 export {

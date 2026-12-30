@@ -1,23 +1,29 @@
 ---
 title: llama.cpp versions
-description: How llama-webui keeps a clone of llama.cpp, compares the build in use with the latest commit, lists the commits between them and reads what a build needs of the machine.
+description: How llama-webui keeps a clone of llama.cpp, compares the build in use with the latest commit, compiles a version with the CMake options of the user and keeps the builds side by side.
 ---
 
 The **llama.cpp** tab of the Settings page tells how far the `llama-server` in use is behind llama.cpp's `master`, what
-changed since, and whether this machine can compile it. For what users see, read
+changed since, and compiles a new one. For what users see, read
 [Settings](/docs/settings/#llamacpp).
 
-| File                                             | Role                                                                                    |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `app/server/llamaBuild/LlamaRepo.ts`             | `LlamaRepo`: the clone, the check, the status, the commits and the tags                 |
-| `app/server/llamaBuild/git.ts`                   | `git()`: one git command, its output bounded, killed after its timeout                  |
-| `app/server/llamaBuild/gitLog.ts`                | `parseLog()`, `areasOf()`, `prOf()`: a commit of `git log`, its areas, its pull request |
-| `app/server/llamaBuild/requirements.ts`          | `readRequirements()`: git, CMake, the compilers and the free disk space                 |
-| `app/server/llamaBuild/http.ts`                  | `LlamaBuildHandlers`                                                                    |
-| `packages/webui-shared/src/llamaBuild.ts`        | The schemas                                                                             |
-| `packages/webui-shared/src/api/LlamaBuildApi.ts` | The endpoints and their errors                                                          |
-| `app/src/lib/llamaBuild.ts`                      | `useLlamaBuild`: the status, the clone and the check                                    |
-| `app/src/features/settings/LlamaCppTab.tsx`      | The tab, with `CommitsCard.tsx`, `RequirementsCard.tsx` and the filter of `commits.ts`  |
+| File                                             | Role                                                                                                                                                                             |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/server/llamaBuild/LlamaRepo.ts`             | `LlamaRepo`: the clone, the check, the status, the commits and the tags                                                                                                          |
+| `app/server/llamaBuild/git.ts`                   | `git()`: one git command, its output bounded, killed after its timeout                                                                                                           |
+| `app/server/llamaBuild/gitLog.ts`                | `parseLog()`, `areasOf()`, `prOf()`: a commit of `git log`, its areas, its pull request                                                                                          |
+| `app/server/llamaBuild/requirements.ts`          | `readRequirements()`: git, CMake, the compilers and the free disk space                                                                                                          |
+| `app/server/llamaBuild/LlamaBuilder.ts`          | `LlamaBuilder`: the options, the build in progress, the builds made                                                                                                              |
+| `app/server/llamaBuild/cmake.ts`                 | What CMake is given and what it answers: the arguments, the File API, the progress, the first error, a `CMakeCache.txt`                                                          |
+| `app/server/llamaBuild/program.ts`               | `runLogged()`: a program followed line by line, ended with all its processes; `answers()`: the check of a program                                                                |
+| `app/server/llamaBuild/builds.ts`                | The builds on the disk: their list, their copy, the ones to delete                                                                                                               |
+| `app/server/process/session.ts`                  | `endSession()`: ends every process of a session                                                                                                                                  |
+| `app/server/llamaBuild/http.ts`                  | `LlamaBuildHandlers`                                                                                                                                                             |
+| `packages/webui-shared/src/llamaBuild.ts`        | The schemas                                                                                                                                                                      |
+| `packages/webui-shared/src/api/LlamaBuildApi.ts` | The endpoints and their errors                                                                                                                                                   |
+| `app/src/lib/llamaBuild.ts`                      | `useLlamaBuild`: the status, the clone and the check                                                                                                                             |
+| `app/src/lib/llamaCompile.ts`                    | `useLlamaCompile`: the run, its output and the builds                                                                                                                            |
+| `app/src/features/settings/LlamaCppTab.tsx`      | The tab: `CommitsCard.tsx`, `RequirementsCard.tsx`, `BuildCard.tsx`, `OptionsEditor.tsx`, `RunCard.tsx`, `BuildsCard.tsx`, and the helpers of `commits.ts` and `buildOptions.ts` |
 
 The endpoints are in the [HTTP reference](/developers/api/reference/), `llama.cpp build` group.
 
@@ -35,7 +41,7 @@ checkout of the user's.
   request waits for it and finds it done. `busy` of the status says which one runs.
 
 git runs with `LC_ALL=C` (its messages are shown), `GIT_TERMINAL_PROMPT=0` (nobody answers a prompt) and
-`GIT_NO_LAZY_FETCH=1` (a read never downloads a file's contents). It takes the proxy of the environment by itself, not
+`GIT_NO_LAZY_FETCH=1` (a read never downloads a file's contents; `checkout()`, which needs them, sets it to `0`). It takes the proxy of the environment by itself, not
 `proxyEnv`.
 
 ## The check
@@ -58,13 +64,77 @@ going to it would lose. A commit's `areas` come from its title (`cuda, vulkan : 
 ## Requirements
 
 `readRequirements()` looks for each tool in the `PATH` and reads its version. `ready` is true when every required one is
-there and recent enough (CMake 3.24), with Ninja or make, and 3 GiB free. It installs nothing.
+there and recent enough (CMake 3.24), with Ninja or make, and 3 GiB free. It installs nothing. A build, or a read of the
+options, is refused with `409` `LlamaToolMissing` when it is not.
+
+## The options
+
+`POST /api/llama-build/options` checks out the version asked, configures it in `<data folder>/llama.cpp/options` with no
+option, and reads the cache CMake describes through its [File API](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html)
+(`cache-v2`): the name, type, default value, help and choices of each option on this machine. The folder is deleted, and
+the reply is kept in memory by commit. CMake would distort a measure: a read that is not in memory holds
+[`ServerLock`](/developers/server/quality/#the-lock-with-the-speed-benchmarks), so it is refused with `409` during a
+benchmark, a quality run or a build. A build asked meanwhile takes its place, and waits for its end. An option that is neither `GGML_*` nor `LLAMA_*`, or that llama.cpp marks advanced,
+is `advanced`.
+
+`POST /api/llama-build/options/import` gives the options of the build in use that differ from these defaults: those of
+its `build.json` when llama-webui made it, else those of the `CMakeCache.txt` two folders above the binary (`404`
+`BuildOptionsMissing` without one).
+
+The web keeps only the values changed (`useBuildPreset`, in `localStorage`): a default that changes in llama.cpp is
+followed.
+
+## A build
+
+`POST /api/llama-build/run` answers `202` with the run, which goes on in a fiber of the service. One at a time (`409`
+`LlamaBuildRunning`), and never with a benchmark: it holds
+[`ServerLock`](/developers/server/quality/#the-lock-with-the-speed-benchmarks). Its steps:
+
+1. `source`: `git checkout` of the commit, which downloads the files that changed.
+2. `configure`: `cmake --fresh`, with Ninja when it is there, else make. One `-DNAME=value` argument per option, never a
+   shell. `CMAKE_BUILD_RPATH_USE_ORIGIN=ON` comes last: the programs find their libraries next to them once copied.
+3. `compile`: `cmake --build` of `llama-server`, `llama-bench` and `llama-fit-params`. The progress is read from Ninja's
+   `[n/m]` or make's `[ n%]`. Of its output, only what tells a failure is kept beside the last lines (`readFailure()`).
+4. `install`: the programs and the libraries they depend on (`codemodel-v2` of the File API) are copied, a library with
+   the links that lead to it. An older version of it left in the build folder is not.
+5. `check`: `llama-server --version` and `--help`. A build that fails it is listed with its `error`, and cannot be used.
+   Then `llama-bench --list-devices`, whose failure does not refuse the build: a listing can crash while a
+   `llama-server` holds the cards, whatever the build is worth. It is the `devicesError` of the run and of the build,
+   shown as a warning.
+
+Every build is made in the same folder (`<data folder>/llama.cpp/build`), so the next one compiles only what changed.
+CMake runs under `nice -n 19`. The service keeps the last 5,000 lines and publishes
+[`llama-build-run` and `llama-build-log`](/developers/api/websocket/#llama-build-run).
+
+### Stopping it
+
+A cancel, and the shutdown of llama-webui, end every process of the build. Ninja runs each compiler in a process group
+of its own, and a SIGKILL on Ninja leaves them running, so killing the group is not enough. `endSession()` reads `/proc`
+for the processes of the session CMake leads, sends them SIGTERM, then SIGKILL to what is left after 3 seconds.
+
+## The builds
+
+`<data folder>/llama.cpp/builds/<id>/` holds `bin/` and `build.json` (`LlamaBuildRecord`: the version, the options, the
+duration, the size, the result of the check). The id is `b13811-20261230-074454`. The folder has a temporary name
+(`.<id>`) until the build is complete, so one cut short is never listed; the next start of llama-webui deletes it.
+
+- `POST …/builds/:id/use` sets the `binary` setting. Nothing else changes it, and `llama-server` is not restarted.
+- `DELETE …/builds/:id` is refused (`409` `LlamaBuildInUse`) for the build in use and the one that runs, and during a
+  benchmark. The one that runs is the binary of `Supervisor.lastCommand`, behind its `setpriv` (`serverCommand()`), or
+  `/proc/<pid>/exe` for an external server.
+- After a build, `outdated()` deletes the ones past the last three that run, and those that failed the check once a
+  newer one is made. The build in use and the one that runs are kept whatever their age.
 
 ## Tests
 
 - `gitLog.test.ts`: titles, areas and pull requests, on real commit titles.
 - `http.test.ts`: the endpoints with the real git on a small local origin (`file://`): the clone, a new commit, a failed
   check, an older tag, a build that is not in the clone.
+- `builds.http.test.ts`: the builds, with the real git and [the fake CMake](/developers/contributing/testing/#fake-cmake): a
+  build used then deleted, one that runs while another is in use, each way a step fails, a cancel and a shutdown with a compiler that ignores SIGTERM, the
+  exclusion with the benchmarks, what an earlier build or a kill left on the disk.
+- `cmake.test.ts` and `builds.test.ts`: the replies of CMake, and the builds kept.
 - `requirements.test.ts`: tools missing, too old and present, on fake programs.
-- `app/src/lib/llamaBuild.test.ts` and `features/settings/commits.test.ts`: the store and the filter.
+- `app/src/lib/llamaBuild.test.ts`, `llamaCompile.test.ts`, `features/settings/commits.test.ts` and
+  `buildOptions.test.ts`: the stores, the filter and the options changed.
 - The contract suite runs with `LLAMA_WEBUI_TEST_OFFLINE=1`: a clone fails with `502` `GitFailed` before git runs.

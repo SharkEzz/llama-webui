@@ -1,0 +1,114 @@
+#!/bin/bash
+# cmake stand-in: configures (the replies of the File API, with a few of llama.cpp's options and targets) and builds
+# (programs that answer --version, --help and --list-devices). The option FAKE says what goes wrong: `refuse` (the
+# configuration), `fail` (the compilation), `hang` (a compiler in a process group of its own, as Ninja makes them, that
+# ignores SIGTERM; its pid in <build>/compiler.pid), `broken` (a llama-server that does not run), `unlisted` (a
+# llama-bench whose --list-devices crashes), `slow` (0.3 s). Without --version or --help, llama-server stays up.
+set -e
+
+reply() { cat > "$dir/.cmake/api/v1/reply/$1"; }
+
+configure() {
+  local fake='' cuda=OFF values=''
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -S) source=$2; shift ;;
+      -B) dir=$2; shift ;;
+      -G) shift ;;
+      -DFAKE=*) fake=${1#-DFAKE=} ;;
+      -DGGML_CUDA=*) cuda=${1#-DGGML_CUDA=} ;;
+    esac
+    case "$1" in -D*) values="$values ${1#-D}" ;; esac
+    shift
+  done
+  echo '-- The C compiler identification is Fake'
+  if [ "$fake" = refuse ]; then
+    printf 'CMake Error at CMakeLists.txt:12 (message):\n  No such backend\n\n\n-- Configuring incomplete, errors occurred!\n' >&2
+    exit 1
+  fi
+  mkdir -p "$dir/.cmake/api/v1/reply" "$dir/bin"
+  printf '%s' "$fake" > "$dir/fake"
+  echo "$source" > "$dir/source"
+  echo "values:$values"
+  # The replies of an older configuration stay there: the last index is the one to read.
+  echo '{}' | reply index-2020-01-01T00-00-00-0000.json
+  reply index-2026-01-01T00-00-00-0000.json <<< '{"reply":{"cache-v2":{"jsonFile":"cache.json"},"codemodel-v2":{"jsonFile":"codemodel.json"}}}'
+  reply cache.json <<JSON
+{"entries":[
+  {"name":"CMAKE_BUILD_TYPE","type":"STRING","value":"Release","properties":[{"name":"HELPSTRING","value":"Build type"},{"name":"STRINGS","value":"Debug;Release"}]},
+  {"name":"CMAKE_HOME_DIRECTORY","type":"INTERNAL","value":"$source","properties":[]},
+  {"name":"GGML_NATIVE","type":"BOOL","value":"ON","properties":[{"name":"HELPSTRING","value":"ggml: optimize the build for the current system"}]},
+  {"name":"GGML_CUDA","type":"BOOL","value":"$cuda","properties":[{"name":"HELPSTRING","value":"ggml: use CUDA"}]},
+  {"name":"GGML_CUDA_FA_QUANTS","type":"STRING","value":"q8_0-q8_0;f16-f16","properties":[{"name":"HELPSTRING","value":"ggml: FlashAttention types"}]},
+  {"name":"GGML_CCACHE_FOUND","type":"FILEPATH","value":"/usr/bin/ccache","properties":[{"name":"HELPSTRING","value":"Path to a program."}]}
+]}
+JSON
+  reply codemodel.json <<'JSON'
+{"configurations":[{"targets":[
+  {"id":"server","name":"llama-server","jsonFile":"server.json"},
+  {"id":"bench","name":"llama-bench","jsonFile":"bench.json"},
+  {"id":"fit","name":"llama-fit-params","jsonFile":"fit.json"},
+  {"id":"ggml","name":"ggml","jsonFile":"ggml.json"},
+  {"id":"cuda","name":"ggml-cuda","jsonFile":"cuda.json"},
+  {"id":"static","name":"cpp-httplib","jsonFile":"static.json"},
+  {"id":"test","name":"test-ggml","jsonFile":"test.json"}
+]}]}
+JSON
+  reply server.json <<< '{"type":"EXECUTABLE","artifacts":[{"path":"bin/llama-server"}],"dependencies":[{"id":"ggml"},{"id":"static"}]}'
+  reply bench.json <<< '{"type":"EXECUTABLE","artifacts":[{"path":"bin/llama-bench"}],"dependencies":[{"id":"ggml"}]}'
+  reply fit.json <<< '{"type":"EXECUTABLE","artifacts":[{"path":"bin/llama-fit-params"}],"dependencies":[{"id":"ggml"}]}'
+  reply ggml.json <<< '{"type":"SHARED_LIBRARY","artifacts":[{"path":"bin/libggml.so.1.3.0"}],"dependencies":[{"id":"cuda"}]}'
+  # A backend loaded at run time depends on ggml, which depends on it.
+  reply cuda.json <<< '{"type":"MODULE_LIBRARY","artifacts":[{"path":"bin/libggml-cuda.so"}],"dependencies":[{"id":"ggml"}]}'
+  reply static.json <<< '{"type":"STATIC_LIBRARY","artifacts":[{"path":"vendor/libcpp-httplib.a"}]}'
+  reply test.json <<< '{"type":"EXECUTABLE","artifacts":[{"path":"bin/test-ggml"}],"dependencies":[{"id":"ggml"}]}'
+  echo '-- Generating done'
+}
+
+program() {
+  printf '#!/bin/sh\n%s\n' "$2" > "$dir/bin/$1"
+  chmod +x "$dir/bin/$1"
+}
+
+build() {
+  dir=$1
+  local fake number id
+  fake=$(cat "$dir/fake")
+  source=$(cat "$dir/source")
+  echo '[1/3] Building CXX object ggml.cpp.o'
+  case "$fake" in
+    slow) sleep 0.3 ;;
+    fail) printf 'FAILED: ggml.cpp.o\nggml.cpp:12:3: error: no member named x\n[2/3] Building CXX object llama.cpp.o\n'; exit 1 ;;
+    hang)
+      set -m
+      bash -c "trap '' TERM; echo \$\$ > '$dir/compiler.pid'; exec sleep 1000" &
+      wait
+      ;;
+  esac
+  number=$(git -C "$source" rev-list --count HEAD)
+  id=$(git -C "$source" rev-parse --short=9 HEAD)
+  echo lib > "$dir/bin/libggml.so.1.3.0"
+  ln -sf libggml.so.1.3.0 "$dir/bin/libggml.so.1"
+  ln -sf libggml.so.1 "$dir/bin/libggml.so"
+  echo cuda > "$dir/bin/libggml-cuda.so"
+  echo test > "$dir/bin/test-ggml"
+  if [ "$fake" = broken ]; then
+    program llama-server 'echo "libfoo.so.1: cannot open shared object file" >&2; exit 127'
+  else
+    program llama-server "case \"\$1\" in --version | --help) ;; *) exec sleep 1000 ;; esac
+echo 'version: 0.$number (build $number, commit $id) source $(cat "$source/version.txt")'"
+  fi
+  if [ "$fake" = unlisted ]; then
+    program llama-bench 'kill -SEGV $$'
+  else
+    program llama-bench 'echo "Available devices:"; echo "  (none)"'
+  fi
+  program llama-fit-params 'echo fit'
+  echo '[3/3] Linking CXX executable bin/llama-server'
+}
+
+case "$1" in
+  --version) echo 'cmake version 4.0.2' ;;
+  --build) build "$2" ;;
+  *) configure "$@" ;;
+esac

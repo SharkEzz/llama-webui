@@ -1,38 +1,13 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
 import { LlamaBuildStatus, LlamaCommits, LlamaRequirements } from '@llama-webui/shared';
-import { Array as Arr, Context, Effect, FileSystem, Layer, Schema, String as Str } from 'effect';
+import { Array as Arr, Effect, Layer, Schema } from 'effect';
 import { HttpClient, HttpClientRequest } from 'effect/http';
-import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { ApiRoutes, serve } from '../http/HttpLive.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { ServerTest } from '../testing/http.ts';
+import { commit, Folder, FolderLive, RepoLive, sh } from '../testing/llamaOrigin.ts';
 import { ServicesTest } from '../testing/services.ts';
-import { LlamaRepo } from './LlamaRepo.ts';
-
-/** The folder of a test: `origin`, the llama.cpp it clones, `llama.cpp`, where the clone goes, and `bin`. */
-class Folder extends Context.Service<Folder, string>()('@llama-webui/app/server/llamaBuild/http.test/Folder') {}
-
-const FolderLive = FileSystem.FileSystem.pipe(
-  Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: 'lw-llama-build-' })),
-  Layer.effect(Folder),
-);
-
-const HOUR = 3600_000;
-
-/** The clone of `<folder>/origin`, by git itself. */
-const RepoLive = Folder.pipe(
-  Effect.map((folder) =>
-    LlamaRepo.layerWith({
-      root: `${folder}/llama.cpp`,
-      url: `file://${folder}/origin`,
-      online: true,
-      fresh: 6 * HOUR,
-      failed: '1 minute',
-    }),
-  ),
-  Layer.unwrap,
-);
 
 const served = serve(ApiRoutes).pipe(
   Layer.provide(RepoLive),
@@ -41,25 +16,6 @@ const served = serve(ApiRoutes).pipe(
   Layer.provideMerge(FolderLive),
   Layer.provideMerge(NodeServices.layer),
 );
-
-/** `script` run by sh in the test's folder, git reading no configuration of the user's. */
-const sh = Effect.fnUntraced(function* (script: string) {
-  const folder = yield* Folder;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const name = { GIT_AUTHOR_NAME: 'Ann', GIT_COMMITTER_NAME: 'Ann' };
-  const email = { GIT_AUTHOR_EMAIL: 'ann@example.com', GIT_COMMITTER_EMAIL: 'ann@example.com' };
-  const env = { ...name, ...email, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
-  const out = yield* spawner.string(
-    ChildProcess.make('sh', ['-ec', script], { cwd: folder, env, extendEnv: true, stdin: 'ignore' }),
-  );
-  return Str.trim(out);
-});
-
-/** One commit of the origin, tagged with its build number unless `tag` is off. */
-const commit = (n: number, title: string, tag = true) =>
-  `GIT_COMMITTER_DATE="${1798000000 + n} +0000" git -C origin commit -q --allow-empty -m "${title}"${
-    tag ? `; git -C origin tag b${n}` : ''
-  }`;
 
 /** A llama.cpp of four commits, the last one without a tag. */
 const makeOrigin = sh(

@@ -83,8 +83,7 @@ environment until you restart it.
 
 ## llama.cpp
 
-The llama.cpp tab tells how old your llama.cpp build is, what changed since, and whether this machine can compile a new
-one. It is about [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) and its `master` branch.
+The llama.cpp tab tells how old your llama.cpp build is and what changed since, and compiles a new one for you. It is about [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) and its `master` branch.
 
 ### Version
 
@@ -118,8 +117,53 @@ The **Build requirements** card looks for what compiling llama.cpp needs: git, C
 compiler, Ninja or make, and about 3 GiB of disk space. ccache and the CUDA compiler are optional. llama-webui installs nothing: use
 your package manager, then click **Check again**.
 
-llama-webui does not compile llama.cpp yet: build it [yourself](/docs/getting-started/installation/), then set
-**Binary** on the General tab.
+### Build
+
+The **Build** card compiles `llama-server`, `llama-bench` and `llama-fit-params`. Your current build stays in use: the
+new one is added to the [Builds](#builds) list, and you choose when to switch.
+
+1. Pick the **Version**: the latest commit, or a tag such as `b13810`.
+2. Open **CMake options** and choose what to turn on. Without any change you get a CPU build, so turn on the backend of
+   your GPUs: `GGML_CUDA`, `GGML_VULKAN`, `GGML_HIP`…
+3. Click **Build**.
+
+The options are the ones CMake lists for this version on this machine. The first time, llama-webui downloads the
+sources to read them, which takes a few seconds. It cannot do it during a [benchmark](/docs/benchmark/) or a [quality
+benchmark](/docs/quality/), and neither can start until it is done.
+
+- **Use the options of my build** reads the options of the build in use from its `CMakeCache.txt`, and keeps the ones
+  that differ from the defaults. The build folder must still be there.
+- The search box looks in the names and the descriptions. **Changed** shows only what you changed, and **Advanced**
+  adds CMake's own options.
+- **Other CMake variables** takes any variable that is not in the list, one `NAME=value` per line.
+- **Export** saves your changes to a JSON file, and **Import** reads one. Your browser remembers them for the next
+  build.
+- **Parallel jobs** is how many compilers run at once, one less than the threads of your CPU by default. Lower it if the
+  machine runs out of memory.
+
+<Callout type="warning">
+
+A CMake option can run a program on this machine, such as a compiler you name. Only import options you trust.
+
+</Callout>
+
+While it builds, a card shows the step, the progress and the output, and **Cancel** stops it. The build goes on when you
+leave the page, and runs at the lowest priority so that the machine stays usable. It cannot run at the same time as a
+[benchmark](/docs/benchmark/) or a [quality benchmark](/docs/quality/): the results would be wrong.
+
+The next builds are faster: only what changed is compiled again.
+
+### Builds
+
+Each build is checked before it is listed: its `llama-server` must start. One that does not run shows why and cannot be
+used. When its `llama-bench` cannot list the GPUs, the build is marked **GPUs not listed**, with the reason, but you can
+use it: with some versions, that fails while a `llama-server` is running. If it was not, check the GPU options of the build.
+
+- **Use this build** sets **Binary**, on the General tab, to it. A `llama-server` that is running keeps its build until it
+  restarts: the notification offers to do it, and tells which binary you had before.
+- The bin button deletes a build. The one in use, and the one `llama-server` runs, cannot be deleted.
+
+The last three builds are kept, with the one in use. Older ones are deleted when a new build ends.
 
 ## Monitoring
 

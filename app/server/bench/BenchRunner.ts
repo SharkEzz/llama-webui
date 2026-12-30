@@ -7,6 +7,7 @@ import {
   BenchRunning,
   type BenchSpec,
   type ExternalServerRunning,
+  type LlamaBuildRunning,
   type QualityRunning,
   NothingToResume,
   NothingToValidate,
@@ -98,6 +99,7 @@ export const sweepRunSpec = (options: {
 export type StartError =
   | BenchRunning
   | QualityRunning
+  | LlamaBuildRunning
   | BenchFileMissing
   | ServerStopTooSlow
   | ExternalServerRunning
@@ -312,7 +314,7 @@ export class BenchRunner extends Context.Service<
         yield* lock.registerBench(busy);
 
         /**
-         * Claims the runner, or 409 (a benchmark, or a quality run: the lock's check and the claim are one step);
+         * Claims the runner, or 409 (a benchmark, a quality run or a build of llama.cpp: the lock's check and the claim are one step);
          * taken through `claimed`, which releases it.
          */
         const claim = lock.forBench(

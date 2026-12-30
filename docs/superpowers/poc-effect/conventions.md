@@ -165,7 +165,7 @@ The model is `app/server/supervisor/Supervisor.ts`.
 - **A claim that covers a request's work, then a fork that outlives it** (`app/server/bench/BenchRunner.ts`): the
   claim is one `SynchronizedRef.modifyEffect` of the state (refused when closing, claimed, a run or a sweep current,
   or the gate held), taken under `ServerLock.forBench` (`app/server/runtime/ServerLock.ts`: refused while a quality
-  run holds llama-server, the lock's check and the claim one step under its permit), and released by
+  run or a build of llama.cpp holds it, the lock's check and the claim one step under its permit), and released by
   `Effect.acquireUseRelease(claim, () => rest, () => unclaim)` (`claimed`): the release is attached with the claim,
   uninterruptibly, so an interruption right after it still frees it. The checks, the gate, the reads and the row
   writes run under the claim, interruptible, so a client that leaves mid-way leaves no claim; an
@@ -356,7 +356,7 @@ The model is the NVML sampler, `app/server/collectors/nvml/`.
 
 - **Declared in the catalog**: every `Metric` of the server is a constant of `app/server/runtime/Metrics.ts`, in the
   group of its domain (`HttpMetrics`, `WsMetrics`, `ChatMetrics`, `LlamaMetrics`, `DownloadMetrics`,
-  `MonitorMetrics`, `BenchMetrics`, `QualityMetrics`, `HfMetrics`, `LlamaHttpMetrics`, `CacheMetrics`, `ModelMetrics`,
+  `MonitorMetrics`, `BenchMetrics`, `QualityMetrics`, `HfMetrics`, `LlamaHttpMetrics`, `LlamaBuildMetrics`, `CacheMetrics`, `ModelMetrics`,
   `ShutdownMetrics`), named `llama_webui_<domain>_<what>` with a `description`; a call site only updates it
   (`Metric.update`, `Effect.trackDuration`), never builds one. A counter is `incremental`.
 - **Closed attributes**: `Metric.withAttributes(metric, { status })` takes a value from a closed set (a status, a kind,

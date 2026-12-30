@@ -25,10 +25,11 @@ There is no login, so whoever can reach llama-webui's port can:
 - start, stop, restart and switch `llama-server`;
 - change the **Binary** setting to any program and start it, with the arguments and environment variables of their
   choice: in effect, run commands as the user who runs llama-webui;
+- compile llama.cpp with the CMake options of their choice, which can also run any program;
 - read your conversations, profiles, benchmark history and the `llama-server` logs;
 - point the models folder at any directory and list its GGUF files, and read the metadata of any `.gguf` file
   llama-webui can open;
-- download files from Hugging Face into your models folder, and the history of llama.cpp into the data folder;
+- download files from Hugging Face into your models folder, and llama.cpp into the data folder;
 - change any setting.
 
 <Callout type="warning" title="Never expose llama-webui to the internet">
@@ -67,7 +68,8 @@ A few other rules limit what a request can do:
   `--spec-draft-model`, `--spec-type`, `--metrics`, `--slots` or `--props`: llama-webui sets them itself, from the profile's fields.
 - A Hugging Face download only writes inside `<models folder>/<org>/<name>/`; a file path that would leave this folder
   is refused.
-- llama.cpp is only downloaded from `github.com/ggml-org/llama.cpp`: a request cannot name another address or folder.
+- llama.cpp is only downloaded from `github.com/ggml-org/llama.cpp`: a request cannot name another address or folder. The
+  build options are another matter: they can make CMake run any program.
 - Your Hugging Face token is never stored by llama-webui (see
   [Launch options](/docs/configuration/#hugging-face)).
 

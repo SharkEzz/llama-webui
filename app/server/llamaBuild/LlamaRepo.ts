@@ -40,6 +40,7 @@ const FAILED: Duration.Input = '5 minutes';
 const CLONE_TIMEOUT: Duration.Input = '30 minutes';
 const FETCH_TIMEOUT: Duration.Input = '5 minutes';
 const READ_TIMEOUT: Duration.Input = '15 seconds';
+const CHECKOUT_TIMEOUT: Duration.Input = '15 minutes';
 
 /** How many commits a list holds: over two months of llama.cpp. */
 export const COMMITS_LIMIT = 2000;
@@ -70,8 +71,10 @@ interface Work {
 export class LlamaRepo extends Context.Service<
   LlamaRepo,
   {
-    /** The folder llama.cpp is kept in: the clone, and later the builds. */
+    /** The folder llama.cpp is kept in: the clone, and what `LlamaBuilder` makes from it. */
     readonly root: string;
+    /** The folder of the clone: the sources of the version last checked out. */
+    readonly source: string;
     /** The build of the `binary` setting against the clone, without a request. */
     readonly status: Effect.Effect<LlamaBuildStatus>;
     /** Clones llama.cpp, unless it is there. It goes on when the caller leaves; a clone cut short leaves nothing. */
@@ -89,6 +92,13 @@ export class LlamaRepo extends Context.Service<
     readonly tags: (
       digits: string,
     ) => Effect.Effect<ReadonlyArray<Pick<LlamaVersion, 'id' | 'tag' | 'at'>>, LlamaRepoMissing>;
+    /** The commit of the tag `to`, else the latest one the clone knows. */
+    readonly version: (to: string | null) => Effect.Effect<LlamaVersion, LlamaRepoMissing | LlamaTagNotFound>;
+    /**
+     * Writes the sources of the commit `id` in `source`, what they lack fetched from GitHub. It stops with its caller:
+     * the next one starts over.
+     */
+    readonly checkout: (id: string) => Effect.Effect<void, GitMissing | GitFailed>;
   }
 >()('@llama-webui/app/server/llamaBuild/LlamaRepo') {
   static readonly layerWith = (options: {
@@ -125,8 +135,8 @@ export class LlamaRepo extends Context.Service<
         /** One clone or fetch at a time: a second page that asks finds what the first one brought. */
         const network = yield* Semaphore.make(1);
 
-        const run = (args: ReadonlyArray<string>, timeout: Duration.Input) =>
-          Effect.provideContext(git({ args, timeout }), context);
+        const run = (args: ReadonlyArray<string>, timeout: Duration.Input, fetches = false) =>
+          Effect.provideContext(git({ args, timeout, fetches }), context);
         /** A read of the clone. */
         const read = (...args: ReadonlyArray<string>) => run(['-C', dir, ...args], READ_TIMEOUT);
         const remote = (args: ReadonlyArray<string>, timeout: Duration.Input) =>
@@ -277,6 +287,22 @@ export class LlamaRepo extends Context.Service<
           return yield* status;
         });
 
+        const version = Effect.fn('LlamaRepo.version')(function* (to: string | null) {
+          yield* needClone;
+          return yield* Effect.flatMap(versionOf(to === null ? LATEST : `refs/tags/${to}`), Effect.fromOption).pipe(
+            Effect.mapError(() => LlamaTagNotFound.make({ message: `No tag ${to ?? BRANCH} in llama.cpp` })),
+          );
+        });
+
+        const checkout = Effect.fn('LlamaRepo.checkout')(
+          function* (id: string) {
+            // Left by a git that was killed; no other one writes there while the permit is held.
+            yield* Effect.orDie(fs.remove(paths.join(dir, '.git', 'index.lock'), { force: true }));
+            yield* run(['-C', dir, 'checkout', '--quiet', '--force', '--detach', id], CHECKOUT_TIMEOUT, online);
+          },
+          Semaphore.withPermits(network, 1),
+        );
+
         const commits = Effect.fn('LlamaRepo.commits')(function* (to: string | undefined) {
           yield* needClone;
           const { build: named } = yield* build;
@@ -290,10 +316,7 @@ export class LlamaRepo extends Context.Service<
               }),
             ),
           );
-          const target = yield* Effect.flatMap(
-            versionOf(to === undefined ? LATEST : `refs/tags/${to}`),
-            Effect.fromOption,
-          ).pipe(Effect.mapError(() => LlamaTagNotFound.make({ message: `No tag ${to ?? BRANCH} in llama.cpp` })));
+          const target = yield* version(to ?? null);
           const older =
             from.id !== target.id && (yield* Effect.isSuccess(read('merge-base', '--is-ancestor', target.id, from.id)));
           const range = older ? `${target.id}..${from.id}` : `${from.id}..${target.id}`;
@@ -321,7 +344,7 @@ export class LlamaRepo extends Context.Service<
           });
         });
 
-        return LlamaRepo.of({ root, status, clone, check, commits, tags });
+        return LlamaRepo.of({ root, source: dir, status, clone, check, commits, tags, version, checkout });
       }),
     );
 

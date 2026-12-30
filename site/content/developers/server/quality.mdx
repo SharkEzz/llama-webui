@@ -23,7 +23,7 @@ the web app comes after it.
 | `app/server/quality/serverSnapshot.ts`           | `snapshotOf()` and `sameConfig()`: the server a run records, and whether two records are the same configuration                                                                                     |
 | `app/server/quality/estimate.ts`                 | `estimateOf()`: the duration of a run before it starts                                                                                                                                              |
 | `app/server/quality/http.ts`                     | `QualityHandlers`, `compare` and `estimate`                                                                                                                                                         |
-| `app/server/runtime/ServerLock.ts`               | `ServerLock`: keeps a quality run and a speed benchmark apart                                                                                                                                       |
+| `app/server/runtime/ServerLock.ts`               | `ServerLock`: keeps a quality run, a speed benchmark and a build of llama.cpp apart                                                                                                                 |
 | `packages/webui-shared/src/quality.ts`           | `QUALITY_CATALOGUE`, `QualityRunRequest`, `QualityRun`, `QualityItem`, `QualityLive`, `QualityComparison`, `QualityEstimate`, `maxTokensOf()` (the `max_tokens` a run asks, also shown by its page) |
 | `packages/webui-shared/src/qualityStats.ts`      | `runInterval()`, `wilson()`, `questionScores()`, `compareRuns()`, `scoredOf()`: the statistics, pure                                                                                                |
 | `packages/webui-shared/src/api/QualityApi.ts`    | `QualityApi`, its endpoints                                                                                                                                                                         |
@@ -239,7 +239,7 @@ refusals, in order:
 - `404 QualityRunNotFound`, then `409 QualityRunStillRunning` (a run `preparing` or `running`);
 - `409 QualityNothingToResume`: not one of the statuses above, or no item left to run;
 - `409 QualityConfigChanged` when the run's `promptVersion` is not the code's;
-- then those of a start, in its order (`QualityRunning`, `BenchRunning`, `ExternalServerRunning`, `ServerNotReady`);
+- then those of a start, in its order (`QualityRunning` or `LlamaBuildRunning`, `BenchRunning`, `ExternalServerRunning`, `ServerNotReady`);
 - `409 QualityConfigChanged` again when the server now runs another configuration than the run's;
 - the error of its dataset when it cannot be read (`502 HfUnreachable`, `403 HfGated`, `502 DatasetInvalid`, or another
   of the Hub's: `401 HfUnauthorized`, `404 HfNotFound`, `429 HfRateLimited`), the run left as it was and the lock given
@@ -269,13 +269,18 @@ runner is built (`QualityRunsRepo.stopOrphans`), with the error `Interrupted` un
 ## The lock with the speed benchmarks
 
 A quality run asks the running server, and a speed benchmark stops it (the gate) or loads another one, so they exclude
-each other. `ServerLock` (`app/server/runtime/ServerLock.ts`) holds a semaphore of one permit, a `quality` flag and the
-bench runner's `busy` check, which `BenchRunner` registers when it is built:
+each other. `ServerLock` (`app/server/runtime/ServerLock.ts`) holds a semaphore of one permit, its `holder` (a quality
+run, a build or a read of its options) and the bench runner's `busy` check, which `BenchRunner` registers when it is built:
 
-- a quality run takes the lock (`takeForQuality`) under the permit: `QualityRunning` if one holds it, `BenchRunning` if
-  the bench is busy, else the flag is set; the run's end gives it back (`releaseQuality`);
+- a quality run takes the lock (`takeForQuality`) under the permit: `QualityRunning` if one holds it,
+  `LlamaBuildRunning` if a build does, `BenchRunning` if the bench is busy, else it holds the lock; the run's end gives it back (`releaseQuality`);
 - a speed benchmark claims the runner through `forBench` (the claim runs under the same permit): `QualityRunning`
-  without claiming while the flag is set.
+  or `LlamaBuildRunning` without claiming while the lock is held;
+- a [build of llama.cpp](/developers/server/llama-build/#a-build) takes it the same way (`takeForBuild`, `releaseBuild`): its
+  compilers would slow down what a benchmark measures;
+- a read of the [CMake options](/developers/server/llama-build/#the-options) too (`takeForOptions`, `releaseOptions`),
+  refused with `LlamaBuildRunning` `CMake is reading the options of llama.cpp`. A build does not wait for it: it takes
+  the lock over.
 
 `outsideBench(step)` runs a step under the same permit unless the bench is busy: the replacement of a model's files by
 its [update](/developers/server/hugging-face/#model-updates), which no benchmark must see half done.
@@ -338,7 +343,7 @@ counted twice, so `done` never exceeds `total`.
 | ------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/quality/benchmarks`                     | The catalogue with each dataset's state                                      |                                                                                                                                                                                         |
 | `GET /api/quality/runs`                           | `{ runs, live }`, newest first                                               |                                                                                                                                                                                         |
-| `POST /api/quality/runs`                          | `202` and the run, `preparing`                                               | `409` `QualityRunning`, `BenchRunning`, `ExternalServerRunning`, `ServerNotReady`; `400` `RequestInvalid`                                                                               |
+| `POST /api/quality/runs`                          | `202` and the run, `preparing`                                               | `409` `QualityRunning`, `LlamaBuildRunning`, `BenchRunning`, `ExternalServerRunning`, `ServerNotReady`; `400` `RequestInvalid`                                                          |
 | `GET /api/quality/runs/:id`                       | `{ run }`                                                                    | `404` `QualityRunNotFound`                                                                                                                                                              |
 | `GET /api/quality/runs/:id/outcomes`              | `{ outcomes }`: every item without its reply, with its question's `category` | `404` `QualityRunNotFound`                                                                                                                                                              |
 | `GET /api/quality/runs/:id/questions/:questionId` | `{ question, samples }`: the question as asked, each sample with its reply   | `404` `QualityRunNotFound`, `QualityQuestionNotFound`; a `questionId` outside `[A-Za-z0-9_-]{1,64}` is a `404` `RouteNotFound`                                                          |

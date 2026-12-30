@@ -68,6 +68,69 @@ describe('ServerLock', () => {
     ),
   );
 
+  it.effect('a build of llama.cpp excludes the quality runs and the bench, and is refused by them (#253)', () =>
+    fresh(
+      Effect.gen(function* () {
+        const lock = yield* ServerLock;
+        const busy = yield* Ref.make(false);
+        yield* lock.registerBench(Ref.get(busy));
+        yield* lock.takeForBuild;
+        const quality = yield* lock.qualityRunning;
+        assert.isFalse(quality);
+        const during = [
+          yield* Effect.flip(lock.takeForQuality),
+          yield* Effect.flip(lock.forBench(Effect.void)),
+          yield* Effect.flip(lock.takeForBuild),
+        ];
+        assert.deepStrictEqual(
+          Arr.map(during, ({ _tag }) => _tag),
+          ['LlamaBuildRunning', 'LlamaBuildRunning', 'LlamaBuildRunning'],
+        );
+        // The end of a quality run does not give back what a build holds.
+        yield* lock.releaseQuality;
+        const still = yield* Effect.flip(lock.takeForQuality);
+        assert.strictEqual(still._tag, 'LlamaBuildRunning');
+        yield* lock.releaseBuild;
+        yield* lock.takeForQuality;
+        const held = yield* Effect.flip(lock.takeForBuild);
+        assert.strictEqual(held._tag, 'QualityRunning');
+        yield* lock.releaseQuality;
+        yield* Ref.set(busy, true);
+        const bench = yield* Effect.flip(lock.takeForBuild);
+        assert.strictEqual(bench._tag, 'BenchRunning');
+      }),
+    ),
+  );
+
+  it.effect('a read of the options is excluded with the benchmarks, and gives its place to a build', () =>
+    fresh(
+      Effect.gen(function* () {
+        const lock = yield* ServerLock;
+        const busy = yield* Ref.make(false);
+        yield* lock.registerBench(Ref.get(busy));
+        yield* lock.takeForOptions;
+        const during = [yield* Effect.flip(lock.takeForQuality), yield* Effect.flip(lock.forBench(Effect.void))];
+        assert.deepStrictEqual(
+          Arr.map(during, ({ message }) => message),
+          Arr.replicate('CMake is reading the options of llama.cpp', 2),
+        );
+        yield* lock.takeForBuild;
+        // Its end does not give back what the build took.
+        yield* lock.releaseOptions;
+        const build = yield* Effect.flip(lock.takeForOptions);
+        assert.strictEqual(build.message, 'llama.cpp is being compiled');
+        yield* lock.releaseBuild;
+        yield* lock.takeForQuality;
+        const quality = yield* Effect.flip(lock.takeForOptions);
+        assert.strictEqual(quality._tag, 'QualityRunning');
+        yield* lock.releaseQuality;
+        yield* Ref.set(busy, true);
+        const bench = yield* Effect.flip(lock.takeForOptions);
+        assert.strictEqual(bench._tag, 'BenchRunning');
+      }),
+    ),
+  );
+
   it.effect("the bench's claim keeps its own failure", () =>
     fresh(
       Effect.gen(function* () {
