@@ -160,6 +160,8 @@ An external server can be used but not controlled:
 - llama-webui does not know how it was launched or where its model is: there is no [memory map](/docs/memory/) and no
   model split on [Topology](/docs/topology/), and a [benchmark](/docs/benchmark/), a [sweep](/docs/sweeps/), a
   [quality run](/docs/quality/) or a [tuning measure](/docs/tuning/) needs a server started from a profile.
+  Their entries are grayed in the sidebar. Past runs are kept: their pages still open by their address
+  (`/bench`, `/quality`).
 - The status stays **External** while its model loads or sleeps, without a percentage.
 - It goes to sleep (`--sleep-idle-seconds`) under llama-webui only when it runs with `--metrics`, and one found
   asleep is woken: see
