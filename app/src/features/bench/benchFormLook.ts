@@ -4,6 +4,7 @@ import {
   DEVICE_ROLE_BADGE,
   type DraftType,
   deviceRole,
+  type FlagCatalog,
   ignoredByBench,
   type ServerState,
   specTypeFor,
@@ -11,6 +12,7 @@ import {
 import { Option } from 'effect';
 import { parseEnv } from '@/components/args/argsText';
 import { type BenchForm, type FormField, splitArgs } from '@/lib/bench';
+import { flagNames } from '@/lib/flags';
 import { fmt } from '@/lib/format';
 
 /*
@@ -55,9 +57,9 @@ export const envFieldError = (env: string, error: string | undefined): string | 
   error && !('error' in parseEnv(env)) ? error : undefined;
 
 /** The server flags llama-bench does not apply; none while the text does not parse. */
-export function ignoredFlags(serverArgs: string): Array<{ flag: string; why: string }> {
+export function ignoredFlags(serverArgs: string, catalog: FlagCatalog | null): Array<{ flag: string; why: string }> {
   const split = splitArgs(serverArgs);
-  return Array.isArray(split) ? ignoredByBench(split) : [];
+  return Array.isArray(split) ? ignoredByBench({ args: split, namesOf: flagNames(catalog) }) : [];
 }
 
 export interface ShownDevice {

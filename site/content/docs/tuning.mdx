@@ -197,7 +197,9 @@ of these fit.
   way `llama-server` allocates it for its 4 default slots. Sliding-window layers keep the window of each slot plus a
   micro-batch; recurrent layers, MTP layers and the layers that share the cache of an earlier one (Gemma 3n and 4) have
   no KV cache; a sparse-attention model (Qwen4, NemoChonk) adds its
-  indexer cache.
+  indexer cache. DeepSeek-V4 is sized from the source of llama.cpp and was not compared with a real load. An
+  architecture newer than your llama-webui may be sized with a default: compare the estimate with the memory the loaded
+  model takes.
 - **Recurrent state.** For a hybrid model, the state of the 4 slots, on the first card.
 - **Compute buffers.** One per card, plus one in RAM: see [Compute buffers](#compute-buffers).
 - **Projector.** Its file size, on the first card.

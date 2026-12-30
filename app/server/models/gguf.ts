@@ -1,5 +1,6 @@
-import { GGMLFileQuantizationType, parseGgufShardFilename } from '@huggingface/gguf';
+import { parseGgufShardFilename } from '@huggingface/gguf';
 import { Array as Arr, Number as Num, Option, Order, Predicate, Schema, String as Str } from 'effect';
+import { fileTypeName } from './ggml.ts';
 import { tensorBytes } from './sizes.ts';
 
 export interface TensorInfo {
@@ -8,6 +9,15 @@ export interface TensorInfo {
   readonly dtype: number;
   readonly offset: number;
   readonly bytes: number;
+}
+
+/** What a layer of DeepSeek-V4 caches besides its window: keys alone, one for `ratio` tokens. */
+export interface BlockKeys {
+  readonly ratio: number;
+  /** Elements of a key, with that of the indexer beside it. */
+  readonly width: number;
+  /** f32 elements each sequence keeps while it compresses the next key. */
+  readonly state: number;
 }
 
 export interface ModelInfo {
@@ -70,6 +80,11 @@ export interface ModelInfo {
   readonly indexerWidth: number;
   /** Tokens per key the indexer searches: 1 for raw keys, the ratio of pooled ones; 0 without an indexer (`INDEXER_ROWS`). */
   readonly indexerPool: number;
+  /**
+   * DeepSeek-V4 and V4.1: the compressed keys of each layer, null for a layer that caches its window alone. Null for
+   * another model.
+   */
+  readonly blockKeys: ReadonlyArray<BlockKeys | null> | null;
   /** f32 elements per token that the widest feed-forward block holds at once (`feedForwardFloats`). */
   readonly feedForwardFloats: number;
   /** Residual streams of a model with hyper-connections (`hyper_connection.count`); 1 without. */
@@ -122,12 +137,15 @@ interface SwaPeriod {
 
 /**
  * The period llama.cpp gives an architecture whose header writes none (`load_swa_pattern` of its `src/models/*.cpp`,
- * read at 58b4833a3). phi3 has the key and no sliding-window layer (a period of 1).
+ * read at 4943bdb97). phi3 has the key and no sliding-window layer (a period of 1); every layer of deepseek4, and
+ * every attention layer of lfm2, is one (0).
  */
 const SWA_PERIODS: Readonly<Record<string, SwaPeriod>> = {
   afmoe: { period: 4 },
   cohere2: { period: 4 },
   cohere2moe: { period: 4, denseFirst: true },
+  deepseek4: { period: 0 },
+  deepseek41: { period: 0 },
   ergo: { period: 4 },
   'exaone-moe': { period: 4 },
   exaone4: { period: 4 },
@@ -138,6 +156,7 @@ const SWA_PERIODS: Readonly<Record<string, SwaPeriod>> = {
   gemma3n: { period: 5 },
   'gpt-oss': { period: 2 },
   laguna: { period: 4, denseFirst: true },
+  lfm2: { period: 0 },
   limite: { period: 4 },
   llama4: { period: 4 },
   mellum: { period: 4 },
@@ -165,6 +184,35 @@ const inWindowPeriod = ({ period, denseFirst }: SwaPeriod, i: number): boolean =
 const INDEXER_ROWS: Readonly<Record<string, { readonly raw: number; readonly pooled: number }>> = {
   qwen4exp: { raw: 1, pooled: 2 },
   nemochonk: { raw: 1, pooled: 1 },
+};
+
+/**
+ * The compressed keys of DeepSeek-V4 (`llama-kv-cache-dsv4.cpp`): a layer compresses 4 tokens or 128 into a key, by its
+ * ratio in the header, and keeps an indexer's key beside those of ratio 4. V4.1 compresses 2 or none, keeps the
+ * indexer's key in every one, and only for the layers the others read (`kv_source_layers`). Not counted: the copies a
+ * V4.1 split between cards keeps of a layer that is on another one.
+ */
+const blockKeysOf = (options: {
+  readonly arch: string;
+  readonly layers: number;
+  readonly ratios: ReadonlyArray<number>;
+  /** Elements of a layer's keys, all heads together, and of the indexer's. */
+  readonly key: number;
+  readonly indexer: number;
+  readonly sources: ReadonlyArray<number>;
+}): ReadonlyArray<BlockKeys | null> | null => {
+  const { arch, layers, ratios, key, indexer, sources } = options;
+  if (arch !== 'deepseek4' && arch !== 'deepseek41') return null;
+  return times(layers, (i) => {
+    const ratio = ratios[i] ?? 0;
+    if (ratio === 0) return null;
+    if (arch === 'deepseek41')
+      return Arr.contains(sources, i) ? { ratio, width: key + indexer, state: 2 * ratio * key } : null;
+    // Ratio 4: the blocks overlap, so the state holds two of them, twice as wide.
+    return ratio === 4
+      ? { ratio, width: key + indexer, state: 2 * 8 * 2 * (key + indexer) }
+      : { ratio, width: key, state: 2 * ratio * key };
+  });
 };
 
 /** Householder reflections of a recurrent layer, fixed by the architecture (`ssm_householder_count`). */
@@ -316,7 +364,7 @@ export const parseModel = ({
     : times(blockCount, () => Option.getOrElse(numberOf(kvRaw), () => headCount));
   const headDim = headCount > 0 ? Math.floor(embeddingLength / headCount) : 0;
   const ftype = numOrNull(meta, 'general.file_type');
-  const quant = ftype !== null ? (GGMLFileQuantizationType[ftype] ?? '?') : '?';
+  const quant = ftype !== null ? (fileTypeName(ftype) ?? '?') : '?';
   const withState = new Set(
     Arr.flatMap(tensors, (t) =>
       Option.toArray(Option.fromNullishOr(RECURRENT.exec(t.name)).pipe(Option.map((m) => Number(m[1])))),
@@ -361,6 +409,7 @@ export const parseModel = ({
   const indexerKey = num(meta, k('attention.indexer.key_length'), 0);
   const compress = field(meta, k('attention.compress_ratios'));
   const ratios = Arr.isArray(compress) ? Arr.getSomes(Arr.map(compress, numberOf)) : [];
+  const kvLayers = field(meta, k('attention.kv_source_layers'));
   const ratio = Arr.reduce(ratios, 0, Num.max);
   const pooled = ratio > 0;
   const expertUsedCount = num(meta, k('expert_used_count'), 0);
@@ -399,6 +448,14 @@ export const parseModel = ({
     ssmStateBytesPerSeq: Arr.filter(recurrentLayers, (flag) => flag).length * stateFloats * 4,
     indexerWidth: indexerKey * indexerRows,
     indexerPool: indexerKey * indexerRows === 0 ? 0 : Math.max(1, ratio),
+    blockKeys: blockKeysOf({
+      arch,
+      layers: blockCount,
+      ratios,
+      key: keyLength * (arch === 'deepseek41' ? 1 : (headCountKv[0] ?? 1)),
+      indexer: indexerKey,
+      sources: Arr.isArray(kvLayers) ? Arr.getSomes(Arr.map(kvLayers, numberOf)) : [],
+    }),
     feedForwardFloats: feedForwardFloats(tensors, { embedding: embeddingLength, used: expertUsedCount }),
     streams: Math.max(1, num(meta, k('hyper_connection.count'), 1)),
     tensors,

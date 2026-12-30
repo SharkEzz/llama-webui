@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { type CompatCheck, CompatReport, PARAM_FLAGS } from '@llama-webui/shared';
+import { type CompatCheck, CompatReport, LISTED_VALUES, PARAM_FLAGS } from '@llama-webui/shared';
 import {
   Array as Arr,
   ConfigProvider,
@@ -10,6 +10,7 @@ import {
   Layer,
   Option,
   Path,
+  pipe,
   Record as Rec,
   Schema,
   String as Str,
@@ -54,12 +55,21 @@ const writeScript = Effect.fnUntraced(function* (file: string, body: string) {
   yield* fs.chmod(file, 0o755);
 });
 
-/** A `--help` of llama-server that lists `flags`, each at column 0 with its help at column 40, as llama.cpp prints it. */
-const helpOf = (flags: ReadonlyArray<string>) =>
-  Arr.join(
-    ['----- common params -----', '', ...Arr.map(flags, (flag) => `${Str.padEnd(40)(flag)}help of ${flag}`), ''],
-    '\n',
-  );
+const VALUES = Rec.fromEntries(LISTED_VALUES);
+
+/**
+ * A `--help` of llama-server that lists `flags`, each at column 0 with its help at column 40, as llama.cpp prints it, and
+ * the values llama-webui knows for the flags that have some.
+ */
+const helpOf = (flags: ReadonlyArray<string>) => {
+  const valuesIn = (flag: string) =>
+    Option.match(Rec.get(VALUES, flag), {
+      onNone: () => '',
+      onSome: (values) => `, allowed values: ${Arr.join(values, ', ')}`,
+    });
+  const lines = Arr.map(flags, (flag) => `${Str.padEnd(40)(flag)}help of ${flag}${valuesIn(flag)}`);
+  return Arr.join(['----- common params -----', '', ...lines, ''], '\n');
+};
 
 /** A llama-server at `~/bin/llama-server`: its `--version`, and a `--help` that lists `flags`. */
 const writeServer = Effect.fnUntraced(function* (
@@ -140,7 +150,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       const home = yield* Home;
       yield* useBinary(`${home}/bin/llama-server`);
       const report = yield* run;
-      assert.deepInclude(report, { score: 0, passed: 0, failed: 2, skipped: 15, build: null, serverBuild: null });
+      assert.deepInclude(report, { score: 0, passed: 0, failed: 2, skipped: 16, build: null, serverBuild: null });
       // The home directory is written `~`: the report is meant to be pasted in a public issue.
       assert.strictEqual(detailOf(report, 'binary.found'), 'not found: ~/bin/llama-server (the binary setting)');
       assert.strictEqual(detailOf(report, 'bench.found'), 'not found: ~/bin/llama-bench');
@@ -158,7 +168,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* writeBench;
       yield* useBinary('~/bin/llama-server');
       const report = yield* run;
-      assert.deepInclude(report, { score: 100, passed: 10, failed: 0, skipped: 7, build: 'b4242 (abc1234)' });
+      assert.deepInclude(report, { score: 100, passed: 11, failed: 0, skipped: 7, build: 'b4242 (abc1234)' });
       assert.strictEqual(report.version, 'dev');
       const real = yield* fs.realPath(`${home}/bin/llama-server`);
       assert.strictEqual(detailOf(report, 'binary.found'), withoutHome(home)(real));
@@ -228,7 +238,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       yield* writeBench;
       yield* useBinary('~/bin/llama-server');
       const report = yield* run;
-      assert.deepInclude(report, { score: 80, passed: 8, failed: 2, skipped: 7 });
+      assert.deepInclude(report, { score: 81, passed: 9, failed: 2, skipped: 7 });
       assert.strictEqual(detailOf(report, 'binary.flags.managed'), 'missing: --props');
       assert.strictEqual(detailOf(report, 'binary.flags.params'), 'missing: -ncmoe');
       assert.strictEqual(statuses(report.checks)['bench.flags.params'], 'pass');
@@ -257,6 +267,38 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
       );
       // One check, whatever the number of profiles.
       assert.deepInclude(report, { passed: known.passed - 1, failed: 1 });
+    }),
+  );
+
+  it.effect('the values of this build llama-webui does not offer, and those it lost, fail one check (#264)', () =>
+    Effect.gen(function* () {
+      const home = yield* Home;
+      const fs = yield* FileSystem.FileSystem;
+      const file = `${home}/bin/server-help.txt`;
+      yield* writeServer(ALL_FLAGS);
+      yield* useBinary('~/bin/llama-server');
+      const known = yield* run;
+      assert.strictEqual(detailOf(known, 'binary.flags.values'), '4 flags');
+      const help = yield* fs.readFileString(file);
+      yield* writeServer(ALL_FLAGS, 4243);
+      yield* fs.writeFileString(
+        file,
+        pipe(
+          help,
+          Str.replaceAll('q5_0, q5_1', 'q5_0, q5_1, q3_0'),
+          Str.replace('none, layer, row, tensor', 'none, layer, tensor'),
+        ),
+      );
+      const changed = yield* run;
+      assert.strictEqual(
+        detailOf(changed, 'binary.flags.values'),
+        'not offered by llama-webui: -ctk q3_0; -ctv q3_0; missing: -sm row',
+      );
+      // A build that does not list its values is not compared.
+      yield* writeServer(ALL_FLAGS, 4244);
+      yield* fs.writeFileString(file, Str.replaceAll(/, allowed values: .*/g, '')(help));
+      const report = yield* run;
+      assert.strictEqual(statuses(report.checks)['binary.flags.values'], 'skipped');
     }),
   );
 
@@ -300,6 +342,7 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
         'binary.help': 'fail',
         'binary.flags.managed': 'skipped',
         'binary.flags.params': 'skipped',
+        'binary.flags.values': 'skipped',
         'binary.flags.profiles': 'skipped',
       });
     }),
@@ -324,12 +367,12 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('POST /api/comp
             Arr.filter(report.checks, (check) => check.status !== 'pass'),
             [],
           );
-          assert.deepInclude(report, { score: 100, passed: 17, failed: 0, skipped: 0 });
+          assert.deepInclude(report, { score: 100, passed: 18, failed: 0, skipped: 0 });
           assert.deepInclude(report, { build: 'b13468 (87a9305f0)', serverBuild: 'b13468-87a9305f0' });
           // llama.cpp rebuilt at the setting's path while the old build still runs.
           yield* writeServer(ALL_FLAGS, 13500, 'fedcba987');
           const rebuilt = yield* run;
-          assert.deepInclude(rebuilt, { passed: 16, failed: 1, build: 'b13500 (fedcba987)' });
+          assert.deepInclude(rebuilt, { passed: 17, failed: 1, build: 'b13500 (fedcba987)' });
           assert.strictEqual(
             detailOf(rebuilt, 'server.build'),
             'b13468-87a9305f0 runs, the binary setting is b13500 (fedcba987)',

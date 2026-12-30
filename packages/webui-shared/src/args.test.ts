@@ -13,6 +13,13 @@ test('the winners replace the same flags of the others, values included (#175)',
   });
 });
 
+test('a long name written with underscores is the same flag (#264)', () => {
+  expect(mergeFlags(['-c', '4096'], ['--ctx_size', '8192', '--numa', 'isolate'])).toEqual({
+    args: ['-c', '4096', '--numa', 'isolate'],
+    dropped: ['--ctx-size'],
+  });
+});
+
 test('a flag is recognised under each name the catalog gives it (#175)', () => {
   const namesOf = (flag: string) => (flag === '-fa' || flag === '--flash-attn' ? ['-fa', '--flash-attn'] : [flag]);
   expect(mergeFlags(['-fa', 'on'], ['--flash-attn', 'off', '--jinja'], namesOf)).toEqual({

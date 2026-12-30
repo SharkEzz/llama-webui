@@ -13,6 +13,14 @@ describe('requestedDevices', () => {
     assert.deepStrictEqual(of(['--device', 'ROCm0'], { LLAMA_ARG_DEVICE: 'CUDA2' }), ['CUDA2', 'ROCm0']);
   });
 
+  it('the flags and the variables the build lists besides are read too (#264)', () => {
+    const args = ['--draft2-device', 'CUDA7', '-dev', 'CUDA0'];
+    const env = { MTMD_BACKEND_DEVICE: 'CUDA1', LLAMA_ARG_DRAFT2_DEVICE: 'CUDA8' };
+    assert.deepStrictEqual(of(args, env), ['CUDA1', 'CUDA0']);
+    const known = { names: ['-dev', '--draft2-device'], variables: ['LLAMA_ARG_DRAFT2_DEVICE'] };
+    assert.deepStrictEqual(requestedDevices({ args, env, known }), ['CUDA8', 'CUDA7', 'CUDA0']);
+  });
+
   it('none alone asks for no device, nor does a command without the flag', () => {
     assert.deepStrictEqual(of(['-dev', 'none']), []);
     assert.deepStrictEqual(of(['-ngl', '99', '-dev']), []);

@@ -72,10 +72,49 @@ export function catalogOfHelp(text: string): FlagCatalog | null {
   return catalog.flags.length > 0 ? catalog : null;
 }
 
-/** The flag an argument passes (`--ctx-size=8192` passes `--ctx-size`), if the catalogue knows it. */
+/**
+ * The name of the flag an argument passes, as llama.cpp reads it: the part before `=`, and in a long name `-` for `_`
+ * (`--ctx_size=8192` passes `--ctx-size`). A value is given back as it is, up to its first `=`.
+ */
+export function flagNameOf(arg: string): string {
+  const name = arg.split('=', 1)[0]!;
+  return name.startsWith('--') ? name.replaceAll('_', '-') : name;
+}
+
+/** The flag an argument passes (`flagNameOf`), if the catalogue knows it. */
 export function flagOf(catalog: FlagCatalog, arg: string): Flag | undefined {
-  if (!arg.startsWith('-')) return undefined;
-  return catalog.byName.get(arg.split('=')[0]!);
+  return arg.startsWith('-') ? catalog.byName.get(flagNameOf(arg)) : undefined;
+}
+
+/** The help of a flag that is still listed, but only to say what replaces it: llama-server refuses to start with it. */
+const REMOVED = /^the argument has been removed\b/;
+const isRemoved = (flag: Flag): boolean => REMOVED.test(flag.help);
+
+/**
+ * The values a flag lists: `{none,layer,row}` or `[on|off|auto]` in place of its value, or `allowed values: f32, f16` in
+ * its help. Empty when it lists none (`N`, `<dev1,dev2,..>`).
+ */
+export function valuesOf(flag: Flag): string[] {
+  const listed =
+    /^(?:\{([^{}]+)\}|\[([^[\]]+)\])$/.exec(flag.value ?? '') ??
+    /\ballowed values: ([\w.+-]+(?:, [\w.+-]+)*)/.exec(flag.help);
+  const text = listed?.[1] ?? listed?.[2];
+  return text === undefined ? [] : text.split(/[|,]/).map((value) => value.trim());
+}
+
+/** The variable that sets a flag, at the end of its help. */
+const VARIABLE = /\(env: ([A-Z0-9_]+)\)/;
+
+/**
+ * What names devices to llama-server: the flags whose value is one or several of those `--list-devices` prints, as their
+ * help says, under every name, and the variables that set them.
+ */
+export function deviceFlags(catalog: FlagCatalog): { names: string[]; variables: string[] } {
+  const flags = catalog.flags.filter((flag) => flag.value !== undefined && flag.help.includes('--list-devices'));
+  return {
+    names: flags.flatMap((flag) => flag.names),
+    variables: flags.flatMap((flag) => VARIABLE.exec(flag.help)?.[1] ?? []),
+  };
 }
 
 /** `--long` names before `-short` ones, each in alphabetical order. */
@@ -84,10 +123,13 @@ const byLongThenName = (a: string, b: string) =>
 
 /**
  * What Tab adds to `prefix`: the rest of the only name it starts, then a space; or the part all the names it
- * starts share. `candidates`: those names.
+ * starts share. `candidates`: those names, without the flags llama.cpp removed and still lists.
  */
 export function complete(catalog: FlagCatalog, prefix: string): { insert: string; candidates: string[] } {
-  const candidates = [...catalog.byName.keys()].filter((n) => n.startsWith(prefix)).toSorted(byLongThenName);
+  const candidates = [...catalog.byName]
+    .filter(([name, flag]) => name.startsWith(prefix) && !isRemoved(flag))
+    .map(([name]) => name)
+    .toSorted(byLongThenName);
   if (candidates.length === 0) return { insert: '', candidates };
   if (candidates.length === 1) return { insert: `${candidates[0]!.slice(prefix.length)} `, candidates };
   let common = candidates[0]!;
@@ -105,21 +147,14 @@ export function flagSuggestions(catalog: FlagCatalog, word: string, max = Number
   return complete(catalog, word).candidates.slice(0, max);
 }
 
-/** The flag llama-server reads in an argument: in a long name, it takes `_` for `-` (`--ctx_size`). */
-const readFlag = (catalog: FlagCatalog, arg: string): Flag | undefined =>
-  flagOf(catalog, arg.startsWith('--') ? arg.replaceAll('_', '-') : arg);
-
-/** The help of a flag that is still listed, but only to say what replaces it: llama-server refuses to start with it. */
-const REMOVED = /^the argument has been removed\b/;
-
 /**
  * Whether llama-server takes an argument as a flag: it is listed, and not as removed. A value goes in the next argument:
  * llama-server looks for `--ctx-size=8192` as a whole, and refuses it.
  */
 export function acceptsFlag(catalog: FlagCatalog, arg: string): boolean {
   if (arg.includes('=')) return false;
-  const flag = readFlag(catalog, arg);
-  return flag !== undefined && !REMOVED.test(flag.help);
+  const flag = flagOf(catalog, arg);
+  return flag !== undefined && !isRemoved(flag);
 }
 
 /** An argument up to its first `=` or space: `--x=1` as `--x=`, `--x 1` as `--x …`. */
@@ -139,7 +174,7 @@ export function unknownFlags(catalog: FlagCatalog, args: ReadonlyArray<string>):
     const arg = args[i]!;
     if (arg.length < 2 || !arg.startsWith('-') || /^-\d/.test(arg)) continue;
     if (!acceptsFlag(catalog, arg)) unknown.push(withoutValue(arg));
-    if (!arg.includes('=') && readFlag(catalog, arg)?.value !== undefined) i++;
+    if (!arg.includes('=') && flagOf(catalog, arg)?.value !== undefined) i++;
   }
   return unknown;
 }

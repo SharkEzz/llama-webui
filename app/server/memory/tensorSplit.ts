@@ -1,5 +1,5 @@
-import { GGMLQuantizationType } from '@huggingface/gguf';
 import { Array as Arr, Option } from 'effect';
+import { blockSize } from '../models/ggml.ts';
 import type { ModelInfo, TensorInfo } from '../models/gguf.ts';
 
 /*
@@ -17,13 +17,6 @@ const FEED_FORWARD = /^blk\.\d+\.ffn_(?:(up|gate|gate_up|down)(?:_exps)?\.weight
 const OUTPUT = /^output\.(?:weight|bias)$/;
 /** Rows of a feed-forward a card holds at least. */
 const FFN_ROWS = 128;
-
-/** Elements of a block of `dtype`: 256 for the K-quants and those with an importance matrix, 32 for the older ones. */
-const blockSize = (dtype: number): number => {
-  const type = GGMLQuantizationType[dtype] ?? '';
-  if (/^(?:B?F|I)\d/.test(type)) return 1;
-  return /_K$|^[IT]Q/.test(type) ? 256 : 32;
-};
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 const lcm = (a: number, b: number): number => (a / gcd(a, b)) * b;

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Button } from '@/components/ui/button';
 import { useBench } from '@/lib/bench';
+import { useFlags } from '@/lib/flags';
 import { useProfiles } from '@/lib/profiles';
 import { useServer } from '@/lib/server';
 import { confirmName, ignoredFlags, runDisabled } from './benchFormLook';
@@ -29,6 +30,7 @@ export function BenchForm() {
   const profiles = useProfiles((s) => s.profiles);
   const reloadProfiles = useProfiles((s) => s.reload);
   const server = useServer((s) => s.view);
+  const { catalog } = useFlags();
   const [confirm, setConfirm] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export function BenchForm() {
   }, [reloadProfiles]);
 
   const external = server?.state.kind === 'external';
-  const ignored = useMemo(() => ignoredFlags(form.serverArgs), [form.serverArgs]);
+  const ignored = useMemo(() => ignoredFlags(form.serverArgs, catalog), [form.serverArgs, catalog]);
 
   const launch = async (stopServer = false) => {
     const r = await useBench.getState().launch(stopServer);

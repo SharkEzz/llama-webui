@@ -11,6 +11,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import type { BenchHardware } from '../bench/BenchHardware.ts';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { AppInfo } from '../config/AppInfo.ts';
+import type { Flags } from '../flags/Flags.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { baseUrlOf, props, targetOf } from '../llama/probes.ts';
 import { LogRing } from '../logs/LogRing.ts';
@@ -35,7 +36,7 @@ export const ServerHandlers = HttpApiBuilder.group(
     const ring = yield* LogRing;
     const { bootId } = yield* AppInfo;
     // Taken when the routes are built: a handler then needs nothing from the request.
-    const services = yield* Effect.context<Path.Path | LlamaHttp | BenchHardware>();
+    const services = yield* Effect.context<Path.Path | LlamaHttp | BenchHardware | Flags>();
 
     /** The command of the profile `id` as it is stored now, on the settings as they are now; refused by its variables. */
     const commandFor = Effect.fn('ServerHandlers.commandFor')(function* (id: number) {

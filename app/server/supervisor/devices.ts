@@ -1,11 +1,15 @@
-import { DeviceNotFound } from '@llama-webui/shared';
+import { deviceFlags, DeviceNotFound } from '@llama-webui/shared';
 import { Array as Arr, Effect, Option, Record, String as Str } from 'effect';
 import { BenchHardware } from '../bench/BenchHardware.ts';
+import { Flags } from '../flags/Flags.ts';
 import { serverCommand } from '../memory/serverArgs.ts';
 import { type BuiltCommand, variablesInEnvironment } from './command.ts';
 
-/** The flags that take a list of devices: of the model, of the draft model, of the projector. */
-const DEVICE_FLAGS = [
+/**
+ * The flags that take a list of devices: of the model, of the draft model, of the projector. `--help` gives those of the
+ * build (`deviceFlags`); these are known without it.
+ */
+export const DEVICE_FLAGS: ReadonlyArray<string> = [
   '-dev',
   '--device',
   '-devd',
@@ -14,7 +18,30 @@ const DEVICE_FLAGS = [
   '-mmdev',
   '--mmproj-device',
 ];
-const DEVICE_VARIABLE = 'LLAMA_ARG_DEVICE';
+export const DEVICE_VARIABLES: ReadonlyArray<string> = ['LLAMA_ARG_DEVICE', 'MTMD_BACKEND_DEVICE'];
+
+/** The flags and the variables that name devices. */
+interface DeviceNames {
+  readonly names: ReadonlyArray<string>;
+  readonly variables: ReadonlyArray<string>;
+}
+const KNOWN: DeviceNames = { names: DEVICE_FLAGS, variables: DEVICE_VARIABLES };
+
+/** Those known without `--help`, and those the configured llama-server lists besides; the first alone when it lists none. */
+const deviceNames = Effect.gen(function* () {
+  const flags = yield* Flags;
+  const catalog = yield* Effect.option(flags.catalog);
+  return Option.match(catalog, {
+    onNone: () => KNOWN,
+    onSome: (listed) => {
+      const { names, variables } = deviceFlags(listed);
+      return {
+        names: Arr.union(KNOWN.names, names),
+        variables: Arr.union(KNOWN.variables, variables),
+      };
+    },
+  });
+});
 
 /** A device of another machine (`--rpc`): `--list-devices` alone does not know it. */
 const isRemote = (device: string): boolean => /^RPC/i.test(device);
@@ -26,11 +53,12 @@ const isRemote = (device: string): boolean => /^RPC/i.test(device);
 export const requestedDevices = (launch: {
   readonly args: ReadonlyArray<string>;
   readonly env: Readonly<Record<string, string>>;
+  readonly known?: DeviceNames;
 }): ReadonlyArray<string> => {
-  const { args, env } = launch;
+  const { args, env, known = KNOWN } = launch;
   const lists = [
-    ...Option.toArray(Record.get(env, DEVICE_VARIABLE)),
-    ...Arr.flatMap(args, (arg, i) => (Arr.contains(DEVICE_FLAGS, arg) ? Option.toArray(Arr.get(args, i + 1)) : [])),
+    ...Arr.flatMap(known.variables, (variable) => Option.toArray(Record.get(env, variable))),
+    ...Arr.flatMap(args, (arg, i) => (Arr.contains(known.names, arg) ? Option.toArray(Arr.get(args, i + 1)) : [])),
   ];
   return Arr.dedupe(Arr.flatMap(lists, (list) => (list === 'none' ? [] : Str.split(list, ','))));
 };
@@ -61,8 +89,9 @@ const messageOf = (missing: ReadonlyArray<string>, available: ReadonlyArray<stri
  */
 export const checkDevices = Effect.fn('supervisor.checkDevices')(function* (cmd: BuiltCommand) {
   const { binary, args } = serverCommand(cmd.argv);
-  const inherited = yield* variablesInEnvironment([DEVICE_VARIABLE]);
-  const requested = requestedDevices({ args, env: { ...inherited, ...cmd.env } });
+  const known = yield* deviceNames;
+  const inherited = yield* variablesInEnvironment(known.variables);
+  const requested = requestedDevices({ args, env: { ...inherited, ...cmd.env }, known });
   if (!Arr.isReadonlyArrayNonEmpty(requested)) return;
   const hardware = yield* BenchHardware;
   const { devices, error } = yield* hardware.devicesOf({ binary, cwd: cmd.cwd, env: cmd.env });

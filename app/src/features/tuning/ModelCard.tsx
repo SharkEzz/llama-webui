@@ -81,7 +81,7 @@ export function ModelCard() {
     { value: NO_PROFILE, label: 'None: model only' },
     ...profiles.map((p) => ({ value: String(p.id), label: p.name })),
   ];
-  const ignored = ignoredByBench(serverArgs);
+  const ignored = ignoredByBench({ args: serverArgs, namesOf: flagNames(catalog) });
   // The typed flags the created profile takes from the recommendation instead
   const placement = splitMoePlacement(profileArgs);
   const dropped = estimateArgs

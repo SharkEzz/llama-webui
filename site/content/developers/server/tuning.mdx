@@ -69,12 +69,22 @@ ends at the end of the file. The estimator uses these `ModelInfo` fields:
 | `ssmStateBytesPerSeq`            | `ssm.inner_size`, `state_size`, `conv_kernel`, `group_count`                                                                               | Recurrent state                                 |
 | `indexerWidth`                   | `<arch>.attention.indexer.key_length`, `compress_ratios` (`qwen4exp`, `nemochonk`)                                                         | Indexer key cache                               |
 | `indexerPool`                    | The largest of `compress_ratios`, 1 without one, 0 without an indexer that is sized                                                        | Compute buffers                                 |
+| `blockKeys`                      | `<arch>.attention.compress_ratios`, `indexer.key_length`, `kv_source_layers` (`deepseek4`, `deepseek41`)                                   | KV cache of DeepSeek-V4                         |
 | `feedForwardFloats`              | Shapes of `ffn_down`, or of the `ffn_*_exps` × `expert_used_count` (default: 4 × `embedding_length`)                                       | Compute buffers                                 |
 | `streams`                        | `<arch>.hyper_connection.count` (default: 1)                                                                                               | Compute buffers                                 |
 | `embeddingLength`, `vocabSize`   | `<arch>.embedding_length`; `<arch>.vocab_size`, else the tokenizer's token count, else the output (or embedding) tensor's second dimension | Compute buffers                                 |
 | `expertCount`, `expertUsedCount` | `<arch>.expert_count`, `expert_used_count`                                                                                                 | MoE, disk reads per token                       |
 | `contextLength`                  | `<arch>.context_length`                                                                                                                    | Largest context tried                           |
 | `fileBytes`                      | Sum of the parts' sizes                                                                                                                    | Sweep duration, memlock check                   |
+
+<Callout type="note">
+
+Some of these rules are tables copied by hand from llama.cpp, by architecture: `SWA_PERIODS`, `INDEXER_ROWS`,
+`HOUSEHOLDERS` and `blockKeysOf()` in `app/server/models/gguf.ts`, `LAZY_ARCHS` in `app/server/tuning/memory.ts`, the
+type names of `app/server/models/ggml.ts`. `--help` says nothing about them, so neither the Compatibility card nor a test
+sees that one is out of date: for a new architecture, compare the estimate with what a load really takes.
+
+</Callout>
 
 `EXPERTS = /ffn_(gate|up|down)_(ch)?exps/` (`app/server/models/sizes.ts`) matches the tensors that `--n-cpu-moe` moves to
 the CPU, as in llama.cpp; shared experts (`_shexp`) stay. For the estimator, a model is a MoE when `expertCount > 0`
@@ -160,10 +170,14 @@ measurement noise, below which two sweep results are a tie.
   - A sliding-window layer (`swaLayers`) holds `min(context, slidingWindow × slots + ub)` cells, padded to 256: one
     window per slot of the unified cache, plus a micro-batch. The reader takes the layers from
     `sliding_window_pattern`, a flag per layer or a period, else from the period llama.cpp gives the architecture
-    (`SWA_PERIODS` of `app/server/models/gguf.ts`: 4 for `muse-glimmer`, 2 for `gpt-oss`…), else 6. Its keys
+    (`SWA_PERIODS` of `app/server/models/gguf.ts`: 4 for `muse-glimmer`, 2 for `gpt-oss`…), else 6, without a warning.
+    Its keys
     and values can have lengths of their own (`keyLengthSwa`, `valueLengthSwa`).
   - A model with an indexer (`indexerWidth`: `qwen4exp`, `nemochonk`) adds its key cache on each attention layer:
     `indexerWidth` × the K type's size × the context's cells, without a V cache.
+  - DeepSeek-V4 and V4.1 (`blockKeys`) cache keys without values, for each slot apart: those of the window and a
+    micro-batch, then one compressed key for 4 or 128 tokens (2 or 1 on V4.1) over the whole context, and the state of
+    the compressor. This follows `llama-kv-cache-dsv4.cpp` and was not checked against a load.
   - `slots` is `SERVER_SLOTS` (4) for the estimator and for the Hugging Face panel: without `-np`, llama-server opens
     4 slots on one unified cache. Not modelled: slots that do not share a cache (an explicit `-np` without
     `--kv-unified`) and `--swa-full`.

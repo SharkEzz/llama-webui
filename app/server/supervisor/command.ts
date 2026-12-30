@@ -1,4 +1,11 @@
-import { LAUNCH_LOG_PREFIX, P2P_LOG_LINE, type Profile, type Settings, shellQuote } from '@llama-webui/shared';
+import {
+  flagNameOf,
+  LAUNCH_LOG_PREFIX,
+  P2P_LOG_LINE,
+  type Profile,
+  type Settings,
+  shellQuote,
+} from '@llama-webui/shared';
 import { Array as Arr, Config, ConfigProvider, Effect, Option, Path, Predicate, Record, String as Str } from 'effect';
 import { expandHomeIn, homeDir } from '../config/Home.ts';
 
@@ -26,7 +33,7 @@ export interface BuiltCommand {
 }
 
 /** Flags that set llama-server's log verbosity; with none, the command adds `-lv 4`. */
-const VERBOSITY_FLAGS = ['-lv', '--verbosity', '--log-verbosity', '-v', '--verbose', '--log-verbose'];
+export const VERBOSITY_FLAGS = ['-lv', '--verbosity', '--log-verbosity', '-v', '--verbose', '--log-verbose'];
 
 /**
  * The verbosity llama-webui runs llama-server at: 4 is the first level that logs the buffer sizes (model, KV, compute)
@@ -49,10 +56,8 @@ export interface SslFiles {
 const SSL_KEY = { flag: '--ssl-key-file', variable: 'LLAMA_ARG_SSL_KEY_FILE' } as const;
 const SSL_CERT = { flag: '--ssl-cert-file', variable: 'LLAMA_ARG_SSL_CERT_FILE' } as const;
 
-const flagName = (arg: string): string => Arr.headNonEmpty(Str.split(arg, '='));
-
 const setsVerbosity = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>): boolean =>
-  Arr.some(args, (arg) => Arr.contains(VERBOSITY_FLAGS, flagName(arg))) || Record.has(env, 'LLAMA_ARG_LOG_VERBOSITY');
+  Arr.some(args, (arg) => Arr.contains(VERBOSITY_FLAGS, flagNameOf(arg))) || Record.has(env, 'LLAMA_ARG_LOG_VERBOSITY');
 
 /** The first key of a list separated by commas, as llama-server reads `--api-key` and `LLAMA_API_KEY`. */
 const firstKey = (keys: string): Option.Option<string> => Arr.findFirst(Str.split(keys, ','), Str.isNonEmpty);
@@ -60,8 +65,8 @@ const firstKey = (keys: string): Option.Option<string> => Arr.findFirst(Str.spli
 /** The key of the first `--api-key <keys>` or `--api-key=<keys>` of `args` that holds one. */
 const apiKeyOfArgs = (args: ReadonlyArray<string>): Option.Option<string> =>
   Arr.findFirst(args, (arg, index) => {
-    if (flagName(arg) !== API_KEY_FLAG) return Option.none();
-    if (arg !== API_KEY_FLAG) return firstKey(Str.slice(API_KEY_FLAG.length + 1)(arg));
+    if (flagNameOf(arg) !== API_KEY_FLAG) return Option.none();
+    if (Str.includes('=')(arg)) return firstKey(Str.slice(API_KEY_FLAG.length + 1)(arg));
     return Option.flatMap(Arr.get(args, index + 1), firstKey);
   });
 

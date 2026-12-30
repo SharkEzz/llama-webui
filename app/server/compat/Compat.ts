@@ -6,6 +6,8 @@ import {
   type CompatReport,
   compatReport,
   type FlagCatalog,
+  flagOf,
+  LISTED_VALUES,
   PARAM_FLAGS,
   parseBenchHelp,
   parsePrometheus,
@@ -15,6 +17,7 @@ import {
   ServerProps,
   type ServerState,
   unknownFlags,
+  valuesOf,
 } from '@llama-webui/shared';
 import { Array as Arr, Effect, Option, Result, Schema, String as Str } from 'effect';
 import type { HttpClientResponse } from 'effect/http';
@@ -83,6 +86,7 @@ const BINARY = {
   help: define('binary', 'help', 'llama-server --help lists its flags'),
   managed: define('binary', 'flags.managed', 'llama-server has the flags llama-webui passes'),
   params: define('binary', 'flags.params', 'llama-server has the flags of Benchmark and Tuning'),
+  values: define('binary', 'flags.values', 'Benchmark and Tuning offer the values of this llama-server'),
   profiles: define('binary', 'flags.profiles', 'llama-server has the flags of the profiles'),
 };
 const BENCH = {
@@ -126,6 +130,36 @@ const hasFlags = (check: Check, flags: ReadonlyArray<string>, known: (flag: stri
 };
 
 /**
+ * The values `--help` lists for the flags of `LISTED_VALUES` are those llama-webui knows, or the check fails naming the
+ * new ones, which llama-webui has yet to offer, and the ones it offers and the build does not take. A flag whose values
+ * are not listed is left out.
+ */
+const listedValues = (catalog: FlagCatalog): CompatCheck => {
+  const read = Arr.filterMap(LISTED_VALUES, ([flag, known]) => {
+    const listed = Option.match(Option.fromUndefinedOr(flagOf(catalog, flag)), { onNone: () => [], onSome: valuesOf });
+    return Arr.isArrayNonEmpty(listed) ? Result.succeed({ flag, known, listed }) : Result.failVoid;
+  });
+  if (!Arr.isArrayNonEmpty(read)) return skipped(BINARY.values, 'llama-server --help lists no value');
+  const named = (values: (of: (typeof read)[number]) => ReadonlyArray<string>) =>
+    Arr.join(
+      Arr.flatMap(read, (of) => {
+        const found = values(of);
+        return Arr.isReadonlyArrayNonEmpty(found) ? [`${of.flag} ${Arr.join(found, ', ')}`] : [];
+      }),
+      '; ',
+    );
+  const added = named(({ known, listed }) => Arr.difference(listed, known));
+  const lost = named(({ known, listed }) => Arr.difference(known, listed));
+  const problems = [
+    ...(Str.isNonEmpty(added) ? [`not offered by llama-webui: ${added}`] : []),
+    ...(Str.isNonEmpty(lost) ? [`missing: ${lost}`] : []),
+  ];
+  return Arr.isArrayNonEmpty(problems)
+    ? fail(BINARY.values, Arr.join(problems, '; '))
+    : pass(BINARY.values, plural(read.length, 'flag'));
+};
+
+/**
  * Every flag of the arguments of `profiles` is one llama-server takes, or the check fails naming each profile with its
  * unknown flags. The reserved flags an old profile may hold are left out, as in the profile editor, which refuses them.
  */
@@ -155,7 +189,10 @@ const binaryChecks = Effect.gen(function* () {
     const absent = 'llama-server is not found';
     const checks = [
       fail(BINARY.found, `not found: ${setting} (the binary setting)`),
-      ...allSkipped([BINARY.version, BINARY.help, BINARY.managed, BINARY.params, BINARY.profiles], absent),
+      ...allSkipped(
+        [BINARY.version, BINARY.help, BINARY.managed, BINARY.params, BINARY.values, BINARY.profiles],
+        absent,
+      ),
     ];
     return { checks, binary, build: null };
   }
@@ -171,12 +208,13 @@ const binaryChecks = Effect.gen(function* () {
       onSome: (c) => pass(BINARY.help, plural(c.flags.length, 'flag')),
     }),
     ...Option.match(catalog, {
-      onNone: () => allSkipped([BINARY.managed, BINARY.params, BINARY.profiles], unread),
+      onNone: () => allSkipped([BINARY.managed, BINARY.params, BINARY.values, BINARY.profiles], unread),
       onSome: (c) => {
         const known = (flag: string) => acceptsFlag(c, flag);
         return [
           hasFlags(BINARY.managed, SERVER_FLAGS, known),
           hasFlags(BINARY.params, SERVER_PARAM_FLAGS, known),
+          listedValues(c),
           profileFlags(c, saved),
         ];
       },

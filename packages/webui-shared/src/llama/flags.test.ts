@@ -8,10 +8,13 @@ import {
   catalogOfHelp,
   complete,
   describeFlag,
+  deviceFlags,
+  flagNameOf,
   flagOf,
   flagSuggestions,
   parseHelp,
   unknownFlags,
+  valuesOf,
 } from './flags.ts';
 
 const fixture = (path: string) => readFile(join(import.meta.dirname, '../../../../testdata', path), 'utf8');
@@ -74,7 +77,54 @@ describe('flagOf', () => {
   });
 });
 
+describe('flagNameOf', () => {
+  test('as llama.cpp reads it: up to =, and dashes for underscores in a long name only (#264)', () => {
+    expect(flagNameOf('--ctx_size=a_b')).toBe('--ctx-size');
+    expect(flagNameOf('-c')).toBe('-c');
+    expect(flagNameOf('a_b')).toBe('a_b');
+    expect(flagOf(catalog, '--ctx_size')).toBe(flagOf(catalog, '-c'));
+  });
+});
+
+describe('valuesOf', () => {
+  test('the values in place of the value, or in the help; none for a free value (#264)', () => {
+    expect(valuesOf(flagOf(catalog, '-sm')!)).toEqual(['none', 'layer', 'row', 'tensor']);
+    expect(valuesOf(flagOf(catalog, '-fa')!)).toEqual(['on', 'off', 'auto']);
+    expect(
+      valuesOf({ names: ['-x'], value: 'TYPE', help: 'a type allowed values: f32, q8_0 (default: f16)', section: '' }),
+    ).toEqual(['f32', 'q8_0']);
+    expect(valuesOf(flagOf(catalog, '-c')!)).toEqual([]);
+    expect(valuesOf({ names: ['-dev'], value: '<dev1,dev2,..>', help: '', section: '' })).toEqual([]);
+  });
+});
+
+describe('deviceFlags', () => {
+  test('the flags whose help sends to --list-devices, and their variables (#264)', () => {
+    const listed = parseHelp(
+      [
+        '--list-devices                          print list of available devices and exit',
+        '-newdev, --new-device DEVICE            device to use for something new',
+        '                                        use --list-devices to see a list of available devices',
+        '                                        (env: LLAMA_ARG_NEW_DEVICE)',
+        '',
+      ].join('\n'),
+    );
+    expect(deviceFlags(listed)).toEqual({ names: ['-newdev', '--new-device'], variables: ['LLAMA_ARG_NEW_DEVICE'] });
+  });
+});
+
 describe('complete', () => {
+  test('a flag llama.cpp removed and still lists is not offered (#264)', () => {
+    const removed = parseHelp(
+      [
+        '--draft, --draft-max N                  the argument has been removed. use --spec-draft-n-max',
+        '--draft-p-min P                         minimum probability',
+        '',
+      ].join('\n'),
+    );
+    expect(complete(removed, '--dr').candidates).toEqual(['--draft-p-min']);
+  });
+
   test('a single match is completed and followed by a space', () => {
     expect(complete(catalog, '--ctx')).toStrictEqual({ insert: '-size ', candidates: ['--ctx-size'] });
   });

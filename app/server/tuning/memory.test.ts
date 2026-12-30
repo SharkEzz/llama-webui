@@ -58,6 +58,24 @@ describe('kvLayerBytes', () => {
     assert.strictEqual(kvLayerBytes(m, { layer: 1, ctx: 32_768, ...SERVER }), 4 * (512 + 512) * 2 * 32_768);
   });
 
+  it('DeepSeek-V4 caches keys alone, for each slot: its window, then the compressed ones (#264)', () => {
+    const m = {
+      ...fakeModel({ layers: 2 }),
+      headCountKv: [1, 1],
+      keyLength: 512,
+      slidingWindow: 1024,
+      swaLayers: [true, true],
+      blockKeys: [null, { ratio: 4, width: 640, state: 20_480 }],
+    };
+    // The window and a micro-batch: 1536 cells, in f16, for each of the 4 slots.
+    const window = 4 * 512 * 2 * 1536;
+    assert.strictEqual(kvLayerBytes(m, { layer: 0, ctx: 32_768, ...SERVER }), window);
+    assert.strictEqual(
+      kvLayerBytes(m, { layer: 1, ctx: 32_768, ...SERVER }),
+      window + 4 * (640 * 2 * 8192 + 20_480 * 4),
+    );
+  });
+
   it('a layer that reads the cache of another one holds none', () => {
     const m = { ...fakeModel({ layers: 4 }), sharedKvLayers: [false, false, true, true] };
     assert.deepStrictEqual(

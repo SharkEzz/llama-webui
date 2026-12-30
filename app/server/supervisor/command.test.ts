@@ -157,7 +157,7 @@ layer(Path.layer)('command', (it) => {
       const plain = yield* argv([]);
       assert.include(plain, ' -lv 4 --host');
       const own = yield* Effect.forEach(
-        [['-lv', '2'], ['--verbosity', '5'], ['--log-verbosity=1'], ['-v'], ['--verbose']],
+        [['-lv', '2'], ['--verbosity', '5'], ['--log-verbosity=1'], ['--log_verbosity', '1'], ['-v'], ['--verbose']],
         (args) => argv(args),
       );
       for (const line of own) assert.notInclude(line, '-lv 4');
@@ -291,6 +291,8 @@ layer(Path.layer)('command', (it) => {
       const byArg = yield* built({ args: ['--api-key', 'arg1,arg2'], env: { LLAMA_API_KEY: 'env' } });
       assert.strictEqual(byArg.apiKey, 'arg1');
       const byArgOnly = yield* built({ args: ['--api-key=arg'] });
+      const underscored = yield* built({ args: ['--api_key', 'arg'] });
+      assert.strictEqual(underscored.apiKey, 'arg');
       assert.strictEqual(byArgOnly.apiKey, 'arg');
       // The server takes the profile's key alone, as its host and port replace those of the settings.
       assert.deepStrictEqual(byArgOnly.env, {});
