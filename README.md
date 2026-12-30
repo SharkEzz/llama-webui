@@ -6,6 +6,10 @@
 </p>
 
 <p align="center">
+[![CI](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml/badge.svg?branch=master&event=check_suite)](https://github.com/SharkEzz/llama-webui/actions/workflows/ci.yml)
+</p>
+
+<p align="center">
   <strong>A local control room for <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>'s <code>llama-server</code>.</strong><br>
   Launch models, watch every GPU in real time, chat, benchmark, and find the best offload settings for your hardware,<br>
   all from one browser tab served by a single Node.js process.
