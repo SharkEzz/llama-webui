@@ -56,6 +56,7 @@ const DEFAULTS = {
   modelsDir: '~/models',
   maxConcurrentDownloads: 1,
   checkModelUpdates: true,
+  checkLlamaUpdates: true,
   pollIntervalMs: 1000,
   historySeconds: 300,
   hiddenGpus: [] as ReadonlyArray<string>,
@@ -95,6 +96,10 @@ export const Settings = Schema.Struct({
     description:
       'Look for new versions of the local models on Hugging Face when the Models page opens (default: true).',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.checkModelUpdates))),
+  checkLlamaUpdates: Schema.Boolean.annotate({
+    description:
+      'Look for new llama.cpp commits on GitHub when the Settings page opens, once llama.cpp is cloned (default: true).',
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.checkLlamaUpdates))),
   pollIntervalMs: IntBetween(250, 60_000, 'Between 250 and 60000 ms')
     .annotate({ description: 'Monitoring polling interval in milliseconds (250–60000, default: 1000).' })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.pollIntervalMs))),

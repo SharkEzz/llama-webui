@@ -1,0 +1,70 @@
+---
+title: llama.cpp versions
+description: How llama-webui keeps a clone of llama.cpp, compares the build in use with the latest commit, lists the commits between them and reads what a build needs of the machine.
+---
+
+The **llama.cpp** tab of the Settings page tells how far the `llama-server` in use is behind llama.cpp's `master`, what
+changed since, and whether this machine can compile it. For what users see, read
+[Settings](/docs/settings/#llamacpp).
+
+| File                                             | Role                                                                                    |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `app/server/llamaBuild/LlamaRepo.ts`             | `LlamaRepo`: the clone, the check, the status, the commits and the tags                 |
+| `app/server/llamaBuild/git.ts`                   | `git()`: one git command, its output bounded, killed after its timeout                  |
+| `app/server/llamaBuild/gitLog.ts`                | `parseLog()`, `areasOf()`, `prOf()`: a commit of `git log`, its areas, its pull request |
+| `app/server/llamaBuild/requirements.ts`          | `readRequirements()`: git, CMake, the compilers and the free disk space                 |
+| `app/server/llamaBuild/http.ts`                  | `LlamaBuildHandlers`                                                                    |
+| `packages/webui-shared/src/llamaBuild.ts`        | The schemas                                                                             |
+| `packages/webui-shared/src/api/LlamaBuildApi.ts` | The endpoints and their errors                                                          |
+| `app/src/lib/llamaBuild.ts`                      | `useLlamaBuild`: the status, the clone and the check                                    |
+| `app/src/features/settings/LlamaCppTab.tsx`      | The tab, with `CommitsCard.tsx`, `RequirementsCard.tsx` and the filter of `commits.ts`  |
+
+The endpoints are in the [HTTP reference](/developers/api/reference/), `llama.cpp build` group.
+
+## The clone
+
+`LlamaRepo` keeps its own clone in `<data folder>/llama.cpp/repo`. Only this service writes to it, and it never touches a
+checkout of the user's.
+
+- **On request only.** `POST /api/llama-build/clone` makes it; until then nothing is asked of GitHub.
+- **The history without the files**: `--filter=blob:none --no-checkout --single-branch`, about 65 MB. Every commit is
+  there, because llama.cpp's build number is a count of them (`git rev-list --count`).
+- **The stamp.** `.git/llama-webui-checked` is written last, and its modification time is when GitHub last answered. A
+  clone without it was cut short: the next one removes the folder and starts again.
+- **One clone or fetch at a time**, in the scope of the service: it goes on when the page that asked leaves, and a second
+  request waits for it and finds it done. `busy` of the status says which one runs.
+
+git runs with `LC_ALL=C` (its messages are shown), `GIT_TERMINAL_PROMPT=0` (nobody answers a prompt) and
+`GIT_NO_LAZY_FETCH=1` (a read never downloads a file's contents). It takes the proxy of the environment by itself, not
+`proxyEnv`.
+
+## The check
+
+`POST /api/llama-build/check` fetches the new commits and tags. With `force`, the **Check for updates** button, always.
+Without it, when the Settings page opens, only if the `checkLlamaUpdates` setting is on, the last answer is over 6 hours
+old and the last failure over 5 minutes old. There is no background task. A failure is not an error of the request: it
+is the `error` of the status, next to what the clone already knows.
+
+## The build in use
+
+`BenchHardware.build` reads `--version` of the `binary` setting (`b13811 (533fce6b4)`), and the commit in it is looked up
+in the clone. A build of a fork, or of a local commit, is not found: `current` and `behind` are `null`, and
+`GET /api/llama-build/commits` answers `409` `LlamaBuildUnknown`.
+
+`commits` lists what is between the build in use and `to`, a tag, else the latest commit: 2000 at most, with the whole
+count in `total`. When the target is an ancestor of the build in use, `older` is true and the list holds the commits
+going to it would lose. A commit's `areas` come from its title (`cuda, vulkan : …`), empty when it names none.
+
+## Requirements
+
+`readRequirements()` looks for each tool in the `PATH` and reads its version. `ready` is true when every required one is
+there and recent enough (CMake 3.24), with Ninja or make, and 3 GiB free. It installs nothing.
+
+## Tests
+
+- `gitLog.test.ts`: titles, areas and pull requests, on real commit titles.
+- `http.test.ts`: the endpoints with the real git on a small local origin (`file://`): the clone, a new commit, a failed
+  check, an older tag, a build that is not in the clone.
+- `requirements.test.ts`: tools missing, too old and present, on fake programs.
+- `app/src/lib/llamaBuild.test.ts` and `features/settings/commits.test.ts`: the store and the filter.
+- The contract suite runs with `LLAMA_WEBUI_TEST_OFFLINE=1`: a clone fails with `502` `GitFailed` before git runs.

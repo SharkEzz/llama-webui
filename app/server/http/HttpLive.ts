@@ -32,6 +32,7 @@ import { DownloadsHandlers } from '../downloads/http.ts';
 import { FlagsHandlers } from '../flags/http.ts';
 import { HealthHandlers } from '../health/http.ts';
 import { HfHandlers } from '../hf/http.ts';
+import { LlamaBuildHandlers } from '../llamaBuild/http.ts';
 import { LogsHandlers } from '../logs/http.ts';
 import { MemoryHandlers } from '../memory/http.ts';
 import { ModelsHandlers } from '../models/http.ts';
@@ -85,6 +86,7 @@ export const ApiRoutes = Layer.mergeAll(
         QualityHandlers,
         SetupHandlers,
         CompatHandlers,
+        LlamaBuildHandlers,
       ).pipe(Layer.provideMerge(RequestErrorsLive)),
     ),
   ),

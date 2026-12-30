@@ -233,6 +233,7 @@
               "packages/webui-shared/src/bench.ts",
               "packages/webui-shared/src/chat.ts",
               "packages/webui-shared/src/hf.ts",
+              "packages/webui-shared/src/llamaBuild.ts",
               "packages/webui-shared/src/logs.ts",
               "packages/webui-shared/src/models.ts",
               "packages/webui-shared/src/monitor.ts",

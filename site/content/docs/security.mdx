@@ -28,7 +28,7 @@ There is no login, so whoever can reach llama-webui's port can:
 - read your conversations, profiles, benchmark history and the `llama-server` logs;
 - point the models folder at any directory and list its GGUF files, and read the metadata of any `.gguf` file
   llama-webui can open;
-- download files from Hugging Face into your models folder;
+- download files from Hugging Face into your models folder, and the history of llama.cpp into the data folder;
 - change any setting.
 
 <Callout type="warning" title="Never expose llama-webui to the internet">
@@ -67,6 +67,7 @@ A few other rules limit what a request can do:
   `--spec-draft-model`, `--spec-type`, `--metrics`, `--slots` or `--props`: llama-webui sets them itself, from the profile's fields.
 - A Hugging Face download only writes inside `<models folder>/<org>/<name>/`; a file path that would leave this folder
   is refused.
+- llama.cpp is only downloaded from `github.com/ggml-org/llama.cpp`: a request cannot name another address or folder.
 - Your Hugging Face token is never stored by llama-webui (see
   [Launch options](/docs/configuration/#hugging-face)).
 

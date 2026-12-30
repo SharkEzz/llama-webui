@@ -15,7 +15,7 @@ query, its reply and the errors it can answer, as schemas. The server implements
 Every REST endpoint, request body, response schema and tagged error is documented in the generated OpenAPI 3.1
 specification, available in two places:
 
-- **On this site**: browse all 87 endpoints and schemas in the [HTTP reference](/developers/api/reference/) (powered by
+- **On this site**: browse all 93 endpoints and schemas in the [HTTP reference](/developers/api/reference/) (powered by
   Scalar), or download the raw OpenAPI 3.1 document from the download link in its header (`/openapi.json`). This page
   does not send requests: a page of this site cannot reach your instance (the browser blocks an `http://` request from
   an `https://` page, and the guard refuses another Origin), so try an endpoint from your instance's `/api/docs`.
@@ -260,7 +260,7 @@ To add an endpoint, see [How-to guides](/developers/contributing/how-to/).
 
 ## Endpoint groups
 
-87 endpoints across 18 OpenAPI groups (declared in `packages/webui-shared/src/api/`), all browsable in the
+93 endpoints across 19 OpenAPI groups (declared in `packages/webui-shared/src/api/`), all browsable in the
 [HTTP reference](/developers/api/reference/) and at `GET /api/docs`, plus `/ws`:
 
 | Group (`OpenAPI` tag)                   | Module                   | Endpoints | Paths                                                  |
@@ -283,6 +283,7 @@ To add an endpoint, see [How-to guides](/developers/contributing/how-to/).
 | Quality benchmarks                      | `QualityApi.ts`          | 11        | `/api/quality/*`                                       |
 | Setup                                   | `SetupApi.ts`            | 1         | `/api/setup`                                           |
 | Compatibility                           | `CompatApi.ts`           | 1         | `/api/compat/run`                                      |
+| llama.cpp build                         | `LlamaBuildApi.ts`       | 6         | `/api/llama-build`, `/api/llama-build/*`               |
 | [WebSocket](/developers/api/websocket/) | `app/server/ws/WsHub.ts` | 1         | `/ws`, 16 message types                                |
 
 ## Conventions

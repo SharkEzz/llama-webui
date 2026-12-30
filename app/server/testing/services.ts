@@ -18,6 +18,7 @@ import { HfGguf } from '../hf/HfGguf.ts';
 import { HfHttp } from '../hf/HfHttp.ts';
 import { RequestErrorsLive } from '../http/RequestErrors.ts';
 import { LlamaHttp } from '../llama/LlamaHttp.ts';
+import { LlamaRepo } from '../llamaBuild/LlamaRepo.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { DryRuns } from '../memory/DryRuns.ts';
 import { Memory } from '../memory/Memory.ts';
@@ -58,7 +59,8 @@ import { WsHub } from '../ws/WsHub.ts';
  * `quality-progress` published; it marks the runs left `preparing` or `running` `interrupted` and registers its shutdown
  * step (the run saved `interrupted`). Its datasets are `QualityDatasets.layerFixed([])`: no download and no data folder
  * (the services have no `AppConfig`), every benchmark `DatasetInvalid`; a test gives its runner the datasets it needs. No dry run
- * before a launch: there is no `llama-fit-params` beside the fake llama-server.
+ * before a launch: there is no `llama-fit-params` beside the fake llama-server. No clone of llama.cpp and no way to make
+ * one: a test of the clone gives its own (`LlamaRepo.layerWith`, on a repository of the disk).
  */
 export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningMemo.layer, Memory.layer).pipe(
   // No GPU of the machine read from sysfs: a placement from `/models/sse` is the same on every machine.
@@ -68,6 +70,7 @@ export const ServicesWithoutBench = Layer.mergeAll(TuningHardware.layer, TuningM
       Placement.layerWith({ gpus: Effect.succeed([]) }),
       ChatRuns.layer,
       ModelUpdates.layer,
+      LlamaRepo.layerWith({ root: '/nonexistent/llama.cpp', url: '', online: false, fresh: 0, failed: 0 }),
       QualityRunner.layerWith({ itemTimeout: '5 seconds', liveThrottle: '0 millis' }),
     ),
   ),

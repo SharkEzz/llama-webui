@@ -4,7 +4,7 @@ description: Every option of the Settings page, tab by tab, with its default val
 ---
 
 The Settings page holds the options you change while llama-webui runs: where `llama-server` and your models are, how
-the monitoring samples the machine, and the theme. Open it from **Settings** at the bottom of the sidebar. Options
+the monitoring samples the machine, how far your llama.cpp build is behind, and the theme. Open it from **Settings** at the bottom of the sidebar. Options
 that must be known before llama-webui starts (its own address, port and data folder) are
 [launch options](/docs/configuration/) instead.
 
@@ -80,6 +80,46 @@ These variables are given to every profile you start, and to benchmark runs and 
 (`llama-server` and `llama-bench` alike), on top of the environment llama-webui was started with. A
 [profile](/docs/profiles/#environment-variables) variable with the same name wins. A running `llama-server` keeps its
 environment until you restart it.
+
+## llama.cpp
+
+The llama.cpp tab tells how old your llama.cpp build is, what changed since, and whether this machine can compile a new
+one. It is about [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) and its `master` branch.
+
+### Version
+
+The first time, click **Download llama.cpp**: llama-webui downloads the project's history (about 65 MB, without the
+files) into its [data folder](/docs/configuration/#data-directory). This needs `git`. A checkout you already have is not
+used, nor touched.
+
+The **Version** card then compares the build of the **Binary** setting with the latest commit, and says how many commits
+it is behind. The same number is on the tab. It cannot tell for a build made from a fork or from your own commits.
+
+| Option                          | Default | Effect                                                                                                                                                   |
+| ------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Check llama.cpp for updates** | On      | Asks GitHub, when the Settings page opens and at most every 6 hours, whether llama.cpp has new commits. Off, only the **Check for updates** button does. |
+
+### Commits
+
+The **Commits** card lists the commits between your build and the latest one, newest first. Click one to open its pull
+request on GitHub.
+
+- **Up to** picks another end than the latest commit: search a tag, such as `b13810`. For a tag older than your build,
+  the list holds the commits you would lose.
+- The **search box** looks in the titles, the authors and the tags.
+- The **areas** (`cuda`, `vulkan`, `server`…) come from the commit titles. Click several to see the commits of any of
+  them; **other** holds the titles that name none.
+
+At most 2000 commits are listed.
+
+### Build requirements
+
+The **Build requirements** card looks for what compiling llama.cpp needs: git, CMake 3.24 or later, a C and a C++
+compiler, Ninja or make, and about 3 GiB of disk space. ccache and the CUDA compiler are optional. llama-webui installs nothing: use
+your package manager, then click **Check again**.
+
+llama-webui does not compile llama.cpp yet: build it [yourself](/docs/getting-started/installation/), then set
+**Binary** on the General tab.
 
 ## Monitoring
 
