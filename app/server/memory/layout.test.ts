@@ -72,7 +72,7 @@ describe('memoryLayout', () => {
     const launch = { devices: ['CUDA1', 'CUDA0'], rules: [] };
     const byLog = layoutOf({ buffers, launch });
     expect(layersOn(byLog, 'CUDA1', 'attention')).toStrictEqual([0, 1, 2, 3, 4]);
-    // An external server has no log: its -dev says the order.
+    // Without a log, -dev says the order.
     const byArgs = layoutOf({ buffers, args: ['-dev', 'CUDA1,CUDA0'] });
     expect(layersOn(byArgs, 'CUDA1', 'attention')).toStrictEqual([0, 1, 2, 3, 4]);
   });

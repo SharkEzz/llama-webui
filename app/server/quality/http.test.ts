@@ -22,6 +22,7 @@ import {
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http';
 import { HttpApiTest } from 'effect/http-api';
 import { ApiRoutes, serve } from '../http/HttpLive.ts';
+import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ServerTest } from '../testing/http.ts';
 import { type QualityReply, type QualityStub, qualityStub } from '../testing/llama.ts';
@@ -621,34 +622,46 @@ const reply = (body: unknown): QualityReply => ({
   delayMs: Str.includes('Invented question slow')(promptOf(body)) ? 60_000 : 10,
 });
 
-/**
- * The stub taken for a llama-server started by hand (the server the chat, the runs and the estimate ask), and a runner
- * with the invented datasets in place of the one of the services.
- */
-const OnStub = Layer.effectDiscard(
+/** The stub's port taken by the supervisor of the app: what a llama-server started by hand is to it. */
+const External = Layer.effectDiscard(
   Effect.gen(function* () {
     const llama = yield* Llama;
     const supervisor = yield* Supervisor;
     const detected = yield* supervisor.detectExternal(llama.port);
     if (!detected) return yield* Effect.die('the stub was not taken for an external llama-server');
   }),
-).pipe(
-  Layer.provideMerge(
-    QualityRunner.layerWith({ itemTimeout: '30 seconds', liveThrottle: '0 millis' }).pipe(
-      // Merged: the routes see these datasets too (both cached).
-      Layer.provideMerge(QualityDatasets.layerFixed([MMLU, GPQA])),
-    ),
-  ),
-  Layer.provideMerge(Layer.effect(Llama, qualityStub({ props: PROPS, reply }))),
 );
 
-const ServedOnStub = Layer.merge(ApiRoutes, WsHub.route).pipe(
-  serve,
-  Layer.provideMerge(OnStub),
-  Layer.provideMerge(ServicesTest),
-  Layer.provideMerge(ServerTest),
-  Layer.provideMerge(noToken),
+/** The supervisor of the app, its state a ready managed server at the stub's port (the one the runs and the estimate ask). */
+const Managed = Layer.effect(
+  Supervisor,
+  Effect.gen(function* () {
+    const llama = yield* Llama;
+    const supervisor = yield* Supervisor;
+    const profiles = yield* ProfilesRepo;
+    const at = { host: '127.0.0.1', port: llama.port };
+    const profile = yield* profiles.create({ name: 'A', model: '/m.gguf', ...at, args: [], env: {} });
+    const ready = { kind: 'ready', profile: 'A', profileId: profile.id, pid: 1, ...at, since: 1 } as const;
+    return Supervisor.of({ ...supervisor, state: Effect.succeed(ready) });
+  }),
 );
+
+/** The app on `server` (which answers as the stub), with a runner on the invented datasets in place of its own. */
+const servedOn = <A, E, R>(server: Layer.Layer<A, E, R>) =>
+  Layer.merge(ApiRoutes, WsHub.route).pipe(
+    serve,
+    Layer.provideMerge(
+      QualityRunner.layerWith({ itemTimeout: '30 seconds', liveThrottle: '0 millis' }).pipe(
+        // Merged: the routes see these datasets too (both cached).
+        Layer.provideMerge(QualityDatasets.layerFixed([MMLU, GPQA])),
+      ),
+    ),
+    Layer.provideMerge(server),
+    Layer.provideMerge(Layer.effect(Llama, qualityStub({ props: PROPS, reply }))),
+    Layer.provideMerge(ServicesTest),
+    Layer.provideMerge(ServerTest),
+    Layer.provideMerge(noToken),
+  );
 
 /** The run of `id` over HTTP, once `ok` holds (every 20 ms, 10 s at most). */
 const runWhen = (id: number, ok: (run: QualityRun) => boolean) =>
@@ -660,7 +673,7 @@ const runWhen = (id: number, ok: (run: QualityRun) => boolean) =>
     Effect.orDie,
   );
 
-layer(ServedOnStub, { excludeTestServices: true })('QualityApi on a llama-server', (it) => {
+layer(servedOn(Managed), { excludeTestServices: true })('QualityApi on a llama-server', (it) => {
   it.effect('a dataset on the disk is cached, gated or not, a token or none', () =>
     Effect.gen(function* () {
       const res = yield* send('GET', '/api/quality/benchmarks');
@@ -727,6 +740,31 @@ layer(ServedOnStub, { excludeTestServices: true })('QualityApi on a llama-server
       yield* expectReply('DELETE', `/api/quality/runs/${run.id}`, { status: 204 });
       const payload = yield* next(client, 'quality-deleted');
       assert.deepStrictEqual(payload, { id: run.id });
+    }),
+  );
+});
+
+layer(servedOn(External), { excludeTestServices: true })('QualityApi on an external llama-server', (it) => {
+  it.effect('a start is a 409 ExternalServerRunning, and the estimate has no server to read', () =>
+    Effect.gen(function* () {
+      const { port, bodies } = yield* Llama;
+      yield* expectReply(
+        'POST',
+        '/api/quality/runs',
+        {
+          status: 409,
+          json: {
+            _tag: 'ExternalServerRunning',
+            message: `An external llama-server is running on port ${port}: stop it first`,
+          },
+        },
+        '{"benchmark":"mmlu-pro","size":200}',
+      );
+      const listed = yield* send('GET', '/api/quality/runs');
+      assert.deepStrictEqual(listed.json, { runs: [], live: null });
+      const estimate = yield* send('GET', '/api/quality/estimate?benchmark=mmlu-pro&size=200');
+      assert.deepInclude(estimate.json as object, { requests: 200, tokensPerSecond: null, seconds: null });
+      assert.strictEqual(bodies().length, 0);
     }),
   );
 });

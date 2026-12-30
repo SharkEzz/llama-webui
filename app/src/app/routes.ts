@@ -1,3 +1,4 @@
+import type { ServerState } from '@llama-webui/shared';
 import {
   Activity,
   Boxes,
@@ -47,6 +48,14 @@ const FULL_WIDTH = ['/chat', '/topology', '/memory', '/logs'] satisfies AppRoute
 
 export function isFullWidth(pathname: string): boolean {
   return FULL_WIDTH.some((path) => matchPath({ path, end: false }, pathname) !== null);
+}
+
+/** Pages that need a server llama-webui started: an external one has no known command, and is never stopped. */
+const NEEDS_OWN_SERVER = ['/memory', '/bench', '/quality', '/tuning'] satisfies AppRoute['path'][];
+
+/** Whether the entry of `path` is off in the navigation: its page has nothing to do with an external server. */
+export function isOff(path: AppRoute['path'], state: ServerState | undefined): boolean {
+  return state?.kind === 'external' && NEEDS_OWN_SERVER.some((p) => p === path);
 }
 
 /** Consecutive entries of the same group, in order. */

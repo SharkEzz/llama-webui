@@ -178,8 +178,8 @@ export const QualityHandlers = HttpApiBuilder.group(
     });
 
     /**
-     * The estimate on the server that serves the chat: the newest done run of the benchmark on its model, the `tg` of
-     * its newest successful speed benchmark, its slots. No server (or one that does not answer `/props`): no model, one
+     * The estimate on the managed server that serves the chat: the newest done run of the benchmark on its model, the `tg` of
+     * its newest successful speed benchmark, its slots. No server (or an external one, or one that does not answer `/props`): no model, one
      * slot.
      */
     const estimate = Effect.fn('QualityHandlers.estimate')(function* (query: QualityEstimateQuery) {

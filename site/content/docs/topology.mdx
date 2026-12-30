@@ -299,8 +299,9 @@ When the split is not known, the card says why:
 - **No managed server: split unknown.** No server runs.
 - **Loading: the split arrives with the logs.** The server is still reading the model.
 - **Model is sleeping: VRAM released until the next request.** The server is in idle sleep.
-- **Split unknown: an external server without /models/sse, or a profile whose -lv is below 4.** Neither buffer logs nor
-  `/models/sse` memory breakdown are available.
+- **Split unknown for a server started outside llama-webui.** llama-webui has no log of an
+  [external server](/docs/server/#an-external-server). The bars still show what each card has in use.
+- **Split unknown: the profile’s -lv is below 4.** Neither buffer logs nor `/models/sse` memory breakdown are available.
 
 With `-sm tensor`, the card adds **estimate (tensor parallel)**: see below. When peer-to-peer is requested or
 reported, a last line gives its state.
@@ -322,7 +323,7 @@ llama-webui reads those lines from the [logs](/docs/logs/) of the last launch:
 `llama-server` only writes the buffer sizes from log verbosity 4 on, so llama-webui starts it with `-lv 4` unless the
 profile sets a verbosity itself (`-lv`, `-v` or `LLAMA_ARG_LOG_VERBOSITY`). The card and the bars fill in while the
 model loads and update live. When `/models/sse` reports more memory for the model than the logs gave, its figure is
-used: a buffer was not logged. When startup buffer logs are missing (an external server or a profile with `-lv < 4`),
+used: a buffer was not logged. When startup buffer logs are missing (a profile with `-lv < 4`),
 llama-webui falls back to the memory breakdown sent on `/models/sse` (single-model mode, llama.cpp PR #32398), marking
 the card **from /models/sse** when layer counts are unavailable. If neither logs nor an unambiguous single-GPU match
 give a device's PCI address, its slice is shown in gray and its bar keeps a single gray layer.

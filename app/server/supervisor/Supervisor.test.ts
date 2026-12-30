@@ -813,39 +813,6 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     ),
   );
 
-  it.effect('an external router keeps its generic state instead of consuming individual model events', () =>
-    fresh()(
-      Effect.gen(function* () {
-        let propsRequested = false;
-        const router = yield* httpStub((req, res) => {
-          if (req.url === '/props') {
-            res.writeHead(200, { 'content-type': 'application/json' }).end('{"role":"router"}');
-            propsRequested = true;
-          } else if (req.url === '/models/sse') {
-            res.writeHead(200, { 'content-type': 'text/event-stream' });
-            res.write('data: {"model":"first","event":"status_change","data":{"status":"loaded"}}\n\n');
-            res.write('data: {"model":"second","event":"status_change","data":{"status":"sleeping"}}\n\n');
-          } else {
-            res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
-          }
-        });
-        const supervisor = yield* Supervisor;
-        const detected = yield* supervisor.detectExternal(router.port);
-        assert.isTrue(detected);
-        yield* Effect.raceFirst(
-          Effect.sync(() => propsRequested).pipe(
-            Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: (requested) => requested }),
-          ),
-          stateWhen((s) => s.kind === 'external' && s.status === 'sleeping'),
-        );
-        const state = yield* supervisor.state;
-        assert.deepStrictEqual(state, { kind: 'external', port: router.port, pid: null });
-        const memory = yield* supervisor.memory;
-        assert.isNull(memory);
-      }),
-    ),
-  );
-
   it.effect('/models/sse streams loading progress, transitions to ready with memory, and handles sleep/wake', () =>
     fresh()(
       Effect.gen(function* () {
@@ -909,54 +876,6 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     ),
   );
 
-  it.effect('/models/sse tracks external server loading, ready, memory, and sleeping states', () =>
-    Effect.gen(function* () {
-      const port = yield* freePort;
-      const extScope = yield* Scope.make();
-      const outside = yield* fakeOutside({
-        port,
-        env: {
-          FAKE_SSE: '1',
-          FAKE_SSE_STAGES: 'text_model,mmproj_model',
-          FAKE_SSE_STAGE_ONLY: '1',
-          FAKE_LOAD_MS: '180',
-        },
-      }).pipe(Scope.provide(extScope));
-      // Closed however the block ends: a `finally` around a `yield*` does not run when the yielded effect fails.
-      yield* fresh()(
-        Effect.gen(function* () {
-          const supervisor = yield* Supervisor;
-          const client = yield* LlamaHttp;
-          const baseUrl = `http://127.0.0.1:${port}`;
-          const detected = yield* supervisor.detectExternal(port);
-          assert.isTrue(detected);
-          const extReady = yield* stateWhen((s) => s.kind === 'external' && s.status === 'ready');
-          assert.strictEqual(extReady.kind, 'external');
-          const extMem = yield* supervisor.memory;
-          assert.isNotNull(extMem);
-
-          yield* client.post(`${baseUrl}/test/sleep`).pipe(Effect.scoped);
-          yield* stateWhen((s) => s.kind === 'external' && s.status === 'sleeping');
-          const extSleepMem = yield* supervisor.memory;
-          assert.isNull(extSleepMem);
-
-          yield* client.get(`${baseUrl}/slots`).pipe(Effect.scoped);
-          yield* stateWhen((s) => s.kind === 'external' && s.status === 'ready');
-          const wakeMem = yield* supervisor.memory;
-          assert.deepStrictEqual(wakeMem, extMem);
-          const seen = yield* publishedViews;
-          const progress = Arr.map(seen, (view) => stateLoadProgress(view.state));
-          assert.deepInclude(progress, {
-            stages: ['text_model', 'mmproj_model'],
-            current: 'mmproj_model',
-            value: null,
-          });
-        }),
-      ).pipe(Effect.ensuring(Scope.close(extScope, Exit.void)));
-      yield* assertGone(outside.pid);
-    }),
-  );
-
   it.effect('a managed server wakes up to ready when /models/sse refuses a reconnect during its sleep', () =>
     fresh()(
       Effect.gen(function* () {
@@ -985,53 +904,24 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     ),
   );
 
-  it.effect('an external watcher asks /props again after a failed answer', () =>
-    fresh()(
-      Effect.gen(function* () {
-        let propsCalls = 0;
-        const server = yield* httpStub((req, res) => {
-          if (req.url === '/props') {
-            propsCalls++;
-            res.writeHead(propsCalls === 1 ? 500 : 200, { 'content-type': 'application/json' }).end('{}');
-          } else if (req.url === '/models/sse') {
-            res.writeHead(200, { 'content-type': 'text/event-stream' });
-            res.write('data: {"model":"m","event":"status_change","data":{"status":"loaded"}}\n\n');
-          } else {
-            res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
-          }
-        });
-        const supervisor = yield* Supervisor;
-        const detected = yield* supervisor.detectExternal(server.port);
-        assert.isTrue(detected);
-        yield* stateWhen((s) => s.kind === 'external' && s.status === 'ready');
-        assert.isAbove(propsCalls, 1);
-      }),
-    ),
-  );
-  it.effect('an external server that refuses /props (--api-key) is not asked again', () =>
+  it.effect('an external server is detected, not followed: nothing but /health is asked of it', () =>
     fresh()(
       Effect.gen(function* () {
         const paths: Array<string> = [];
         const server = yield* httpStub((req, res) => {
           paths.push(req.url ?? '');
-          if (req.url === '/health') res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
-          else {
-            res
-              .writeHead(401, { 'content-type': 'application/json' })
-              .end('{"error":{"code":401,"message":"Invalid API Key","type":"authentication_error"}}');
-          }
+          res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
         });
         const supervisor = yield* Supervisor;
         const detected = yield* supervisor.detectExternal(server.port);
         assert.isTrue(detected);
-        // Ten polls of the watcher (50 ms each): one refusal, then nothing more, and never the stream.
-        yield* Effect.sleep('500 millis');
-        assert.deepStrictEqual(
-          Arr.filter(paths, (path) => path !== '/health'),
-          ['/props'],
-        );
-        // Still the external server, without a status.
+        // Six polls of a managed server (50 ms each).
+        yield* Effect.sleep('300 millis');
+        yield* supervisor.recheckExternal;
+        assert.deepStrictEqual(Arr.dedupe(paths), ['/health']);
         yield* assertState({ kind: 'external', pid: null, port: server.port });
+        const memory = yield* supervisor.memory;
+        assert.isNull(memory);
       }),
     ),
   );
@@ -1065,45 +955,6 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     ),
   );
 
-  it.effect('an external server that refused the API key is followed once the settings have the right one (#236)', () =>
-    fresh()(
-      Effect.gen(function* () {
-        const seen: Array<string> = [];
-        const server = yield* httpStub((req, res) => {
-          if (req.url === '/health') {
-            res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
-            return;
-          }
-          seen.push(`${req.url} ${req.headers.authorization}`);
-          if (req.headers.authorization !== 'Bearer right') res.writeHead(401).end('{}');
-          else if (req.url === '/props') res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
-          else {
-            res.writeHead(200, { 'content-type': 'text/event-stream' });
-            res.write('data: {"model":"m","event":"status_change","data":{"status":"loaded"}}\n\n');
-          }
-        });
-        const supervisor = yield* Supervisor;
-        const settings = yield* SettingsRepo;
-        const detected = yield* supervisor.detectExternal(server.port);
-        assert.isTrue(detected);
-        yield* Effect.sleep('200 millis');
-        yield* settings.patch({ apiKey: 'wrong' });
-        yield* Effect.sleep('200 millis');
-        yield* settings.patch({ apiKey: 'right' });
-        yield* stateWhen((s) => s.kind === 'external' && s.status === 'ready');
-        // One try per key.
-        assert.deepStrictEqual(seen, [
-          '/props undefined',
-          '/props Bearer wrong',
-          '/props Bearer right',
-          '/models/sse Bearer right',
-        ]);
-        const key = yield* supervisor.apiKey;
-        assert.strictEqual(key, 'right');
-      }),
-    ),
-  );
-
   it.effect('a managed server with a self-signed certificate turns ready, its memory read over HTTPS (#238)', () =>
     fresh()(
       Effect.gen(function* () {
@@ -1132,12 +983,11 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     ),
   );
 
-  it.effect('an external server with a self-signed certificate is detected, followed, and left once gone (#238)', () =>
+  it.effect('an external server with a self-signed certificate is detected, and left once gone (#238)', () =>
     Effect.gen(function* () {
       const port = yield* freePort;
       const outside = yield* Scope.make();
-      const env = { FAKE_SSE: '1', FAKE_LOAD_MS: '50' };
-      yield* fakeOutside({ port, https: true, env }).pipe(Scope.provide(outside));
+      yield* fakeOutside({ port, https: true }).pipe(Scope.provide(outside));
       // A /proc without llama-server: the pid is unknown, so only the answers of the server say that it is there.
       const procRoot = yield* procNaming(process.pid, port + 1);
       yield* fresh({ procRoot })(
@@ -1145,8 +995,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
           const supervisor = yield* Supervisor;
           const detected = yield* supervisor.detectExternal(port);
           assert.isTrue(detected);
-          const followed = yield* stateWhen((s) => s.kind === 'external' && s.status === 'ready');
-          assert.deepStrictEqual(followed, { kind: 'external', pid: null, port, https: true, status: 'ready' });
+          const seen = yield* supervisor.state;
+          assert.deepStrictEqual(seen, { kind: 'external', pid: null, port, https: true });
           yield* supervisor.recheckExternal;
           yield* assertState({ kind: 'external', port });
           const refused = yield* refusedStart();

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isFullWidth, navGroups, ROUTES } from './routes';
+import { isFullWidth, isOff, navGroups, ROUTES } from './routes';
 
 test('navGroups splits consecutive entries of the same group', () => {
   const routes = [
@@ -42,4 +42,15 @@ test('keeps quick links first and every page in exactly one group', () => {
     ['/bench', '/quality', '/tuning'],
     ['/settings'],
   ]);
+});
+
+test('an external server turns off the pages that need one started from a profile, and only them', () => {
+  const external = { kind: 'external', pid: null, port: 8080 } as const;
+  expect(ROUTES.filter((r) => isOff(r.path, external)).map((r) => r.path)).toEqual([
+    '/memory',
+    '/bench',
+    '/quality',
+    '/tuning',
+  ]);
+  expect(ROUTES.some((r) => isOff(r.path, { kind: 'idle' }) || isOff(r.path, undefined))).toBe(false);
 });

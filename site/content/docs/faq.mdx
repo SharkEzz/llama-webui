@@ -61,7 +61,8 @@ To keep two models loaded, run a second llama-webui with its own port, data fold
 
 No. llama-webui starts `llama-server` on its own machine and talks to it on `127.0.0.1`. A `llama-server` you started
 yourself on the same machine, on the port of the Settings, is detected as an external server: Chat and the Dashboard
-work with it, but llama-webui does not stop or restart it. See [An external server](/docs/server/#an-external-server).
+work with it, but llama-webui does not stop or restart it, and the memory map, benchmarks, quality runs and tuning need a
+server it started. See [An external server](/docs/server/#an-external-server).
 
 ### What happens when I close the browser?
 

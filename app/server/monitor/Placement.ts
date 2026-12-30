@@ -41,15 +41,15 @@ type Event =
   | { readonly kind: 'logs' };
 
 /**
- * How the active llama-server's model is split across devices, read from the log ring (primary, with PCI busIds,
+ * How the managed llama-server's model is split across devices, read from the log ring (primary, with PCI busIds,
  * layer counts and P2P) and completed by `/models/sse` `data.memory` where a buffer was not logged. That report is the
- * fallback when startup buffer logs are missing (external server, profile with `-lv < 4`, or evicted ring). While
+ * fallback when startup buffer logs are missing (a profile with `-lv < 4`, or an evicted ring). While
  * sleeping, the model is unloaded from VRAM so the placement is null.
  */
 export class Placement extends Context.Service<
   Placement,
   {
-    /** The placement of the active server, null when none runs, while sleeping, or before any placement is known. */
+    /** The placement of the managed server, null when none runs, while sleeping, or before any placement is known. */
     readonly current: Effect.Effect<ModelPlacement | null>;
   }
 >()('@llama-webui/app/server/monitor/Placement') {
@@ -72,13 +72,9 @@ export class Placement extends Context.Service<
         /** What to hold once the placement is recomputed from `state`, `memory` and the log ring. */
         const reread = (held: Held, state: ServerState, memory: ModelMemory | null): Effect.Effect<Held> => {
           const next = { state, memory, suspended: false };
-          if (state.kind === 'idle' || state.kind === 'crashed') {
+          // Neither the log nor the memory of an external server is known.
+          if (state.kind === 'idle' || state.kind === 'crashed' || state.kind === 'external') {
             return Effect.succeed({ ...next, current: null, last: Option.none() });
-          }
-          if (state.kind === 'external') {
-            const fromSse =
-              state.status === 'sleeping' || memory === null ? null : placementFromMemory({ memory, gpus });
-            return Effect.succeed({ ...next, current: fromSse, last: Option.none() });
           }
           const kept = Option.filter(held.last, (last) => last.pid === state.pid);
           if (

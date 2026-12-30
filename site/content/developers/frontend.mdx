@@ -126,6 +126,11 @@ keep their labels in the DOM: collapsed, the sidebar is exactly as wide as a row
 clipped, the icons do not move, and the label stays the link's accessible name. A tooltip on the right gives the name
 of a row while the sidebar is collapsed.
 
+With an [external server](/developers/server/supervisor/#external-servers), `isOff()` (`routes.ts`) grays the entries of
+the pages that need a server started from a profile: Memory map, Benchmark, Quality and Tuning. The row is then a button
+with `aria-disabled` that leads nowhere and keeps its place in the tab order; its tooltip and its accessible name say
+why. The routes themselves stay open: a page reached by its address says what it cannot do.
+
 ### Phones and very wide windows
 
 Below Tailwind's `md` width (768 px), `useNarrow()` is true: `AppLayout` renders no sidebar, and the status bar shows

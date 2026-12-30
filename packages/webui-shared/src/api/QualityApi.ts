@@ -11,7 +11,7 @@ import {
   QualityRun,
   QualityRunRequest,
 } from '../quality.ts';
-import { BenchRunning } from './BenchApi.ts';
+import { BenchRunning, ExternalServerRunning } from './BenchApi.ts';
 import { HubErrors } from './HfApi.ts';
 import { IdParam, QuestionIdParam } from './params.ts';
 import {
@@ -24,14 +24,13 @@ import {
   QualityRunNotFound,
   QualityRunNotRunning,
   QualityRunStillRunning,
-  QualityServerUnsupported,
 } from './QualityErrors.ts';
 import { ServerNotReady } from './ServerApi.ts';
 
 const params = { id: IdParam };
 
-/** The refusals of anything that starts a quality run: a run or a benchmark going, no server, a router. */
-const QualityStartErrors = [QualityRunning, BenchRunning, ServerNotReady, QualityServerUnsupported] as const;
+/** The refusals of anything that starts a quality run: a run or a benchmark going, no server, an external one. */
+const QualityStartErrors = [QualityRunning, BenchRunning, ServerNotReady, ExternalServerRunning] as const;
 
 const required = { messageMissingKey: 'required' };
 const SAMPLES = 'samples: 1, 2, 4 or 8';
@@ -90,7 +89,7 @@ export class QualityApi extends HttpApiGroup.make('quality')
       OpenApi.annotations({
         summary: 'Start a quality run',
         description:
-          'Starts a quality benchmark on the llama-server that serves the chat (managed or external), without restarting it: the run is saved `preparing` and runs in the background (`202 Accepted`), publishing `quality-run` and `quality-progress` over `/ws`. `size` must be one of the sizes the benchmark offers (`400 RequestInvalid`).',
+          'Starts a quality benchmark on the running llama-server, without restarting it (an external one is refused: `409 ExternalServerRunning`): the run is saved `preparing` and runs in the background (`202 Accepted`), publishing `quality-run` and `quality-progress` over `/ws`. `size` must be one of the sizes the benchmark offers (`400 RequestInvalid`).',
       }),
     ),
     HttpApiEndpoint.get('get', '/api/quality/runs/:id', {

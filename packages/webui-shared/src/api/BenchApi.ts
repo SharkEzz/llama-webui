@@ -37,7 +37,9 @@ export class ServerStopTooSlow extends Schema.TaggedError<
   { httpApiStatus: 409, description: 'ServerStopTooSlow: An in-progress llama-server stop did not finish in time.' },
 ) {}
 
-/** A llama-server not started by llama-webui holds the port: `An external llama-server is running on port <port>: stop it first`. */
+/**
+ * A llama-server not started by llama-webui holds the port, refused by the benchmarks and the quality runs: `An external llama-server is running on port <port>: stop it first`.
+ */
 export class ExternalServerRunning extends Schema.TaggedError<
   ExternalServerRunning,
   { readonly ExternalServerRunning: unique symbol }

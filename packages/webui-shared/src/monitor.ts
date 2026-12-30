@@ -240,10 +240,9 @@ export const Snapshot = Schema.Struct({
   /** All GPUs, sorted by busId, hidden and sleeping ones included (not read). */
   allGpus: Schema.Array(GpuSample),
   /**
-   * Pid of the server whose VRAM on the GPUs was read after its load ended (null: an external server whose pid is not
-   * known). Absent before that, asleep and while it loads: `procVramBytes` may miss buffers it is still allocating.
+   * Pid of the server whose VRAM on the GPUs was read after its load ended. Absent when it is not known, before that, asleep and while it loads: `procVramBytes` may miss buffers it is still allocating.
    */
-  settledPid: Schema.Int.pipe(Schema.NullOr, Schema.optionalKey),
+  settledPid: Schema.optionalKey(Schema.Int),
   /** `dramBps`: bytes/s fetched from DRAM by llama-server (perf, core event); missing or null = unknown. */
   proc: Schema.NullOr(
     Schema.Struct({

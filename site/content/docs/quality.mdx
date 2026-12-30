@@ -38,8 +38,7 @@ run of 500, and two runs always share questions to compare.
 
 ## Run a benchmark
 
-A run asks the `llama-server` that is serving, managed by llama-webui or [external](/docs/server/#an-external-server), without restarting
-it. Start a [profile](/docs/profiles/) first; the form shows which model and profile will be asked, and how many slots
+A run asks the `llama-server` that llama-webui runs, without restarting it. Start a [profile](/docs/profiles/) first; the form shows which model and profile will be asked, and how many slots
 answer at once.
 
 1. Pick a benchmark. Its tile says whether its questions are already on your disk or will be downloaded on the first
@@ -56,7 +55,8 @@ default), **Max tokens** (16,384 by default, or the slot's context when it is sm
 An empty field leaves the server's own value, shown as the field's placeholder: by default, a run uses your profile's
 sampling settings.
 
-The form tells you why **Start run** is unavailable: no server running, a quality run already going, a speed benchmark
+The form tells you why **Start run** is unavailable: no server running, an
+[external](/docs/server/#an-external-server) one, a quality run already going, a speed benchmark
 running, or GPQA Diamond without a Hugging Face token. A quality run and a speed benchmark never run at the same time,
 and the server cannot be stopped or switched during a run. [Chat](/docs/chat/) stays available: it shares the slots.
 
@@ -122,7 +122,7 @@ wrong**; the open question shows both replies side by side. **Swap A and B** rev
 A run that was cancelled or interrupted (llama-webui stopped, or `llama-server` stopped or changed during the run) can
 be resumed from its row menu or its page: **Resume** asks the questions it has not answered and those that ended in an
 error, and keeps the rest. It is refused when the server now runs another profile or another command line than the run
-did, since its answers would then mix two configurations. A finished run with errors can be resumed too, to ask them
+did, since its answers would then mix two configurations. A run whose profile was deleted has no **Resume**. A finished run with errors can be resumed too, to ask them
 again.
 
 ## GPQA Diamond
@@ -140,7 +140,10 @@ keeps them on your machine: do not share screenshots of a GPQA run's questions o
 
 ## Limits
 
-- A run asks one server at a time, the one that serves; an external server in router mode is not supported.
+- A run asks one server at a time, the one that serves, and only a server started from a profile: llama-webui does not
+  know how an [external](/docs/server/#an-external-server) one was launched, so its score could not be tied to a
+  configuration. Runs that an earlier version asked of an external server stay in the history and can be compared, not
+  resumed.
 - The score depends on the prompt and the grading of this page: compare runs of the same benchmark with each other,
   not with published figures.
 - Runs whose prompt version differs (after an update of llama-webui that changes the prompt or the grading) cannot be

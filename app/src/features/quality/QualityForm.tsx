@@ -48,6 +48,8 @@ export function QualityForm() {
   const live = useQuality((s) => s.live);
   const benchLive = useBench((s) => s.live);
   const serving = useServer((s) => servesRequests(s.view?.state));
+  const external = useServer((s) => s.view?.state.kind === 'external');
+  const measurable = serving && !external;
   const [benchmark, setBenchmark] = useState<QualityBenchmark>('mmlu-pro');
   // Null: the benchmark's default size; set back to null when the benchmark changes (their sizes differ).
   const [size, setSize] = useState<number | null>(null);
@@ -58,7 +60,13 @@ export function QualityForm() {
 
   const entry = benchmarks.find((b) => b.id === benchmark);
   const chosenSize = size ?? entry?.defaultSize ?? QUALITY_CATALOGUE[benchmark].defaultSize;
-  const blocker = startBlocker({ serving, entry, qualityRunning: live !== null, benchRunning: benchLive !== null });
+  const blocker = startBlocker({
+    serving,
+    external,
+    entry,
+    qualityRunning: live !== null,
+    benchRunning: benchLive !== null,
+  });
 
   const start = async () => {
     const built = requestOf({ benchmark, size: chosenSize, samples, advanced });
@@ -118,12 +126,12 @@ export function QualityForm() {
 
           <div className="flex flex-col gap-3 border-t border-border pt-4">
             <ServerLine />
-            <Estimate benchmark={benchmark} size={chosenSize} samples={samples} enabled={serving} />
+            <Estimate benchmark={benchmark} size={chosenSize} samples={samples} enabled={measurable} />
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={() => void start()} disabled={blocker !== null || starting}>
                 <Play /> Start run
               </Button>
-              {blocker !== null && <Blocker serving={serving}>{blocker}</Blocker>}
+              {blocker !== null && <Blocker toServer={!measurable}>{blocker}</Blocker>}
             </div>
           </div>
         </div>
@@ -309,17 +317,16 @@ function Advanced(props: {
 function ServerLine() {
   const state = useServer((s) => s.view?.state);
   const serverProps = useServerProps();
-  if (!servesRequests(state)) return null;
+  if (!servesRequests(state) || state.kind === 'external') return null;
   const model = serverProps?.model_path;
   const slots = serverProps?.total_slots;
-  const profile = state.kind === 'external' ? 'external server' : `profile ${state.profile}`;
   return (
     <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
       <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
       Asks
       <span className="font-mono text-foreground">{model ? stem(model) : 'the loaded model'}</span>
       <span>
-        · {profile}
+        · profile {state.profile}
         {slots !== undefined && ` · ${slots} ${plural(slots, 'slot')}`}
       </span>
     </p>
@@ -349,12 +356,12 @@ function Estimate(props: { benchmark: QualityBenchmark; size: number; samples: Q
   return <p className="num text-sm text-muted-foreground">{estimateText(estimate)}</p>;
 }
 
-/** Why Start is off; without a server, the way to start one. */
-function Blocker({ serving, children }: { serving: boolean; children: ReactNode }) {
+/** Why Start is off; without a server to measure, the way to start one. */
+function Blocker({ toServer, children }: { toServer: boolean; children: ReactNode }) {
   return (
     <span className="flex items-center gap-2 text-sm text-muted-foreground">
       {children}
-      {!serving && (
+      {toServer && (
         <Button variant="link" size="sm" className="h-auto p-0" nativeButton={false} render={<Link to="/server" />}>
           <Server /> Server
         </Button>

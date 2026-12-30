@@ -72,20 +72,6 @@ export class QualityConfigChanged extends Schema.TaggedError<
   },
 ) {}
 
-/** The server cannot be measured (a router): `This llama-server is not supported for quality runs`. */
-export class QualityServerUnsupported extends Schema.TaggedError<
-  QualityServerUnsupported,
-  { readonly QualityServerUnsupported: unique symbol }
->()(
-  'QualityServerUnsupported',
-  { message: Schema.String },
-  {
-    httpApiStatus: 409,
-    description:
-      'QualityServerUnsupported: The llama-server that answers cannot run a quality benchmark (router mode).',
-  },
-) {}
-
 /** The run is not the current one: `This quality run is not running`. */
 export class QualityRunNotRunning extends Schema.TaggedError<
   QualityRunNotRunning,

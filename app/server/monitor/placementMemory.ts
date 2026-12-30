@@ -78,7 +78,7 @@ const resolveBusId = (
 
 /**
  * Builds a `ModelPlacement` from llama-server's `/models/sse` `data.memory` report (fallback when startup buffer logs
- * are missing, e.g. external server or `-lv < 4`). Returns `null` when no device holds any bytes.
+ * are missing, e.g. with `-lv < 4`). Returns `null` when no device holds any bytes.
  */
 export const placementFromMemory = (options: {
   readonly memory: ModelMemory;

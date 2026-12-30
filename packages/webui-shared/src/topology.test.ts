@@ -38,15 +38,14 @@ test('phaseOf: no server, stopping or crashed → stopped', () => {
   );
 });
 
-test('phaseOf: starting, external loading, or ready while health is still loading → loading', () => {
+test('phaseOf: starting, or ready or external while health is still loading → loading', () => {
   expect(phaseOf({ ...ready, kind: 'starting' }, null)).toBe('loading');
   expect(phaseOf(ready, snap({ health: 'loading' }))).toBe('loading');
-  expect(phaseOf({ kind: 'external', pid: 1, port: 8080, status: 'loading' }, null)).toBe('loading');
+  expect(phaseOf({ kind: 'external', pid: 1, port: 8080 }, snap({ health: 'loading' }))).toBe('loading');
 });
 
-test('phaseOf: sleeping (managed or external) → sleeping', () => {
+test('phaseOf: sleeping → sleeping', () => {
   expect(phaseOf({ ...ready, kind: 'sleeping' }, snap({}))).toBe('sleeping');
-  expect(phaseOf({ kind: 'external', pid: 1, port: 8080, status: 'sleeping' }, snap({}))).toBe('sleeping');
 });
 
 test('phaseOf: ready with no busy slot → idle', () => {

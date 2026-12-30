@@ -342,9 +342,6 @@ const reach = (
     case 'stopping':
       return { skip: 'llama-server is stopping' };
     case 'external':
-      return state.status === 'loading'
-        ? { skip: 'llama-server is loading its model' }
-        : { baseUrl: baseUrlOf(targetOf(state)), asleep: state.status === 'sleeping' };
     case 'ready':
     case 'sleeping':
       return { baseUrl: baseUrlOf(targetOf(state)), asleep: state.kind === 'sleeping' };

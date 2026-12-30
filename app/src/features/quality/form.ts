@@ -74,14 +74,17 @@ export function requestOf(
   };
 }
 
-/** Why Start is off, or null: no server to ask, a run that holds it, a dataset that cannot be read. */
+/** Why Start is off, or null: no server to ask, or an external one, a run that holds it, a dataset that cannot be read. */
 export function startBlocker(state: {
   readonly serving: boolean;
+  /** The server was started outside llama-webui: its configuration is not known. */
+  readonly external: boolean;
   readonly entry: QualityBenchmarkEntry | undefined;
   readonly qualityRunning: boolean;
   readonly benchRunning: boolean;
 }): string | null {
   if (!state.serving) return 'Start a server to run a benchmark.';
+  if (state.external) return 'An external server cannot be measured: stop it, then start a profile.';
   if (state.qualityRunning) return 'A quality run is in progress.';
   if (state.benchRunning) return 'A speed benchmark is running.';
   if (state.entry?.dataset === 'token-required') return `${state.entry.label} needs a Hugging Face token.`;

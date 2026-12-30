@@ -1,17 +1,15 @@
 import { assert, layer } from '@effect/vitest';
 import { Api, DEFAULT_SETTINGS, type MemoryMap, MiB, type Profile, type ServerState } from '@llama-webui/shared';
-import { Array as Arr, Context, Effect, FileSystem, Layer, Option, Path, Schedule } from 'effect';
+import { Array as Arr, Effect, FileSystem, Layer, Path, Schedule } from 'effect';
 import { HttpServer } from 'effect/http';
 import { HttpApiTest } from 'effect/http-api';
 import { LogRing } from '../logs/LogRing.ts';
-import { Placement } from '../monitor/Placement.ts';
 import { buildCommand } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { type FakeTensor, writeGguf } from '../testing/gguf.ts';
 import { FAKE, fakeOutside, freePort, pidAlive } from '../testing/llama.ts';
 import { ServicesTest } from '../testing/services.ts';
 import { MemoryHandlers } from './http.ts';
-import { Memory } from './Memory.ts';
 
 const makeClient = HttpApiTest.groups(Api, ['memory']);
 
@@ -168,43 +166,20 @@ layer(Handlers, { excludeTestServices: true })('MemoryApi', (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('maps a server started by hand, its model read from its command and its folder', () =>
+  it.effect('an external server has no map', () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { dir } = yield* modelFolder;
+      const client = yield* makeClient;
+      const supervisor = yield* Supervisor;
       const port = yield* freePort;
-      const outside = yield* fakeOutside({ port, env: { FAKE_SSE: '1' } });
-      const procRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'lw-proc-' });
-      const proc = path.join(procRoot, String(outside.pid));
-      yield* fs.makeDirectory(proc);
-      yield* fs.writeFileString(path.join(proc, 'cmdline'), `llama-server\0-m\0m.gguf\0--port\0${port}\0`);
-      yield* fs.symlink(dir, path.join(proc, 'cwd'));
-      // The supervisor reads the pid in the same folder: `/proc` has the fake under another name.
-      const context = yield* Layer.build(
-        Memory.layerWith({ procRoot }).pipe(
-          Layer.provideMerge(Placement.layerWith({ gpus: Effect.succeed([]) })),
-          Layer.provideMerge(Supervisor.layerWith({ killTimeout: '1 second', healthPoll: '50 millis', procRoot })),
-        ),
-      );
-      const memory = Context.get(context, Memory);
-      const supervisor = Context.get(context, Supervisor);
+      const outside = yield* fakeOutside({ port });
       const detected = yield* supervisor.detectExternal(port);
       assert.isTrue(detected);
-      const layout = yield* memory.current.pipe(when(Option.isSome));
-      const { map } = Option.getOrThrow(layout);
-      assert.deepInclude(map, { model: 'Tiny', source: 'computed' });
-      // The fake reports 12 GiB on its card: what the model does not explain is told, not hidden.
-      const card = Arr.findFirst(map.devices, (d) => d.buffer.device === 'CUDA0');
-      assert.isAbove(Option.getOrThrow(card).gapBytes, 11 * 1024 * MiB);
-
+      const map = yield* client.memory.map();
+      assert.isNull(map);
+      const refused = yield* Effect.flip(client.memory.tensors({ query: {} }));
+      assert.strictEqual(refused._tag, 'NoMemoryMap');
       yield* Effect.sync(() => outside.child.kill('SIGKILL'));
-      yield* supervisor.recheckExternal.pipe(
-        Effect.andThen(supervisor.state),
-        when((state) => state.kind === 'idle'),
-      );
-      yield* memory.current.pipe(when(Option.isNone));
       yield* Effect.sync(() => pidAlive(outside.pid)).pipe(when((alive) => !alive));
-    }).pipe(Effect.scoped),
+    }),
   );
 });

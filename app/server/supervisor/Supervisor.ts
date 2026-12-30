@@ -17,7 +17,6 @@ import {
   Duration,
   Effect,
   Equal,
-  Exit,
   Fiber,
   FileSystem,
   Layer,
@@ -26,7 +25,6 @@ import {
   type Path,
   Predicate,
   PubSub,
-  Schema,
   Scope,
   Semaphore,
   Stream,
@@ -35,7 +33,7 @@ import {
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { sanitizeLoadProgress, streamModelsSse } from '../llama/modelsSse.ts';
-import { baseUrlOf, health, type Located, locate, readProps, refusesKey, targetOf } from '../llama/probes.ts';
+import { health, type Located, locate, targetOf } from '../llama/probes.ts';
 import { findLlamaServerPid, isAlive } from '../llama/procScan.ts';
 import { isIdleNoise, linesOf } from '../logs/lines.ts';
 import { LogRing } from '../logs/LogRing.ts';
@@ -54,7 +52,7 @@ interface Running {
   readonly cmd: BuiltCommand;
 }
 
-/** What the supervisor holds: the state, the last command launched, the running process, SSE memory and external watch scope. */
+/** What the supervisor holds: the state, the last command launched, the running process and its SSE memory. */
 interface Held {
   readonly state: ServerState;
   readonly last: Option.Option<BuiltCommand>;
@@ -63,8 +61,6 @@ interface Held {
   readonly memory: ModelMemory | null;
   /** Last memory breakdown received from `/models/sse` for this server, restored on wakeup from sleep. */
   readonly lastLoadedMemory: ModelMemory | null;
-  /** Scope of the SSE watcher attached to the current external server; closed when leaving `external`. */
-  readonly externalScope: Option.Option<Scope.Closeable>;
 }
 
 const exitedLine = ({ code, signal }: Ending) =>
@@ -98,8 +94,6 @@ const externalOf = ({ port, https, pid }: External) => ({
 const isSameExternal = (state: ServerState, { port, pid }: Pick<External, 'port' | 'pid'>): boolean =>
   state.kind === 'external' && state.port === port && state.pid === pid;
 
-const isServerProps = Schema.is(Schema.Struct({ role: Schema.optionalKey(Schema.String) }));
-
 /** The llama-server llama-webui runs: its state, one lifecycle operation at a time, the process in a scope of its own. */
 export class Supervisor extends Context.Service<
   Supervisor,
@@ -115,7 +109,7 @@ export class Supervisor extends Context.Service<
     readonly apiKey: Effect.Effect<string | null>;
     /** Every new state from the subscription on, in the order of the changes; subscribed when the effect runs. */
     readonly changes: Effect.Effect<Stream.Stream<ServerState>, never, Scope.Scope>;
-    /** Memory breakdown reported by `/models/sse` for the active server (managed or external); null when unavailable or sleeping. */
+    /** Memory breakdown reported by `/models/sse` for the managed server; null when unavailable or sleeping. */
     readonly memory: Effect.Effect<ModelMemory | null>;
     /** Every change of `memory` from the subscription on, in order. */
     readonly memoryChanges: Effect.Effect<Stream.Stream<ModelMemory | null>, never, Scope.Scope>;
@@ -172,7 +166,6 @@ export class Supervisor extends Context.Service<
           proc: Option.none(),
           memory: null,
           lastLoadedMemory: null,
-          externalScope: Option.none(),
         });
         const lock = yield* Semaphore.make(1);
         /** Done when the layer ends: a dry run in progress is left there. */
@@ -201,9 +194,6 @@ export class Supervisor extends Context.Service<
         const layerScope = yield* Effect.scope;
         const ops = yield* Scope.fork(layerScope);
 
-        const closeScope = (scope: Option.Option<Scope.Closeable>): Effect.Effect<void> =>
-          Option.match(scope, { onNone: () => Effect.void, onSome: (s) => Scope.close(s, Exit.void) });
-
         /**
          * The one way the state changes: `f` sees what is held and answers what to hold instead, or none (the state is
          * no longer the one its caller saw). A new state is published as `server-state` and to `changes`, and a new
@@ -217,11 +207,7 @@ export class Supervisor extends Context.Service<
               onSome: (next) => {
                 const stateChanged = !Equal.equals(next.state, now.state);
                 const memoryChanged = !Equal.equals(next.memory, now.memory);
-                const replacedExternal =
-                  Option.isSome(now.externalScope) &&
-                  (Option.isNone(next.externalScope) || next.externalScope.value !== now.externalScope.value);
                 return Effect.gen(function* () {
-                  if (replacedExternal) yield* closeScope(now.externalScope);
                   if (stateChanged) {
                     yield* hub.publish({ type: 'server-state', payload: viewOf(next) });
                     yield* PubSub.publish(states, next.state);
@@ -443,116 +429,19 @@ export class Supervisor extends Context.Service<
             }
           }).pipe(Effect.provideContext(context));
 
-        /** Applies one `/models/sse` event to an external server's state and memory. */
-        const applyExternalEvent = Effect.fnUntraced(function* (server: External, event: ModelsSseEvent) {
-          if (event.event !== 'status_change') return;
-          if (event.status === 'unloaded') {
-            yield* recheckExternal;
-            return;
-          }
-          yield* change((now) => {
-            if (!isSameExternal(now.state, server)) return Option.none();
-            if (event.status === 'loading') {
-              const previous = stateLoadProgress(now.state);
-              const progress =
-                event.progress === undefined ? previous : sanitizeLoadProgress({ progress: event.progress, previous });
-              const nextState: ServerState = {
-                ...externalOf(server),
-                status: 'loading',
-                ...(progress === null ? {} : { progress }),
-              };
-              if (Equal.equals(now.state, nextState) && now.memory === null) return Option.none();
-              return Option.some({ ...now, memory: null, state: nextState });
-            }
-            if (event.status === 'loaded') {
-              const lastLoadedMemory = event.memory ?? now.lastLoadedMemory;
-              const memory = event.memory ?? now.lastLoadedMemory;
-              const nextState: ServerState = { ...externalOf(server), status: 'ready' };
-              if (Equal.equals(now.state, nextState) && Equal.equals(now.memory, memory)) return Option.none();
-              return Option.some({ ...now, memory, lastLoadedMemory, state: nextState });
-            }
-            if (event.status === 'sleeping') {
-              const nextState: ServerState = { ...externalOf(server), status: 'sleeping' };
-              if (Equal.equals(now.state, nextState) && now.memory === null) return Option.none();
-              return Option.some({ ...now, memory: null, state: nextState });
-            }
-            return Option.none();
-          });
-        });
-
-        /**
-         * Follows `/models/sse` for an external single-model server. A router's events describe individual models.
-         * A server that refuses `/props` (401 or 403: started with another API key than that of the settings) would
-         * refuse the stream too, and log every try: it is asked again only once the key of the settings changed.
-         */
-        const watchExternal = (server: External): Effect.Effect<void> =>
-          Effect.gen(function* () {
-            const target = { port: server.port, https: server.https };
-            /** The key the server refused last (null: a request without one), none while it refused nothing. */
-            let refused = Option.none<string | null>();
-            /** One look at `/props`, then one connection to the stream: whether to try again. */
-            const round = Effect.gen(function* () {
-              const apiKey = yield* externalKey;
-              if (Option.contains(refused, apiKey)) return true;
-              const details = yield* readProps(baseUrlOf(target)).pipe(
-                Effect.updateService(LlamaHttp, keyed(apiKey)),
-                Effect.result,
-              );
-              if (details._tag === 'Failure') {
-                if (refusesKey(details.failure)) {
-                  refused = Option.some(apiKey);
-                  return true;
-                }
-                // A 503 during the first load, a slow or failed answer: tried again while this server is the one
-                // watched. A server gone leaves `external` (the loop ends at its next round).
-                const status = yield* health(target);
-                if (Option.isNone(status)) yield* recheckExternal;
-                return true;
-              }
-              if (!isServerProps(details.success) || details.success.role === 'router') return false;
-              const outcome = yield* streamModelsSse(target).pipe(
-                Stream.updateService(LlamaHttp, keyed(apiKey)),
-                Stream.runForEach((event) => applyExternalEvent(server, event)),
-                Effect.result,
-              );
-              if (outcome._tag === 'Success') yield* recheckExternal;
-              else if (outcome.failure._tag === 'ModelsSseUnsupported') return false;
-              return true;
-            }).pipe(
-              Effect.catchCauseIf(Predicate.not(Cause.hasInterruptsOnly), (cause) =>
-                Effect.as(Effect.logError('following /models/sse of an external llama-server', cause), true),
-              ),
-            );
-            for (;;) {
-              const current = yield* SynchronizedRef.get(held);
-              if (!isSameExternal(current.state, server)) return;
-              const again = yield* round;
-              if (!again) return;
-              yield* Effect.sleep(options.healthPoll);
-            }
-          }).pipe(Effect.provideContext(context));
-
-        /** Transitions `idle` or `crashed` into `external` and starts its scoped `/models/sse` watcher. */
-        const enterExternal = Effect.fnUntraced(function* (server: External) {
-          const extScope = yield* Scope.fork(ops);
-          const entered = yield* change((now) =>
+        /** `idle` or `crashed` becomes `external`: whether it did. */
+        const enterExternal = (server: External) =>
+          change((now) =>
             Option.isNone(now.proc) && (now.state.kind === 'idle' || now.state.kind === 'crashed')
-              ? Option.some({
-                  ...now,
-                  memory: null,
-                  lastLoadedMemory: null,
-                  externalScope: Option.some(extScope),
-                  state: externalOf(server),
-                })
+              ? Option.some({ ...now, state: externalOf(server) })
               : Option.none(),
           );
-          if (!entered) {
-            yield* Scope.close(extScope, Exit.void);
-            return false;
-          }
-          yield* watchExternal(server).pipe(Effect.forkIn(extScope));
-          return true;
-        });
+
+        /** `external` becomes `idle`, unless another server was seen since `server`. */
+        const leaveExternal = (server: Pick<External, 'port' | 'pid'>) =>
+          change((now) =>
+            isSameExternal(now.state, server) ? Option.some({ ...now, state: { kind: 'idle' } }) : Option.none(),
+          );
 
         /** The port of `cmd` answers already: whose it is. */
         const portTaken = Effect.fnUntraced(function* (cmd: BuiltCommand, { target, isLlama }: Located) {
@@ -586,17 +475,7 @@ export class Supervisor extends Context.Service<
             if (Option.isSome(answers)) {
               return yield* externalError(external.port, external.pid);
             }
-            yield* change((now) =>
-              isSameExternal(now.state, external)
-                ? Option.some({
-                    ...now,
-                    memory: null,
-                    lastLoadedMemory: null,
-                    externalScope: Option.none(),
-                    state: { kind: 'idle' },
-                  })
-                : Option.none(),
-            );
+            yield* leaveExternal(external);
           }
           if (Option.isSome(before.proc)) {
             return yield* ServerAlreadyRunning.make({ message: 'a server is already running' });
@@ -640,7 +519,6 @@ export class Supervisor extends Context.Service<
                   proc: Option.some(running),
                   memory: null,
                   lastLoadedMemory: null,
-                  externalScope: Option.none(),
                   state: { kind: 'starting', ...launchedOf(cmd, handle.pid), since },
                 }),
               );
@@ -744,17 +622,7 @@ export class Supervisor extends Context.Service<
           if (state.pid !== null && (yield* isAlive(state.pid))) return;
           const answers = yield* health(targetOf(state));
           if (Option.isSome(answers)) return;
-          yield* change((now) =>
-            isSameExternal(now.state, state)
-              ? Option.some({
-                  ...now,
-                  memory: null,
-                  lastLoadedMemory: null,
-                  externalScope: Option.none(),
-                  state: { kind: 'idle' },
-                })
-              : Option.none(),
-          );
+          yield* leaveExternal(state);
         }).pipe(Effect.provideContext(context), Effect.withSpan('Supervisor.recheckExternal'));
 
         // The end of the layer: after the operation in progress, llama-server is stopped as a stop does.

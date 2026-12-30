@@ -1,7 +1,5 @@
 import {
   type HistoryDump,
-  isServerLoading,
-  isServerSleeping,
   type NvidiaSource,
   type ServerState,
   type Settings,
@@ -79,12 +77,8 @@ const activeOf = (
           (state.kind === 'starting' && state.waking === true),
       });
     case 'external':
-      return Option.some({
-        target: targetOf(state),
-        pid: state.pid,
-        // `loading` once it answers: the reload after a sleep.
-        noSlots: isServerSleeping(state) || isServerLoading(state),
-      });
+      // Whether it sleeps is not known: a read of `/slots` wakes it.
+      return Option.some({ target: targetOf(state), pid: state.pid, noSlots: false });
     default:
       return Option.none();
   }

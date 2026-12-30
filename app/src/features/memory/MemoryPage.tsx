@@ -40,6 +40,9 @@ const EMPTY: Readonly<Record<Phase, string>> = {
     'The buffers of this server are not known: its profile has a -lv below 4, or it does not have /models/sse.',
 };
 
+const EMPTY_EXTERNAL =
+  'This llama-server was started outside llama-webui: the map needs a server started from a profile, whose command and log llama-webui knows.';
+
 /** What each buffer of the loaded model holds, drawn to scale, and the way a token takes through it. */
 export function MemoryPage() {
   const map = useMemoryMap((s) => s.map);
@@ -65,7 +68,7 @@ export function MemoryPage() {
         <LoadedMap map={map} phase={phase} />
       ) : isLoaded ? (
         <GlassCard>
-          <p className="text-sm text-muted-foreground">{EMPTY[phase]}</p>
+          <p className="text-sm text-muted-foreground">{state?.kind === 'external' ? EMPTY_EXTERNAL : EMPTY[phase]}</p>
           {phase === 'stopped' && (
             <Button size="sm" className="mt-3" nativeButton={false} render={<Link to="/server" />}>
               Start a server

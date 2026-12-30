@@ -89,20 +89,20 @@ const PROPS = {
 
 const REQUEST: QualityRunRequest = { benchmark: 'mmlu-pro', size: 4 };
 
-/** A run of `REQUEST` as `start` stores it on the stub (an external server), its dataset read. */
-const STORED: NewQualityRun = {
+/** A run of `REQUEST` as `start` stores it on the stub, its dataset read; without a profile, it cannot be resumed. */
+const storedOn = (profileId: number | null = null): NewQualityRun => ({
   benchmark: 'mmlu-pro',
   size: 4,
   samples: 1,
   concurrency: 2,
   sampling: {},
-  server: { profileId: null, profileName: null, command: null, modelPath: '/m.gguf', props: PROPS },
+  server: { profileId, profileName: null, command: null, modelPath: '/m.gguf', props: PROPS },
   modelPath: '/m.gguf',
-  profileId: null,
+  profileId,
   datasetVersion: 'test-v1',
   promptVersion: PROMPT_VERSION,
   totalItems: 4,
-};
+});
 
 /** The runner under test, built in the test's scope, on the stub's server by default. */
 const runnerWith = (options: {
@@ -156,6 +156,14 @@ const dyingPutItem = (writes: number) =>
       });
     }),
   );
+
+/** The id of a new profile: what a run needs to be resumed. */
+const newProfile = Effect.flatMap(ProfilesRepo, (profiles) =>
+  profiles.create({ name: 'A', model: 'm.gguf', host: '127.0.0.1', port: 9, args: [], env: {} }),
+).pipe(
+  Effect.map((profile) => profile.id),
+  Effect.orDie,
+);
 
 const targetOf = (stub: QualityStub, profileId: number | null = null): ChatTarget => ({
   host: '127.0.0.1',
@@ -233,14 +241,18 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
   it.effect('a run asks its questions up to the slots, grades them and ends done', () =>
     Effect.gen(function* () {
       const llama = yield* qualityStub({ props: PROPS, reply: () => answerA() });
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profileId)) });
       const run = yield* runner.start(REQUEST);
       assert.deepStrictEqual(
         [run.status, run.counts.total, run.concurrency, run.samples, run.promptVersion],
         ['preparing', 4, 2, 1, PROMPT_VERSION],
       );
       assert.deepStrictEqual(run.server.props, PROPS);
-      assert.deepStrictEqual([run.server.profileId, run.server.command, run.server.modelPath], [null, null, '/m.gguf']);
+      assert.deepStrictEqual(
+        [run.server.profileId, run.server.command, run.server.modelPath],
+        [profileId, null, '/m.gguf'],
+      );
       const done = yield* ended(run.id);
       assert.strictEqual(done.status, 'done');
       assert.deepStrictEqual(done.counts, {
@@ -409,15 +421,27 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
     }),
   );
 
-  it.effect('an external server in router mode is refused', () =>
+  it.effect('an external server is refused, to start and to resume: nothing asked, the lock given back', () =>
     Effect.gen(function* () {
-      const llama = yield* qualityStub({ props: { ...PROPS, role: 'router' }, reply: () => answerA() });
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const llama = yield* qualityStub({ props: PROPS, reply: () => answerA() });
+      const supervisor = yield* Supervisor;
+      const detected = yield* supervisor.detectExternal(llama.port);
+      assert.isTrue(detected);
+      const runner = yield* runnerWith({ target: null });
+      const refusal = [
+        'ExternalServerRunning',
+        `An external llama-server is running on port ${llama.port}: stop it first`,
+      ];
       const refused = yield* Effect.flip(runner.start(REQUEST));
-      assert.deepStrictEqual(
-        [refused._tag, refused.message],
-        ['QualityServerUnsupported', 'An external llama-server in router mode is not supported: load one model'],
-      );
+      assert.deepStrictEqual([refused._tag, refused.message], refusal);
+      // A run asked of an external server when that was possible: still there, as it was.
+      const repo = yield* QualityRunsRepo;
+      const created = yield* repo.create(storedOn());
+      const stopped = yield* repo.setStatus(created.id, 'interrupted', { finishedAt: 1 });
+      const resumed = yield* Effect.flip(runner.resume(created.id));
+      assert.deepStrictEqual([resumed._tag, resumed.message], refusal);
+      const all = yield* listRuns;
+      assert.deepStrictEqual(all, [stopped]);
       assert.strictEqual(llama.bodies().length, 0);
       yield* free(runner);
     }),
@@ -434,7 +458,8 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
           return asked === 3 ? answerA(10_000) : answerA(0);
         },
       });
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profileId)) });
       const run = yield* runner.start(REQUEST);
       yield* waitFor(
         Effect.sync(() => llama.bodies().length),
@@ -522,7 +547,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
           return late ? answerA(5000) : answerA(0);
         },
       });
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), itemTimeout: '200 millis' });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({
+        target: Effect.succeedSome(targetOf(llama, profileId)),
+        itemTimeout: '200 millis',
+      });
       const run = yield* runner.start(REQUEST);
       const done = yield* ended(run.id);
       assert.deepStrictEqual(
@@ -781,9 +810,10 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
           atVersion: () => Effect.succeedNone,
         }),
       );
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profileId)), datasets: flaky });
       const repo = yield* QualityRunsRepo;
-      const created = yield* repo.create(STORED);
+      const created = yield* repo.create(storedOn(profileId));
       const error = { tag: 'LlamaUnreachable', message: 'llama-server stopped during the run' };
       const stopped = yield* repo.setStatus(created.id, 'interrupted', { error, finishedAt: 1 });
       const refused = yield* Effect.flip(runner.resume(created.id));
@@ -819,10 +849,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
           atVersion: () => Effect.succeedNone,
         }),
       );
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)), datasets: flaky });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profileId)), datasets: flaky });
       const repo = yield* QualityRunsRepo;
       // Cancelled while it prepared: no dataset version, no item.
-      const created = yield* repo.create({ ...STORED, datasetVersion: '' });
+      const created = yield* repo.create({ ...storedOn(profileId), datasetVersion: '' });
       yield* repo.setStatus(created.id, 'cancelled', { finishedAt: 1 });
       // Its dataset is read by the work, after the 202.
       const resumed = yield* runner.resume(created.id);
@@ -847,10 +878,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
   it.effect('the live counts the stored items, errors included, across a resume that retries one', () =>
     Effect.gen(function* () {
       const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(20) });
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profileId)) });
       const repo = yield* QualityRunsRepo;
       // Interrupted after two items, one of them an error: two left, one to ask again.
-      const created = yield* repo.create(STORED);
+      const created = yield* repo.create(storedOn(profileId));
       const base = { sample: 0, expected: 'A', durationMs: 10 };
       yield* repo.putItem(created.id, {
         ...base,
@@ -925,10 +957,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
   it.effect("a resume's first live counts the kept items", () =>
     Effect.gen(function* () {
       const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(20) });
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profileId)) });
       const repo = yield* QualityRunsRepo;
       // Interrupted after two items: q1 right, q2 wrong.
-      const created = yield* repo.create(STORED);
+      const created = yield* repo.create(storedOn(profileId));
       const base = { sample: 0, expected: 'A', durationMs: 10, extracted: 'A', tokens: 5, content: 'Answer: A' };
       yield* repo.putItem(created.id, { ...base, questionId: 'q1', status: 'correct' });
       yield* repo.putItem(created.id, { ...base, questionId: 'q2', expected: 'B', status: 'wrong' });
@@ -951,10 +984,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
   it.effect('a run asked with other prompts, or of another dataset version, is not resumed', () =>
     Effect.gen(function* () {
       const llama = yield* qualityStub({ props: PROPS, reply: () => answerA(0) });
-      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama)) });
+      const profileId = yield* newProfile;
+      const runner = yield* runnerWith({ target: Effect.succeedSome(targetOf(llama, profileId)) });
       const repo = yield* QualityRunsRepo;
       const stopped = Effect.fnUntraced(function* (fields: Partial<NewQualityRun>) {
-        const run = yield* repo.create({ ...STORED, ...fields });
+        const run = yield* repo.create({ ...storedOn(profileId), ...fields });
         return yield* repo.setStatus(run.id, 'interrupted', { finishedAt: 1 });
       });
       const message = 'The prompts or the dataset of this benchmark changed since this run: start a new run';
@@ -1120,7 +1154,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
   it.effect('a run left running in the database is interrupted when the runner is built', () =>
     Effect.gen(function* () {
       const repo = yield* QualityRunsRepo;
-      const created = yield* repo.create(STORED);
+      const created = yield* repo.create(storedOn());
       yield* repo.setStatus(created.id, 'running', { startedAt: 1 });
       yield* runnerWith({ target: Effect.succeedNone });
       const after = yield* runOf(created.id);

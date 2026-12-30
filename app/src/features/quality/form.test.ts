@@ -79,7 +79,7 @@ describe('requestOf', () => {
 });
 
 describe('startBlocker', () => {
-  const ok = { serving: true, entry: MMLU, qualityRunning: false, benchRunning: false };
+  const ok = { serving: true, external: false, entry: MMLU, qualityRunning: false, benchRunning: false };
 
   it('none when a server serves and nothing runs', () => {
     expect(startBlocker(ok)).toBeNull();
@@ -87,6 +87,9 @@ describe('startBlocker', () => {
 
   it('says why Start is off, the server first', () => {
     expect(startBlocker({ ...ok, serving: false })).toBe('Start a server to run a benchmark.');
+    expect(startBlocker({ ...ok, external: true, qualityRunning: true })).toBe(
+      'An external server cannot be measured: stop it, then start a profile.',
+    );
     expect(startBlocker({ ...ok, qualityRunning: true })).toBe('A quality run is in progress.');
     expect(startBlocker({ ...ok, benchRunning: true })).toBe('A speed benchmark is running.');
     expect(startBlocker({ ...ok, entry: GPQA })).toBe('GPQA Diamond needs a Hugging Face token.');

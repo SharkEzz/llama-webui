@@ -3,8 +3,9 @@ import { type ComponentProps, type ReactNode, type TransitionEvent, useLayoutEff
 import { matchPath, NavLink, useLocation } from 'react-router';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useServer } from '@/lib/server';
 import { cn } from '@/lib/utils';
-import { type AppRoute, type FoldableGroup, GROUP_LABELS, navGroups, ROUTES } from './routes';
+import { type AppRoute, type FoldableGroup, GROUP_LABELS, isOff, navGroups, ROUTES } from './routes';
 import { useSidebar } from './sidebarPrefs';
 
 const overview = ROUTES.filter((r) => r.group === 'overview');
@@ -20,7 +21,10 @@ const ROW =
   'group relative flex h-10 md:h-[clamp(2rem,4.15dvh,2.25rem)] w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-sm transition-colors text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring';
 const LABEL = 'overflow-hidden whitespace-nowrap';
 
-/** The row's name beside the sidebar, only while its label is clipped. */
+/** Why a row is off, in its tooltip and its accessible name. */
+const OFF_REASON = 'Not available with an external server: start one from a profile';
+
+/** A tooltip beside the row: its name while its label is clipped, or why it is off. */
 function RowTooltip({
   label,
   show,
@@ -48,6 +52,29 @@ function Item({ route, collapsed }: { route: AppRoute; collapsed: boolean }) {
   useLayoutEffect(() => {
     if (current) row.current?.scrollIntoView({ block: 'nearest' });
   }, [current]);
+  const off = useServer((s) => isOff(route.path, s.view?.state));
+  // A button, not a link without an address: it keeps its place in the tab order, so its reason is read.
+  if (off)
+    return (
+      <div ref={row}>
+        <RowTooltip label={collapsed ? `${route.label}. ${OFF_REASON}` : OFF_REASON} show>
+          <button
+            type="button"
+            aria-disabled="true"
+            aria-current={current ? 'page' : undefined}
+            className={cn(
+              ROW,
+              'cursor-not-allowed opacity-45 hover:bg-transparent hover:text-sidebar-foreground/70',
+              current && 'bg-sidebar-primary/14',
+            )}
+          >
+            <Icon className="size-4 shrink-0" aria-hidden="true" />
+            <span className={LABEL}>{route.label}</span>
+            <span className="sr-only">. {OFF_REASON}</span>
+          </button>
+        </RowTooltip>
+      </div>
+    );
   return (
     <div ref={row}>
       <RowTooltip label={route.label} show={collapsed}>

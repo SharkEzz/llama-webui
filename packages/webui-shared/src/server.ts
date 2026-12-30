@@ -27,13 +27,6 @@ export const LoadProgress = Schema.Struct({
 });
 export type LoadProgress = typeof LoadProgress.Type;
 
-/** Live status of an external llama-server reported by `/models/sse`, when that server supports it. */
-export const ExternalStatus = Schema.Literals(['loading', 'ready', 'sleeping']).annotate({
-  identifier: 'ExternalStatus',
-  description: 'Live state reported by an external llama-server over /models/sse.',
-});
-export type ExternalStatus = typeof ExternalStatus.Type;
-
 /**
  * State of the supervised llama-server, told by its `kind`. `host` is the `--host` it listens on: the probes go there
  * (loopback for a wildcard address). An external server is reached on loopback.
@@ -68,8 +61,6 @@ export const ServerState = Schema.Union([
     pid: Schema.NullOr(Schema.Int),
     port: Schema.Int,
     https,
-    status: Schema.optionalKey(ExternalStatus),
-    progress: Schema.optionalKey(LoadProgress),
   }),
 ]).annotate({
   identifier: 'ServerState',
@@ -164,21 +155,11 @@ export const loadProgressPct = (progress: LoadProgress): number | null => {
   return progress.value === null ? null : clamp01(progress.value) * 100;
 };
 
-/** Live loading progress attached to `state`, when starting or when an external server reports `loading`. */
+/** Live loading progress attached to `state`, while it starts. */
 export const stateLoadProgress = (state: ServerState | undefined): LoadProgress | null => {
-  if (state === undefined) return null;
-  if (state.kind === 'starting') return state.progress ?? null;
-  if (state.kind === 'external' && state.status === 'loading') return state.progress ?? null;
-  return null;
+  if (state?.kind !== 'starting') return null;
+  return state.progress ?? null;
 };
-
-/** True when the server (managed or external) is loading a model. */
-export const isServerLoading = (state: ServerState | undefined): boolean =>
-  state !== undefined && (state.kind === 'starting' || (state.kind === 'external' && state.status === 'loading'));
-
-/** True when the server (managed or external) is sleeping (`--sleep-idle-seconds`). */
-export const isServerSleeping = (state: ServerState | undefined): boolean =>
-  state !== undefined && (state.kind === 'sleeping' || (state.kind === 'external' && state.status === 'sleeping'));
 
 /** A state whose server takes requests: `ready`, `sleeping` (a request wakes it), waking up, or external. */
 export type ServingState = Extract<ServerState, { readonly kind: 'ready' | 'sleeping' | 'starting' | 'external' }>;

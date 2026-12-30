@@ -123,7 +123,7 @@ pass, **Incompatible** on the right those that fail, each with what was found (`
 | **Running llama-server** | `/health` answers, `/metrics` gives llama.cpp metrics, `/props` is read and has the fields llama-webui shows, the server runs the build of the binary of Settings, `/slots` lists the slots.            |
 
 The checks of the running server need one that is ready, started by llama-webui or [external](#an-external-server).
-They are skipped when none runs or while it loads its model, while a [benchmark](/docs/benchmark/) or a
+They are skipped when none runs or while llama-webui loads its model, while a [benchmark](/docs/benchmark/) or a
 [quality benchmark](/docs/quality/) uses it, and, except `/health` and `/metrics`, while it sleeps: the others would
 wake it.
 
@@ -157,7 +157,14 @@ An external server can be used but not controlled:
 
 - [Chat](/docs/chat/), the [Dashboard](/docs/dashboard/) and the **Server info** card work with it. Found while its
   model still loads, it fills the **Server info** card once the model is loaded.
-- It goes to sleep (`--sleep-idle-seconds`) under llama-webui only when it runs with `--metrics`: see
+- llama-webui does not know how it was launched or where its model is: there is no [memory map](/docs/memory/) and no
+  model split on [Topology](/docs/topology/), and a [benchmark](/docs/benchmark/), a [sweep](/docs/sweeps/), a
+  [quality run](/docs/quality/) or a [tuning measure](/docs/tuning/) needs a server started from a profile.
+  Their entries are grayed in the sidebar. Past runs are kept: their pages still open by their address
+  (`/bench`, `/quality`).
+- The status stays **External** while its model loads or sleeps, without a percentage.
+- It goes to sleep (`--sleep-idle-seconds`) under llama-webui only when it runs with `--metrics`, and one found
+  asleep is woken: see
   [Slots](/docs/dashboard/#slots-and-context).
 - **Start** is refused while it holds the port, with `port in use by an external server`. llama-webui never stops a
   process it did not start: stop it yourself to take back control.

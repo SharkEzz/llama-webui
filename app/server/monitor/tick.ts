@@ -278,7 +278,7 @@ export const endTick: {
           ? null
           : { processing: int(queue.processing), deferred: int(queue.deferred), busySlots: finite(queue.busySlots) },
       gpus: reading.pid === null ? [] : selectUsedGpus(reading.allGpus),
-      ...(loaded !== null && readAfterLoad(memory, reading) ? { settledPid: reading.pid } : {}),
+      ...(reading.pid !== null && loaded !== null && readAfterLoad(memory, reading) ? { settledPid: reading.pid } : {}),
       proc:
         reading.proc === null
           ? null

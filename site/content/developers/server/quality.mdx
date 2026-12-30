@@ -154,7 +154,7 @@ the smaller of the benchmark's default (16,384) and the slot's context (`default
 the prompt not taken off: llama-server stops a reply at the context's limit with `finish_reason: length`, so a reply that
 loops ends `truncated` either way. An item that takes more than 30 minutes is an `error` item (`timed out`).
 
-The server asked is the one `chatTarget` gives (the chat's: the managed server or an external one). The questions are
+The server asked is the managed one, as `chatTarget` gives it to the chat. The questions are
 asked in parallel, `concurrency` at a time: the request's (1 to 64, the bounds of the body), else the server's
 `total_slots`, else 1, and never more than `total_slots` when `/props` gives it (a request past the slots would wait in
 the server's queue, its wait counted against the item's deadline). The run stores the concurrency it uses, and a resume
@@ -175,8 +175,8 @@ A run keeps what produced it (`QualityRun`):
   `low` and `high`, and the `tokens` generated, all **read from the items** every time (nothing is incremented);
 - `status`, `error` (`{ tag, message }`) and the three times.
 
-`profileId` is a reference that goes to `NULL` when the profile is deleted; the rest of the record stays. An external
-server in router mode (`/props` says `role: router`) cannot be measured and is refused.
+`profileId` is a reference that goes to `NULL` when the profile is deleted; the rest of the record stays. A run
+without a profile name was asked of an external server by an earlier version: it is read and compared as the others.
 
 ## A run's life
 
@@ -193,8 +193,8 @@ preparing ──> interrupted (a resumed run's dataset could not be read: it sta
 
 - **Start** (`POST /api/quality/runs`) takes the lock, locates the server, records it, saves the run `preparing` and
   answers `202`. The refusals come in this order: a quality run going (`409 QualityRunning`), a speed benchmark going
-  (`409 BenchRunning`), no server to ask (`409 ServerNotReady`), an external server in router mode
-  (`409 QualityServerUnsupported`). The dataset is loaded **after** the answer, in the run's fiber: a dataset that
+  (`409 BenchRunning`), an external server (`409 ExternalServerRunning`, `refuseExternal`: llama-webui does not know its
+  command), no server to ask (`409 ServerNotReady`). The dataset is loaded **after** the answer, in the run's fiber: a dataset that
   cannot be read does not refuse the start, it makes the run `failed` with the error's tag (`HfUnreachable`,
   `HfRateLimited`, `HfGated`, `HfUnauthorized`, `HfNotFound`, `DatasetInvalid`) and its message. (A resume treats it
   otherwise: see [Resume](#resume).)
@@ -223,10 +223,10 @@ stored, and the run is saved `interrupted` with a tag the page can read.
 | a dataset error        | `failed`      | `HfUnreachable`, `HfRateLimited`, `HfGated`, `HfUnauthorized`, `HfNotFound` or `DatasetInvalid`       |
 | a dataset error        | `interrupted` | The same errors, on a resume whose dataset is read by the work (see [Resume](#resume))                |
 
-Before every item, the runner reads the target again and compares **what runs**, not the stored profile. A managed
-server is the same when its profile id and `Supervisor.lastCommand` (the command line it was launched with) are the
+Before every item, the runner reads the target again and compares **what runs**, not the stored profile. The server
+is the same when its profile id and `Supervisor.lastCommand` (the command line it was launched with) are the
 same as at the start, so editing or deleting the profile during the run changes nothing until llama-server is restarted
-with it. An external server has no profile and no command: only its disappearance is seen between two items.
+with it.
 
 ### Resume
 
@@ -239,17 +239,16 @@ refusals, in order:
 - `404 QualityRunNotFound`, then `409 QualityRunStillRunning` (a run `preparing` or `running`);
 - `409 QualityNothingToResume`: not one of the statuses above, or no item left to run;
 - `409 QualityConfigChanged` when the run's `promptVersion` is not the code's;
-- then those of a start, in its order (`QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`);
+- then those of a start, in its order (`QualityRunning`, `BenchRunning`, `ExternalServerRunning`, `ServerNotReady`);
 - `409 QualityConfigChanged` again when the server now runs another configuration than the run's;
 - the error of its dataset when it cannot be read (`502 HfUnreachable`, `403 HfGated`, `502 DatasetInvalid`, or another
   of the Hub's: `401 HfUnauthorized`, `404 HfNotFound`, `429 HfRateLimited`), the run left as it was and the lock given
   back;
 - last, `409 QualityConfigChanged` when the dataset version differs from the run's.
 
-`sameConfig()` is the server rule: a managed run needs the same profile and the same command line; an external one the
-same model, `build_info`, slot context (`n_ctx`) and default generation parameters of `/props`, and no command line on
-either side (a managed run whose profile was deleted since, its `profileId` gone to `NULL` but its command kept, does
-not match an external server). The dataset is read at the request (from its cache as a rule) to compare versions, and
+`sameConfig()` is the server rule: the same profile and the same command line. A run without a profile (deleted since, or
+asked of an external server by an earlier version) never matches; the web shows no **Resume** for it (`resumable()`).
+The dataset is read at the request (from its cache as a rule) to compare versions, and
 handed to the work. A run stopped before its dataset was read (cancelled or interrupted while `preparing`) has no
 version recorded (`datasetVersion` empty): its resume reads the dataset in the work, after the `202`, and records its
 version then. A failure there saves the run `interrupted` with the error's tag and message, never `failed`: a resume
@@ -339,7 +338,7 @@ counted twice, so `done` never exceeds `total`.
 | ------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/quality/benchmarks`                     | The catalogue with each dataset's state                                      |                                                                                                                                                                                         |
 | `GET /api/quality/runs`                           | `{ runs, live }`, newest first                                               |                                                                                                                                                                                         |
-| `POST /api/quality/runs`                          | `202` and the run, `preparing`                                               | `409` `QualityRunning`, `BenchRunning`, `ServerNotReady`, `QualityServerUnsupported`; `400` `RequestInvalid`                                                                            |
+| `POST /api/quality/runs`                          | `202` and the run, `preparing`                                               | `409` `QualityRunning`, `BenchRunning`, `ExternalServerRunning`, `ServerNotReady`; `400` `RequestInvalid`                                                                               |
 | `GET /api/quality/runs/:id`                       | `{ run }`                                                                    | `404` `QualityRunNotFound`                                                                                                                                                              |
 | `GET /api/quality/runs/:id/outcomes`              | `{ outcomes }`: every item without its reply, with its question's `category` | `404` `QualityRunNotFound`                                                                                                                                                              |
 | `GET /api/quality/runs/:id/questions/:questionId` | `{ question, samples }`: the question as asked, each sample with its reply   | `404` `QualityRunNotFound`, `QualityQuestionNotFound`; a `questionId` outside `[A-Za-z0-9_-]{1,64}` is a `404` `RouteNotFound`                                                          |

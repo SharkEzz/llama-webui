@@ -16,14 +16,6 @@ const PROPS = {
   default_generation_settings: { n_ctx: 4096, params: { temperature: 0.8 } },
 };
 
-const external = (props: Record<string, unknown> = PROPS): QualityServer => ({
-  profileId: null,
-  profileName: null,
-  command: null,
-  modelPath: '/m.gguf',
-  props,
-});
-
 const managed = (profileId: number, command: string): QualityServer => ({
   profileId,
   profileName: 'A',
@@ -37,72 +29,23 @@ describe('sameConfig', () => {
     assert.isTrue(sameConfig(managed(1, 'llama-server -m /m.gguf'), managed(1, 'llama-server -m /m.gguf')));
     assert.isFalse(sameConfig(managed(1, 'llama-server -m /m.gguf'), managed(1, 'llama-server -m /m.gguf -c 8192')));
     assert.isFalse(sameConfig(managed(1, 'llama-server -m /m.gguf'), managed(2, 'llama-server -m /m.gguf')));
-    // A managed run and an external server are never the same.
-    assert.isFalse(sameConfig(managed(1, 'llama-server -m /m.gguf'), external()));
-  });
-
-  it('an external server: the same model, build, slot context and default sampling', () => {
-    // Other keys (the slots) do not count.
-    assert.isTrue(sameConfig(external(), external({ ...PROPS, total_slots: 4 })));
-    assert.isFalse(sameConfig(external(), external({ ...PROPS, model_path: '/other.gguf' })));
-    assert.isFalse(sameConfig(external(), external({ ...PROPS, build_info: 'b2-test' })));
-    const settings = (nCtx: number, temperature: number) => ({
-      ...PROPS,
-      default_generation_settings: { n_ctx: nCtx, params: { temperature } },
-    });
-    assert.isFalse(sameConfig(external(), external(settings(8192, 0.8))));
-    assert.isFalse(sameConfig(external(), external(settings(4096, 0.2))));
-    assert.isTrue(sameConfig(external(), external(settings(4096, 0.8))));
     // Pipeable too.
-    assert.isTrue(sameConfig(external())(external()));
+    assert.isTrue(sameConfig(managed(1, 'llama-server'))(managed(1, 'llama-server')));
   });
 
-  it('a managed run whose profile was deleted is not the configuration of an external server', () => {
-    // As `QualityRunsRepo` reads it back: `profile_id` gone to null, the command line and the props kept.
-    const orphan: QualityServer = { ...managed(1, 'llama-server -m /m.gguf'), profileId: null };
-    assert.isFalse(sameConfig(orphan, external()));
-    assert.isFalse(sameConfig(external(), orphan));
+  it('a run without a profile: one asked of an external server, or whose profile was deleted since', () => {
+    // As `QualityRunsRepo` reads them back: no command line for the first, kept for the second.
+    const external: QualityServer = { ...managed(1, ''), profileId: null, profileName: null, command: null };
+    assert.isFalse(sameConfig(external, external));
+    assert.isFalse(sameConfig(external, managed(1, 'llama-server')));
+    const orphan: QualityServer = { ...managed(1, 'llama-server'), profileId: null };
+    assert.isFalse(sameConfig(orphan, managed(1, 'llama-server')));
   });
 });
 
 layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('snapshotAt', (it) => {
-  it.effect('an external server: the props that describe it, its model from them', () =>
+  it.effect('a server that does not answer, or none, is not ready', () =>
     Effect.gen(function* () {
-      const llama = yield* qualityStub({
-        props: { ...PROPS, chat_template: '{{ messages }}', modalities: { vision: false } },
-        reply: () => ({ content: '', finishReason: 'stop', tokens: 0 }),
-      });
-      const server = yield* snapshotAt({
-        host: null,
-        port: llama.port,
-        https: false,
-        apiKey: null,
-        profileId: null,
-        modelPath: null,
-      });
-      assert.deepStrictEqual(server, {
-        profileId: null,
-        profileName: null,
-        command: null,
-        modelPath: '/m.gguf',
-        props: PROPS,
-      });
-    }),
-  );
-
-  it.effect('a router is refused, and a server that does not answer is not ready', () =>
-    Effect.gen(function* () {
-      const llama = yield* qualityStub({
-        props: { ...PROPS, role: 'router' },
-        reply: () => ({ content: '', finishReason: 'stop', tokens: 0 }),
-      });
-      const router = yield* Effect.flip(
-        snapshotAt({ host: null, port: llama.port, https: false, apiKey: null, profileId: null, modelPath: null }),
-      );
-      assert.deepStrictEqual(
-        [router._tag, router.message],
-        ['QualityServerUnsupported', 'An external llama-server in router mode is not supported: load one model'],
-      );
       const port = yield* freePort;
       const silent = yield* Effect.flip(
         snapshotAt({ host: null, port, https: false, apiKey: null, profileId: null, modelPath: null }),
@@ -110,6 +53,23 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
       assert.deepStrictEqual([silent._tag, silent.message], ['ServerNotReady', 'llama-server is not ready']);
       const none = yield* Effect.flip(snapshotOf);
       assert.strictEqual(none._tag, 'ServerNotReady');
+    }),
+  );
+
+  it.effect('an external server is refused', () =>
+    Effect.gen(function* () {
+      const llama = yield* qualityStub({
+        props: PROPS,
+        reply: () => ({ content: '', finishReason: 'stop', tokens: 0 }),
+      });
+      const supervisor = yield* Supervisor;
+      const detected = yield* supervisor.detectExternal(llama.port);
+      assert.isTrue(detected);
+      const refused = yield* Effect.flip(snapshotOf);
+      assert.deepStrictEqual(
+        [refused._tag, refused.message],
+        ['ExternalServerRunning', `An external llama-server is running on port ${llama.port}: stop it first`],
+      );
     }),
   );
 

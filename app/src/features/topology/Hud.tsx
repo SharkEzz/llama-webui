@@ -36,6 +36,8 @@ import type { TopologyView } from './viewPrefs';
 
 export interface HudProps {
   phase: Phase;
+  /** The server was started outside llama-webui: its split is never known. */
+  external: boolean;
   loadProgress?: LoadProgress | null;
   snapshot: Snapshot | null;
   graph: TopologyGraph | null;
@@ -72,7 +74,17 @@ function colorOf(tones: Map<string, Tone>, nodeId: string | null): string {
   return tone ? TONE_VAR[tone] : 'var(--muted-foreground)';
 }
 
-export function Hud({ phase, loadProgress = null, snapshot, graph, placement, settled, tones, error }: HudProps) {
+export function Hud({
+  phase,
+  external,
+  loadProgress = null,
+  snapshot,
+  graph,
+  placement,
+  settled,
+  tones,
+  error,
+}: HudProps) {
   const ui = PHASE_UI[phase];
   const series = graph ? placementSeries(graph, placement) : [];
   const total = series.reduce((s, x) => s + x.bytes, 0);
@@ -107,13 +119,15 @@ export function Hud({ phase, loadProgress = null, snapshot, graph, placement, se
         <h2 className={TITLE}>Model</h2>
         {series.length === 0 ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            {phase === 'stopped'
-              ? 'No managed server: split unknown.'
-              : phase === 'loading'
-                ? 'Loading: the split arrives with the logs.'
-                : phase === 'sleeping'
-                  ? 'Model is sleeping: VRAM released until the next request.'
-                  : 'Split unknown: an external server without /models/sse, or a profile whose -lv is below 4.'}
+            {external
+              ? 'Split unknown for a server started outside llama-webui.'
+              : phase === 'stopped'
+                ? 'No managed server: split unknown.'
+                : phase === 'loading'
+                  ? 'Loading: the split arrives with the logs.'
+                  : phase === 'sleeping'
+                    ? 'Model is sleeping: VRAM released until the next request.'
+                    : 'Split unknown: the profile’s -lv is below 4.'}
           </p>
         ) : (
           <>

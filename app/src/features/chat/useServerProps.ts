@@ -1,13 +1,13 @@
 import { servesRequests } from '@llama-webui/shared';
 import { useEffect, useState } from 'react';
-import { getServerProps, isExternalLoaded, propsRetry, type ServerProps } from '@/lib/props';
+import { getServerProps, propsRetry, type ServerProps, useExternalLoaded } from '@/lib/props';
 import { useServer } from '@/lib/server';
 
 export type { ServerProps };
 
 /**
  * /props of the server that takes requests (reread when the running process changes, and once an external server found
- * while it loaded says it is loaded), otherwise null.
+ * while it loaded is loaded), otherwise null.
  */
 export function useServerProps(): ServerProps | null {
   const kind = useServer((s) => s.view?.state.kind);
@@ -18,7 +18,7 @@ export function useServerProps(): ServerProps | null {
   const [props, setProps] = useState<ServerProps | null>(null);
   // Out of those states, no props: cleared by the render that leaves it, before the effect of the next state
   if (liveGroup === null && props !== null) setProps(null);
-  const loaded = useServer((s) => isExternalLoaded(s.view?.state));
+  const loaded = useExternalLoaded();
   const [retry, setRetry] = useState({ loaded, n: 0 });
   const nextRetry = propsRetry(retry, { loaded, missing: props === null });
   if (nextRetry !== retry) setRetry(nextRetry);
