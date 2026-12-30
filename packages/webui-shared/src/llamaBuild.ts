@@ -224,6 +224,12 @@ export const LLAMA_BUILD_STEPS = ['source', 'configure', 'compile', 'install', '
 export const LlamaBuildStep = Schema.Literals(LLAMA_BUILD_STEPS);
 export type LlamaBuildStep = typeof LlamaBuildStep.Type;
 
+/**
+ * Why the `llama-bench` of a build could not list its devices; absent when it could. The build is usable all the same:
+ * the listing can crash while a llama-server holds the cards.
+ */
+const DevicesError = Schema.optionalKey(Schema.String);
+
 /** The build in progress, or the last one since llama-webui started. */
 export const LlamaBuildRun = Schema.Struct({
   /** Its number since llama-webui started, from 1. */
@@ -240,6 +246,7 @@ export const LlamaBuildRun = Schema.Struct({
   startedAt: Schema.Int,
   finishedAt: Schema.NullOr(Schema.Int),
   error: Schema.NullOr(Schema.String),
+  devicesError: DevicesError,
   /** The build it left in the list, a failed check included. */
   buildId: Schema.NullOr(Schema.String),
 }).annotate({
@@ -282,6 +289,7 @@ export const LlamaBuildRecord = Schema.Struct({
   sizeBytes: Schema.Finite,
   /** Why it does not run; null when its llama-server answered `--version` and `--help`. */
   error: Schema.NullOr(Schema.String),
+  devicesError: DevicesError,
 });
 export type LlamaBuildRecord = typeof LlamaBuildRecord.Type;
 

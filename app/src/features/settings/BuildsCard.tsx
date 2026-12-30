@@ -5,7 +5,7 @@ import { GlassCard } from '@/components/glass/GlassCard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatBytes, formatDuration, formatShortDate } from '@/lib/format';
-import { buildName, useLlamaCompile } from '@/lib/llamaCompile';
+import { buildName, unlistedText, useLlamaCompile } from '@/lib/llamaCompile';
 
 /** The builds llama-webui made: which one is in use, and the way back to another. */
 export function BuildsCard({ builds }: { builds: ReadonlyArray<LlamaBuild> }) {
@@ -28,7 +28,7 @@ export function BuildsCard({ builds }: { builds: ReadonlyArray<LlamaBuild> }) {
 function BuildRow({ build }: { build: LlamaBuild }) {
   const use = useLlamaCompile((s) => s.use);
   const remove = useLlamaCompile((s) => s.remove);
-  const { version, error, active, running } = build;
+  const { version, error, devicesError, active, running } = build;
   const name = buildName(version);
   const changed = Object.entries(build.values).map(([key, value]) => `${key}=${value}`);
   return (
@@ -41,6 +41,11 @@ function BuildRow({ build }: { build: LlamaBuild }) {
           {active && <Badge>In use</Badge>}
           {running && !active && <Badge variant="secondary">Running</Badge>}
           {error !== null && <Badge variant="destructive">Does not run</Badge>}
+          {devicesError !== undefined && (
+            <Badge variant="outline" className="text-warning">
+              GPUs not listed
+            </Badge>
+          )}
         </span>
         <span className="num text-xs text-muted-foreground">
           {formatShortDate(build.at)} · {formatBytes(build.sizeBytes, 0)} · built in {formatDuration(build.durationMs)}
@@ -49,6 +54,9 @@ function BuildRow({ build }: { build: LlamaBuild }) {
           {changed.length === 0 ? 'Default options' : <span className="font-mono">{changed.join(' ')}</span>}
         </span>
         {error !== null && <span className="text-xs wrap-break-word text-destructive">{error}</span>}
+        {devicesError !== undefined && (
+          <span className="text-xs wrap-break-word text-warning">{unlistedText(devicesError)}</span>
+        )}
       </div>
       <div className="flex items-center gap-1.5">
         {!active && error === null && (

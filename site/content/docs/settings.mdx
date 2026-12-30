@@ -156,8 +156,8 @@ The next builds are faster: only what changed is compiled again.
 ### Builds
 
 Each build is checked before it is listed: its `llama-server` must start. One that does not run shows why and cannot be
-used. When `llama-bench` cannot list the devices, the output of the build says so, but you can use the build: with some
-versions, that fails while a `llama-server` is running.
+used. When its `llama-bench` cannot list the GPUs, the build is marked **GPUs not listed**, with the reason, but you can
+use it: with some versions, that fails while a `llama-server` is running. If it was not, check the GPU options of the build.
 
 - **Use this build** sets **Binary**, on the General tab, to it. A `llama-server` that is running keeps its build until it
   restarts: the notification offers to do it, and tells which binary you had before.

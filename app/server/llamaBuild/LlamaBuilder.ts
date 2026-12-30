@@ -102,7 +102,7 @@ interface Tools {
 }
 
 /** What the steps of a run left: a build, which may not run. */
-type Made = Pick<LlamaBuildRecord, 'id' | 'error'>;
+type Made = Pick<LlamaBuildRecord, 'id' | 'error' | 'devicesError'>;
 
 /** A line longer than this is cut: the command Ninja prints for a failed file can be. */
 const LINE_LENGTH = 4000;
@@ -438,12 +438,13 @@ export class LlamaBuilder extends Context.Service<
                 yield* answers({ file: server, name: 'llama-server', arg });
               }
               yield* write(['$ llama-bench --list-devices']);
-              const { error } = yield* hardware.devices(benchBinary(server));
+              const { error: devicesError } = yield* hardware.devices(benchBinary(server));
+              if (devicesError === null) return { error: null };
               // Only told: the listing of a good build can crash while a llama-server holds the cards (#15).
-              if (error !== null) yield* write([`[llama-webui] the devices could not be listed: ${error}`]);
-              return null;
+              yield* write([`[llama-webui] the devices could not be listed: ${devicesError}`]);
+              return { error: null, devicesError };
             });
-            const error = yield* check.pipe(Effect.catch(({ message }) => Effect.succeed(message)));
+            const checked = yield* check.pipe(Effect.catch(({ message }) => Effect.succeed({ error: message })));
             const record: LlamaBuildRecord = {
               id,
               version: run.version,
@@ -451,13 +452,13 @@ export class LlamaBuilder extends Context.Service<
               at,
               durationMs: at - run.startedAt,
               sizeBytes,
-              error,
+              ...checked,
             };
             yield* writeRecord({ folder, record });
             // Its folder takes its name last: a build cut short is not one of the list.
             yield* fs.rename(folder, paths.join(buildsDir, id));
             yield* prune;
-            const made: Made = { id, error };
+            const made: Made = { id, ...checked };
             return made;
           }).pipe(Effect.ensuring(Effect.ignore(fs.remove(folder, { recursive: true, force: true }))));
         }, Effect.provideContext(context));
@@ -482,10 +483,10 @@ export class LlamaBuilder extends Context.Service<
         const end = Effect.fnUntraced(function* (exit: Exit.Exit<Made, { readonly message: string }>) {
           const finishedAt = yield* Clock.currentTimeMillis;
           const result = yield* Exit.match(exit, {
-            onSuccess: ({ id, error }) =>
+            onSuccess: ({ id, ...checked }) =>
               Effect.succeed({
-                status: error === null ? ('done' as const) : ('failed' as const),
-                error,
+                status: checked.error === null ? ('done' as const) : ('failed' as const),
+                ...checked,
                 buildId: id,
               }),
             onFailure: Effect.fnUntraced(function* (cause) {

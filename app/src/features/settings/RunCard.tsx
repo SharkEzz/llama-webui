@@ -16,7 +16,7 @@ import { LogRow } from '@/features/logs/LogRow';
 import { errorMessage } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { formatDuration, formatInt } from '@/lib/format';
-import { buildName, useLlamaCompile } from '@/lib/llamaCompile';
+import { buildName, unlistedText, useLlamaCompile } from '@/lib/llamaCompile';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
 
@@ -66,6 +66,9 @@ export function RunCard({ run }: { run: LlamaBuildRun }) {
         </div>
         {run.progress !== null && running && <Compiled progress={run.progress} />}
         {run.error !== null && <p className="text-sm wrap-break-word text-destructive">{run.error}</p>}
+        {run.devicesError !== undefined && (
+          <p className="text-sm wrap-break-word text-warning">{unlistedText(run.devicesError)}</p>
+        )}
         <Output key={run.startedAt} />
       </div>
     </GlassCard>

@@ -255,7 +255,8 @@ A whole `QualityRun` (`packages/webui-shared/src/quality.ts`): sent when the run
 A whole `LlamaBuildRun` (`packages/webui-shared/src/llamaBuild.ts`), the build of llama.cpp in progress: sent when it
 starts, at each step, when its progress moved (every 250 ms at most) and when it ends. Its fields: `id`, `version`,
 `values`, `jobs`, `status` (`running`, `done`, `failed`, `cancelled`), `step` (`source`, `configure`, `compile`,
-`install`, `check`), `progress` (`{ done, total }`, or `null`), `startedAt`, `finishedAt`, `error` and `buildId`. See
+`install`, `check`), `progress` (`{ done, total }`, or `null`), `startedAt`, `finishedAt`, `error`, `devicesError` (why the GPUs
+could not be listed, only when they could not) and `buildId`. See
 [llama.cpp versions](/developers/server/llama-build/#a-build).
 
 ### `llama-build-log`

@@ -282,10 +282,19 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/llama-bui
     Effect.gen(function* () {
       yield* prepare;
       const { run, lines } = yield* build({ FAKE: 'unlisted' });
-      assert.deepInclude(run, { status: 'done', error: null });
-      assert.include(
-        lines,
-        '[llama-webui] the devices could not be listed: llama-bench --list-devices killed by SIGSEGV',
+      const devicesError = 'llama-bench --list-devices killed by SIGSEGV';
+      assert.deepInclude(run, { status: 'done', error: null, devicesError });
+      assert.include(lines, `[llama-webui] the devices could not be listed: ${devicesError}`);
+      // Kept with the build, whatever runs next.
+      const good = yield* build({}, 'b1');
+      assert.notProperty(good.run, 'devicesError');
+      const listed = yield* builds;
+      assert.deepStrictEqual(
+        Arr.map(listed, (b) => [b.version.tag, b.error, b.devicesError]),
+        [
+          ['b1', null, undefined],
+          ['b2', null, devicesError],
+        ],
       );
       const used = yield* send('POST', `/builds/${run.buildId}/use`);
       assert.strictEqual(used.status, 200);

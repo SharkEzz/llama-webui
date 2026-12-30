@@ -2,7 +2,7 @@ import { Api, type LlamaBuildRun } from '@llama-webui/shared';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeCall } from './api';
-import { makeLlamaCompileStore } from './llamaCompile';
+import { makeLlamaCompileStore, unlistedText } from './llamaCompile';
 
 // The browser resolves the client's relative URLs against the page; Vitest's node environment has no page.
 beforeEach(() => {
@@ -100,6 +100,17 @@ test('the end of a run is announced once and reloads the builds; an old one is n
   expect(shown.mock.calls[0]?.[0]).toBe('llama.cpp b2 is ready');
   await vi.waitFor(() => expect(compile.getState().builds).toEqual([]));
   expect(asked).toEqual(['GET /api/llama-build/builds']);
+});
+
+test('a build whose GPUs could not be listed is announced with a warning', () => {
+  const success = vi.spyOn(toast, 'success').mockReturnValue(1);
+  const warning = vi.spyOn(toast, 'warning').mockReturnValue(1);
+  const { receive } = store(() => json(200, []));
+  receive.run(run());
+  receive.run(run({ status: 'done', buildId: 'b2-20260101-000000', devicesError: 'killed by SIGSEGV' }));
+  expect(success).not.toHaveBeenCalled();
+  const [title, options] = warning.mock.calls[0] ?? [];
+  expect([title, options?.description]).toEqual(['llama.cpp b2 is ready', unlistedText('killed by SIGSEGV')]);
 });
 
 test('a refused start is shown and can be asked again', async () => {

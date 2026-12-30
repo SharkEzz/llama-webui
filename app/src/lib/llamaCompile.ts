@@ -62,6 +62,10 @@ const isSame = (a: LlamaBuildRun, b: LlamaBuildRun) => a.id === b.id && a.starte
 
 export const buildName = (version: LlamaBuild['version']) => version.tag ?? `b${version.number}`;
 
+/** What a build whose GPUs could not be listed is told with: it can be used, and may be fine. */
+export const unlistedText = (reason: string) =>
+  `The GPUs could not be listed: ${reason}. This can happen while llama-server is running.`;
+
 /** The store of the builds of llama.cpp, making its calls through `calls`. */
 export const makeLlamaCompileStore = ({ call }: LlamaCompileCalls) => {
   /** How many states of a run were pushed: a reply of the API is older than any that arrived during its call. */
@@ -74,7 +78,10 @@ export const makeLlamaCompileStore = ({ call }: LlamaCompileCalls) => {
       const { buildId, version } = run;
       if (run.status === 'failed') toast.error(`llama.cpp ${buildName(version)}: ${run.error ?? 'the build failed'}`);
       if (run.status !== 'done' || buildId === null) return;
-      toast.success(`llama.cpp ${buildName(version)} is ready`, {
+      const { devicesError } = run;
+      const notify = devicesError === undefined ? toast.success : toast.warning;
+      notify(`llama.cpp ${buildName(version)} is ready`, {
+        ...(devicesError === undefined ? {} : { description: unlistedText(devicesError) }),
         action: { label: 'Use this build', onClick: () => void get().use({ id: buildId, version }) },
       });
     };

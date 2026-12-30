@@ -98,8 +98,9 @@ followed.
 4. `install`: the programs and the libraries they depend on (`codemodel-v2` of the File API) are copied, a library with
    the links that lead to it. An older version of it left in the build folder is not.
 5. `check`: `llama-server --version` and `--help`. A build that fails it is listed with its `error`, and cannot be used.
-   Then `llama-bench --list-devices`, whose failure is only a line of the output: a listing can crash while a
-   `llama-server` holds the cards, whatever the build is worth.
+   Then `llama-bench --list-devices`, whose failure does not refuse the build: a listing can crash while a
+   `llama-server` holds the cards, whatever the build is worth. It is the `devicesError` of the run and of the build,
+   shown as a warning.
 
 Every build is made in the same folder (`<data folder>/llama.cpp/build`), so the next one compiles only what changed.
 CMake runs under `nice -n 19`. The service keeps the last 5,000 lines and publishes
