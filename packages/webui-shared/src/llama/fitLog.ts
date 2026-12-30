@@ -20,6 +20,8 @@ const FRACTION =
  */
 const DENSE_ONLY = 'filling dense-only layers back-to-front';
 const DENSE_TO_FULL = 'converting dense-only layers to full layers';
+/** `--moe-cache-fit` kept every expert in RAM, as `-cmoe` does (`common_moe_cache_fit`, before `--fit`). */
+const MOE_CACHE_FIT = 'same as: -cmoe --moe-cache-mib';
 const FIT_START = 'fitting params to device memory ...';
 const FIT_FAILED = 'common_fit_params: failed to fit params';
 const FIT_DONE = 'common_fit_params: fitting params to free memory took';
@@ -39,7 +41,10 @@ const EXPERTS = 'ffn_(up|down|gate_up|gate)_(ch|)exps';
 export interface LaunchLayout {
   /** The devices the model is split over, in the order of the split. */
   devices: string[];
-  /** The tensors `--fit` moved off the device of their layer, as `-ot` rules; none when it changed nothing or failed. */
+  /**
+   * The tensors `--fit` and `--moe-cache-fit` moved off the device of their layer, as `-ot` rules; none when they changed
+   * nothing or failed.
+   */
   rules: TensorRule[];
 }
 
@@ -50,6 +55,7 @@ export function launchLayout(lines: readonly string[]): LaunchLayout {
   let devices = new Set<string>();
   let fitting = false;
   let denseOnly = false;
+  let moeInRam = false;
   for (const line of lines) {
     if (line.includes(FIT_START)) fitting = true;
     if (line.includes(FIT_FAILED)) {
@@ -57,6 +63,7 @@ export function launchLayout(lines: readonly string[]): LaunchLayout {
       fractions = new Map();
       denseOnly = false;
     }
+    if (line.includes(MOE_CACHE_FIT)) moeInRam = true;
     if (line.includes(DENSE_ONLY)) denseOnly = true;
     if (line.includes(DENSE_TO_FULL)) denseOnly = false;
     if (line.includes(FIT_DONE)) {
@@ -81,6 +88,7 @@ export function launchLayout(lines: readonly string[]): LaunchLayout {
     }
     const offloaded = fitting ? null : OFFLOADED.exec(line);
     if (offloaded !== null) {
+      const moeRules = moeInRam ? [{ pattern: EXPERTS, device: HOST }] : [];
       const first = Number(offloaded[2]) - Number(offloaded[1]);
       // The fit starts with the last device: its lines are not in the order of the split.
       const split = [...devices].map((name, id) => {
@@ -88,7 +96,7 @@ export function launchLayout(lines: readonly string[]): LaunchLayout {
         const dense = id < devices.size - 1 ? layers : Math.max(0, layers - 1);
         return { name, layers, partial: denseOnly ? dense : partial };
       });
-      return { devices: [...devices], rules: rulesOf(split, fractions, first) };
+      return { devices: [...devices], rules: [...moeRules, ...rulesOf(split, fractions, first)] };
     }
   }
   return { devices: [...devices], rules: [] };

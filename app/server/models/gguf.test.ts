@@ -221,6 +221,34 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
     }),
   );
 
+  it.effect('the layers that share the KV cache of an earlier one, whatever the architecture', () =>
+    Effect.gen(function* () {
+      const from = (first: number, layers: number) => Arr.makeBy(layers, (i) => i >= first);
+      const last = yield* layered('some-new-arch', 8, { 'attention.shared_kv_layers': u32(3) });
+      assert.deepStrictEqual(last.sharedKvLayers, from(5, 8));
+      const mapped = yield* layered('some-new-arch', 4, {
+        'attention.kv_source_map': { type: 'u32[]', value: [0, 1, 1, 3] },
+      });
+      assert.deepStrictEqual(mapped.sharedKvLayers, [false, false, true, false]);
+      assert.deepStrictEqual((yield* layered('qwen3', 4, {})).sharedKvLayers, from(4, 4));
+    }),
+  );
+
+  it.effect('the key and value lengths of the sliding-window layers: their own, else those of the others', () =>
+    Effect.gen(function* () {
+      const lengths = { 'attention.key_length': u32(512), 'attention.value_length': u32(384) };
+      const same = yield* layered('some-new-arch', 4, lengths);
+      assert.deepStrictEqual([same.keyLengthSwa, same.valueLengthSwa], [512, 384]);
+      const own = yield* layered('some-new-arch', 4, {
+        ...lengths,
+        'attention.key_length_swa': u32(256),
+        'attention.value_length_swa': u32(128),
+      });
+      assert.deepStrictEqual([own.keyLength, own.valueLength], [512, 384]);
+      assert.deepStrictEqual([own.keyLengthSwa, own.valueLengthSwa], [256, 128]);
+    }),
+  );
+
   it.effect(
     'the recurrent layers: as the header lists them, else by the interval, else those with a recurrent tensor',
     () =>

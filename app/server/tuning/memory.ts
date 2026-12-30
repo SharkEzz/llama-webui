@@ -34,11 +34,15 @@ export const SERVER_UBATCH = 512;
 const CELL_PAD = 256;
 const padCells = (cells: number): number => Math.ceil(cells / CELL_PAD) * CELL_PAD;
 
-/** Layer `i` has a KV cache: not an MTP layer, not a recurrent one. */
+/** Layer `i` has a KV cache of its own: not an MTP layer, not a recurrent one, not one that reads another layer's. */
 export const holdsKv: {
   (i: number): (m: ModelInfo) => boolean;
   (m: ModelInfo, i: number): boolean;
-} = dual(2, (m: ModelInfo, i: number): boolean => i < m.blockCount - m.nextnLayers && m.recurrentLayers[i] !== true);
+} = dual(
+  2,
+  (m: ModelInfo, i: number): boolean =>
+    i < m.blockCount - m.nextnLayers && m.recurrentLayers[i] !== true && m.sharedKvLayers[i] !== true,
+);
 
 /** What a KV cache is measured at: the context, the cache types, the slots that share it and the micro-batch. */
 export interface KvSizing {
@@ -69,14 +73,11 @@ export const kvLayerBytes: {
   if (!holdsKv(m, i)) return 0;
   const heads = m.headCountKv[i] ?? m.headCountKv[0] ?? m.headCount;
   const context = padCells(ctx);
-  const cells =
-    m.slidingWindow !== null && m.swaLayers[i] === true
-      ? Math.min(context, padCells(m.slidingWindow * slots + ub))
-      : context;
-  return (
-    heads * (m.keyLength * KV_BYTES[kv.k] + m.valueLength * KV_BYTES[kv.v]) * cells +
-    m.indexerWidth * KV_BYTES[kv.k] * context
-  );
+  const swa = m.swaLayers[i] === true;
+  const cells = m.slidingWindow !== null && swa ? Math.min(context, padCells(m.slidingWindow * slots + ub)) : context;
+  const k = swa ? m.keyLengthSwa : m.keyLength;
+  const v = swa ? m.valueLengthSwa : m.valueLength;
+  return heads * (k * KV_BYTES[kv.k] + v * KV_BYTES[kv.v]) * cells + m.indexerWidth * KV_BYTES[kv.k] * context;
 });
 
 /** KV cache bytes of the whole model: the sum of its layers' (`kvLayerBytes`). */

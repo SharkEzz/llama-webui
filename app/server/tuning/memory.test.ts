@@ -49,6 +49,24 @@ describe('kvLayerBytes', () => {
     assert.strictEqual(kvLayerBytes(m, { layer: 3, ctx: 4096, ...SERVER }), 0);
   });
 
+  it('a sliding-window layer has its own key and value lengths when the header gives them', () => {
+    // Gemma 4: 256 per head in the window, 512 over the whole context.
+    const lengths = { keyLength: 512, valueLength: 512, keyLengthSwa: 256, valueLengthSwa: 256 };
+    const m = { ...fakeModel({ layers: 2 }), ...lengths, slidingWindow: 1024, swaLayers: [true, false] };
+    // 4 slots of the window and a micro-batch: 4608 cells, 4 KV heads, K and V in f16.
+    assert.strictEqual(kvLayerBytes(m, { layer: 0, ctx: 32_768, ...SERVER }), 4 * (256 + 256) * 2 * 4608);
+    assert.strictEqual(kvLayerBytes(m, { layer: 1, ctx: 32_768, ...SERVER }), 4 * (512 + 512) * 2 * 32_768);
+  });
+
+  it('a layer that reads the cache of another one holds none', () => {
+    const m = { ...fakeModel({ layers: 4 }), sharedKvLayers: [false, false, true, true] };
+    assert.deepStrictEqual(
+      Arr.map([0, 1, 2, 3], (i) => holdsKv(m, i)),
+      [true, true, false, false],
+    );
+    assert.strictEqual(kvLayerBytes(m, { layer: 3, ctx: 4096, ...SERVER }), 0);
+  });
+
   it('a recurrent layer holds no KV cache', () => {
     const hybrid = { ...fakeModel({ layers: 8 }), recurrent: true, recurrentLayers: Arr.makeBy(8, (i) => i % 4 !== 3) };
     assert.deepStrictEqual(

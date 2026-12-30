@@ -24,9 +24,16 @@ import {
 import { Array as Arr, Number as Num, Option, Order, Predicate, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
 import { EXPERTS } from '../models/sizes.ts';
-import { isInputTensor, kvLayerBytes, onDemandTensors, SERVER_SLOTS, SERVER_UBATCH } from '../tuning/memory.ts';
+import {
+  holdsKv,
+  isInputTensor,
+  kvLayerBytes,
+  onDemandTensors,
+  SERVER_SLOTS,
+  SERVER_UBATCH,
+} from '../tuning/memory.ts';
 import { lazyModeOf } from '../tuning/placement.ts';
-import { layerOf, weightKind } from './kinds.ts';
+import { isWithFirstLayer, layerOf, weightKind } from './kinds.ts';
 
 /*
  * Which tensor is in which buffer. llama.cpp gives each device a run of consecutive layers and logs the size of each
@@ -59,6 +66,8 @@ interface Piece {
   readonly bytes: number;
   readonly dtype: number;
   readonly shape: ReadonlyArray<number>;
+  /** The layer whose device it follows; none for the output's. */
+  readonly follows: Option.Option<number>;
   /** The device a rule gives it, none when it follows its layer. */
   readonly fixed: Option.Option<string>;
 }
@@ -228,15 +237,19 @@ const placeWeights = (options: {
   const cards = Arr.filter(options.devices, (b) => b.device !== HOST_MEMORY);
   const fixed = new Map<string, number>();
   const sizes = Arr.makeBy(layers + 1, () => 0);
-  for (const { fixed: device, layer, bytes } of pieces) {
+  for (const { fixed: device, follows, bytes } of pieces) {
+    const slot = Option.getOrElse(follows, () => layers);
     if (Option.isSome(device)) fixed.set(device.value, (fixed.get(device.value) ?? 0) + bytes);
-    else sizes[layer ?? layers] = (sizes[layer ?? layers] ?? 0) + bytes;
+    else sizes[slot] = (sizes[slot] ?? 0) + bytes;
   }
   const room = Arr.map(cards, (b) => ({ device: b.device, bytes: b.modelBytes - (fixed.get(b.device) ?? 0) }));
   const layerDevice = layerDevices({ sizes, first: options.first, room });
   const total = Num.sumAll(Arr.map(room, (r) => Math.max(0, r.bytes)));
   const placed = Arr.flatMap(pieces, (piece): Array<Placed> => {
-    const device = Option.getOrElse(piece.fixed, () => layerDevice[piece.layer ?? layers] ?? HOST_MEMORY);
+    const device = Option.getOrElse(
+      piece.fixed,
+      () => layerDevice[Option.getOrElse(piece.follows, () => layers)] ?? HOST_MEMORY,
+    );
     if (!options.split || Option.isSome(piece.fixed) || device === HOST_MEMORY || total === 0)
       return [{ piece, device, bytes: piece.bytes }];
     return Arr.flatMap(room, (r) =>
@@ -274,19 +287,33 @@ const withCopy = (options: {
   return [...Arr.take(pieces, at), { ...embeddings, kind: 'output', fixed }, ...Arr.drop(pieces, at)];
 };
 
-/** The layers with a cache: as the dry run lists them, else from the header. */
+interface Cache {
+  readonly layer: number;
+  readonly kind: CacheKind;
+}
+
+/**
+ * The layers with a cache: as the dry run lists them, else from the header. With `withHead`, those of the MTP head too:
+ * its context has a KV cache of its own, of the same size as the model's, which the dry run does not open.
+ */
 const cachesOf = ({
-  model,
-  dryRun,
-}: LayoutInput): ReadonlyArray<{ readonly layer: number; readonly kind: CacheKind }> =>
-  Option.match(dryRun, {
+  input: { model, dryRun },
+  withHead,
+}: {
+  readonly input: LayoutInput;
+  readonly withHead: boolean;
+}): ReadonlyArray<Cache> => {
+  const layers = Arr.map(model.recurrentLayers, (recurrent, layer) => ({ layer, recurrent }));
+  const own = Option.match(dryRun, {
     onSome: (dry) => dry.caches,
     onNone: () =>
-      Arr.map(Arr.range(0, Math.max(0, model.blockCount - model.nextnLayers - 1)), (layer) => ({
-        layer,
-        kind: model.recurrentLayers[layer] === true ? ('state' as const) : ('kv' as const),
-      })),
+      Arr.flatMap(layers, ({ layer, recurrent }): Array<Cache> =>
+        recurrent ? [{ layer, kind: 'state' }] : holdsKv(model, layer) ? [{ layer, kind: 'kv' }] : [],
+      ),
   });
+  const head = Arr.filter(layers, ({ layer }) => withHead && layer >= model.blockCount - model.nextnLayers);
+  return [...own, ...Arr.map(head, ({ layer }) => ({ layer, kind: 'kv' as const }))];
+};
 
 /**
  * The caches of each device, its real bytes shared between its layers in proportion to what each one needs. A cache is on
@@ -299,9 +326,13 @@ const cacheGroups = (options: {
   readonly layerDevice: ReadonlyArray<string>;
   /** Each cache is split between the cards. */
   readonly split: boolean;
+  /** The MTP head is loaded. */
+  readonly withHead: boolean;
 }): ((b: PlacementBuffer) => Array<MemoryGroup>) => {
-  const { input, params, rest, layerDevice, split } = options;
+  const { input, params, rest, layerDevice, split, withHead } = options;
   const { model, args } = input;
+  // `kvLayerBytes` counts no cache for an MTP head: `cachesOf` says which layers have one.
+  const sized = { ...model, nextnLayers: 0 };
   const slots = Option.getOrElse(intAfter(rest, ['-np', '--parallel']), () => SERVER_SLOTS);
   const sizing = {
     ctx: ctxFromArgs(args) ?? model.contextLength,
@@ -314,11 +345,11 @@ const cacheGroups = (options: {
     Arr.countBy(model.recurrentLayers, (flag) => flag),
   );
   const inRam = cachesInRam(rest);
-  const caches = Arr.map(cachesOf(input), ({ layer, kind }) => ({
+  const caches = Arr.map(cachesOf({ input, withHead }), ({ layer, kind }) => ({
     layer,
     kind,
     device: inRam ? HOST_MEMORY : (layerDevice[layer] ?? HOST_MEMORY),
-    weight: kind === 'kv' ? kvLayerBytes(model, { ...sizing, layer }) : (model.ssmStateBytesPerSeq * slots) / recurrent,
+    weight: kind === 'kv' ? kvLayerBytes(sized, { ...sizing, layer }) : (model.ssmStateBytesPerSeq * slots) / recurrent,
   }));
   return ({ device, kvBytes }) => {
     const own = Arr.filter(caches, (c) =>
@@ -473,7 +504,8 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
       // An input is in RAM unless a rule moves it; none moves a tensor read on demand.
       const inRam = isInputTensor(name) ? Option.some(HOST_MEMORY) : Option.none<string>();
       const fixed = kind === 'on-demand' ? inRam : Option.orElse(ruled(name, layer), () => inRam);
-      return { name, layer, kind, bytes, dtype, shape, fixed };
+      const follows = isWithFirstLayer(name) ? Option.some(0) : Option.fromNullOr(layer);
+      return { name, layer, kind, bytes, dtype, shape, follows, fixed };
     }),
     Order.mapInput(Order.Number, (p: Piece) => created.get(p.name) ?? LAST),
   );
@@ -519,6 +551,7 @@ export const memoryLayout = (input: LayoutInput): Option.Option<MemoryLayout> =>
     rest,
     layerDevice: weights.layerDevice,
     split: splitCaches,
+    withHead,
   });
   const memory = Arr.map(devices, (buffer): MemoryDevice => ({
     buffer,

@@ -157,7 +157,8 @@ of these fit.
   `-ngl N` offloads it first, then the last N − 1 layers.
 - **KV cache.** For each layer, at the chosen context and cache types, on the device that holds the layer, sized the
   way `llama-server` allocates it for its 4 default slots. Sliding-window layers keep the window of each slot plus a
-  micro-batch; recurrent layers and MTP layers have no KV cache; a sparse-attention model (Qwen4, NemoChonk) adds its
+  micro-batch; recurrent layers, MTP layers and the layers that share the cache of an earlier one (Gemma 3n and 4) have
+  no KV cache; a sparse-attention model (Qwen4, NemoChonk) adds its
   indexer cache.
 - **Recurrent state.** For a hybrid model, the state of the 4 slots, on the first card.
 - **Compute buffers.** One per card, plus one in RAM: see [Compute buffers](#compute-buffers).
