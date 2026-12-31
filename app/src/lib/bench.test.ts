@@ -336,3 +336,12 @@ test('a run to reveal clears the filters and takes the place of the oldest of a 
   expect(store.getState().selected).toEqual([2, 3, 4, 5]);
   expect(seen.every((s) => s.route === 'GET /api/bench/runs')).toBe(true);
 });
+
+test('of two runs to reveal at once, the last one is shown, without reading again and again', async () => {
+  const runs = [run({ id: 1, status: 'ok' }), run({ id: 2, status: 'ok' })];
+  const { store, seen } = server({ 'GET /api/bench/runs': () => json(200, { runs, live: null }) });
+  const outcomes = await Promise.all([store.getState().reveal(1), store.getState().reveal(2)]);
+  expect(outcomes).toEqual(['replaced', 'shown']);
+  expect(store.getState().selected).toEqual([2]);
+  expect(seen).toHaveLength(2);
+});

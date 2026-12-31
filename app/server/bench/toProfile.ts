@@ -63,7 +63,11 @@ export const profileInputOf = (options: {
 }): ProfileInput => {
   const { run, modelsDir, home } = options;
   const { spec } = run;
-  const named = Arr.some(Arr.appendAll(spec.serverArgs, Record.values(spec.env)), isRelativeFile);
+  const env = {
+    ...Option.match(options.source, { onNone: () => ({}), onSome: (profile) => profile.env }),
+    ...spec.env,
+  };
+  const named = Arr.some(Arr.appendAll(spec.serverArgs, Record.values(env)), isRelativeFile);
   const ran = Option.flatMapNullishOr(options.source, (profile) => profile.cwd).pipe(
     Option.getOrElse(() => options.modelDir),
   );
@@ -84,10 +88,7 @@ export const profileInputOf = (options: {
     ...(spec.specType === null || spec.specType === '' ? {} : { specType: spec.specType }),
     ...(placed.cwd === undefined || placed.cwd === '' ? {} : { cwd: placed.cwd }),
     args: [...serverArgs(spec.params), ...withCtx(spec.serverArgs, Option.getOrNull(ctx))],
-    env: {
-      ...Option.match(options.source, { onNone: () => ({}), onSome: (profile) => profile.env }),
-      ...spec.env,
-    },
+    env,
   };
 };
 
