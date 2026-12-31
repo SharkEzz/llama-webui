@@ -286,6 +286,8 @@ it was given:
 - With `--ssl-key-file` and `--ssl-cert-file` (or their `LLAMA_ARG_SSL_…` variables), it speaks HTTPS only. `TLS_ARGS` of
   `app/server/testing/llama.ts` passes the pair of `testdata/fake/tls/`: a self-signed certificate, expired and made out
   to another name, so that a client that verifies anything refuses it.
+- With `--api-prefix` (or `LLAMA_ARG_API_PREFIX`), it answers `404` outside the prefix. Of a `--host` list, it listens on
+  the first address only.
 - `--list-devices` prints two CUDA cards, or as many as `CUDA_VISIBLE_DEVICES` names, and exits.
 - `--version` prints a fake build line and exits; `--help` prints a one-flag catalogue and exits.
 

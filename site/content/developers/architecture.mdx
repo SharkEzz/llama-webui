@@ -169,8 +169,11 @@ closes when the server stops (Node also closes it after a minute without a reque
 one). A server that still accepts nothing after 10 seconds is logged
 (`API not reachable on "<url>"…`) and the proxy answers for it.
 
+A save of `app/vite.config.ts` restarts Vite, which builds the new plugin before it closes the old one: the new plugin
+stops the old server and waits for its end before it starts its own, so that two servers never share the database.
+
 `app/vite.config.ts` applies `.env` the way `main.ts` does, before it reads the address, and the server inherits the
-result. No other environment file is read.
+result. An empty variable counts as unset, as in production. No other environment file is read.
 
 In development, the server sends its spans and its metrics to the
 [Effect DevTools](https://effect.website/docs/getting-started/devtools/) when they listen, at `LLAMA_WEBUI_DEVTOOLS_URL`

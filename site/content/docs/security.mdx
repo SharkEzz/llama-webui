@@ -127,7 +127,8 @@ adds `--metrics`, `--slots` and `--props`, which enable those endpoints as well.
 **Default host** field, in the first-run checklist and on the [Server](/docs/server/) page.
 
 llama-webui reaches `llama-server` on the address it listens on: `127.0.0.1` for `0.0.0.0`, the address itself for a
-specific one (a LAN address refuses local connections).
+specific one (a LAN address refuses local connections), the first one of a list (`127.0.0.1,192.168.1.20`). It does not
+reach a UNIX socket (`….sock`): a host that names only sockets is refused.
 
 The temporary `llama-server` of a benchmark run always listens on `127.0.0.1`, on the **Default port**, so it is never
 reachable from the network.

@@ -83,7 +83,7 @@ describe('trial', () => {
         const failed = yield* Effect.flip(trialOf(cmd));
         assert.match(failed.message, /^\/v1\/chat\/completions responded 400: .*exceeds the available context size/);
         // Stopped at the end.
-        const after = yield* health({ host: '127.0.0.1', port, https: false });
+        const after = yield* health({ host: '127.0.0.1', port, https: false, prefix: '' });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),
@@ -119,7 +119,7 @@ describe('trial', () => {
         assert.deepInclude(progress, { stages: ['text_model', 'mmproj_model'], current: 'mmproj_model', value: null });
         assert.isAbove(result.pp.tps, 0);
         assert.isAbove(result.tg.tps, 0);
-        const after = yield* health({ host: '127.0.0.1', port, https: false });
+        const after = yield* health({ host: '127.0.0.1', port, https: false, prefix: '' });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),
@@ -132,7 +132,7 @@ describe('trial', () => {
         const cmd = yield* fakeOn(port, { FAKE_SSE: '1', FAKE_SSE_STALL: 'events', FAKE_LOAD_MS: '50' });
         const measured = yield* trialOf(cmd, { loadTimeout: '1 second' });
         assert.isAbove(measured.tg.tps, 0);
-        const after = yield* health({ port, https: false });
+        const after = yield* health({ port, https: false, prefix: '' });
         assert.deepStrictEqual(after, Option.none());
       }),
     ),

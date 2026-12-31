@@ -43,3 +43,9 @@ test('isLoopback', () => {
   expect(isLoopback('0.0.0.0')).toBe(false);
   expect(isLoopback('192.168.0.20')).toBe(false);
 });
+
+test('isLoopback: every address of a list is, a UNIX socket too', () => {
+  expect(isLoopback('127.0.0.1, ::1')).toBe(true);
+  expect(isLoopback('127.0.0.1,/run/llama.sock')).toBe(true);
+  expect(isLoopback('127.0.0.1,192.168.0.20')).toBe(false);
+});

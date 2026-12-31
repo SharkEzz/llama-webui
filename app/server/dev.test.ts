@@ -53,19 +53,19 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** `pid` and every process under it: Vite, `node --watch`, the server it runs. */
-function tree(pid: number): number[] {
-  let children: number[] = [];
+/** The processes `pid` started that are still its children. */
+function childrenOf(pid: number): number[] {
   try {
-    children = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8')
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .map(Number);
+    return readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number);
   } catch {
     // Gone already.
+    return [];
   }
-  return [pid, ...children.flatMap(tree)];
+}
+
+/** `pid` and every process under it: Vite, `node --watch`, the server it runs. */
+function tree(pid: number): number[] {
+  return [pid, ...childrenOf(pid).flatMap(tree)];
 }
 
 // Not decoded: the start's wait checks that the reply carries a `bootId` rather than assume it
@@ -211,6 +211,42 @@ test('saving a web file keeps the server', async () => {
   expect(await bootId(dev.base)).toBe(before);
 }, 30_000);
 
+test('saving vite.config.ts restarts Vite, one server at a time on the data folder', async () => {
+  const dev = sharedDev();
+  const before = await bootId(dev.base);
+  /** The `node --watch` of each server that runs, a child of Vite. */
+  const servers = () =>
+    childrenOf(dev.proc.pid ?? 0).filter((pid) => {
+      try {
+        return isAlive(pid) && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--watch-preserve-output');
+      } catch {
+        return false;
+      }
+    });
+  expect(servers()).toHaveLength(1);
+  let most = 1;
+  let last = before;
+  /** Vite restarted: another server answers than the last one seen. */
+  const restarted = async () => {
+    const now = await bootId(dev.base);
+    if (now === undefined || now === last) return false;
+    last = now;
+    return true;
+  };
+  // On its own clock: a request sent meanwhile waits for the new server.
+  const watch = setInterval(() => {
+    most = Math.max(most, servers().length);
+  }, 10);
+  try {
+    await edited('vite.config.ts', () => until('a new server answers', restarted, 30_000, dev));
+    // The file put back restarts it again.
+    await until('a third server answers', restarted, 30_000, dev);
+  } finally {
+    clearInterval(watch);
+  }
+  expect(most).toBe(1);
+}, 60_000);
+
 test('in dev, without Effect DevTools, a restart does not wait for them', async () => {
   const dev = sharedDev();
   // `startDev` points the DevTools address at a closed port.
@@ -301,7 +337,9 @@ test('dev reads .env, the environment wins over it', async () => {
   await stopped(fromDotEnv, pids, 5000);
 
   const fromEnv = await freePort();
-  const dev = await startDev({ LLAMA_WEBUI_PORT: String(fromEnv) });
+  // An empty address is an unset one: Vite would else listen on every interface.
+  const dev = await startDev({ LLAMA_WEBUI_PORT: String(fromEnv), LLAMA_WEBUI_HOST: '' });
+  expect(dev.output()).toContain(`http://127.0.0.1:${fromEnv}/`);
   expect(dev.base).toBe(`http://127.0.0.1:${fromEnv}`);
   await expect(fetch(`http://127.0.0.1:${fromFile}/api/health`)).rejects.toThrow('fetch failed');
 }, 90_000);

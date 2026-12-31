@@ -1,5 +1,6 @@
-import { Schema } from 'effect';
+import { Array as Arr, Schema } from 'effect';
 import { BenchDevice } from './bench.ts';
+import { isUnixSocket, listenAddresses } from './llama/health.ts';
 
 const Listen = Schema.Struct({
   host: Schema.String,
@@ -56,4 +57,8 @@ export type SetupReport = typeof SetupReport.Type;
 
 const LOOPBACK = /^(127\.|::1$|localhost$|\[::1\]$)/;
 
-export const isLoopback = (host: string): boolean => LOOPBACK.test(host);
+/** Whether a `--host` only listens on this machine: each of its addresses does, as a UNIX socket. */
+export const isLoopback = (host: string): boolean => {
+  const all = listenAddresses(host);
+  return all.length > 0 && Arr.every(all, (address) => isUnixSocket(address) || LOOPBACK.test(address));
+};

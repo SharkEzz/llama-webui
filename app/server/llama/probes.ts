@@ -28,6 +28,8 @@ export interface Address {
 /** Where a llama-server listens, and whether it speaks HTTPS (it then speaks nothing else) or plain HTTP. */
 export interface Target extends Address {
   readonly https: boolean;
+  /** Its `--api-prefix`, before the path of every request; empty without one. */
+  readonly prefix: string;
 }
 
 /** Where the llama-server of `state` answers; an external one on loopback. */
@@ -35,10 +37,13 @@ export const targetOf = (state: Extract<ServerState, { readonly port: number }>)
   host: stateHost(state),
   port: state.port,
   https: state.https === true,
+  // An external server says nothing of its prefix: under one, it is not seen at all.
+  prefix: 'prefix' in state ? (state.prefix ?? '') : '',
 });
 
 /** The base URL of the llama-server at `target`. */
-export const baseUrlOf = (target: Target): string => probeUrl(target.host, target.port, { https: target.https });
+export const baseUrlOf = (target: Target): string =>
+  probeUrl(target.host, target.port, { https: target.https, prefix: target.prefix });
 
 const urlOf = (target: Target, path: string) => `${baseUrlOf(target)}${path}`;
 const healthUrl = (target: Target) => urlOf(target, '/health');
@@ -81,8 +86,8 @@ const locateAt = Effect.fnUntraced(function* (target: Target) {
  * HTTP service (a web server, another API) is not one (#28).
  */
 export const locate = Effect.fn('probes.locate')(function* (address: Address) {
-  const plain = yield* locateAt({ ...address, https: false });
-  return Option.isSome(plain) ? plain : yield* locateAt({ ...address, https: true });
+  const plain = yield* locateAt({ ...address, https: false, prefix: '' });
+  return Option.isSome(plain) ? plain : yield* locateAt({ ...address, https: true, prefix: '' });
 });
 
 /**

@@ -10,6 +10,8 @@ export interface ChatTarget {
   readonly port: number;
   /** It speaks HTTPS, else plain HTTP. */
   readonly https: boolean;
+  /** Its `--api-prefix`, before the path of every request; empty without one. */
+  readonly prefix: string;
   /** The API key it asks for, null without one. */
   readonly apiKey: string | null;
   /** The profile it runs, null for an external server. */

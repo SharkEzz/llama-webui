@@ -93,7 +93,7 @@ export const runTrial = Effect.fn('trial.runTrial')(function* (options: {
   const loadTimeout = Duration.toMillis(Duration.fromInputUnsafe(options.loadTimeout ?? '10 minutes'));
   const requestTimeout = Duration.fromInputUnsafe(options.requestTimeout ?? '10 minutes');
   const healthPoll = options.healthPoll ?? '500 millis';
-  const target = { host: '127.0.0.1', port: cmd.port, https: cmd.https };
+  const target = { host: '127.0.0.1', port: cmd.port, https: cmd.https, prefix: cmd.prefix };
 
   yield* options.onPhase('loading', null);
   const before = yield* locate({ host: target.host, port: target.port });

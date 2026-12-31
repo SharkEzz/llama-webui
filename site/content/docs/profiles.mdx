@@ -27,16 +27,16 @@ Other pages create profiles for you, already filled in: **Create profile** in a 
 
 ## Profile fields
 
-| Field                    | What it holds                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| **Name**                 | Required, and unique among your profiles. It is what the Server page and the status bar show.                      |
-| **Working directory**    | The folder `llama-server` runs in. Relative paths in the model and projector fields start from here.               |
-| **Model (GGUF)**         | Required. The model file; for a split model, its first part.                                                       |
-| **Multimodal projector** | Optional. The `mmproj` file that lets the model read images (and audio or video for some models).                  |
-| **Draft model**          | Optional. The model that drafts tokens for [speculative decoding](/docs/guides/speculative-decoding/) (`-md`).     |
-| **Speculative decoding** | Optional. The `--spec-type` types, separated by commas (`draft-mtp,ngram-mod`). Empty: none.                       |
-| **Host**                 | The address `llama-server` listens on. Empty: the value from [Settings](/docs/settings/) (`127.0.0.1` by default). |
-| **Port**                 | The port `llama-server` listens on, from 1 to 65535. Empty: the value from Settings (`8080` by default).           |
+| Field                    | What it holds                                                                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**                 | Required, and unique among your profiles. It is what the Server page and the status bar show.                                                      |
+| **Working directory**    | The folder `llama-server` runs in. Relative paths in the model and projector fields start from here.                                               |
+| **Model (GGUF)**         | Required. The model file; for a split model, its first part.                                                                                       |
+| **Multimodal projector** | Optional. The `mmproj` file that lets the model read images (and audio or video for some models).                                                  |
+| **Draft model**          | Optional. The model that drafts tokens for [speculative decoding](/docs/guides/speculative-decoding/) (`-md`).                                     |
+| **Speculative decoding** | Optional. The `--spec-type` types, separated by commas (`draft-mtp,ngram-mod`). Empty: none.                                                       |
+| **Host**                 | The address `llama-server` listens on, or several separated by commas. Empty: the value from [Settings](/docs/settings/) (`127.0.0.1` by default). |
+| **Port**                 | The port `llama-server` listens on, from 1 to 65535. Empty: the value from Settings (`8080` by default).                                           |
 
 In the working directory, model, projector and draft model fields, a leading `~` stands for your home folder. Without a working
 directory, `llama-server` runs in llama-webui's own working directory and relative paths start from there: set one, or

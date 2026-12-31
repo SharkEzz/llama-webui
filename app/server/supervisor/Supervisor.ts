@@ -11,6 +11,8 @@ import {
   serverView,
   type ServerView,
   stateLoadProgress,
+  onlyUnixSockets,
+  UNIX_SOCKET_MESSAGE,
 } from '@llama-webui/shared';
 import {
   Array as Arr,
@@ -32,6 +34,7 @@ import {
   Scope,
   Semaphore,
   Stream,
+  String as Str,
   SynchronizedRef,
 } from 'effect';
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process';
@@ -83,6 +86,7 @@ const launchedOf = (cmd: BuiltCommand, pid: number) => ({
   host: cmd.host,
   port: cmd.port,
   ...(cmd.https ? { https: true as const } : {}),
+  ...(Str.isEmpty(cmd.prefix) ? {} : { prefix: cmd.prefix }),
 });
 
 /** A llama-server llama-webui did not start: its port, whether it speaks HTTPS, and its pid when it is known. */
@@ -338,7 +342,8 @@ export class Supervisor extends Context.Service<
 
         /** Polls independently of SSE during cold startup. A wakeup relies on SSE because /health also answers in sleep. */
         const pollStartup = Effect.fnUntraced(function* (running: Running, startedAt: number) {
-          const target = { host: running.cmd.host, port: running.cmd.port, https: running.cmd.https };
+          const { host, port, https, prefix } = running.cmd;
+          const target = { host, port, https, prefix };
           const isColdStart = (now: Held) =>
             isThis(running)(now) && now.state.kind === 'starting' && now.state.since === startedAt;
           for (;;) {
@@ -429,7 +434,8 @@ export class Supervisor extends Context.Service<
          */
         const watchManaged = (running: Running): Effect.Effect<void> =>
           Effect.gen(function* () {
-            const target = { host: running.cmd.host, port: running.cmd.port, https: running.cmd.https };
+            const { host, port, https, prefix } = running.cmd;
+            const target = { host, port, https, prefix };
             let supported = false;
             /** One connection to the stream: whether to connect again. */
             const round = Effect.gen(function* () {
@@ -513,6 +519,7 @@ export class Supervisor extends Context.Service<
           if (Option.isSome(before.proc)) {
             return yield* ServerAlreadyRunning.make({ message: 'a server is already running' });
           }
+          if (onlyUnixSockets(cmd.host)) return yield* launchFailed(cmd, UNIX_SOCKET_MESSAGE);
           const taken = yield* locate({ host: cmd.host, port: cmd.port });
           if (Option.isSome(taken)) {
             const error = yield* portTaken(cmd, taken.value);
@@ -660,8 +667,10 @@ export class Supervisor extends Context.Service<
           // Alive but silent: a hung server, still watched.
           if (state.pid !== null && (yield* isAlive(state.pid))) return;
           const answers = yield* health(targetOf(state));
-          if (Option.isSome(answers)) return;
+          if (Option.isSome(answers) && state.pid === null) return;
           yield* leaveExternal(state);
+          // Its process is gone and the port answers: another server took its place, with its own PID.
+          if (Option.isSome(answers)) yield* detectExternal(state.port);
         }).pipe(Effect.provideContext(context), Effect.withSpan('Supervisor.recheckExternal'));
 
         // The end of the layer: after the operation in progress, llama-server is stopped as a stop does.

@@ -11,6 +11,7 @@ import {
 } from 'effect';
 import { describeIssue, issuesOf } from './api/errors.ts';
 import { flagNameOf } from './llama/flags.ts';
+import { onlyUnixSockets, UNIX_SOCKET_MESSAGE } from './llama/health.ts';
 import { EnvVars } from './settings.ts';
 
 /** Flags llama-webui passes itself; a profile cannot put them in `args`. */
@@ -134,7 +135,9 @@ export const ProfileInput = Schema.Struct({
   ),
   cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working directory for llama-server (~ expanded).' })),
   host: Schema.optionalKey(
-    Schema.String.annotate({ description: 'Listen address (--host); falls back to settings.host.' }),
+    Schema.String.annotate({
+      description: 'Listen address (--host), or several separated by commas; falls back to settings.host.',
+    }).check(Schema.makeFilter((host) => (onlyUnixSockets(host) ? UNIX_SOCKET_MESSAGE : undefined))),
   ),
   port: Schema.optionalKey(
     Port.annotate({ description: 'Listen port (--port, 1–65535); falls back to settings.port.' }),
