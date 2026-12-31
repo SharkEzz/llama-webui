@@ -375,7 +375,7 @@ On an 8P+8E CPU the recommendation writes `-t 16`, where llama.cpp alone skips t
 
 ### Everywhere
 
-- **GEN-1. A refused copy fails silently** in ten places, for example `W/features/chat/CodeBlock.tsx:39`, `W/features/bench/BenchHistory.tsx:303` and `W/features/settings/RunCard.tsx:129`. Three others do show an error. Use one copy action that does. _Read · S_
+- **GEN-1. A refused copy fails silently** in nine places, for example `W/features/chat/CodeBlock.tsx:39`, `W/features/bench/BenchHistory.tsx:303` and `W/features/tuning/RankingTable.tsx:198`. Four others do show an error. Use one copy action that does. _Read · S_
 - **GEN-2. Two API descriptions are wrong.** `P/api/DownloadsApi.ts:95` names a `failed` status that is `error`; `P/api/BenchApi.ts:28` leaves out the draft model. _Read · S_
 
 ## Improvements, low
