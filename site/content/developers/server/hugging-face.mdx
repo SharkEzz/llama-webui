@@ -134,7 +134,7 @@ the answer never changes: `HfGguf` (`app/server/hf/HfGguf.ts`) keeps the last 64
    endpoint's origin). An answer must be a `206`: a `200` would be the whole file and fails with `HfUnreachable`
    `Hugging Face sent the whole file instead of its header`, as does a body over 4 MiB (counted as it arrives when
    there is no `content-length`). A Hub refusal keeps its tag (`HfGated`, `HfNotFound`…); a header that does not parse,
-   or that announces more than 4,096 layers (`headerIssue()`, which `GgufReader` applies to local files too), is a
+   that announces more than 4,096 layers or that places a tensor past the end of its file, a truncated file (`headerIssue()`, which `GgufReader` applies to local files too), is a
    `502` `HfGgufUnreadable`.
 4. `parseModel()` assembles the parts as for a local model, then `ggufInfo()` keeps the facts the panel shows, the
    weights by tensor group (`modelWeights()`, the same as `GET /api/models/info`), and what `llama-server`'s defaults
