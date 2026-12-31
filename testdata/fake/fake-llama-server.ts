@@ -78,7 +78,9 @@ if (args.includes("--list-devices")) {
 }
 const valueOf = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const port = Number(valueOf("--port") ?? 8080);
-const host = valueOf("--host") ?? "127.0.0.1";
+// The first of the addresses: the real one listens on each.
+const host = (valueOf("--host") ?? "127.0.0.1").split(",")[0]!.trim();
+const apiPrefix = valueOf("--api-prefix") ?? process.env.LLAMA_ARG_API_PREFIX ?? "";
 // As llama-server does: the keys of LLAMA_API_KEY and of --api-key add up, and any of them opens the server.
 const apiKeys = [process.env.LLAMA_API_KEY, valueOf("--api-key")].flatMap((keys) => (keys ?? "").split(",")).filter(Boolean);
 // As llama-server does: HTTPS only, once it has both files (its flags win over its variables), else plain HTTP.
@@ -246,7 +248,10 @@ async function needsModel() {
 }
 
 const server = serve(port, host, async (req) => {
-  const path = new URL(req.url).pathname;
+  // Under `--api-prefix`, nothing is served outside it.
+  const { pathname } = new URL(req.url);
+  if (!pathname.startsWith(`${apiPrefix}/`)) return new Response('{"error":{"type":"not_found_error"}}', { status: 404 });
+  const path = pathname.slice(apiPrefix.length);
   const loading = isLoading || Date.now() - t0 < loadMs;
   const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
   if (apiKeys.length > 0 && path !== "/health" && !apiKeys.includes(bearer)) {
