@@ -7,7 +7,7 @@ import { variablesInEnvironment } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { DryRuns } from './DryRuns.ts';
 import { type MemoryLayout, memoryLayout } from './layout.ts';
-import { argsOfEnvironment, modelOfArgs, PLACEMENT_VARIABLES, serverCommand } from './serverArgs.ts';
+import { launchedArgs, modelOfArgs, PLACEMENT_VARIABLES } from './serverArgs.ts';
 
 /** The layout read from the log of a server, by its pid: the ring forgets those lines in time. */
 interface Read {
@@ -15,17 +15,15 @@ interface Read {
   readonly launch: LaunchLayout;
 }
 
-/** The server whose model is mapped: its command, its folder, and what llama-webui knows of its launch. */
+/** The server whose model is mapped: its arguments (those its variables stand for included), its folder, and what llama-webui knows of its launch. */
 interface Target {
-  readonly argv: ReadonlyArray<string>;
-  /** What its environment sets, as arguments. */
-  readonly byEnvironment: ReadonlyArray<string>;
+  readonly args: ReadonlyArray<string>;
   readonly cwd: string;
   readonly launch: LaunchLayout;
   readonly dryRun: Effect.Success<ReturnType<DryRuns['Service']['of']>>;
 }
 
-const NO_LAUNCH: LaunchLayout = { devices: [], rules: [] };
+const NO_LAUNCH: LaunchLayout = { devices: [], rules: [], ctx: null };
 
 /**
  * The memory of the loaded model, tensor by tensor (`GET /api/memory-map`), of a server llama-webui launched: it has no
@@ -83,10 +81,10 @@ export class Memory extends Context.Service<
         const command = yield* supervisor.lastCommand;
         if (Option.isNone(command)) return Option.none<Target>();
         const { argv, cwd, env } = command.value;
-        const byEnvironment = argsOfEnvironment({ ...inherited, ...env });
+        const args = launchedArgs({ argv, env, inherited });
         const launch = yield* launchOf(state.pid);
         const dryRun = yield* dryRuns.of(command.value);
-        return Option.some<Target>({ argv, byEnvironment, cwd, launch, dryRun });
+        return Option.some<Target>({ args, cwd, launch, dryRun });
       });
 
       const current = Effect.gen(function* () {
@@ -94,8 +92,7 @@ export class Memory extends Context.Service<
         const state = yield* supervisor.state;
         const target = yield* targetOf(state);
         if (buffers === null || Option.isNone(target)) return Option.none<MemoryLayout>();
-        const { argv, byEnvironment, cwd, launch, dryRun } = target.value;
-        const args = [...byEnvironment, ...serverCommand(argv).args];
+        const { args, cwd, launch, dryRun } = target.value;
         const file = modelOfArgs(args);
         if (Option.isNone(file)) return Option.none<MemoryLayout>();
         const model = yield* reader.read(path.resolve(cwd, file.value)).pipe(

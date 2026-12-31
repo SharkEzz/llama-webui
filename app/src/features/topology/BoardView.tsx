@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { Block, FillPct, Layers, Threads } from './blocks';
 import { factOf, toneOfNode } from './constants';
 import type { NodeLive } from './flows';
-import type { Rect } from './geometry';
+import { type Rect, threadTiles } from './geometry';
 import { type BoardLayout, layoutBoard, litContacts } from './layoutBoard';
 import { Stage, type ViewProps } from './Stage';
 
@@ -162,22 +162,18 @@ function Backdrop({ layout, pattern }: { layout: BoardLayout; pattern: string })
 
 function Socket({ node, live }: { node: TopologyNode; live: NodeLive }) {
   const threads = live.cores.length || Number(node.detail.logicalThreads) || 0;
-  const columns = threads <= 16 ? 4 : threads <= 32 ? 8 : 16;
-  const rows = Math.ceil(threads / columns);
-  // Tiles of the mockup's size while they fit, smaller ones for a CPU with many threads
-  const tile = {
-    w: columns === 4 ? 28 : columns === 8 ? 15 : 7,
-    h: Math.min(22, Math.floor(92 / Math.max(1, rows)) - 3),
-  };
+  const { columns, gap, width, height } = threadTiles(threads);
   return (
     <>
       <span className={cn(NAME, 'max-w-full')}>{node.label}</span>
       {threads > 0 && (
-        <span
-          className="block"
-          style={{ width: columns * tile.w + (columns - 1) * 3, height: rows * tile.h + (rows - 1) * 3 }}
-        >
-          <Threads cores={live.cores} count={threads} columns={columns} className="size-full" />
+        <span className="block" style={{ width, height }}>
+          <Threads
+            cores={live.cores}
+            count={threads}
+            columns={columns}
+            className={cn('size-full', gap === 1 && 'gap-px')}
+          />
         </span>
       )}
       <span className="flex items-baseline gap-1.5">

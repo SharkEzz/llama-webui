@@ -351,15 +351,17 @@ const cachesOn = (options: {
   readonly withHead: boolean;
 }): ((device: string) => ReadonlyArray<CachePart>) => {
   const { input, params, rest, layerDevice, cards, split, withHead } = options;
-  const { model, args } = input;
+  const { model, args, launch } = input;
   // `kvLayerBytes` counts no cache for an MTP head: `cachesOf` says which layers have one.
   const sized = { ...model, nextnLayers: 0 };
   const slots = Option.getOrElse(intAfter(rest, ['-np', '--parallel']), () => SERVER_SLOTS);
   const sizing = {
-    ctx: ctxFromArgs(args) ?? model.contextLength,
+    // What it opened: without a -c, `--fit` may have lowered it.
+    ctx: launch.ctx ?? ctxFromArgs(args) ?? model.contextLength,
     kv: { k: params.ctk ?? 'f16', v: params.ctv ?? 'f16' },
     slots,
     ub: params.ub ?? SERVER_UBATCH,
+    swaFull: Arr.contains(rest, '--swa-full'),
   } as const;
   const recurrent = Math.max(
     1,

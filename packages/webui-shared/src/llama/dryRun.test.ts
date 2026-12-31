@@ -24,6 +24,9 @@ describe('dryRunArgs', () => {
   test("its own verbosity replaces the server's, and nothing is written to the server's log file", () => {
     const args = ['-lv', '3', '-m', 'a.gguf', '--log-file', '/tmp/server.log', '--log-jsonl', '--ctx-size=4096', '-v'];
     expect(dryRunArgs(catalog, args)).toStrictEqual(['-m', 'a.gguf', '--ctx-size=4096', ...LOGGING]);
+    // llama.cpp reads underscores as dashes.
+    const underscored = ['-m', 'a.gguf', '--log_file', '/tmp/server.log', '--log_disable', '--ctx_size=4096'];
+    expect(dryRunArgs(catalog, underscored)).toStrictEqual(['-m', 'a.gguf', '--ctx_size=4096', ...LOGGING]);
   });
 });
 

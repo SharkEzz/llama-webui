@@ -17,6 +17,7 @@ test('launchLayout: the cards in the order of the split, and what --fit moved to
       { pattern: 'blk\\.17\\.ffn_down.*', device: 'CUDA1' },
       { pattern: 'blk\\.25\\.ffn_(gate|up|gate_up|down).*', device: 'CUDA2' },
     ],
+    ctx: null,
   });
 });
 
@@ -66,18 +67,31 @@ test('launchLayout: --moe-cache-fit keeps every expert in RAM, unless the placem
       'I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free',
       'I load_tensors: offloaded 42/42 layers to GPU',
     ]);
-  expect(launch('-cmoe ')).toStrictEqual({ devices: ['CUDA0'], rules: [{ pattern: EXPERTS, device: 'CPU' }] });
+  expect(launch('-cmoe ')).toStrictEqual({
+    devices: ['CUDA0'],
+    rules: [{ pattern: EXPERTS, device: 'CPU' }],
+    ctx: null,
+  });
   expect(launch('').rules).toStrictEqual([]);
 });
 
 test('launchLayout: no rule when --fit changed nothing or gave up', () => {
   const using = 'using device CUDA0 (NVIDIA GeForce RTX 5070 Ti) (0000:01:00.0) - 15432 MiB free';
   const offloaded = 'load_tensors: offloaded 42/42 layers to GPU';
-  expect(launchLayout([using, offloaded])).toStrictEqual({ devices: ['CUDA0'], rules: [] });
+  expect(launchLayout([using, offloaded])).toStrictEqual({ devices: ['CUDA0'], rules: [], ctx: null });
   const failed = 'W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user';
   const start = FIT.findIndex((line) => line.includes('successfully fit params'));
   expect(launchLayout([...FIT.slice(0, start), failed, ...FIT.slice(start + 1)]).rules).toStrictEqual([]);
-  expect(launchLayout([])).toStrictEqual({ devices: [], rules: [] });
+  expect(launchLayout([])).toStrictEqual({ devices: [], rules: [], ctx: null });
+});
+
+test('launchLayout: the context the main model opened, not a trial of --fit nor that of the MTP', () => {
+  const context = (size: number) => `0.07.157.813 I llama_context: n_ctx                 = ${size}`;
+  const start = FIT.findIndex((line) => line.includes('fitting params to device memory'));
+  expect(start).toBeGreaterThan(-1);
+  const log = [...FIT.slice(0, start + 1), context(262_144), ...FIT.slice(start + 1), context(16_384), context(4096)];
+  expect(launchLayout(log).ctx).toBe(16_384);
+  expect(launchLayout(log).rules).toHaveLength(2);
 });
 
 test('pickedMoeCache: the arguments of the one line that ends the report of --moe-cache-fit (#213)', async () => {

@@ -319,3 +319,11 @@ test('a server run refuses a draft flag among its other flags (#174)', () => {
     { path: ['serverArgs', '0'], message: '-md is managed by llama-webui (use the profile fields)' },
   ]);
 });
+
+test('paramsFromServerArgs reads -ts as llama.cpp cuts it, the last one given', () => {
+  const ts = (...args: string[]) => paramsFromServerArgs(args).params.ts;
+  expect(ts('-ts', '3/1')).toStrictEqual([3, 1]);
+  expect(ts('-ts', '3, 1')).toStrictEqual([3, 1]);
+  expect(ts('-ts', '1,1', '--tensor_split', '3,1')).toStrictEqual([3, 1]);
+  expect(ts('-ts', 'a,1')).toBeUndefined();
+});

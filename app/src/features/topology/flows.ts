@@ -353,6 +353,12 @@ export interface Spill {
   bytes: number;
 }
 
+/** The name of a card, with its bus address when another card of the machine has the same. */
+function fullName(graph: TopologyGraph, node: TopologyNode): string {
+  const twin = graph.nodes.some((n) => n !== node && n.kind === node.kind && n.label === node.label);
+  return twin && node.busId ? `${node.label} (${node.busId.replace(/^0000:/, '')})` : node.label;
+}
+
 /** The GPUs whose buffers are partly out of their VRAM, with how much is missing, at least; none until `settled`. */
 export function spills(
   graph: TopologyGraph,
@@ -366,7 +372,7 @@ export function spills(
     if (!g || g.hidden || g.suspended) return [];
     const buf = placement?.buffers.find((b) => b.busId === n.busId);
     const { spilledBytes } = gpuTank(g, buf, judgedOn(graph, n.id, settled));
-    return spilledBytes > 0 ? [{ nodeId: n.id, label: n.label, bytes: spilledBytes }] : [];
+    return spilledBytes > 0 ? [{ nodeId: n.id, label: fullName(graph, n), bytes: spilledBytes }] : [];
   });
 }
 
@@ -479,7 +485,7 @@ export function nodeLive(
         const states = others.map((other) => ({ other, state: pairP2p(placement, driver, n, other) }));
         const active = states.filter((s) => s.state === 'active').map((s) => s.other);
         if (active.length > 0) {
-          add('Peer-to-peer', `active with ${active.map((x) => x.label).join(', ')}`);
+          add('Peer-to-peer', `active with ${active.map((x) => fullName(graph, x)).join(', ')}`);
           const short = shortNames(group);
           for (const other of active) {
             const name = short.get(other.id) ?? other.label;
@@ -502,10 +508,10 @@ export function nodeLive(
         });
         const allowed = asked.filter((a) => a.status === 'ok');
         if (allowed.length > 0) {
-          add('Peer-to-peer', `allowed by the driver with ${allowed.map((a) => a.other.label).join(', ')}`);
+          add('Peer-to-peer', `allowed by the driver with ${allowed.map((a) => fullName(graph, a.other)).join(', ')}`);
         }
         for (const { other, status } of asked) {
-          if (status !== 'ok') add(`No peer-to-peer with ${other.label}`, P2P_REASON[status]);
+          if (status !== 'ok') add(`No peer-to-peer with ${fullName(graph, other)}`, P2P_REASON[status]);
         }
       }
       out.set(n.id, {

@@ -426,6 +426,35 @@ layer(NodeServices.layer, { excludeTestServices: true })('Placement', (it) => {
       ),
   );
 
+  it.effect('Placement: the split of -sm tensor is that of the command launched, its variable included', () =>
+    fresh(100)(
+      Effect.gen(function* () {
+        const supervisor = yield* Supervisor;
+        const ring = yield* LogRing;
+        yield* startFake({ LLAMA_ARG_TENSOR_SPLIT: '3/1' });
+        const ready = yield* stateWhen((state) => state.kind === 'ready');
+        yield* ring.since(0).pipe(when(Arr.some((line) => Str.includes('srv  main: cwd ')(line.text))));
+        yield* pushAll([
+          // What the log says of it is not read.
+          '[llama-webui] launch: llama-server -m m.gguf -sm tensor -ts 1,1',
+          'llama_prepare_model_devices: - device 0: CUDA0',
+          'llama_prepare_model_devices: - device 1: CUDA1',
+          'load_tensors: offloaded 10/10 layers to GPU',
+          'load_tensors: Meta() model buffer size =   300.00 MiB',
+        ]);
+        const placement = yield* buildPlacement;
+        const current = yield* placement.current;
+        const weights = Arr.map(current?.buffers ?? [], (b) => [b.device, b.modelBytes / 1024 ** 2]);
+        assert.deepStrictEqual(weights, [
+          ['CUDA0', 300],
+          ['CUDA1', 100],
+        ]);
+        yield* supervisor.stop;
+        yield* assertGone(pidOf(ready));
+      }),
+    ),
+  );
+
   it.effect(
     'Placement: the /models/sse fallback keeps what the logs told (PCI address, layers) once the launch left the ring',
     () =>

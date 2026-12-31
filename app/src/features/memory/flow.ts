@@ -1,4 +1,5 @@
-import { HOST_MEMORY, type MemoryMap, type MemoryStep } from '@llama-webui/shared';
+import { HOST_MEMORY, type MemoryMap, type MemoryStep, type Phase } from '@llama-webui/shared';
+import { fmt, formatInt, formatRate } from '@/lib/format';
 import { type Drawing, groupKey, type Place, type Rect } from './layout';
 
 /*
@@ -115,6 +116,16 @@ export function paceOf(tps: number | null): Pace {
   const real = 1000 / tps;
   const slowdown = SLOWDOWNS.find((k) => real * k >= MIN_PASS_MS) ?? Math.ceil(MIN_PASS_MS / real);
   return { passMs: real * slowdown, slowdown };
+}
+
+/** What the speed of the token on screen stands for. */
+export function paceText(phase: Phase, tps: number | null, { slowdown }: Pace): string {
+  if (phase === 'generating' && tps !== null && slowdown !== null)
+    return `${formatRate(tps)} measured: a token every ${fmt(1000 / tps, 1)} ms, shown ${formatInt(slowdown)}× slower.`;
+  if (phase === 'generating')
+    return 'Generating, without a new token since the last sample: shown at a pace of its own.';
+  if (phase === 'prompt') return 'Reading the prompt: a pass carries a batch of tokens, its pace is not measured.';
+  return 'Nothing is generated now: an example, at a pace of its own.';
 }
 
 /** A position kept from a longer model is the last step of this one. */

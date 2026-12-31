@@ -187,7 +187,8 @@ measurement noise, below which two sweep results are a tie.
     the compressor. This follows `llama-kv-cache-dsv4.cpp` and was not checked against a load.
   - `slots` is `SERVER_SLOTS` (4) for the estimator and for the Hugging Face panel: without `-np`, llama-server opens
     4 slots on one unified cache. Not modelled: slots that do not share a cache (an explicit `-np` without
-    `--kv-unified`) and `--swa-full`.
+    `--kv-unified`). `swaFull` (`--swa-full`) gives the sliding layers the whole context: the memory map sets it, the
+    estimator does not.
   - `kvBytes(m, { ctx, kv, slots, ub })` sums the layers.
 - **Recurrent state.** `recurrentBytes(m, slots)` is `ssmStateBytesPerSeq` × the slots, whatever the context. The GGUF
   reader computes `ssmStateBytesPerSeq` as the recurrent layers × the f32 elements of S and R that llama.cpp keeps

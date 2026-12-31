@@ -49,7 +49,7 @@ The drawing starts whole in the room it has, at the left of the side column: it 
 shrinks with the window. From there you look closer with the mouse:
 
 - The **wheel** zooms in and out around the pointer, up to four times the drawing's size and back to the whole
-  drawing.
+  drawing. A sideways swipe does nothing.
 - A **drag** moves the drawing in its frame. A press that does not move stays a click, on a block for example.
 - Three buttons at the lower right of the frame do the same without a wheel: **Zoom in**, **Reset zoom**, which shows
   the whole drawing again, and **Zoom out**.
@@ -229,7 +229,7 @@ With several GPUs on one backend, `llama-server` can let them exchange directly 
 only works between two cards the driver allows it to, which is usually limited to workstation and datacenter cards.
 
 The driver says so for every pair of NVIDIA cards, with or without a server running: the details of a card read
-**Peer-to-peer: allowed by the driver with** the other card, or **No peer-to-peer with** it and the reason (the
+**Peer-to-peer: allowed by the driver with** the other card, or **No peer-to-peer with** it and the reason (two cards of the same name also show their bus address) (the
 chipset, the card, the PCI topology between them, a driver setting). It is what `nvidia-smi topo -p2p rw` prints,
 read through NVML: it is missing when the cards are read through `nvidia-smi`, and for a card hidden in Settings.
 

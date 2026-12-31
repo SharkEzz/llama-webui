@@ -28,18 +28,18 @@ tensors: the map only counts them, and nothing of it goes through `/ws`. The
 
 ## Where each part comes from
 
-| Part                                            | Source                                                                                       |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Size of each buffer                             | `Placement` ([Model placement](/developers/server/monitor/#model-placement))                 |
-| Size, type and shape of each tensor             | The GGUF header (`GgufReader`)                                                               |
-| Tensors in use, their order, order of the graph | The dry run; without one, the header and a fixed order inside a layer (`source: 'computed'`) |
-| Layers with a KV cache or a recurrent state     | The dry run, else the header                                                                 |
-| Tensors that do not follow their layer          | `-ot`, `--n-cpu-moe`, `--cpu-moe`, `--n-cpu-ffn` of the command, and what `--fit` logged     |
-| Size of a layer's cache next to the others      | `-c`, `-np`, `-ub`, `-ctk`, `-ctv` of the command                                            |
-| First and last layer of each device             | The real buffer sizes                                                                        |
+| Part                                            | Source                                                                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Size of each buffer                             | `Placement` ([Model placement](/developers/server/monitor/#model-placement))                                                          |
+| Size, type and shape of each tensor             | The GGUF header (`GgufReader`)                                                                                                        |
+| Tensors in use, their order, order of the graph | The dry run; without one, the header and a fixed order inside a layer (`source: 'computed'`)                                          |
+| Layers with a KV cache or a recurrent state     | The dry run, else the header                                                                                                          |
+| Tensors that do not follow their layer          | `-ot`, `--n-cpu-moe`, `--cpu-moe`, `--n-cpu-ffn` of the command, and what `--fit` logged                                              |
+| Size of a layer's cache next to the others      | The context `llama-server` logged (`--fit` may have lowered it), else `-c`; `-np`, `-ub`, `-ctk`, `-ctv`, `--swa-full` of the command |
+| First and last layer of each device             | The real buffer sizes                                                                                                                 |
 
 `llama-server` reads its variables (`LLAMA_ARG_CPU_MOE`, `LLAMA_ARG_OVERRIDE_TENSOR`, `LLAMA_ARG_CTX_SIZE`…) before its
-command line. For a server llama-webui launched, `argsOfEnvironment()` turns those that place a tensor or size a cache
+command line. For a server llama-webui launched, `launchedArgs()` turns those that place a tensor or size a cache
 into flags put before the arguments, so the arguments win (the rules that place a tensor, `-ot`, `-ncmoe`…, add up
 instead): the variables of llama-webui's own environment, then those of the settings and of the profile.
 
@@ -106,7 +106,7 @@ With `-sm tensor`, llama.cpp cuts most tensors between the cards. `tensorSplit()
   embeddings, and the token embeddings when they are also the output.
 
 `llama-server` only logs the size of the largest part (`Meta()`), and
-[`Placement`](/developers/server/monitor/#model-placement) gives the other cards their share of it by `-ts`. With the
+[`Placement`](/developers/server/monitor/#model-placement) gives the other cards their share of it by the `-ts` of the command or its variable. With the
 copies, they hold more than that. The map corrects it: the size of a card is the sum of what is found for it, with the
 gap of the largest part. The buffers of the map can then differ from those of Topology.
 

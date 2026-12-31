@@ -52,6 +52,8 @@ export interface KvSizing {
   readonly slots: number;
   /** `-ub` (llama-server's default: `SERVER_UBATCH`). */
   readonly ub: number;
+  /** `--swa-full`: the sliding-window layers cache the whole context too. */
+  readonly swaFull?: boolean;
 }
 
 /** What one layer's KV cache is measured at: its index, and the sizing of the cache. */
@@ -79,18 +81,21 @@ const blockKeysBytes = (m: ModelInfo, { layer, ctx, kv, slots, ub }: KvLayer): n
  * every slot plus a micro-batch, padded too, within the context (`llama-kv-cache-iswa.cpp`); on a model with an
  * indexer, its key cache (K only, in the K type) over the whole context. DeepSeek-V4 is the exception (`blockKeysBytes`),
  * sized from the source and not checked against a load. Not modelled: slots that do not share a
- * cache (an explicit `-np` without `--kv-unified`), `--swa-full`.
+ * cache (an explicit `-np` without `--kv-unified`).
  */
 export const kvLayerBytes: {
   (layer: KvLayer): (m: ModelInfo) => number;
   (m: ModelInfo, layer: KvLayer): number;
-} = dual(2, (m: ModelInfo, { layer: i, ctx, kv, slots, ub }: KvLayer): number => {
+} = dual(2, (m: ModelInfo, { layer: i, ctx, kv, slots, ub, swaFull }: KvLayer): number => {
   if (!holdsKv(m, i)) return 0;
   if (m.blockKeys !== null) return blockKeysBytes(m, { layer: i, ctx, kv, slots, ub });
   const heads = m.headCountKv[i] ?? m.headCountKv[0] ?? m.headCount;
   const context = padCells(ctx);
   const swa = m.swaLayers[i] === true;
-  const cells = m.slidingWindow !== null && swa ? Math.min(context, padCells(m.slidingWindow * slots + ub)) : context;
+  const cells =
+    m.slidingWindow !== null && swa && swaFull !== true
+      ? Math.min(context, padCells(m.slidingWindow * slots + ub))
+      : context;
   const k = swa ? m.keyLengthSwa : m.keyLength;
   const v = swa ? m.valueLengthSwa : m.valueLength;
   return heads * (k * KV_BYTES[kv.k] + v * KV_BYTES[kv.v]) * cells + m.indexerWidth * KV_BYTES[kv.k] * context;

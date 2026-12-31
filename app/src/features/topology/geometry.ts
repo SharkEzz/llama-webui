@@ -185,3 +185,16 @@ export function fitScale(frame: Size, natural: Size): number {
   if (!(natural.w > 0) || !(natural.h > 0)) return 1;
   return Math.max(SCALE_MIN, Math.min(SCALE_MAX, frame.w / natural.w, frame.h / natural.h));
 }
+
+/** The tiles of the CPU's threads on the board, one per thread: how many a row, the gap between two, and the whole (px). */
+export function threadTiles(threads: number): { columns: number; gap: 1 | 3; width: number; height: number } {
+  // From 257 threads, a gap of 3 px would leave nothing of a tile.
+  const many = threads > 256;
+  const columns = threads <= 16 ? 4 : threads <= 32 ? 8 : many ? 32 : 16;
+  const gap = many ? 1 : 3;
+  const rows = Math.ceil(threads / columns);
+  // Tiles of the mockup's size while they fit, smaller ones for a CPU with many threads
+  const w = many ? 4 : columns === 4 ? 28 : columns === 8 ? 15 : 7;
+  const h = Math.max(1, Math.min(22, Math.floor(92 / Math.max(1, rows)) - gap));
+  return { columns, gap, width: columns * w + (columns - 1) * gap, height: rows * h + (rows - 1) * gap };
+}

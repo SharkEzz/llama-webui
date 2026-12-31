@@ -1115,3 +1115,19 @@ test('layerTooltip target encoding round-trips node ids containing colons', () =
   expect(decodeLayerTarget('invalid')).toBeNull();
   expect(decodeLayerTarget('pci:0000:01:00.0\0bogus')).toBeNull();
 });
+
+test('two cards of the same name are told apart by their bus address', () => {
+  const twins = {
+    ...wired,
+    nodes: wired.nodes.map((n) => Object.assign({}, n, n.kind === 'gpu' && { label: 'RTX 5090' })),
+  };
+  const facts = (s: Snapshot, p: typeof NVIDIA | null) =>
+    nodeLive(twins, s, p)
+      .get('pci:0000:01:00.0')!
+      .facts.filter((f) => /[Pp]eer-to-peer/.test(f.label));
+  const other = twins.nodes.find((n) => n.kind === 'gpu' && n.vendor === 'nvidia' && n.id !== 'pci:0000:01:00.0')!;
+  const name = `RTX 5090 (${other.busId!.slice('0000:'.length)})`;
+  expect(facts(allowing('ok'), NVIDIA)).toEqual([{ label: 'Peer-to-peer', value: `active with ${name}` }]);
+  expect(facts(allowing('ok'), null)).toEqual([{ label: 'Peer-to-peer', value: `allowed by the driver with ${name}` }]);
+  expect(facts(allowing('ok', 'topology'), null)[0]!.label).toBe(`No peer-to-peer with ${name}`);
+});

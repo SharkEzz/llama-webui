@@ -41,6 +41,9 @@ const NOT_KEPT = new Set([
   '--offline',
 ]);
 
+/** llama.cpp takes `--log_file` for `--log-file`. */
+const dashed = (flag: string) => (flag.startsWith('--') ? flag.replaceAll('_', '-') : flag);
+
 /**
  * The arguments of the dry run of a server started with `args`: those `catalog` (the `--help` of `llama-fit-params`)
  * knows, each with its values. It refuses to start on a flag of the server alone (`--port`, `-md`, `--spec-type`…).
@@ -51,7 +54,7 @@ export function dryRunArgs(catalog: FlagCatalog, args: readonly string[]): strin
   const kept: string[] = [];
   let keeping = true;
   for (const arg of args) {
-    if (isFlag(arg)) keeping = flagOf(catalog, arg) !== undefined && !NOT_KEPT.has(arg.split('=')[0]!);
+    if (isFlag(arg)) keeping = flagOf(catalog, arg) !== undefined && !NOT_KEPT.has(dashed(arg.split('=')[0]!));
     if (keeping) kept.push(arg);
   }
   const own = ['--offline', '--no-log-jsonl'].filter((flag) => catalog.byName.has(flag));

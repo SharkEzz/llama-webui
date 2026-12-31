@@ -374,8 +374,8 @@ that line (an older build, `LLAMA_SHARE_COMPUTE_BUFFERS=0`, a draft on other bac
 
 With `-sm tensor`, the buffers are logged on one `Meta()` device, at the size of its largest per-device part
 (`ggml-backend-meta.cpp` reports the maximum). `spreadMeta()` replaces them with one buffer per member, read from the
-`llama_prepare_model_devices: - device N: <name>` lines: model and cache scaled by `ts[i] / max(ts)` (`-ts` from the
-launch line, equal parts without it), the whole compute buffer on each (a draft model's too), and `estimated: true`. A draft or an MTP
+`llama_prepare_model_devices: - device N: <name>` lines: model and cache scaled by `ts[i] / max(ts)` (`-ts` as
+`llama-server` was launched with, `LLAMA_ARG_TENSOR_SPLIT` included; equal parts without it), the whole compute buffer on each (a draft model's too), and `estimated: true`. A draft or an MTP
 model lists the same devices again for its own `Meta()` device: a device is a member once.
 
 Two things come from lines that are not `llama-server`'s own, read over the whole launch (NCCL starts with the
