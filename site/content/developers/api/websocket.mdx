@@ -69,10 +69,20 @@ The heartbeat is made of application messages, not WebSocket protocol pings:
 - A `{ "type": "pong" }` from the client resets its count.
 - At a tick where a client has two pings unanswered (`MAX_MISSED`), the hub closes it with code `4000` and reason
   `heartbeat`, and forgets it. A client that stops answering is dropped between 30 and 45 seconds after its last
-  `pong`.
+  `pong`, even when it no longer reads and the pings wait behind other messages.
 - A client can send `ping` too: the hub answers `pong` right away (it does not reset the count; only a `pong` does).
 - A client message larger than 4,096 bytes closes the socket with code `1009` (`maxPayload` of the Node server's
   WebSocket options, `SERVER_OPTIONS` in `app/server/http/HttpLive.ts`): `ping` and `pong` are all a client sends.
+
+### A client that reads too slowly
+
+Messages wait in the server for a client that reads more slowly than they come. When more than 4 Mi characters
+(`MAX_BACKLOG`) already wait for a client and another message is published, the hub closes it with code `4001` and
+reason `too slow`, and forgets it with what waited. No message is skipped instead: the client could not know that a
+log line or a point of the charts is missing, while one that reconnects
+[reads the current state again](#resync-after-a-reconnect).
+
+### At shutdown
 
 At shutdown, the hub's own step first sends every client what the other shutdown steps published (a reply saved
 `stopped`; a run and its sweep `interrupted`, then `bench-progress` and `sweep-progress` `null`; a quality run `interrupted`, then `quality-progress` `null`), 500 ms at most; then the HTTP server closes every WebSocket with code `1001`, and cuts

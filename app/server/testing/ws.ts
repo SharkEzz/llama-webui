@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { createConnection, type Socket } from 'node:net';
+
 /** A WebSocket client of a test (Node's global `WebSocket`, as a browser's), its messages kept in order. */
 export interface WsClient {
   readonly socket: WebSocket;
@@ -66,5 +69,33 @@ export function openWs(url: string, headers: Record<string, string> = {}): Promi
   return new Promise((resolve, reject) => {
     socket.addEventListener('open', () => resolve(client), { once: true });
     socket.addEventListener('error', () => reject(new Error(`the connection to ${url} failed`)), { once: true });
+  });
+}
+
+/**
+ * Opens `url` (`ws://…`) over a raw TCP connection that reads nothing after the first bytes of the upgrade's answer:
+ * a client that stalls, its connection still up. It never answers a ping nor a close; the caller destroys it.
+ */
+export function openStalled(url: string): Promise<Socket> {
+  const { hostname, port, pathname, host } = new URL(url);
+  return new Promise((resolve, reject) => {
+    const socket = createConnection(Number(port), hostname, () => {
+      const lines = [
+        `GET ${pathname} HTTP/1.1`,
+        `Host: ${host}`,
+        'Connection: Upgrade',
+        'Upgrade: websocket',
+        'Sec-WebSocket-Version: 13',
+        `Sec-WebSocket-Key: ${randomBytes(16).toString('base64')}`,
+      ];
+      socket.write(`${lines.join('\r\n')}\r\n\r\n`);
+    });
+    socket.once('error', reject);
+    socket.once('data', () => {
+      socket.pause();
+      // The server cuts it in the end: nothing to report.
+      socket.on('error', () => undefined);
+      resolve(socket);
+    });
   });
 }

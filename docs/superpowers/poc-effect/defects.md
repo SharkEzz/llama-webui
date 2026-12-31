@@ -731,6 +731,11 @@ Fixed (review of the branch), in what the Effect server added:
   look runs (`supervisor/ExternalWatch.test.ts`: a look that dies on a defect does not end the watch).
 - The hub dropped a message that does not encode without a word, and the page a frame that does not decode: both are
   logged (`ws/WsHub.test.ts`: a message that does not encode is logged with its type…; `app/src/lib/ws.test.ts`).
+- What a `/ws` client that reads slowly had waiting was not bounded, and since a write of Effect's `Socket` waits when
+  the socket is full, the ping of a client that stopped reading waited too: it was never closed, and its queue grew
+  for as long as its connection stayed up. The ping no longer holds the heartbeat, and a client too far behind is
+  closed with 4001 (#106; `ws/WsHub.test.ts`: a client that stops reading is closed by the heartbeat…; a client that
+  falls too far behind is closed…).
 
 ## Measures (`e<N>.json`)
 

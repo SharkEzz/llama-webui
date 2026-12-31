@@ -131,7 +131,8 @@ There is one hub and one connection per tab. The hub sends `hello` with the `boo
 client connects, then the last monitor `snapshot` it kept (none before the first tick), then broadcasts every message to
 every client: there are no subscriptions, the client dispatches by
 `type`. Every 15 seconds the hub sends `ping`; a client that leaves two pings unanswered is closed with code `4000`
-`heartbeat`. A client's `ping` is answered with `pong`. Every message is encoded with the `WsMessage` union of
+`heartbeat`, and one that has too much waiting for it with `4001` `too slow`
+([WebSocket](/developers/api/websocket/#a-client-that-reads-too-slowly)). A client's `ping` is answered with `pong`. Every message is encoded with the `WsMessage` union of
 `packages/webui-shared/src/ws.ts`, listed on the [WebSocket](/developers/api/websocket/) page.
 
 The WebSocket only carries changes. After every (re)connection, the web app reads the current state again over REST,
@@ -327,7 +328,7 @@ before they leave, as the extension's own debugger instrumentation does.
 | Group               | What it measures                                                                                                                                                                                                                                                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `HttpMetrics`       | every response by method and class of status (`2xx`…, `aborted`), its duration, the defects (500), the requests the guard refused, the ones that did not decode (by part)                                                                                                                                  |
-| `WsMetrics`         | the `/ws` clients connected, the messages published by type, the messages and bytes written, the clients closed by the heartbeat                                                                                                                                                                           |
+| `WsMetrics`         | the `/ws` clients connected, the messages published by type, the messages and bytes written, the clients closed by the heartbeat or for being too slow                                                                                                                                                     |
 | `ChatMetrics`       | the replies being written, the replies saved by status, the failures by cause, the refusals by tag, the time to the first token, the speeds (tg and pp) and the tokens of each reply                                                                                                                       |
 | `LlamaMetrics`      | the states the supervised `llama-server` entered, whether it is ready, the time to ready, the time a stop took, the stops that needed SIGKILL                                                                                                                                                              |
 | `DownloadMetrics`   | the bytes received, the current speed, the files resumed, the retries, the items ended by status, the errors by code, the time an item ran                                                                                                                                                                 |
