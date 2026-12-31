@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { otSuggestions, useTuning } from '@/lib/tuning';
+import { otSuggestions, parseOverrides, useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
 import { PlanTable } from './PlanTable';
 
@@ -106,7 +106,7 @@ export function SpaceEditor() {
               flag="-ot"
               values={space.ot ?? []}
               onChange={(ot) => setSpace({ ot })}
-              parse={(t) => (/^[^=,;]+=[^=,;]+$/.test(t.trim()) ? [t.trim()] : 'pattern=buffer (e.g. exps=CPU)')}
+              parse={parseOverrides}
               suggestions={otSuggestions(hw?.devices ?? []).map((o) => [o])}
               mono
               wide

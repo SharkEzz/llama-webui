@@ -1,4 +1,4 @@
-import { reservedVariableIssue, shellQuote, shellSplit } from '@llama-webui/shared';
+import { joinOverrides, reservedVariableIssue, shellQuote, shellSplit } from '@llama-webui/shared';
 import { Option } from 'effect';
 
 const isFlag = (a: string) => a.length > 1 && a.startsWith('-') && !/^-\d/.test(a);
@@ -13,9 +13,10 @@ export function formatArgs(args: readonly string[]): string {
   return lines.map((l) => shellQuote(l)).join('\n');
 }
 
-/** Arguments of the typed text (line breaks separate like spaces). */
+/** Arguments of the typed text (line breaks separate like spaces), the rules of an `-ot` in one (`joinOverrides`). */
 export function parseArgs(text: string): string[] | { error: string } {
-  return shellSplit(text.replaceAll(/\r?\n/g, ' '));
+  const args = shellSplit(text.replaceAll(/\r?\n/g, ' '));
+  return Array.isArray(args) ? joinOverrides(args) : args;
 }
 
 /** The word under the cursor and its bounds; the previous word is used to find a value's flag. */

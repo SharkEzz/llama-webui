@@ -1,3 +1,4 @@
+import { overrideRules } from './bench.ts';
 import { flagNameOf } from './llama/flags.ts';
 
 /** A token that names a flag (`-c`, `--numa`, `--ctx-size=8192`), not a value (`-1`, `0`). */
@@ -32,4 +33,36 @@ export function mergeFlags(
     if (!arg.includes('=') && next !== undefined && !isFlag(next)) i++;
   }
   return { args: [...winners, ...kept], dropped };
+}
+
+/** The flags whose value is a list of tensor overrides: those of the model, then of the draft model. */
+const OVERRIDE_FLAGS: ReadonlySet<string> = new Set([
+  '-ot',
+  '--override-tensor',
+  '-otd',
+  '--override-tensor-draft',
+  '--spec-draft-override-tensor',
+]);
+
+/**
+ * `args` with each list of tensor overrides in one argument, as llama-server reads it: the rules typed after `, ` or on
+ * the next line (`-ot a=CUDA0, b=CPU`) join the first, without spaces around them nor an empty one (#271).
+ */
+export function joinOverrides(args: ReadonlyArray<string>): Array<string> {
+  const out: Array<string> = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    out.push(arg);
+    let value = args[i + 1];
+    if (arg.includes('=') || !OVERRIDE_FLAGS.has(flagNameOf(arg)) || value === undefined || isFlag(value)) continue;
+    i++;
+    for (let next = args[i + 1]; next !== undefined && !next.startsWith('-'); next = args[i + 1]) {
+      if (!/,\s*$/.test(value) && !/^\s*,/.test(next)) break;
+      value += next;
+      i++;
+    }
+    const rules = overrideRules(value);
+    out.push(rules.length > 0 ? rules.join(',') : value);
+  }
+  return out;
 }

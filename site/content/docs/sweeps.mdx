@@ -43,7 +43,7 @@ a suggestion to add it, and click × on a value to remove it.
 | `-ncmoe`       | Whole numbers                                   | Around the estimate (N−8, N−4, N, N+4, N+8) when it uses `-ncmoe`, otherwise 0, 4, 8, 16                                     |
 | `-dev`         | Device sets: check cards, then **Add this set** | **each card alone**, **all CUDA** (two CUDA cards or more), **all** (two cards or more)                                      |
 | `-ts`          | Proportions such as `3,1`                       | None. A value only applies to `-dev` sets with as many cards.                                                                |
-| `-ot`          | One `pattern=buffer` rule per value             | `exps=CPU`, `blk\.(\d\|1\d)\.ffn_.*_exps=CPU`, `blk\.[0-9]\.ffn_.*_exps=CPU`, then `ffn_.*_exps=<id>` for each of your cards |
+| `-ot`          | `pattern=buffer` rules, separated by commas     | `exps=CPU`, `blk\.(\d\|1\d)\.ffn_.*_exps=CPU`, `blk\.[0-9]\.ffn_.*_exps=CPU`, then `ffn_.*_exps=<id>` for each of your cards |
 | `-fa`          | Toggle `on`, `off`, `auto`                      |                                                                                                                              |
 | `-ctk`, `-ctv` | Toggle any KV cache type                        |                                                                                                                              |
 | `-sm`          | Toggle `none`, `layer`, `row`, `tensor`         |                                                                                                                              |
@@ -54,6 +54,9 @@ a suggestion to add it, and click × on a value to remove it.
 **Start from the recommendation** fills in a few rows for you: `-ncmoe` around the recommended value when the model keeps
 experts in RAM; a few `-dev` sets (the recommended one, all cards, all CUDA cards, the largest card alone) when there is
 more than one; and `-ub` 512 and 2048 for **Agent & RAG**.
+
+Rules separated by commas (`blk\.[0-9]\.ffn_.*_exps=CUDA0,exps=CPU`) are one value: the configuration applies them all, the
+first that matches a tensor winning.
 
 The suggested `-ot` patterns move MoE expert tensors to the CPU: all of them, or those of the first 20 or the first 10
 layers. The others send every expert to one of your dedicated cards, one suggestion per card of the **Hardware** card

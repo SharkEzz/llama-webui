@@ -10,6 +10,7 @@ import {
   ignoredByBench,
   isOomError,
   OOM_ERROR,
+  overrideRules,
   paramsFromServerArgs,
   StoredBenchSpec,
   serverArgIssue,
@@ -74,6 +75,13 @@ test('ignoredByBench knows a short name by those the catalogue gives it (#264)',
   expect(ignoredByBench({ args }).map((i) => i.flag)).toEqual(['--threads-draft']);
   const namesOf = (flag: string) => (flag === '-ctkd' ? ['-ctkd', '--cache-type-k-draft'] : [flag]);
   expect(ignoredByBench({ args, namesOf }).map((i) => i.flag)).toEqual(['-ctkd', '--threads-draft']);
+});
+
+test('the rules of an -ot value are separated by commas or line breaks (#271)', () => {
+  expect(overrideRules('a=CUDA0,b=CPU')).toEqual(['a=CUDA0', 'b=CPU']);
+  expect(overrideRules(' a=CUDA0 , b=CPU,\r\n\nc=CPU\n')).toEqual(['a=CUDA0', 'b=CPU', 'c=CPU']);
+  expect(overrideRules(' , ')).toEqual([]);
+  expect(paramsFromServerArgs(['-ot', 'a=CUDA0, b=CPU,']).params).toEqual({ ot: ['a=CUDA0', 'b=CPU'] });
 });
 
 test('an unreadable value stays in the rest with its flag', () => {

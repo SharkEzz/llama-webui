@@ -26,6 +26,14 @@ test('a -ts without -dev survives the form', () => {
   expect('spec' in built && built.spec.params).toEqual({ ts: [57, 50] });
 });
 
+test('several -ot rules, separated by commas or line breaks, go to the spec and come back one per line (#271)', () => {
+  const built = specFromForm({ ...EMPTY_FORM, modelPath: '/m/a.gguf', ot: 'a=CUDA0, b=CPU\nc=CPU' });
+  if (!('spec' in built)) throw new Error('expected a spec');
+  const spec = Schema.decodeUnknownSync(BenchSpec)(built.spec);
+  expect(spec.params.ot).toEqual(['a=CUDA0', 'b=CPU', 'c=CPU']);
+  expect(formFromSpec(spec).ot).toBe('a=CUDA0\nb=CPU\nc=CPU');
+});
+
 test('the llama-bench flags and the variables go to the spec and come back from a run (#175)', () => {
   const form = { ...EMPTY_FORM, modelPath: '/m/a.gguf', benchArgs: '--numa distribute\n--prio 2', env: 'A=1\nB=x=y' };
   const built = specFromForm(form);

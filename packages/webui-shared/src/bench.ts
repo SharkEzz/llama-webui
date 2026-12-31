@@ -430,6 +430,12 @@ const numberOf = (s: string): Option.Option<number> =>
 /** A non-negative integer written in digits, if it is one. */
 const intOf = (s: string): Option.Option<number> => (/^\d+$/.test(s) ? Option.some(Number(s)) : Option.none());
 const listOf = (s: string): Array<string> => Arr.filter(Str.split(s, ','), Str.isNonEmpty);
+/**
+ * The rules of a typed `-ot` value, `a=CUDA0,b=CPU` or one per line. llama-server cuts the value at every `,`, those of a
+ * pattern included, keeps the spaces around a rule and refuses an empty one: neither is kept here.
+ */
+export const overrideRules = (text: string): Array<string> =>
+  Arr.filter(Arr.map(Str.split(text, /[,\n]/), Str.trim), Str.isNonEmpty);
 
 /** What llama-server also reads for `on`, `off` and `auto` (`is_truthy`, `is_falsey` and `is_autoy` of its `arg.cpp`). */
 const SWITCH: Readonly<Record<string, (typeof FLASH_ATTN)[number]>> = {
@@ -454,6 +460,7 @@ function readValue(key: Key, raw: string): Option.Option<BenchParams[Key]> {
         ? Option.some(raw)
         : Option.orElse(Rec.get(NGL_WORDS, raw), () => intOf(raw));
     case 'ot':
+      return Option.some(overrideRules(raw));
     case 'dev':
       return Option.some(listOf(raw));
     case 'ts': {
@@ -505,8 +512,8 @@ export function paramsFromServerArgs(args: ReadonlyArray<string>): { params: Ben
       rest.push(...taken);
       continue;
     }
-    // Each `-ot` adds its rules (`readValue` reads them by `listOf`)
-    if (field.key === 'ot') params.ot = [...(params.ot ?? []), ...listOf(raw)];
+    // Each `-ot` adds its rules (`readValue` reads them by `overrideRules`)
+    if (field.key === 'ot') params.ot = [...(params.ot ?? []), ...overrideRules(raw)];
     else (params as Record<string, unknown>)[field.key] = value.value;
   }
   return { params, rest };
