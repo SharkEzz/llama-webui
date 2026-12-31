@@ -498,4 +498,6 @@ completion, help and the unknown-flag warning for `llama-bench`, which has no ca
 
 `features/profiles/draft.ts` holds what the profile form does with a profile saved while it is open: `followSaved()` (an
 untouched form takes the newer version, an edited one keeps its text) and `isOutdated()` (the notice). The form blocks a
-navigation that would drop its edits (`useBlocker`).
+navigation that would drop its edits (`useBlocker`); an address that shows the same form goes through (`keepsForm()`).
+The page keeps the profile being edited on screen when a reload of the list moves or no longer has it, and the fields
+of a new profile are disabled while it is created.

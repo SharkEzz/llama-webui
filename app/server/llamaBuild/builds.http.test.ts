@@ -20,6 +20,7 @@ import {
   ConfigProvider,
   Context,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -275,6 +276,56 @@ layer(served, { excludeTestServices: true, buildPerTest: true })('/api/llama-bui
       assert.isFalse(pidAlive(pid));
       const removed = yield* send('DELETE', `/builds/${id}`);
       assert.strictEqual(removed.status, 204);
+    }),
+  );
+
+  it.effect('during a switch, neither the build that is stopping nor the one being launched can be deleted', () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      yield* build({}, 'b1');
+      yield* build();
+      // Neither is the `binary` setting: only the server keeps them.
+      const [next, old] = yield* builds;
+      if (next === undefined || old === undefined) return assert.fail('two builds are expected');
+      // One that takes its time to stop, until the supervisor kills it.
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(old.binary, "#!/bin/sh\ntrap '' TERM\nexec sleep 1000\n");
+      const port = yield* freePort;
+      const commandOf = (binary: string) =>
+        buildCommand({
+          profile: {
+            id: 1,
+            name: 'p',
+            model: 'm.gguf',
+            args: [],
+            env: {},
+            port,
+            source: 'ui',
+            createdAt: 0,
+            updatedAt: 0,
+          },
+          settings: { ...DEFAULT_SETTINGS, binary },
+        });
+      const supervisor = yield* Supervisor;
+      const first = yield* commandOf(old.binary);
+      const second = yield* commandOf(next.binary);
+      yield* supervisor.start(first);
+      const switching = yield* Effect.forkChild(supervisor.switchTo(second));
+      yield* supervisor.state.pipe(Effect.repeat({ until: (state) => state.kind === 'stopping' }));
+      const listed = yield* builds;
+      assert.deepStrictEqual(
+        Arr.map(listed, (b) => [b.id, b.active, b.running]),
+        [
+          [next.id, false, true],
+          [old.id, false, true],
+        ],
+      );
+      for (const { id } of [old, next]) {
+        const refused = yield* send('DELETE', `/builds/${id}`);
+        assert.strictEqual(refused.status, 409);
+      }
+      yield* Fiber.join(switching);
+      yield* supervisor.stop;
     }),
   );
 

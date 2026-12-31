@@ -212,9 +212,9 @@ that `llama-server` uses also shows no VRAM or utilization on the System and Das
 
 ### A new build needs a restart
 
-llama-webui reads the device list from `llama-bench --list-devices` once, and keeps it until it restarts. The flag list
-of the argument editor is also read once from `llama-server --help`. After rebuilding llama.cpp with another backend,
-or adding or removing a card, restart llama-webui so that Tuning and the editor see the new names.
+llama-webui reads the device list from `llama-bench --list-devices` once, and keeps it until it restarts. After
+rebuilding llama.cpp with another backend, or adding or removing a card, restart llama-webui so that Tuning sees the
+new names. The argument editor needs no restart: it reads the flags of the new build when the profile is opened again.
 
 ### A slow card slows the whole model
 

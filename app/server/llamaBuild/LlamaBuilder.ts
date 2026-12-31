@@ -60,6 +60,7 @@ import { LlamaBuildMetrics } from '../runtime/Metrics.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { Shutdown } from '../runtime/Shutdown.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
+import type { BuiltCommand } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { buildId, copyArtifacts, listBuilds, outdated, recordOf, removeLeftovers, writeRecord } from './builds.ts';
@@ -292,18 +293,25 @@ export class LlamaBuilder extends Context.Service<
           const file = yield* Effect.flatMap(expandHome(binary), which);
           return yield* file.pipe(Option.map(real), Effect.transposeOption);
         }).pipe(Effect.provideContext(context));
-        /** The program of the llama-server that runs or is being launched, ours or not. */
+        const programOf = Effect.fnUntraced(function* ({ argv, cwd }: BuiltCommand) {
+          const file = yield* whichFrom({ cwd, name: serverCommand(argv).binary });
+          return yield* file.pipe(Option.map(real), Effect.transposeOption);
+        });
+        /**
+         * The programs of the llama-server that runs, ours or not, and of the one being launched: two during a switch,
+         * whose first server is still stopping.
+         */
         const inRun = Effect.gen(function* () {
           const now = yield* supervisor.state;
           const launching = yield* supervisor.launching;
-          if (Option.isNone(launching) && (now.kind === 'idle' || now.kind === 'crashed')) return Option.none<string>();
-          if (now.kind === 'external')
-            return now.pid === null ? Option.none<string>() : yield* Effect.option(fs.readLink(`/proc/${now.pid}/exe`));
-          const last = Option.isSome(launching) ? launching : yield* supervisor.lastCommand;
-          if (Option.isNone(last)) return Option.none<string>();
-          const { argv, cwd } = last.value;
-          const file = yield* whichFrom({ cwd, name: serverCommand(argv).binary });
-          return yield* file.pipe(Option.map(real), Effect.transposeOption);
+          const last = yield* supervisor.lastCommand;
+          const external =
+            now.kind === 'external' && now.pid !== null
+              ? yield* Effect.option(fs.readLink(`/proc/${now.pid}/exe`))
+              : Option.none<string>();
+          const ours = now.kind === 'idle' || now.kind === 'crashed' || now.kind === 'external' ? Option.none() : last;
+          const programs = yield* Effect.forEach(Arr.getSomes([ours, launching]), programOf);
+          return Arr.getSomes([external, ...programs]);
         }).pipe(Effect.provideContext(context));
 
         const builds = Effect.gen(function* () {
@@ -318,7 +326,7 @@ export class LlamaBuilder extends Context.Service<
                 ...record,
                 binary,
                 active: Option.contains(used, file),
-                running: Option.contains(run, file),
+                running: Arr.contains(run, file),
               };
               return build;
             }),
