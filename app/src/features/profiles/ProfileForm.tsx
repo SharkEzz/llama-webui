@@ -9,8 +9,8 @@ import {
   specTypeFor,
 } from '@llama-webui/shared';
 import { Copy, Download, Play, Save, Trash2, TriangleAlert } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { useBeforeUnload, useBlocker } from 'react-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type BlockerFunction, useBeforeUnload, useBlocker } from 'react-router';
 import { toast } from 'sonner';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
 import { parseArgs, parseEnv } from '@/components/args/argsText';
@@ -28,19 +28,31 @@ import { errorMessage } from '@/lib/api';
 import { type PickerKind, useModels } from '@/lib/models';
 import { createProfile, deleteProfile, duplicateProfile, type NewProfile, updateProfile } from '@/lib/profiles';
 import { isRunning, restartServer, startProfile, useServer } from '@/lib/server';
-import { commandChanged, type Draft, draftOf, followSaved, type FormState, isOutdated, sameDraft } from './draft';
+import {
+  commandChanged,
+  type Draft,
+  draftOf,
+  followSaved,
+  type FormState,
+  isOutdated,
+  keepsForm,
+  sameDraft,
+} from './draft';
 import { type FieldErrors, fieldErrors } from './errors';
 
 interface ProfileFormProps {
   profile: Profile | null;
   settings: Settings | null;
-  onSaved: (p: Profile) => void;
+  /** Resolves once the saved profile is the one shown. */
+  onSaved: (p: Profile) => Promise<void>;
   onDeleted: () => void;
+  /** The saved profile the form holds unsaved edits of; null without any. */
+  onEdited: (p: Profile | null) => void;
   /** Initial values of a new profile (“Create profile” from the Models page). */
   initial?: Partial<Draft> | undefined;
 }
 
-export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: ProfileFormProps) {
+export function ProfileForm({ profile, settings, onSaved, onDeleted, onEdited, initial }: ProfileFormProps) {
   const [form, setForm] = useState<FormState>(() => ({ draft: draftOf(profile, initial), base: profile }));
   // The profile was saved by someone else: taken in the render that sees it, unless the form was edited.
   const followed = followSaved(form, profile);
@@ -57,7 +69,22 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
   const dirty = useMemo(() => !sameDraft(draft, draftOf(base)), [draft, base]);
   // The fields a new profile is opened with are not an edit.
   const edited = base === null ? !sameDraft(draft, draftOf(null, initial)) : dirty;
-  const blocker = useBlocker(edited);
+  // An address that keeps this form on screen loses nothing.
+  const blocks = useCallback<BlockerFunction>(
+    ({ currentLocation, nextLocation }) =>
+      edited &&
+      !(
+        nextLocation.pathname === currentLocation.pathname &&
+        keepsForm(base, currentLocation.search, nextLocation.search)
+      ),
+    [edited, base],
+  );
+  const blocker = useBlocker(blocks);
+  const editedBase = edited ? base : null;
+  useEffect(() => {
+    onEdited(editedBase);
+    return () => onEdited(null);
+  }, [editedBase, onEdited]);
   useBeforeUnload((e) => {
     if (edited) e.preventDefault();
   });
@@ -101,7 +128,7 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
       toast.success(profile ? 'Profile saved' : 'Profile created');
       // The running server still uses the previous version: offer to restart it.
       if (profile && isActive && commandChanged(profile, saved)) setRestartAsk(true);
-      onSaved(saved);
+      await onSaved(saved);
     } catch (e) {
       setErrors(fieldErrors(e));
       toast.error(errorMessage(e));
@@ -189,55 +216,58 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
           </AlertDescription>
         </Alert>
       )}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {field('name', 'Name')}
-        {field('cwd', 'Working directory', {
-          placeholder: '~/models',
-          hint: 'Relative model paths start from here.',
-          mono: true,
-        })}
-        {fileField('model', 'model', 'Model (GGUF)', 'Qwen3.8-27B-IQ3_S.gguf')}
-        {fileField('mmproj', 'mmproj', 'Multimodal projector', 'optional')}
-        {fileField('draft', 'draft', 'Draft model', 'optional')}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="pf-specType">Speculative decoding</Label>
-          <SpecTypeField
-            id="pf-specType"
-            value={draft.specType}
-            onChange={(text) => setDraft((d) => ({ ...d, specType: text }))}
-            error={errors.specType}
-          />
-          {specTypeProblem === undefined && errors.specType === undefined && (
-            <p className="text-xs text-muted-foreground">Types for --spec-type, separated by commas. Empty: none.</p>
-          )}
+      {/* A new profile takes another form once it is created: what would be typed meanwhile would be lost. */}
+      <fieldset disabled={saving && profile === null} className="contents">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {field('name', 'Name')}
+          {field('cwd', 'Working directory', {
+            placeholder: '~/models',
+            hint: 'Relative model paths start from here.',
+            mono: true,
+          })}
+          {fileField('model', 'model', 'Model (GGUF)', 'Qwen3.8-27B-IQ3_S.gguf')}
+          {fileField('mmproj', 'mmproj', 'Multimodal projector', 'optional')}
+          {fileField('draft', 'draft', 'Draft model', 'optional')}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="pf-specType">Speculative decoding</Label>
+            <SpecTypeField
+              id="pf-specType"
+              value={draft.specType}
+              onChange={(text) => setDraft((d) => ({ ...d, specType: text }))}
+              error={errors.specType}
+            />
+            {specTypeProblem === undefined && errors.specType === undefined && (
+              <p className="text-xs text-muted-foreground">Types for --spec-type, separated by commas. Empty: none.</p>
+            )}
+          </div>
+          {field('host', 'Host', {
+            placeholder: settings?.host ?? DEFAULT_SETTINGS.host,
+            hint: 'Empty: value from settings.',
+            mono: true,
+          })}
+          {field('port', 'Port', {
+            placeholder: String(settings?.port ?? 8080),
+            hint: 'Empty: value from settings.',
+            mono: true,
+          })}
         </div>
-        {field('host', 'Host', {
-          placeholder: settings?.host ?? DEFAULT_SETTINGS.host,
-          hint: 'Empty: value from settings.',
-          mono: true,
-        })}
-        {field('port', 'Port', {
-          placeholder: String(settings?.port ?? 8080),
-          hint: 'Empty: value from settings.',
-          mono: true,
-        })}
-      </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="pf-args">llama-server arguments</Label>
-        <ArgsEditor id="pf-args" value={draft.args} onChange={(text) => setDraft((d) => ({ ...d, args: text }))} />
-        {errors.args && <p className="text-sm text-destructive">{errors.args}</p>}
-      </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="pf-args">llama-server arguments</Label>
+          <ArgsEditor id="pf-args" value={draft.args} onChange={(text) => setDraft((d) => ({ ...d, args: text }))} />
+          {errors.args && <p className="text-sm text-destructive">{errors.args}</p>}
+        </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="pf-env">Environment variables</Label>
-        <EnvEditor
-          id="pf-env"
-          value={draft.env}
-          onChange={(text) => setDraft((d) => ({ ...d, env: text }))}
-          hint="One variable per line, KEY=value. Added to the variables of Settings, which they override."
-        />
-      </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="pf-env">Environment variables</Label>
+          <EnvEditor
+            id="pf-env"
+            value={draft.env}
+            onChange={(text) => setDraft((d) => ({ ...d, env: text }))}
+            hint="One variable per line, KEY=value. Added to the variables of Settings, which they override."
+          />
+        </div>
+      </fieldset>
 
       <ConfirmDialog
         open={restartAsk}
@@ -289,13 +319,12 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
               disabled={dirty}
               title={dirty ? 'Save first' : undefined}
               onClick={() =>
-                void duplicateProfile(profile.id).then(
-                  (p) => {
+                void duplicateProfile(profile.id)
+                  .then((p) => {
                     toast.success(`Copy created: ${p.name}`);
-                    onSaved(p);
-                  },
-                  (e: unknown) => toast.error(errorMessage(e)),
-                )
+                    return onSaved(p);
+                  })
+                  .catch((e: unknown) => toast.error(errorMessage(e)))
               }
             >
               <Copy /> Duplicate
