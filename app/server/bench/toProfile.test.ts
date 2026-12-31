@@ -109,5 +109,8 @@ describe('profileInputOf', () => {
     assert.deepStrictEqual(from(template, source), ['~/work', '/m/org/a.gguf']);
     assert.deepStrictEqual(from(template, Option.none()), ['/m/org', 'a.gguf']);
     assert.deepStrictEqual(from(['--temp', '0.7', '--lora', '/l/x.gguf'], source), ['/m', 'org/a.gguf']);
+    // The variables of the source profile are the created one's too.
+    const inherited = { ...sourceWith({ LLAMA_ARG_CHAT_TEMPLATE_FILE: 'my.jinja' }), cwd: '~/work' };
+    assert.deepStrictEqual(from([], Option.some(inherited)), ['~/work', '/m/org/a.gguf']);
   });
 });
