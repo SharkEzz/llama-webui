@@ -58,7 +58,10 @@ function SamplingForm({ current, props }: { current: ConversationDetail; props: 
           id="sys-prompt"
           value={system}
           onChange={(e) => setSystem(e.target.value)}
-          onBlur={() => system !== current.systemPrompt && void save({ systemPrompt: system }, 'systemPrompt')}
+          onBlur={() =>
+            (system !== current.systemPrompt || errors.systemPrompt) &&
+            void save({ systemPrompt: system }, 'systemPrompt')
+          }
           placeholder="None"
           className="max-h-48 text-sm"
         />
@@ -112,7 +115,7 @@ function NumberField(props: {
   const commit = () => {
     const t = draft.trim().replace(',', '.');
     if (t === '') {
-      if (props.value !== undefined) props.onCommit(undefined);
+      if (props.value !== undefined || props.error) props.onCommit(undefined);
       return;
     }
     const n = Number(t);
@@ -120,7 +123,8 @@ function NumberField(props: {
       props.onInvalid('Number expected');
       return;
     }
-    if (n !== props.value) props.onCommit(n);
+    // After a refused value, the saved one is committed too, which clears the error.
+    if (n !== props.value || props.error) props.onCommit(n);
   };
   return (
     <div className="flex flex-col gap-1">

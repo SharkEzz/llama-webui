@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { formatDate, formatInt, formatShortDate, plural } from '@/lib/format';
 import { useLlamaBuild } from '@/lib/llamaBuild';
 import { startCompileSync, useLlamaCompile } from '@/lib/llamaCompile';
+import type { SettingsChange } from '@/lib/settings';
 import { BuildCard } from './BuildCard';
 import { BuildsCard } from './BuildsCard';
 import { versionName } from './commits';
@@ -21,7 +22,7 @@ export function LlamaCppTab({
   save,
 }: {
   settings: Settings;
-  save: (patch: Partial<Settings>) => Promise<boolean>;
+  save: (change: SettingsChange) => Promise<boolean>;
 }) {
   const status = useLlamaBuild((s) => s.status);
   // The binary setting may have changed since the page opened.

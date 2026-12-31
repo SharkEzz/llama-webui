@@ -52,7 +52,9 @@ export function ChecksCard() {
   const models = useModels((s) => s.list);
   const profileId = useServer((s) => s.view?.profileId ?? null);
   const [open, setOpen] = useState(false);
-  const [model, setModel] = useState<string | null>(null);
+  // `undefined` until a model is found or chosen, `null` for “No model”.
+  const [chosen, setModel] = useState<string | null>();
+  const model = chosen ?? null;
 
   useEffect(() => {
     if (!models) void useModels.getState().refresh();
@@ -61,9 +63,9 @@ export function ChecksCard() {
   // Default model: the active profile's (read from the server), otherwise the first one in the folder (set by the
   // render that finds it).
   const first = pickerItems(models?.models ?? [], 'model')[0]?.path ?? null;
-  if (model === null && profileId === null && first) setModel(first);
+  if (chosen === undefined && profileId === null && first) setModel(first);
   useEffect(() => {
-    if (model !== null || profileId === null) return;
+    if (chosen !== undefined || profileId === null) return;
     let gone = false;
     void call((api) => api.bench.fromProfile({ params: { id: profileId } })).then(
       (d) => !gone && setModel(d.modelPath),
@@ -72,7 +74,7 @@ export function ChecksCard() {
     return () => {
       gone = true;
     };
-  }, [model, first, profileId]);
+  }, [chosen, first, profileId]);
 
   // Loaded when opened, when the model changes, then every 10 s while the card is expanded.
   useEffect(() => {

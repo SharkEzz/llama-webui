@@ -14,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { call } from '@/lib/api';
 import { formatDuration, formatInt } from '@/lib/format';
 import { useLlamaBuild } from '@/lib/llamaBuild';
-import { type SettingsErrors, useSettingsEditor } from '@/lib/settings';
+import { type SettingsChange, type SettingsErrors, useSettingsEditor } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
 import { useDraft } from '@/lib/useDraft';
 import { cn } from '@/lib/utils';
@@ -86,7 +86,7 @@ export function SettingsPage() {
 
 interface SectionProps {
   settings: Settings;
-  save: (patch: Partial<Settings>) => Promise<boolean>;
+  save: (change: SettingsChange) => Promise<boolean>;
 }
 
 function General({ settings, errors, save }: SectionProps & { errors: SettingsErrors }) {
@@ -233,19 +233,19 @@ function Monitoring({ settings, save }: SectionProps) {
             label="NVML for NVIDIA GPUs"
             hint="Otherwise nvidia-smi (no PCIe bandwidth). Applied on the next llama-webui start."
             checked={c.nvml}
-            onChange={(on) => void save({ collectors: { ...c, nvml: on } })}
+            onChange={(on) => void save({ collectors: { nvml: on } })}
           />
           <SwitchRow
             id="sys"
             label="CPU and memory"
             checked={c.system}
-            onChange={(on) => void save({ collectors: { ...c, system: on } })}
+            onChange={(on) => void save({ collectors: { system: on } })}
           />
           <SwitchRow
             id="disk"
             label="Disks"
             checked={c.disk}
-            onChange={(on) => void save({ collectors: { ...c, disk: on } })}
+            onChange={(on) => void save({ collectors: { disk: on } })}
           />
           <div className="flex flex-col gap-1.5">
             <Label>Polling interval</Label>
@@ -293,11 +293,7 @@ function Monitoring({ settings, save }: SectionProps) {
           {!info ? (
             <Skeleton className="h-24" />
           ) : (
-            <GpuSwitches
-              gpus={info.gpus}
-              hidden={settings.hiddenGpus}
-              onChange={(hiddenGpus) => void save({ hiddenGpus })}
-            />
+            <GpuSwitches gpus={info.gpus} hidden={settings.hiddenGpus} onChange={(change) => void save(change)} />
           )}
         </div>
       </GlassCard>

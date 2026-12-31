@@ -10,7 +10,7 @@ import { CheckList } from '@/features/system/ChecksCard';
 import { formatBytes, plural } from '@/lib/format';
 import { useMonitor } from '@/lib/monitor';
 import { useProfiles } from '@/lib/profiles';
-import type { SettingsErrors } from '@/lib/settings';
+import type { SettingsChange, SettingsErrors } from '@/lib/settings';
 import { useTuning } from '@/lib/tuning';
 import { Command, Step } from './Step';
 
@@ -19,7 +19,7 @@ export interface StepProps {
   settings: Settings;
   errors: SettingsErrors;
   /** Saves a setting, then re-reads the report. */
-  save: (patch: Partial<Settings>) => Promise<unknown>;
+  save: (change: SettingsChange) => Promise<unknown>;
 }
 
 const Path = ({ children }: { children: string }) => <span className="font-mono text-xs break-all">{children}</span>;
@@ -185,11 +185,7 @@ export function GpuStep({ report, settings, save }: StepProps) {
                 read and stays asleep.
               </p>
               <div className="flex flex-col gap-4">
-                <GpuSwitches
-                  gpus={gpus}
-                  hidden={settings.hiddenGpus}
-                  onChange={(hiddenGpus) => void save({ hiddenGpus })}
-                />
+                <GpuSwitches gpus={gpus} hidden={settings.hiddenGpus} onChange={(change) => void save(change)} />
               </div>
             </>
           )}
