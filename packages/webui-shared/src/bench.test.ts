@@ -9,7 +9,9 @@ import {
   ctxFromArgs,
   ignoredByBench,
   isOomError,
+  joinOverrides,
   OOM_ERROR,
+  overrideRules,
   paramsFromServerArgs,
   StoredBenchSpec,
   serverArgIssue,
@@ -74,6 +76,38 @@ test('ignoredByBench knows a short name by those the catalogue gives it (#264)',
   expect(ignoredByBench({ args }).map((i) => i.flag)).toEqual(['--threads-draft']);
   const namesOf = (flag: string) => (flag === '-ctkd' ? ['-ctkd', '--cache-type-k-draft'] : [flag]);
   expect(ignoredByBench({ args, namesOf }).map((i) => i.flag)).toEqual(['-ctkd', '--threads-draft']);
+});
+
+test('the rules of an -ot value are separated by commas or line breaks (#271)', () => {
+  expect(overrideRules('a=CUDA0,b=CPU')).toEqual(['a=CUDA0', 'b=CPU']);
+  expect(overrideRules(' a=CUDA0 , b=CPU,\r\n\nc=CPU\n')).toEqual(['a=CUDA0', 'b=CPU', 'c=CPU']);
+  expect(overrideRules(' , ')).toEqual([]);
+  expect(paramsFromServerArgs(['-ot', 'a=CUDA0, b=CPU,']).params).toEqual({ ot: ['a=CUDA0', 'b=CPU'] });
+});
+
+test('the tensor overrides typed after a comma and a space join the first ones (#271)', () => {
+  expect(joinOverrides(['-ot', 'a=CUDA0,b=CPU', '-c', '4096'])).toEqual(['-ot', 'a=CUDA0,b=CPU', '-c', '4096']);
+  expect(joinOverrides(['-ot', 'a=CUDA0,', 'b=CPU', ',', 'c=CPU', '-c', '1'])).toEqual([
+    '-ot',
+    'a=CUDA0,b=CPU,c=CPU',
+    '-c',
+    '1',
+  ]);
+  for (const flag of ['--override_tensor', '-otd', '--override-tensor-draft', '--spec-draft-override-tensor'])
+    expect(joinOverrides([flag, 'a=CUDA0, b=CPU,'])).toEqual([flag, 'a=CUDA0,b=CPU']);
+});
+
+test('joinOverrides leaves the next flag, a value without a comma and the other flags as they are (#271)', () => {
+  for (const args of [
+    ['-ot', 'a=CPU', 'b=CPU'],
+    ['-ot', '-c', '4096'],
+    ['-ot'],
+    ['-ot', ','],
+    ['-dev', 'CUDA0,', 'CUDA1'],
+    ['--override-tensor=a=CPU,', 'b=CPU'],
+  ])
+    expect(joinOverrides(args)).toEqual(args);
+  expect(joinOverrides(['-ot', 'a=CPU,', '-c', '1'])).toEqual(['-ot', 'a=CPU', '-c', '1']);
 });
 
 test('an unreadable value stays in the rest with its flag', () => {

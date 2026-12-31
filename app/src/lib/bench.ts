@@ -7,18 +7,18 @@ import {
   BenchSpec,
   type BenchStatus,
   defer,
+  overrideRules,
   type Profile,
   RequestInvalid,
   requestInvalid,
   STRICT,
   shellQuote,
-  shellSplit,
   type WsMessage,
 } from '@llama-webui/shared';
 import { Result, Schema } from 'effect';
 import { toast } from 'sonner';
 import { create } from 'zustand';
-import { formatEnv, parseEnv } from '@/components/args/argsText';
+import { formatEnv, parseArgs, parseEnv } from '@/components/args/argsText';
 import { errorMessage, errorTag, call as webCall } from './api';
 import { plural } from './format';
 import { onWs, useWs } from './ws';
@@ -47,7 +47,7 @@ export interface BenchForm {
   fa: string;
   ctk: string;
   ctv: string;
-  /** One -ot rule per line. */
+  /** The -ot rules, one per line or separated by commas. */
   ot: string;
   p: string;
   n: string;
@@ -129,9 +129,6 @@ export function formFromSpec(
   };
 }
 
-/** Flags from a textarea: line breaks separate like spaces. */
-export const splitArgs = (text: string) => shellSplit(text.replaceAll(/\r?\n/g, ' '));
-
 /** Typed number (empty = absent; unparsable text is sent as is so the server explains). */
 const num = (v: string): number | string | undefined => {
   const t = v.trim();
@@ -141,9 +138,9 @@ const num = (v: string): number | string | undefined => {
 
 /** The `spec` body of POST /api/bench/run; unparsable flags or variables → local error on their field. */
 export function specFromForm(f: BenchForm): { spec: Record<string, unknown> } | { field: FormField; error: string } {
-  const split = splitArgs(f.serverArgs);
+  const split = parseArgs(f.serverArgs);
   if (!Array.isArray(split)) return { field: 'serverArgs', error: split.error };
-  const benchArgs = splitArgs(f.benchArgs);
+  const benchArgs = parseArgs(f.benchArgs);
   if (!Array.isArray(benchArgs)) return { field: 'benchArgs', error: benchArgs.error };
   const env = parseEnv(f.env);
   if ('error' in env) return { field: 'env', error: env.error };
@@ -177,10 +174,7 @@ export function specFromForm(f: BenchForm): { spec: Record<string, unknown> } | 
   set('fa', f.fa);
   set('ctk', f.ctk);
   set('ctv', f.ctv);
-  const ot = f.ot
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const ot = overrideRules(f.ot);
   if (ot.length > 0) set('ot', ot);
   return {
     spec: {

@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { otSuggestions, useTuning } from '@/lib/tuning';
+import { toggleDevice } from '@/features/bench/benchFormLook';
+import { otSuggestions, parseOverrides, useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
 import { PlanTable } from './PlanTable';
 
@@ -106,7 +107,7 @@ export function SpaceEditor() {
               flag="-ot"
               values={space.ot ?? []}
               onChange={(ot) => setSpace({ ot })}
-              parse={(t) => (/^[^=,;]+=[^=,;]+$/.test(t.trim()) ? [t.trim()] : 'pattern=buffer (e.g. exps=CPU)')}
+              parse={parseOverrides}
               suggestions={otSuggestions(hw?.devices ?? []).map((o) => [o])}
               mono
               wide
@@ -332,16 +333,7 @@ function DevRow({
       <div className="flex w-full flex-wrap items-center gap-3 pt-1">
         {gpus.map((d) => (
           <Label key={d.id} className="flex items-center gap-1.5 font-mono text-xs font-normal">
-            <Checkbox
-              checked={draft.includes(d.id)}
-              onCheckedChange={(c) =>
-                setDraft(
-                  c
-                    ? gpus.map((g) => g.id).filter((id) => id === d.id || draft.includes(id))
-                    : draft.filter((x) => x !== d.id),
-                )
-              }
-            />
+            <Checkbox checked={draft.includes(d.id)} onCheckedChange={(c) => setDraft(toggleDevice(draft, d.id, c))} />
             {d.id}
           </Label>
         ))}

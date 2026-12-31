@@ -71,6 +71,8 @@ without any expansion:
 - Separate arguments with spaces. Put a value that contains spaces or special characters in single or double quotes,
   or escape a character with a backslash.
 - Put a space between a flag and its value: `--ctx-size 4096`. `llama-server` does not start with `--ctx-size=4096`.
+- Separate the rules of `-ot` with commas: `-ot "blk\.1\.=CUDA0,exps=CPU"`. A space or a line break after a comma is
+  accepted: the profile stores the rules without it, as `llama-server` needs them.
 - `$VARIABLES`, `~` and wildcards are passed to `llama-server` as written. `llama-server` is not run through a shell.
 - An unclosed quote or a trailing backslash shows **Could not parse:** with the reason, and the profile cannot be
   saved until you fix it.

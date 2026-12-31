@@ -1,4 +1,5 @@
 import {
+  BENCH_FIELDS,
   benchArgIssue,
   type BenchDevice,
   type BenchLive,
@@ -12,6 +13,7 @@ import {
   type Estimate,
   gpuDevices,
   MOE_CACHE_ARGS,
+  overrideRules,
   type PlanResult,
   type PresetId,
   type Profile,
@@ -27,7 +29,7 @@ import {
   type TuningHardware,
   withCtx,
 } from '@llama-webui/shared';
-import { Option } from 'effect';
+import { Option, Schema } from 'effect';
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { parseArgs, parseEnv } from '@/components/args/argsText';
@@ -148,6 +150,14 @@ const OT_TO_CPU = ['exps=CPU', 'blk\\.(\\d|1\\d)\\.ffn_.*_exps=CPU', 'blk\\.[0-9
 /** -ot suggestions: the RAM patterns, then the experts on each dedicated card of this machine (#23). */
 export function otSuggestions(devices: ReadonlyArray<BenchDevice>): string[] {
   return [...OT_TO_CPU, ...gpuDevices(devices).map((d) => `ffn_.*_exps=${d.id}`)];
+}
+
+const isOverrides = Schema.is(BENCH_FIELDS.ot);
+
+/** One value of the -ot row, its rules applied together (`a=CUDA0,b=CPU`); what is expected when a rule is not one. */
+export function parseOverrides(text: string): ReadonlyArray<string> | string {
+  const rules = overrideRules(text);
+  return rules.length > 0 && isOverrides(rules) ? rules : 'pattern=buffer (e.g. exps=CPU)';
 }
 
 /** Space suggested around the recommendation: neighboring -ncmoe (MoE), GPU sets, -ub for the agent preset. */

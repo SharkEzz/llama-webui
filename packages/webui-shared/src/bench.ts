@@ -430,6 +430,50 @@ const numberOf = (s: string): Option.Option<number> =>
 /** A non-negative integer written in digits, if it is one. */
 const intOf = (s: string): Option.Option<number> => (/^\d+$/.test(s) ? Option.some(Number(s)) : Option.none());
 const listOf = (s: string): Array<string> => Arr.filter(Str.split(s, ','), Str.isNonEmpty);
+/**
+ * The rules of a typed `-ot` value, `a=CUDA0,b=CPU` or one per line. llama-server cuts the value at every `,`, those of a
+ * pattern included, keeps the spaces around a rule and refuses an empty one: neither is kept here.
+ */
+export const overrideRules = (text: string): Array<string> =>
+  Arr.filter(Arr.map(Str.split(text, /[,\n]/), Str.trim), Str.isNonEmpty);
+
+/** The flags whose value is a list of tensor overrides: those of the model, then of the draft model. */
+const OVERRIDE_FLAGS: ReadonlySet<string> = new Set([
+  '-ot',
+  '--override-tensor',
+  '-otd',
+  '--override-tensor-draft',
+  '--spec-draft-override-tensor',
+]);
+
+/**
+ * `args` with each list of tensor overrides in one argument, as llama-server reads it: the rules typed after `, ` or on
+ * the next line (`-ot a=CUDA0, b=CPU`) join the first, without spaces around them nor an empty one (#271).
+ */
+export function joinOverrides(args: ReadonlyArray<string>): Array<string> {
+  const out: Array<string> = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    out.push(arg);
+    let value = args[i + 1];
+    if (
+      Str.includes('=')(arg) ||
+      !OVERRIDE_FLAGS.has(flagNameOf(arg)) ||
+      value === undefined ||
+      /^--?[a-z]/i.test(value)
+    )
+      continue;
+    i++;
+    for (let next = args[i + 1]; next !== undefined && !Str.startsWith('-')(next); next = args[i + 1]) {
+      if (!/,\s*$/.test(value) && !/^\s*,/.test(next)) break;
+      value += next;
+      i++;
+    }
+    const rules = overrideRules(value);
+    out.push(rules.length > 0 ? Arr.join(rules, ',') : value);
+  }
+  return out;
+}
 
 /** What llama-server also reads for `on`, `off` and `auto` (`is_truthy`, `is_falsey` and `is_autoy` of its `arg.cpp`). */
 const SWITCH: Readonly<Record<string, (typeof FLASH_ATTN)[number]>> = {
@@ -454,6 +498,7 @@ function readValue(key: Key, raw: string): Option.Option<BenchParams[Key]> {
         ? Option.some(raw)
         : Option.orElse(Rec.get(NGL_WORDS, raw), () => intOf(raw));
     case 'ot':
+      return Option.some(overrideRules(raw));
     case 'dev':
       return Option.some(listOf(raw));
     case 'ts': {
@@ -505,8 +550,8 @@ export function paramsFromServerArgs(args: ReadonlyArray<string>): { params: Ben
       rest.push(...taken);
       continue;
     }
-    // Each `-ot` adds its rules (`readValue` reads them by `listOf`)
-    if (field.key === 'ot') params.ot = [...(params.ot ?? []), ...listOf(raw)];
+    // Each `-ot` adds its rules (`readValue` reads them by `overrideRules`)
+    if (field.key === 'ot') params.ot = [...(params.ot ?? []), ...overrideRules(raw)];
     else (params as Record<string, unknown>)[field.key] = value.value;
   }
   return { params, rest };

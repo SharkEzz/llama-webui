@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import {
   invalidTexts,
   otSuggestions,
+  parseOverrides,
   replacedProfileParams,
   sweepSpecOf,
   useTuning,
@@ -35,6 +36,13 @@ test('-ot suggestions name the dedicated cards of this machine, not a hard-coded
   expect(s.some((x) => x.includes('Vulkan3'))).toBe(false);
   // Neither the iGPU nor the Vulkan copy of the CUDA card.
   expect(s.filter((x) => !x.endsWith('=CPU'))).toEqual(['ffn_.*_exps=CUDA0']);
+});
+
+test('several -ot rules separated by commas are one value of the space (#271)', () => {
+  expect(parseOverrides(' exps=CPU ')).toEqual(['exps=CPU']);
+  expect(parseOverrides('a=CUDA0, b=CPU')).toEqual(['a=CUDA0', 'b=CPU']);
+  for (const text of ['a=CPU,b', 'a=CPU;b=CPU', ','])
+    expect(parseOverrides(text)).toBe('pattern=buffer (e.g. exps=CPU)');
 });
 
 test('the profile flags replaced by the recommendation leave out those pinned to the same value', () => {

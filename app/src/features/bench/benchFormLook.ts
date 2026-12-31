@@ -10,8 +10,8 @@ import {
   specTypeFor,
 } from '@llama-webui/shared';
 import { Option } from 'effect';
-import { parseEnv } from '@/components/args/argsText';
-import { type BenchForm, type FormField, splitArgs } from '@/lib/bench';
+import { parseArgs, parseEnv } from '@/components/args/argsText';
+import type { BenchForm, FormField } from '@/lib/bench';
 import { flagNames } from '@/lib/flags';
 import { fmt } from '@/lib/format';
 
@@ -44,7 +44,7 @@ export const KIND_HINTS: Record<
 
 /** The editor already says what is wrong with these flags: they do not parse, or one is refused. */
 const editorShowsProblem = (text: string, issue: ArgIssue) => {
-  const args = splitArgs(text);
+  const args = parseArgs(text);
   return !Array.isArray(args) || args.some((arg, index) => Option.isSome(issue({ arg, index, args })));
 };
 
@@ -58,7 +58,7 @@ export const envFieldError = (env: string, error: string | undefined): string | 
 
 /** The server flags llama-bench does not apply; none while the text does not parse. */
 export function ignoredFlags(serverArgs: string, catalog: FlagCatalog | null): Array<{ flag: string; why: string }> {
-  const split = splitArgs(serverArgs);
+  const split = parseArgs(serverArgs);
   return Array.isArray(split) ? ignoredByBench({ args: split, namesOf: flagNames(catalog) }) : [];
 }
 
