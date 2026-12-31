@@ -7,6 +7,7 @@ const estimate = (moeCache: boolean | null): Estimate => ({
   reason: null,
   preset: 'chat',
   params: { ngl: 'all', ncmoe: 31, dev: ['CUDA0'], b: 2048, ub: 512 },
+  layers: 48,
   ctx: 32768,
   kv: 'f16',
   moeCache,

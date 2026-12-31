@@ -24,7 +24,8 @@ import {
   SweepStillRunning,
   sweepCtx,
   type VariableReserved,
-  withCtx,
+  validationCtx,
+  withMinCtx,
 } from '@llama-webui/shared';
 import {
   Array as Arr,
@@ -123,6 +124,8 @@ interface Running {
   readonly id: number;
   readonly files: RunFiles;
   readonly cancelled: boolean;
+  /** Its status is saved; only the release of the gate is left. */
+  readonly finished: boolean;
 }
 
 interface State {
@@ -377,8 +380,14 @@ export class BenchRunner extends Context.Service<
             startedAt,
             lines: [],
           };
-          const current: Current = { runId: run.id, sweepId, files, cancel, cancelled: false, finished: false, live };
-          yield* SynchronizedRef.update(state, (s) => ({ ...s, current: Option.some(current) }));
+          const fresh: Current = { runId: run.id, sweepId, files, cancel, cancelled: false, finished: false, live };
+          // A sweep cancelled since this item was taken from the queue found no current run to stop: it is stopped here.
+          const current = yield* SynchronizedRef.modify(state, (s): [Current, State] => {
+            const cancelled = sweepId !== null && Option.exists(s.sweep, (sweep) => sweep.cancelled);
+            const begun = { ...fresh, cancelled };
+            return [begun, { ...s, current: Option.some(begun) }];
+          });
+          if (current.cancelled) yield* Deferred.succeed(cancel, undefined);
           yield* publishLive(live);
           return current;
         });
@@ -424,9 +433,11 @@ export class BenchRunner extends Context.Service<
                   gpus,
                   disk,
                 }).pipe(Effect.scoped, Effect.provideContext(context));
-          const saved = yield* runs.finish(run.id, { error: null, ...result });
+          // Saved and marked in one step: a shutdown in between would save it again, as interrupted.
+          const saved = yield* runs
+            .finish(run.id, { error: null, ...result })
+            .pipe(Effect.tap(updateCurrent(run.id, (c) => ({ ...c, finished: true }))), Effect.uninterruptible);
           yield* measuredRun(saved);
-          yield* updateCurrent(run.id, (c) => ({ ...c, finished: true }));
           yield* publish({ type: 'bench-run', payload: saved });
           return saved;
         });
@@ -493,9 +504,10 @@ export class BenchRunner extends Context.Service<
                 ),
             );
           }
-          if (Option.isSome(s.sweep)) {
+          const sweeping = Option.filter(s.sweep, (sweep) => !sweep.finished);
+          if (Option.isSome(sweeping)) {
             yield* step(
-              sweeps.setStatus(s.sweep.value.id, 'interrupted').pipe(
+              sweeps.setStatus(sweeping.value.id, 'interrupted').pipe(
                 Effect.tap(measuredSweep),
                 Effect.flatMap((sweep) => publish({ type: 'sweep', payload: sweep })),
               ),
@@ -575,14 +587,20 @@ export class BenchRunner extends Context.Service<
           );
         });
 
-        /** One item: its command and hardware frozen, executed, saved. A failure (OOM included) does not stop the sweep. */
+        /**
+         * One item: its command and hardware frozen, executed, saved. A failure (OOM included) does not stop the sweep.
+         * None when it is no longer queued: the sweep was cancelled since it was read.
+         */
         const item = Effect.fnUntraced(function* (queued: BenchRun, sweepId: number) {
           const hardware = yield* hardwareNow;
           const command = yield* commandOf(queued.spec).pipe(Effect.provideContext(context));
-          const run = yield* runs.begin(queued.id, { command: command.display, hardware });
+          const begun = yield* runs.begin(queued.id, { command: command.display, hardware });
+          if (Option.isNone(begun)) return Option.none<BenchRun>();
+          const run = begun.value;
           yield* publish({ type: 'bench-run', payload: run });
           const current = yield* begin(run, sweepId, queued.spec);
-          return yield* executed(current, queued.spec, run);
+          const saved = yield* executed(current, queued.spec, run);
+          return Option.some(saved);
         });
 
         const sweepCancelled = SynchronizedRef.get(state).pipe(
@@ -609,7 +627,8 @@ export class BenchRunner extends Context.Service<
               }),
             );
             const done = yield* item(next.value, id);
-            last = Option.some(done.id);
+            if (Option.isNone(done)) continue;
+            last = Option.some(done.value.id);
             yield* publishSweep(id);
             const after = yield* runs.nextQueued(id);
             const more = Option.isSome(after) && !(yield* sweepCancelled);
@@ -624,7 +643,16 @@ export class BenchRunner extends Context.Service<
           const sweep = yield* sweeps.get(id);
           const bestRunId = Option.isSome(sweep) ? yield* bestOf(sweep.value) : null;
           const finishedAt = yield* Clock.currentTimeMillis;
-          const ended = yield* sweeps.setStatus(id, cancelled ? 'cancelled' : 'done', { bestRunId, finishedAt });
+          // Saved and marked in one step: a shutdown while llama-server restarts does not make it interrupted.
+          const ended = yield* sweeps.setStatus(id, cancelled ? 'cancelled' : 'done', { bestRunId, finishedAt }).pipe(
+            Effect.tap(
+              SynchronizedRef.update(state, (s) => ({
+                ...s,
+                sweep: Option.map(s.sweep, (running) => ({ ...running, finished: true })),
+              })),
+            ),
+            Effect.uninterruptible,
+          );
           yield* measuredSweep(ended);
           yield* publish({ type: 'sweep', payload: ended });
           yield* release(last);
@@ -650,7 +678,7 @@ export class BenchRunner extends Context.Service<
                     const sweep = yield* sweeps.setStatus(id, 'running', { finishedAt: null });
                     yield* SynchronizedRef.update(state, (s) => ({
                       ...s,
-                      sweep: Option.some({ id, files: request.files, cancelled: false }),
+                      sweep: Option.some({ id, files: request.files, cancelled: false, finished: false }),
                     }));
                     yield* publish({ type: 'sweep', payload: sweep });
                     yield* fork(loop(id));
@@ -712,7 +740,7 @@ export class BenchRunner extends Context.Service<
               kind: 'server',
               params: run.spec.params,
               // The context the sweep was planned at, not the model's full one (#24).
-              serverArgs: withCtx(sweep.spec.serverArgs, sweepCtx(sweep.spec)),
+              serverArgs: withMinCtx(sweep.spec.serverArgs, validationCtx(sweep.spec)),
             }),
             label: `validation · ${run.sweepLabel ?? 'base'}`,
             fit: run.fit ?? 'fits',
@@ -748,7 +776,7 @@ export class BenchRunner extends Context.Service<
 
         const cancelSweep = Effect.fn('BenchRunner.cancelSweep')(function* (id: number) {
           const taken = yield* SynchronizedRef.modify(state, (s): [Option.Option<Option.Option<Current>>, State] => {
-            const sweep = Option.filter(s.sweep, (sw) => sw.id === id && !sw.cancelled);
+            const sweep = Option.filter(s.sweep, (sw) => sw.id === id && !sw.cancelled && !sw.finished);
             if (Option.isNone(sweep)) return [Option.none(), s];
             const current = Option.filter(s.current, (c) => !c.finished && !c.cancelled);
             return [
@@ -776,8 +804,10 @@ export class BenchRunner extends Context.Service<
         // the hub directly. llama-server is not restarted.
         yield* shutdown.before(
           Effect.gen(function* () {
-            const s = yield* SynchronizedRef.updateAndGet(state, (st) => ({ ...st, closing: true }));
-            if (Option.isSome(s.work)) yield* Fiber.interrupt(s.work.value);
+            const { work } = yield* SynchronizedRef.updateAndGet(state, (st) => ({ ...st, closing: true }));
+            if (Option.isSome(work)) yield* Fiber.interrupt(work.value);
+            // Read once the work has ended: what it saved last is not saved again.
+            const s = yield* SynchronizedRef.get(state);
             const now = yield* Clock.currentTimeMillis;
             const current = Option.filter(s.current, (c) => !c.finished);
             if (Option.isSome(current)) {
@@ -794,8 +824,9 @@ export class BenchRunner extends Context.Service<
               yield* measuredRun(saved);
               yield* hub.publish({ type: 'bench-run', payload: saved });
             }
-            if (Option.isSome(s.sweep)) {
-              const sweep = yield* sweeps.setStatus(s.sweep.value.id, 'interrupted');
+            const sweeping = Option.filter(s.sweep, (sweep) => !sweep.finished);
+            if (Option.isSome(sweeping)) {
+              const sweep = yield* sweeps.setStatus(sweeping.value.id, 'interrupted');
               yield* measuredSweep(sweep);
               yield* hub.publish({ type: 'sweep', payload: sweep });
             }

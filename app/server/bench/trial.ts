@@ -1,4 +1,4 @@
-import { type BenchPhase, ERROR_LINE, type LoadProgress, type Measure } from '@llama-webui/shared';
+import { type BenchPhase, ERROR_LINE, type LoadProgress, type Measure, parseLlamaError } from '@llama-webui/shared';
 import {
   Array as Arr,
   Clock,
@@ -145,7 +145,13 @@ export const runTrial = Effect.fn('trial.runTrial')(function* (options: {
       const res = yield* client
         .execute(request)
         .pipe(Effect.mapError((error) => TrialFailed.make({ message: error.message })));
-      if (res.status !== 200) return yield* TrialFailed.make({ message: `${path} responded ${res.status}` });
+      if (res.status !== 200) {
+        const text = yield* res.text.pipe(Effect.orElseSucceed(() => ''));
+        const reason = parseLlamaError(text)?.message;
+        return yield* TrialFailed.make({
+          message: `${path} responded ${res.status}${reason === undefined ? '' : `: ${reason}`}`,
+        });
+      }
       const answer = yield* HttpClientResponse.schemaBodyJson(Answer)(res).pipe(
         Effect.orElseSucceed((): typeof Answer.Type => ({})),
       );

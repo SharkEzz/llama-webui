@@ -21,6 +21,7 @@ import {
   serverArgIssue,
   shellQuote,
   specTypeFor,
+  SWEEP_NAME_MAX,
   specTypeIssue,
   type Sweep,
   type SweepLive,
@@ -28,6 +29,7 @@ import {
   type SweepSpec,
   type TuningHardware,
   withCtx,
+  type WsMessage,
 } from '@llama-webui/shared';
 import { Option, Schema } from 'effect';
 import { toast } from 'sonner';
@@ -35,6 +37,7 @@ import { create } from 'zustand';
 import { parseArgs, parseEnv } from '@/components/args/argsText';
 import { call, errorMessage, errorTag } from './api';
 import { formatShortDate } from './format';
+import { makeInFlight, settle } from './inFlight';
 import { stem } from './stem';
 import { onOpen, onWs, useWs } from './ws';
 
@@ -118,6 +121,14 @@ let estimateTimer: ReturnType<typeof setTimeout> | null = null;
 let planTimer: ReturnType<typeof setTimeout> | null = null;
 let estimateSeq = 0;
 let planSeq = 0;
+/** The last profile asked for the Model card: an older answer is dropped. */
+let profileSeq = 0;
+/** The sweep the page was last asked to show, and the number of that request: an older answer is dropped. */
+let wantedSweep: number | null = null;
+let openSeq = 0;
+/** What the messages change while the sweeps, or the runs of one, are read. */
+const sweepsInFlight = makeInFlight<Sweep, SweepLive | null>();
+const runsInFlight = makeInFlight<BenchRun>();
 
 /** An action that takes the gate: a `ServerRunning` refusal → the client asks for confirmation. */
 async function guarded(fn: () => Promise<unknown>): Promise<'ok' | 'confirm' | 'error'> {
@@ -155,11 +166,15 @@ export function parseOverrides(text: string): ReadonlyArray<string> | string {
   return rules.length > 0 && isOverrides(rules) ? rules : 'pattern=buffer (e.g. exps=CPU)';
 }
 
+/** The `-ncmoe` values to try around `n`, for a model of `layers` layers (more changes nothing). */
+export const nearbyNcmoe = (n: number, layers: number): number[] =>
+  (n > 0 ? [n - 8, n - 4, n, n + 4, n + 8] : [0, 4, 8, 16]).filter((x) => x >= 0 && x <= layers);
+
 /** Space suggested around the recommendation: neighboring -ncmoe (MoE), GPU sets, -ub for the agent preset. */
 export function suggestedSpace(e: Estimate, hw: TuningHardware, preset: PresetId): SweepSpace {
   const space: { -readonly [K in keyof SweepSpace]: SweepSpace[K] } = {};
   const n = e.params.ncmoe;
-  if (n !== undefined && n > 0) space.ncmoe = [...new Set([n - 8, n - 4, n, n + 4, n + 8].filter((x) => x >= 0))];
+  if (n !== undefined && n > 0) space.ncmoe = nearbyNcmoe(n, e.layers);
   const gpus = gpuDevices(hw.devices);
   const biggest = gpus.toSorted((a, b) => b.totalMib - a.totalMib)[0];
   const sets = [
@@ -253,13 +268,20 @@ type SweepForm = Pick<
   | 'includeUnfit'
 >;
 
+/** A sweep's name when none is typed: the model, the preset and the date, the model shortened to what is allowed. */
+function sweepName(modelPath: string, preset: PresetId): string {
+  const model = stem(modelPath);
+  const end = ` · ${presetOf(preset).label} · ${formatShortDate(new Date())}`;
+  const room = SWEEP_NAME_MAX - end.length;
+  return `${model.length > room ? `${model.slice(0, room - 1)}…` : model}${end}`;
+}
+
 /** The spec a plan or a launch sends: the state's fields, `-c` from the recommendation when the flags set none. */
 export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
   const placed = state.base.ncmoe !== undefined || state.space.ncmoe !== undefined;
   const flags = placed ? splitMoePlacement(state.serverArgs).args : state.serverArgs;
   return {
-    name:
-      state.run.name.trim() || `${stem(modelPath)} · ${presetOf(state.preset).label} · ${formatShortDate(new Date())}`,
+    name: state.run.name.trim() || sweepName(modelPath, state.preset),
     modelPath,
     mmprojPath: state.mmprojPath,
     draftPath: state.draftPath,
@@ -281,6 +303,8 @@ export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
 
 export const useTuning = create<TuningState>()((set, get) => {
   const scheduleEstimate = () => {
+    // The answer awaited is for what was asked before the change.
+    estimateSeq++;
     if (estimateTimer) clearTimeout(estimateTimer);
     estimateTimer = setTimeout(() => void runEstimate(), DEBOUNCE_MS);
   };
@@ -291,6 +315,13 @@ export const useTuning = create<TuningState>()((set, get) => {
       return;
     }
     const seq = ++estimateSeq;
+    /** The estimate shown; a plan is made for its context, so another context needs another plan. */
+    const show = (estimate: Estimate | null, estimateError: string | null) => {
+      if (seq !== estimateSeq) return;
+      const before = get().estimate?.ctx;
+      set({ estimate, estimateError });
+      if (estimate?.ctx !== before) schedulePlan();
+    };
     set({ estimating: true });
     using _estimating = defer(() => {
       if (seq === estimateSeq) set({ estimating: false });
@@ -301,19 +332,20 @@ export const useTuning = create<TuningState>()((set, get) => {
           payload: { modelPath, mmprojPath, draftPath, preset, pinned, ...(moeCache === null ? {} : { moeCache }) },
         }),
       );
-      if (seq === estimateSeq) set({ estimate, estimateError: null });
+      show(estimate, null);
     } catch (e) {
-      if (seq === estimateSeq) set({ estimate: null, estimateError: errorMessage(e) });
+      show(null, errorMessage(e));
     }
   };
   const schedulePlan = () => {
+    planSeq++;
     if (planTimer) clearTimeout(planTimer);
     planTimer = setTimeout(() => void runPlan(), DEBOUNCE_MS);
   };
   const runPlan = async () => {
     const { modelPath } = get();
     if (!modelPath) {
-      set({ plan: null, planError: null });
+      set({ plan: null, planning: false, planError: null });
       return;
     }
     const seq = ++planSeq;
@@ -379,6 +411,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     },
 
     setModel(path, mmproj = null) {
+      profileSeq++;
       // What suits one model depends on its size: another one starts from the server's choice.
       set({
         modelPath: path,
@@ -404,6 +437,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     },
 
     async fromProfile(id) {
+      const seq = ++profileSeq;
       if (id === null) {
         set({
           profileId: null,
@@ -414,11 +448,15 @@ export const useTuning = create<TuningState>()((set, get) => {
           env: {},
           texts: { serverArgs: '', benchArgs: '', env: '', specType: '' },
           profileParams: {},
+          estimate: null,
+          plan: null,
         });
+        refresh();
         return;
       }
       try {
         const d = await call((api) => api.bench.fromProfile({ params: { id } }));
+        if (seq !== profileSeq) return;
         set({
           profileId: id,
           modelPath: d.modelPath,
@@ -434,7 +472,7 @@ export const useTuning = create<TuningState>()((set, get) => {
         });
         refresh();
       } catch (e) {
-        fail(e);
+        if (seq === profileSeq) fail(e);
       }
     },
 
@@ -515,23 +553,38 @@ export const useTuning = create<TuningState>()((set, get) => {
 
     async loadSweeps() {
       try {
-        const { sweeps, live } = await call((api) => api.sweeps.list());
-        set({ sweeps, sweepLive: live, sweepsLoaded: true });
-        const cur = get().current;
-        if (cur) await get().open(cur.sweep.id);
+        const { reply, touched } = await sweepsInFlight.during(() => call((api) => api.sweeps.list()));
+        const { listed, added } = settle(reply.sweeps, touched);
+        set({
+          sweeps: [...added.toSorted((a, b) => b.id - a.id), ...listed],
+          sweepLive: touched.live ? touched.live.value : reply.live,
+          sweepsLoaded: true,
+        });
+        // The one being opened, else the one shown.
+        const id = wantedSweep ?? get().current?.sweep.id;
+        if (id !== undefined) await get().open(id);
       } catch (e) {
         fail(e);
       }
     },
 
     async open(id) {
+      wantedSweep = id;
+      const seq = ++openSeq;
       if (id === null) {
         set({ current: null });
         return;
       }
       try {
-        set({ current: await call((api) => api.sweeps.get({ params: { id } })) });
+        const { reply, touched } = await sweepsInFlight.during(() =>
+          runsInFlight.during(() => call((api) => api.sweeps.get({ params: { id } }))),
+        );
+        if (seq !== openSeq) return;
+        const { listed, added } = settle(reply.reply.runs, reply.touched);
+        const runs = [...listed, ...added.filter((run) => run.sweepId === id)].toSorted((a, b) => a.id - b.id);
+        set({ current: { sweep: touched.items.get(id) ?? reply.reply.sweep, runs } });
       } catch (e) {
+        if (seq !== openSeq) return;
         if (errorTag(e) === 'SweepNotFound') set({ current: null });
         else fail(e);
       }
@@ -588,6 +641,8 @@ export const useTuning = create<TuningState>()((set, get) => {
       try {
         const diskSpeed = await call((api) => api.tuning.diskSpeed({ payload: { modelPath } }));
         set({ diskSpeed });
+        // The duration of a plan counts the loads at this speed.
+        if (modelPath === get().modelPath) schedulePlan();
         await get().loadChecks(modelPath);
       } catch (e) {
         fail(e);
@@ -597,6 +652,11 @@ export const useTuning = create<TuningState>()((set, get) => {
 });
 
 function dropSweep(id: number) {
+  sweepsInFlight.deleted([id]);
+  if (wantedSweep === id) {
+    wantedSweep = null;
+    openSeq++;
+  }
   const s = useTuning.getState();
   useTuning.setState({
     sweeps: s.sweeps.filter((x) => x.id !== id),
@@ -604,35 +664,65 @@ function dropSweep(id: number) {
   });
 }
 
+/** The messages the store follows. */
+type TuningMessage = Extract<
+  WsMessage,
+  { type: 'sweep-progress' | 'bench-progress' | 'sweep' | 'bench-run' | 'bench-deleted' | 'sweep-deleted' }
+>;
+
+/** A message of the sweeps, their progress, or the runs of the open one. */
+export function receiveTuning(m: TuningMessage): void {
+  const { sweeps, current } = useTuning.getState();
+  switch (m.type) {
+    case 'sweep-progress':
+      sweepsInFlight.progressed(m.payload);
+      useTuning.setState({ sweepLive: m.payload });
+      return;
+    case 'bench-progress':
+      useTuning.setState({ live: m.payload });
+      return;
+    case 'sweep': {
+      const sweep = m.payload;
+      sweepsInFlight.changed(sweep);
+      const listed = sweeps.some((s) => s.id === sweep.id);
+      useTuning.setState({
+        sweeps: listed ? sweeps.map((s) => (s.id === sweep.id ? sweep : s)) : [sweep, ...sweeps],
+        current: current?.sweep.id === sweep.id ? { ...current, sweep } : current,
+      });
+      return;
+    }
+    case 'bench-run': {
+      const run = m.payload;
+      runsInFlight.changed(run);
+      if (!current || run.sweepId !== current.sweep.id) return;
+      const runs = current.runs.some((r) => r.id === run.id)
+        ? current.runs.map((r) => (r.id === run.id ? run : r))
+        : [...current.runs, run].toSorted((a, b) => a.id - b.id);
+      useTuning.setState({ current: { ...current, runs } });
+      return;
+    }
+    case 'bench-deleted': {
+      const { ids } = m.payload;
+      runsInFlight.deleted(ids);
+      if (current)
+        useTuning.setState({ current: { ...current, runs: current.runs.filter((r) => !ids.includes(r.id)) } });
+      return;
+    }
+    case 'sweep-deleted':
+      dropSweep(m.payload.id);
+  }
+}
+
 let started = false;
 /** WS subscription (once): sweeps, progress, runs of the open sweep; reload on every (re)connect. */
 export function startTuningSync(): void {
   if (started) return;
   started = true;
-  onWs('sweep-progress', (m) => useTuning.setState({ sweepLive: m.payload }));
-  onWs('bench-progress', (m) => useTuning.setState({ live: m.payload }));
-  onWs('sweep', ({ payload: sweep }) => {
-    const { sweeps, current } = useTuning.getState();
-    const i = sweeps.findIndex((s) => s.id === sweep.id);
-    useTuning.setState({
-      sweeps: i === -1 ? [sweep, ...sweeps] : sweeps.map((s) => (s.id === sweep.id ? sweep : s)),
-      current: current?.sweep.id === sweep.id ? { ...current, sweep } : current,
-    });
-  });
-  onWs('bench-run', ({ payload: run }) => {
-    const { current } = useTuning.getState();
-    if (!current || run.sweepId !== current.sweep.id) return;
-    const i = current.runs.findIndex((r) => r.id === run.id);
-    const runs =
-      i === -1
-        ? [...current.runs, run].toSorted((a, b) => a.id - b.id)
-        : current.runs.map((r) => (r.id === run.id ? run : r));
-    useTuning.setState({ current: { ...current, runs } });
-  });
-  onWs('bench-deleted', ({ payload: { ids } }) => {
-    const { current } = useTuning.getState();
-    if (current) useTuning.setState({ current: { ...current, runs: current.runs.filter((r) => !ids.includes(r.id)) } });
-  });
-  onWs('sweep-deleted', ({ payload: { id } }) => dropSweep(id));
+  onWs('sweep-progress', receiveTuning);
+  onWs('bench-progress', receiveTuning);
+  onWs('sweep', receiveTuning);
+  onWs('bench-run', receiveTuning);
+  onWs('bench-deleted', receiveTuning);
+  onWs('sweep-deleted', receiveTuning);
   onOpen(useWs, () => void useTuning.getState().loadSweeps());
 }

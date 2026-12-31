@@ -164,7 +164,7 @@ count. A server run waits up to 10 minutes for the model to load.
   <Step title="Sweep around the estimate">
 
 In the **Search space** card, **Start from the recommendation** adds `-ncmoe` values around the recommended one (N−8,
-N−4, N, N+4, N+8). The plan counts each configuration as one model load (at about 1.5 GiB/s) plus 10 seconds per
+N−4, N, N+4, N+8, up to the model's number of layers). The plan counts each configuration as one model load (at the disk's measured bandwidth, else about 1.5 GiB/s) plus 10 seconds per
 repetition: for a 106 GiB model and 3 repetitions, about 100 seconds per configuration. See [Sweeps](/docs/sweeps/).
 
   </Step>

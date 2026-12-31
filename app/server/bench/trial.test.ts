@@ -74,14 +74,14 @@ describe('trial', () => {
     ),
   );
 
-  it.live('a request that gets another status fails with <path> responded <status>', () =>
+  it.live('a request that gets another status fails with <path> responded <status> and the reason given', () =>
     fresh(
       Effect.gen(function* () {
         const port = yield* freePort;
         // A context of 10 tokens: the measured chat request is refused with a 400.
         const cmd = yield* fakeOn(port, { FAKE_LOAD_MS: '50', FAKE_N_CTX: '10' });
         const failed = yield* Effect.flip(trialOf(cmd));
-        assert.strictEqual(failed.message, '/v1/chat/completions responded 400');
+        assert.match(failed.message, /^\/v1\/chat\/completions responded 400: .*exceeds the available context size/);
         // Stopped at the end.
         const after = yield* health({ host: '127.0.0.1', port, https: false });
         assert.deepStrictEqual(after, Option.none());

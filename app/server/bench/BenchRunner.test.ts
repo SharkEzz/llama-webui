@@ -603,6 +603,68 @@ describe('BenchRunner', () => {
     }).pipe(withRunner(), fresh),
   );
 
+  it.live('a sweep cancelled while its next item is prepared does not run it', () =>
+    Effect.gen(function* () {
+      const preparing = yield* Deferred.make<void>();
+      const latch = yield* Deferred.make<void>();
+      const hardware = Deferred.succeed(preparing, undefined).pipe(
+        Effect.andThen(Deferred.await(latch)),
+        Effect.as(HARDWARE),
+      );
+      yield* Effect.gen(function* () {
+        const runner = yield* BenchRunner;
+        yield* useFake({ FAKE_BENCH_STEP_MS: '5' });
+        const sweep = yield* startSweepOf([1, 2]);
+        yield* Deferred.await(preparing);
+        yield* runner.cancelSweep(sweep.id);
+        yield* Deferred.succeed(latch, undefined);
+        yield* sweepEnded;
+        const items = yield* itemsOf(sweep.id);
+        assert.deepStrictEqual(
+          Arr.map(items, (r) => r.status),
+          ['cancelled', 'cancelled'],
+        );
+        const seen = yield* benchRuns;
+        assert.deepStrictEqual(seen, []);
+        const after = yield* sweepOfId(sweep.id);
+        assert.strictEqual(after.status, 'cancelled');
+      }).pipe(withRunner({ hardware }));
+    }).pipe(fresh),
+  );
+
+  it.live('a shutdown while llama-server restarts after a sweep leaves the sweep done', () =>
+    Effect.gen(function* () {
+      const releasing = yield* Deferred.make<void>();
+      const gate: Gate = {
+        held: Effect.succeed(false),
+        stopping: Effect.succeed(false),
+        stoppedCommand: Effect.succeedNone,
+        acquire: () => Effect.void,
+        ready: Effect.void,
+        // The restart, still in progress when the app stops.
+        release: () => Deferred.succeed(releasing, undefined).pipe(Effect.andThen(Effect.never)),
+      };
+      yield* Effect.gen(function* () {
+        const runner = yield* BenchRunner;
+        const shutdown = yield* Shutdown;
+        yield* useFake({ FAKE_BENCH_STEP_MS: '5' });
+        const sweep = yield* startSweepOf([1]);
+        yield* Deferred.await(releasing);
+        // Its end is saved: there is nothing left to cancel.
+        const late = yield* Effect.flip(runner.cancelSweep(sweep.id));
+        assert.strictEqual(late._tag, 'SweepNotRunning');
+        yield* shutdown.run;
+        const after = yield* sweepOfId(sweep.id);
+        assert.strictEqual(after.status, 'done');
+        const items = yield* itemsOf(sweep.id);
+        assert.deepStrictEqual(
+          Arr.map(items, (r) => r.status),
+          ['ok'],
+        );
+      }).pipe(withRunner({ gate }));
+    }).pipe(fresh),
+  );
+
   it.live('server validation runs get the sweep context when the profile sets no -c (#24)', () =>
     Effect.gen(function* () {
       const runner = yield* BenchRunner;

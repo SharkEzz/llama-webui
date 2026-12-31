@@ -51,8 +51,8 @@ a suggestion to add it, and click × on a value to remove it.
 | `-b`           | Whole numbers                                   | 512, 2048, 4096                                                                                                              |
 | `-t`           | Whole numbers                                   | Your performance core, physical core and thread counts                                                                       |
 
-**Start from the recommendation** fills in a few rows for you: `-ncmoe` around the recommended value when the model keeps
-experts in RAM; a few `-dev` sets (the recommended one, all cards, all CUDA cards, the largest card alone) when there is
+**Start from the recommendation** fills in a few rows for you: `-ncmoe` around the recommended value, up to the model's number of
+layers, when it keeps experts in RAM; a few `-dev` sets (the recommended one, all cards, all CUDA cards, the largest card alone) when there is
 more than one; and `-ub` 512 and 2048 for **Agent & RAG**.
 
 A `-dev` set keeps the order you check the cards in: `CUDA1,CUDA0` and `CUDA0,CUDA1` are two values. The proportions of
@@ -69,7 +69,7 @@ layers. The others send every expert to one of your dedicated cards, one suggest
 
 | Field               | Default                          | Notes                                                        |
 | ------------------- | -------------------------------- | ------------------------------------------------------------ |
-| **Sweep name**      | Automatic: model · preset · date | Up to 80 characters.                                         |
+| **Sweep name**      | Automatic: model · preset · date | Up to 80 characters; an automatic name shortens the model.   |
 | **p (prompt)**      | 512                              | Prompt tokens per measurement.                               |
 | **n (generation)**  | 128                              | Generated tokens per measurement.                            |
 | **r (repetitions)** | 3                                | Keep 3 or more for the standard deviation to mean something. |
@@ -88,7 +88,8 @@ Duplicates are removed. A `-ts` value is dropped from combinations whose `-dev` 
 the plan says how many were affected.
 
 The verdict uses the sweep's context: the `-c` among the **Other server flags**, otherwise the preset's minimum context
-(16,384 for **Agent & RAG**, 8,192 for the others). Since llama-bench does not allocate that context, the estimator is
+(16,384 for **Agent & RAG**, 8,192 for the others), and more when the **-p** prompt and its answer would not fit in it: the
+validation runs get that context too, in place of a smaller `-c`. Since llama-bench does not allocate that context, the estimator is
 what keeps configurations that would not fit in daily use out of the sweep. It also checks the llama-bench run itself,
 which holds the logits of a whole micro-batch (2 GiB with `-ub 2048` on a 262,144-token vocabulary), and keeps the worse
 of the two verdicts.
@@ -116,7 +117,8 @@ listed in the [Benchmark](/docs/benchmark/) history, under the **With sweeps** f
 
 ### How long it takes
 
-The plan's estimate counts, for each configuration, one model load (the file read at about 1.5 GiB/s) plus about 10
+The plan's estimate counts, for each configuration, one model load (the file read at the bandwidth **Measure disk** found on the
+Tuning page, else at about 1.5 GiB/s) plus about 10
 seconds per repetition. With a 20 GiB model and `r` = 3, that is about 43 seconds per configuration, so 12
 configurations take close to 9 minutes. While the sweep runs, the time left is the average duration of the items that
 succeeded, times the items still to run.

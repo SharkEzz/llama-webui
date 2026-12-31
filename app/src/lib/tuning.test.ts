@@ -1,16 +1,25 @@
-import type { BenchDevice } from '@llama-webui/shared';
+import { type BenchDevice, type Estimate, SWEEP_NAME_MAX, type Sweep } from '@llama-webui/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
   invalidTexts,
+  nearbyNcmoe,
   otSuggestions,
   parseOverrides,
+  receiveTuning,
   replacedProfileParams,
   sweepSpecOf,
   useTuning,
   splitMoePlacement,
 } from './tuning';
 
-afterEach(() => {
+/** The requests a test left unanswered, ended with it. */
+const unanswered = new Set<() => void>();
+
+afterEach(async () => {
+  for (const end of unanswered) end();
+  unanswered.clear();
+  // Their stores read the failure before the state is reset.
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   useTuning.setState(useTuning.getInitialState());
@@ -192,4 +201,182 @@ test('no sweep is launched while the spec type has an error (#174)', async () =>
   fetched.mockClear();
   await expect(useTuning.getState().launch()).resolves.toBe('error');
   expect(fetched).not.toHaveBeenCalled();
+});
+
+const estimateAt = (ctx: number): Estimate => ({
+  ok: true,
+  reason: null,
+  preset: 'chat',
+  params: { ngl: 'all' },
+  layers: 48,
+  ctx,
+  kv: 'f16',
+  moeCache: null,
+  serverArgs: [],
+  rows: [],
+  fit: { verdict: 'fits', vram: [], ramBytes: 0, ramAvailableBytes: 0, reason: null },
+  ramOverflowBytes: 0,
+  diskReadBytesPerToken: 0,
+  warnings: [],
+});
+
+/** A fake server whose replies wait for the test: the requests in order, each with the way to answer it. */
+function holdRequests() {
+  vi.stubGlobal('location', new URL('http://llama-webui.test/'));
+  const asked: Array<{ path: string; body: string; answer: (body: unknown) => Promise<void> }> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, init) => {
+      const body = init?.body ? await new Response(init.body).text() : '';
+      return await new Promise<Response>((resolve) => {
+        unanswered.add(() => resolve(new Response('{}', { status: 500 })));
+        asked.push({
+          path: new URL(input instanceof Request ? input.url : input).pathname,
+          body,
+          answer: async (reply) => {
+            resolve(
+              new Response(JSON.stringify(reply), { status: 200, headers: { 'content-type': 'application/json' } }),
+            );
+            await vi.advanceTimersByTimeAsync(1);
+          },
+        });
+      });
+    }),
+  );
+  const last = (path: string) => {
+    const found = asked.findLast((r) => r.path === path);
+    if (!found) throw new Error(`no request to ${path}`);
+    return found;
+  };
+  return { asked, last };
+}
+
+const NO_PLAN = { items: [], excluded: 0, droppedTs: 0, estimatedSeconds: 0 };
+
+test('the name of a sweep fits in what the server accepts, whatever the model is called (BEN-4)', () => {
+  const state = { ...useTuning.getState(), preset: 'big' as const };
+  const { name } = sweepSpecOf(
+    state,
+    '/m/Llama-4-Maverick-17B-128E-Instruct-UD-Q4_K_XL-with-a-long-suffix-of-its-own.gguf',
+  );
+  expect(name.length).toBeLessThanOrEqual(SWEEP_NAME_MAX);
+  expect(name).toMatch(/^Llama-4-Maverick-17B-128E-Instruct.*… · 100 GB model · /);
+  expect(sweepSpecOf(state, '/m/a.gguf').name).toMatch(/^a · 100 GB model · /);
+});
+
+test('the -ncmoe values stop at the number of layers of the model (BEN-16)', () => {
+  expect(nearbyNcmoe(44, 48)).toEqual([36, 40, 44, 48]);
+  expect(nearbyNcmoe(48, 48)).toEqual([40, 44, 48]);
+  expect(nearbyNcmoe(4, 48)).toEqual([0, 4, 8, 12]);
+  expect(nearbyNcmoe(0, 12)).toEqual([0, 4, 8]);
+});
+
+test('the plan is asked again when the estimate brings another context (BEN-5)', async () => {
+  vi.useFakeTimers();
+  const { asked, last } = holdRequests();
+  useTuning.setState({ modelPath: '/m/a.gguf', estimate: estimateAt(32768) });
+  useTuning.getState().setPreset('context');
+  await vi.advanceTimersByTimeAsync(400);
+  expect(last('/api/tuning/plan').body).toContain('"32768"');
+  await last('/api/tuning/estimate').answer(estimateAt(65536));
+  await vi.advanceTimersByTimeAsync(400);
+  expect(last('/api/tuning/plan').body).toContain('"65536"');
+  await last('/api/tuning/plan').answer(NO_PLAN);
+  // The same context: the plan stands.
+  const before = asked.filter((r) => r.path === '/api/tuning/plan').length;
+  useTuning.getState().pin({ t: 4 });
+  await vi.advanceTimersByTimeAsync(400);
+  await last('/api/tuning/estimate').answer(estimateAt(65536));
+  await vi.advanceTimersByTimeAsync(400);
+  expect(asked.filter((r) => r.path === '/api/tuning/plan')).toHaveLength(before);
+  expect(useTuning.getState()).toMatchObject({ estimating: false, planning: false });
+});
+
+test('the estimate of the previous model is not shown for the next one (BEN-13)', async () => {
+  vi.useFakeTimers();
+  const { last } = holdRequests();
+  useTuning.getState().setModel('/m/a.gguf');
+  await vi.advanceTimersByTimeAsync(400);
+  const old = last('/api/tuning/estimate');
+  useTuning.getState().setModel('/m/b.gguf');
+  await old.answer(estimateAt(8192));
+  expect(useTuning.getState().estimate).toBeNull();
+  await vi.advanceTimersByTimeAsync(400);
+  await last('/api/tuning/estimate').answer(estimateAt(16384));
+  expect(useTuning.getState()).toMatchObject({ modelPath: '/m/b.gguf', estimate: { ctx: 16384 }, estimating: false });
+});
+
+test('leaving the profile asks for an estimate and a plan without its flags (BEN-14)', async () => {
+  vi.useFakeTimers();
+  const { asked } = holdRequests();
+  useTuning.setState({
+    modelPath: '/m/a.gguf',
+    profileId: 5,
+    draftPath: '/m/d.gguf',
+    serverArgs: ['--jinja'],
+    estimate: estimateAt(8192),
+    plan: NO_PLAN,
+  });
+  await useTuning.getState().fromProfile(null);
+  expect(useTuning.getState()).toMatchObject({ estimate: null, plan: null, modelPath: '/m/a.gguf' });
+  await vi.advanceTimersByTimeAsync(400);
+  expect(asked.map((r) => r.path).toSorted()).toEqual(['/api/tuning/estimate', '/api/tuning/plan']);
+  expect(asked.some((r) => r.body.includes('d.gguf') || r.body.includes('--jinja'))).toBe(false);
+});
+
+test('a profile answered after another choice is dropped (BEN-15)', async () => {
+  vi.useFakeTimers();
+  const { last } = holdRequests();
+  const asked = useTuning.getState().fromProfile(5);
+  await vi.advanceTimersByTimeAsync(1);
+  const late = last('/api/bench/from-profile/5');
+  useTuning.getState().setModel('/m/b.gguf');
+  await late.answer({
+    modelPath: '/m/late.gguf',
+    mmprojPath: null,
+    draftPath: null,
+    specType: null,
+    profileId: 5,
+    params: {},
+    serverArgs: [],
+  });
+  await asked;
+  expect(useTuning.getState()).toMatchObject({ modelPath: '/m/b.gguf', profileId: null });
+});
+
+const sweep = (id: number, status: Sweep['status']): Sweep => ({
+  id,
+  name: `sweep ${id}`,
+  spec: sweepSpecOf({ ...useTuning.getState(), run: { name: 's', p: 512, n: 128, r: 1 } }, '/m/a.gguf'),
+  status,
+  bestRunId: null,
+  best: null,
+  counts: { total: 1, queued: 0, running: 0, ok: 0, failed: 0, cancelled: 0, interrupted: 0 },
+  createdAt: 1,
+  finishedAt: null,
+});
+
+test('the sweeps read do not undo the messages come meanwhile, nor the sweep opened last (BEN-15)', async () => {
+  vi.useFakeTimers();
+  const { last } = holdRequests();
+  const loading = useTuning.getState().loadSweeps();
+  await vi.advanceTimersByTimeAsync(1);
+  receiveTuning({ type: 'sweep', payload: sweep(1, 'done') });
+  receiveTuning({ type: 'sweep-progress', payload: null });
+  await last('/api/sweeps').answer({
+    sweeps: [sweep(1, 'running')],
+    live: { sweepId: 1, runId: 1, index: 1, total: 1, stage: 'explore' },
+  });
+  await loading;
+  expect(useTuning.getState().sweeps.map((s) => [s.id, s.status])).toEqual([[1, 'done']]);
+  expect(useTuning.getState().sweepLive).toBeNull();
+
+  const first = useTuning.getState().open(1);
+  await vi.advanceTimersByTimeAsync(1);
+  const second = useTuning.getState().open(2);
+  await vi.advanceTimersByTimeAsync(1);
+  await last('/api/sweeps/2').answer({ sweep: sweep(2, 'done'), runs: [] });
+  await last('/api/sweeps/1').answer({ sweep: sweep(1, 'done'), runs: [] });
+  await Promise.all([first, second]);
+  expect(useTuning.getState().current?.sweep.id).toBe(2);
 });

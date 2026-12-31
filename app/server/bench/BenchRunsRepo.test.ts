@@ -206,7 +206,9 @@ describe('BenchRunsRepo', () => {
           build: 'b1 (abc)',
         };
         yield* TestClock.adjust('5 millis');
-        const begun = yield* runs.begin(item.id, { command: 'llama-bench -m /m/a.gguf', hardware });
+        const started = yield* runs.begin(item.id, { command: 'llama-bench -m /m/a.gguf', hardware });
+        assert(Option.isSome(started));
+        const begun = started.value;
         assert.deepStrictEqual(
           [begun.status, begun.command, begun.hardware, begun.createdAt],
           ['running', 'llama-bench -m /m/a.gguf', hardware, 5],

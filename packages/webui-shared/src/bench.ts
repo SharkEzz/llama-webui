@@ -585,6 +585,21 @@ export const withCtx: {
     : args,
 );
 
+/** `args` with a context of at least `ctx`: a `-c` that is smaller, missing or invalid is replaced. */
+export const withMinCtx: {
+  (ctx: number): (args: ReadonlyArray<string>) => ReadonlyArray<string>;
+  (args: ReadonlyArray<string>, ctx: number): ReadonlyArray<string>;
+} = dual(2, (args: ReadonlyArray<string>, ctx: number): ReadonlyArray<string> => {
+  if ((ctxFromArgs(args) ?? 0) >= ctx) return args;
+  const kept: Array<string> = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? '';
+    if (!Arr.contains(['-c', '--ctx-size'], flagNameOf(arg))) kept.push(arg);
+    else if (!Str.includes('=')(arg)) i++;
+  }
+  return [...kept, '-c', String(ctx)];
+});
+
 /** One field's value as the tool's flag value, none when the tool's default applies. */
 function flagValue(key: Key, value: NonNullable<BenchParams[Key]>, tool: BenchKind): Option.Option<string> {
   if (key === 'ngl' && value === 'auto') return Option.none();
