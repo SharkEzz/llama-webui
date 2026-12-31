@@ -437,6 +437,44 @@ const listOf = (s: string): Array<string> => Arr.filter(Str.split(s, ','), Str.i
 export const overrideRules = (text: string): Array<string> =>
   Arr.filter(Arr.map(Str.split(text, /[,\n]/), Str.trim), Str.isNonEmpty);
 
+/** The flags whose value is a list of tensor overrides: those of the model, then of the draft model. */
+const OVERRIDE_FLAGS: ReadonlySet<string> = new Set([
+  '-ot',
+  '--override-tensor',
+  '-otd',
+  '--override-tensor-draft',
+  '--spec-draft-override-tensor',
+]);
+
+/**
+ * `args` with each list of tensor overrides in one argument, as llama-server reads it: the rules typed after `, ` or on
+ * the next line (`-ot a=CUDA0, b=CPU`) join the first, without spaces around them nor an empty one (#271).
+ */
+export function joinOverrides(args: ReadonlyArray<string>): Array<string> {
+  const out: Array<string> = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    out.push(arg);
+    let value = args[i + 1];
+    if (
+      Str.includes('=')(arg) ||
+      !OVERRIDE_FLAGS.has(flagNameOf(arg)) ||
+      value === undefined ||
+      /^--?[a-z]/i.test(value)
+    )
+      continue;
+    i++;
+    for (let next = args[i + 1]; next !== undefined && !Str.startsWith('-')(next); next = args[i + 1]) {
+      if (!/,\s*$/.test(value) && !/^\s*,/.test(next)) break;
+      value += next;
+      i++;
+    }
+    const rules = overrideRules(value);
+    out.push(rules.length > 0 ? Arr.join(rules, ',') : value);
+  }
+  return out;
+}
+
 /** What llama-server also reads for `on`, `off` and `auto` (`is_truthy`, `is_falsey` and `is_autoy` of its `arg.cpp`). */
 const SWITCH: Readonly<Record<string, (typeof FLASH_ATTN)[number]>> = {
   enabled: 'on',
