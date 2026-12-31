@@ -44,6 +44,7 @@ export const WsMetrics = {
   sent: counter('ws_sent', 'Messages written to a /ws client (one per client per message)'),
   sentBytes: counter('ws_sent_bytes', 'Bytes of text written to the /ws clients'),
   heartbeatClosed: counter('ws_heartbeat_closed', 'Clients closed with 4000 after unanswered pings'),
+  slowClosed: counter('ws_slow_closed', 'Clients closed with 4001, too many messages waiting for them'),
 };
 
 /** The replies of the chat. */
