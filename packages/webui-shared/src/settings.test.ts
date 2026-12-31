@@ -42,6 +42,7 @@ test('the defaults are those of the Nitro server', async () => {
 test('each bound keeps its message', async () => {
   const cases: [Record<string, unknown>, string, string][] = [
     [{ port: 0 }, 'port', 'Port between 1 and 65535'],
+    [{ host: '/run/llama.sock' }, 'host', 'llama-webui needs an IP address: it does not reach a UNIX socket'],
     [{ port: 1.5 }, 'port', 'Expected an integer'],
     [{ port: 'a' }, 'port', 'Expected a number'],
     [{ binary: '' }, 'binary', 'Required'],

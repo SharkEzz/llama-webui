@@ -88,6 +88,7 @@ process never ran).
 | `starting`, `ready`, `sleeping` | the process exits without being asked to                                                       | `crashed`                                     |
 | `crashed`                       | `stop`                                                                                         | `idle`                                        |
 | `external`                      | the recorded PID is dead or unknown, and the port no longer answers                            | `idle`                                        |
+| `external`                      | the recorded PID is dead, and the port answers                                                 | `idle`, then `external` with the new PID      |
 | `external`                      | `start`, and the port no longer answers                                                        | `idle`, then the normal start                 |
 
 Every transition goes through one `change()` under the lock of the state (a `SynchronizedRef`): it stores the state,
@@ -215,9 +216,18 @@ file, the last flag of the profile's arguments, else `LLAMA_ARG_SSL_KEY_FILE` or
 environment it is launched with. An empty value gives no file. Files set in a configuration file of llama.cpp are not
 seen.
 
+### Addresses and API prefix
+
+`--host` takes several addresses separated by commas: `probeUrl()` asks the first one, loopback for a wildcard. A `--host`
+that names only UNIX sockets is refused by the schemas, and a stored one ends the launch in `crashed`. With `--api-prefix`
+(or `LLAMA_ARG_API_PREFIX`), every path of `llama-server` is under the prefix: `BuiltCommand.prefix` reads it like the
+files above, the state carries it (`prefix`), and `baseUrlOf()` adds it. An external server under a prefix is not seen.
+
+### Reaching the server
+
 An external server is asked in HTTP, then in HTTPS when nothing answered (`locate()`). Either way the state carries the
 answer (`https: true`), and every request goes to `baseUrlOf(targetOf(state))` (`app/server/llama/probes.ts`): `https`
-is a required field of `Target`, so a caller that builds one by hand cannot forget it.
+and `prefix` are required fields of `Target`, so a caller that builds one by hand cannot forget them.
 
 `LlamaHttp` does not verify the certificate. It is the user's own, mostly self-signed, and may be expired or name another
 host; the server is on this machine, so no request to it crosses the network. This holds for `LlamaHttp` alone: each client is an
@@ -392,7 +402,8 @@ holding the start of the app, then every 2 seconds, one look at a time:
   port is thus seen without waiting for another state change.
 - In `external`, it calls `recheckExternal`: when the recorded PID is still alive the state stays, even if the port is
   silent (a hung server is still a server); when the PID is dead or unknown and the port no longer answers, the state
-  goes back to `idle`.
+  goes back to `idle`. When the PID is dead and the port answers, another server took its place: the state goes through
+  `idle` and becomes `external` again, with the new PID.
 - In any other state it does nothing.
 
 A look that dies on a defect (the database failing…) is logged (`a look for an external llama-server failed`) and the

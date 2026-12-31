@@ -51,6 +51,7 @@ const targetOf = (stub: Stub): ChatTarget => ({
   host: '127.0.0.1',
   port: stub.port,
   https: false,
+  prefix: '',
   apiKey: null,
   profileId: null,
   modelPath: '/m.gguf',
@@ -434,7 +435,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('ChatRuns', (it) 
       const replyOn = Effect.fnUntraced(function* (port: number) {
         yield* Ref.set(
           target,
-          Option.some({ host: null, port, https: false, apiKey: null, profileId: null, modelPath: null }),
+          Option.some({ host: null, port, https: false, prefix: '', apiKey: null, profileId: null, modelPath: null }),
         );
         const conv = yield* repo.create({ profileId: null, modelPath: null });
         const reply = yield* runs.send(conv.id, 'Hi');

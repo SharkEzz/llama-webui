@@ -64,7 +64,7 @@ Then:
 3. **`begin()`** records the target's model on the conversation if it has none yet (a conversation keeps the model it
    started with), reads the history, inserts an empty assistant message with status `streaming` and the target's
    model path, and forks the run against `/v1/chat/completions` of the target (`baseUrlOf()`: `https://` when the server
-   speaks HTTPS, else `http://`), in a root span `ChatRuns.reply`.
+   speaks HTTPS, else `http://`, then its `--api-prefix`), in a root span `ChatRuns.reply`.
 4. The run consumes the reply, then saves the final message and publishes `done`. It leaves the map before its
    `done`, so a client that sends again on `done` finds no reply in progress.
 

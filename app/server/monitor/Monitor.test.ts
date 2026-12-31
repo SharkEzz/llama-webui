@@ -306,7 +306,7 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
             [null, null],
           );
           // A `/slots` would have woken it: the stream would then replay `loading` or `loaded`.
-          const last = yield* streamModelsSse({ port, https: false }).pipe(Stream.runHead);
+          const last = yield* streamModelsSse({ port, https: false, prefix: '' }).pipe(Stream.runHead);
           assert.strictEqual(
             Option.match(last, {
               onNone: () => 'none',

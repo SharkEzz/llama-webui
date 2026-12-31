@@ -48,7 +48,7 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
     Effect.gen(function* () {
       const port = yield* freePort;
       const silent = yield* Effect.flip(
-        snapshotAt({ host: null, port, https: false, apiKey: null, profileId: null, modelPath: null }),
+        snapshotAt({ host: null, port, https: false, prefix: '', apiKey: null, profileId: null, modelPath: null }),
       );
       assert.deepStrictEqual([silent._tag, silent.message], ['ServerNotReady', 'llama-server is not ready']);
       const none = yield* Effect.flip(snapshotOf);
@@ -100,6 +100,7 @@ layer(ServicesWithoutBench, { excludeTestServices: true, buildPerTest: true })('
         host: '127.0.0.1',
         port,
         https: false,
+        prefix: '',
         apiKey: null,
         profileId: profile.id + 1,
         modelPath: '/m.gguf',

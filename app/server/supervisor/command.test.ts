@@ -32,10 +32,17 @@ const commandWith = (
     p2pInEnvironment?: boolean;
     apiKeyInEnvironment?: string;
     ssl?: SslFiles;
+    prefix?: string;
   } = {},
 ) =>
   Effect.map(Path.Path, (path) => {
-    const { p2pInEnvironment: p2p = false, apiKeyInEnvironment: key = null, ssl = NO_SSL, ...own } = overrides;
+    const {
+      p2pInEnvironment: p2p = false,
+      apiKeyInEnvironment: key = null,
+      ssl = NO_SSL,
+      prefix = null,
+      ...own
+    } = overrides;
     return commandOf({
       profile,
       settings: { ...settings, ...own },
@@ -44,6 +51,7 @@ const commandWith = (
       p2pInEnvironment: p2p,
       apiKeyInEnvironment: key,
       sslFilesInEnvironment: ssl,
+      prefixInEnvironment: prefix,
       path,
     });
   });
@@ -237,6 +245,7 @@ layer(Path.layer)('command', (it) => {
           p2pInEnvironment: false,
           apiKeyInEnvironment: null,
           sslFilesInEnvironment: NO_SSL,
+          prefixInEnvironment: null,
           path,
         });
       const cmd = build(
@@ -315,6 +324,24 @@ layer(Path.layer)('command', (it) => {
       const set = yield* apiKeyInEnvironment({ LLAMA_API_KEY: 'k' });
       const unset = yield* apiKeyInEnvironment({});
       assert.deepStrictEqual([set, unset], ['k', null]);
+    }),
+  );
+
+  it.effect('prefix: the last --api-prefix, else its variable, as llama-server reads it', () =>
+    Effect.gen(function* () {
+      const prefix = (
+        own: Partial<Pick<ProfileInput, 'args' | 'env'>>,
+        overrides: Parameters<typeof commandWith>[1] = {},
+      ) => Effect.map(commandWith(p({ name: 'q', model: 'm', ...own }), overrides), (cmd) => cmd.prefix);
+      const variable = { LLAMA_ARG_API_PREFIX: '/env' };
+      const answers = yield* Effect.all([
+        prefix({}),
+        prefix({ args: ['--api-prefix', '/a', '--api_prefix', '/b'], env: variable }),
+        prefix({ env: variable }, { prefix: '/own' }),
+        prefix({}, { prefix: '/own' }),
+        prefix({ args: ['--api-prefix', ''] }, { prefix: '/own' }),
+      ]);
+      assert.deepStrictEqual(answers, ['', '/b', '/env', '/own', '']);
     }),
   );
 

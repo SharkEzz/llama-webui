@@ -1,4 +1,5 @@
 import { Array as Arr, Effect, Record as Rec, Schema } from 'effect';
+import { onlyUnixSockets, UNIX_SOCKET_MESSAGE } from './llama/health.ts';
 
 /** A shell environment variable name. */
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -72,9 +73,11 @@ export const Settings = Schema.Struct({
   binary: Required.annotate({
     description: 'Path or command name of the llama-server binary (default: "llama-server").',
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.binary))),
-  host: Required.annotate({
-    description: 'Default --host for llama-server when a profile does not set one (default: "127.0.0.1").',
-  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.host))),
+  host: Required.check(Schema.makeFilter((host) => (onlyUnixSockets(host) ? UNIX_SOCKET_MESSAGE : undefined)))
+    .annotate({
+      description: 'Default --host for llama-server when a profile does not set one (default: "127.0.0.1").',
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.host))),
   port: IntBetween(1, 65535, 'Port between 1 and 65535')
     .annotate({
       description: 'Default --port for llama-server and external server detection (1–65535, default: 8080).',

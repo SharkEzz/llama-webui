@@ -7,6 +7,7 @@ import {
   type ServerView,
   type WsMessage,
   stateLoadProgress,
+  UNIX_SOCKET_MESSAGE,
 } from '@llama-webui/shared';
 import {
   Array as Arr,
@@ -782,6 +783,29 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     }),
   );
 
+  it.effect('recheckExternal: a server restarted on the same port is external with its new pid', () =>
+    Effect.gen(function* () {
+      const port = yield* freePort;
+      const first = yield* Scope.make();
+      const old = yield* fakeOutside({ port }).pipe(Scope.provide(first));
+      const procRoot = yield* procNaming(old.pid, port);
+      yield* fresh({ procRoot })(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const supervisor = yield* Supervisor;
+          const detected = yield* supervisor.detectExternal(port);
+          assert.isTrue(detected);
+          yield* Scope.close(first, Exit.void);
+          yield* assertGone(old.pid);
+          const next = yield* fakeOutside({ port });
+          yield* fs.rename(`${procRoot}/${old.pid}`, `${procRoot}/${next.pid}`);
+          yield* supervisor.recheckExternal;
+          yield* assertState({ kind: 'external', pid: next.pid, port });
+        }),
+      );
+    }),
+  );
+
   it.effect('the end of the layer stops llama-server', () =>
     Effect.gen(function* () {
       const plain = yield* fresh()(
@@ -1029,6 +1053,27 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
         );
         assert.isNotNull(memory);
         yield* supervisor.stop;
+      }),
+    ),
+  );
+
+  it.effect('a managed server on several addresses, under an API prefix, turns ready', () =>
+    fresh()(
+      Effect.gen(function* () {
+        const supervisor = yield* Supervisor;
+        yield* startFake({ host: '127.0.0.1, ::1', args: ['--api-prefix', '/llama'], env: { FAKE_SSE: '1' } });
+        const ready = yield* stateWhen(kindIs('ready'));
+        assert.deepInclude(ready, { kind: 'ready', host: '127.0.0.1, ::1', prefix: '/llama' });
+        yield* supervisor.stop;
+      }),
+    ),
+  );
+
+  it.effect('a server that would only listen on a UNIX socket is not started', () =>
+    fresh()(
+      Effect.gen(function* () {
+        yield* startFake({ host: '/tmp/llama.sock' });
+        yield* assertState({ kind: 'crashed', message: UNIX_SOCKET_MESSAGE });
       }),
     ),
   );

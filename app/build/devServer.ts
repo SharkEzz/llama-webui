@@ -100,9 +100,18 @@ export function serverLink(port: () => number) {
 /** How long an API request waits for a server that starts. */
 const SERVER_WAIT_MS = 10_000;
 
+const RUNNING = Symbol.for('llama-webui.dev-server');
+
 /** The paths the server answers; the rest is Vite's. */
 const API = /^\/api(?:[/?]|$)/;
 const WS = /^\/ws(?:\?|$)/;
+
+/**
+ * The end of the server of the running plugin. On a change of its config, Vite calls `configureServer` of the new
+ * plugin before `closeServer` of the old one, from a new copy of this module: the process holds it for both, so that
+ * two servers never have the database open at once.
+ */
+const held = globalThis as typeof globalThis & { [RUNNING]?: () => Promise<void> };
 
 export function devServer(): Plugin {
   let port = 0;
@@ -152,7 +161,9 @@ export function devServer(): Plugin {
         throw new Error('the dev server needs Vite started with --bypass-lock: run `pnpm dev`');
     },
 
-    configureServer(server) {
+    async configureServer(server) {
+      await held[RUNNING]?.();
+      held[RUNNING] = stop;
       const main = resolve(server.config.root, 'server/main.ts');
       // Its own process group (`detached`): a Ctrl+C in the terminal reaches Vite only, which stops the server once;
       // the server would otherwise get it twice (from the terminal and from `node --watch`) and exit without its stop.
@@ -213,7 +224,7 @@ export function devServer(): Plugin {
       };
     },
 
-    // On a stop, and on a restart of Vite (its config changed): the next `configureServer` starts a new server.
+    // On a stop, and on a restart of Vite (its config changed), after the new plugin stopped this server.
     async closeServer() {
       link?.close();
       await stop();
