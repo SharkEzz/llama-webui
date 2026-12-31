@@ -65,7 +65,8 @@ The **llama-server arguments** box takes the arguments you would type after `lla
 -ot "blk\.(2[0-9]|3[0-9])\.ffn_.*_exps\.=CPU"
 ```
 
-Write them on one line or on several: line breaks count as spaces. The text is split the way a shell would, but
+Write them on one line or on several: line breaks count as spaces, and a `\` at the end of a line is dropped, so you can
+paste the arguments of a command from a model card. The text is split the way a shell would, but
 without any expansion:
 
 - Separate arguments with spaces. Put a value that contains spaces or special characters in single or double quotes,
@@ -74,7 +75,7 @@ without any expansion:
 - Separate the rules of `-ot` with commas: `-ot "blk\.1\.=CUDA0,exps=CPU"`. A space or a line break after a comma is
   accepted: the profile stores the rules without it, as `llama-server` needs them.
 - `$VARIABLES`, `~` and wildcards are passed to `llama-server` as written. `llama-server` is not run through a shell.
-- An unclosed quote or a trailing backslash shows **Could not parse:** with the reason, and the profile cannot be
+- An unclosed quote or a backslash at the very end shows **Could not parse:** with the reason, and the profile cannot be
   saved until you fix it.
 
 The profile stores the arguments as a list. When you open it again, the editor shows one flag per line, followed by
@@ -93,7 +94,8 @@ output, so the list matches your build of llama.cpp.
   its value and its help text from `llama-server --help`.
 
 If `llama-server --help` cannot run (wrong binary path in Settings, for example), the editor still works without help
-and shows **Flag help unavailable:** with the error.
+and shows **Flag help unavailable:** with the error. The list is read again each time an editor opens, so it follows a change
+of binary or a rebuild.
 
 ### Highlighting and warnings
 
@@ -145,13 +147,17 @@ the last launch.
 The buttons under the editor:
 
 - **Save** (**Create profile** for a new one) is enabled once something changed. A name already used by another
-  profile is refused.
+  profile is refused. A profile saved elsewhere (another tab, Tuning) while this one is open shows its new version; if you
+  had changed it too, your text stays, and a notice offers to load the other version instead of replacing it.
 - **Start this profile** launches it. It is disabled while there are unsaved changes, or while a server is already
   running: use **Switch** on the Server page to change profiles.
-- **Duplicate** creates a copy named `<name> (copy)` (then `(copy 2)`…) and opens it.
+- **Duplicate** creates a copy named `<name> (copy)` (then `(copy 2)`…) and opens it. It is disabled while there are
+  unsaved changes.
 - **Export** downloads this profile alone as a JSON file.
 - **Delete** asks for confirmation, then deletes the profile. It is disabled while `llama-server` runs this profile:
   stop it first.
+
+Opening another profile or leaving the page with unsaved changes asks whether to discard them.
 
 Editing a profile does not change a server that is already running. When you save the profile `llama-server` is
 running, and the change is more than a new name, a dialog offers to restart it now: **Restart** relaunches it with the

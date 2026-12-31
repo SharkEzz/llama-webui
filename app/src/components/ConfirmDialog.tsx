@@ -22,6 +22,8 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Closed without confirming. */
+  onCancel?: () => void;
 }
 
 export function ConfirmDialog({
@@ -32,6 +34,7 @@ export function ConfirmDialog({
   onConfirm,
   trigger,
   cancelLabel = 'Cancel',
+  onCancel,
   ...controlled
 }: ConfirmDialogProps) {
   const [ownOpen, setOwnOpen] = useState(false);
@@ -41,7 +44,13 @@ export function ConfirmDialog({
     controlled.onOpenChange?.(o);
   };
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) onCancel?.();
+      }}
+    >
       {trigger && <AlertDialogTrigger render={trigger} />}
       <AlertDialogContent>
         <AlertDialogHeader>

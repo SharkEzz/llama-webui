@@ -192,7 +192,7 @@ effects and the sync functions.
 | `theme.ts`        | `useTheme`                               | `localStorage` and the `theme` setting.                                                                                                                                                                       |
 | `models.ts`       | `useModels`                              | `GET /api/models`, on demand.                                                                                                                                                                                 |
 | `profiles.ts`     | `useProfiles`                            | `GET /api/profiles`, on demand.                                                                                                                                                                               |
-| `flags.ts`        | `useFlags()` (hook over a private store) | `GET /api/flags`, read once: the flag catalogue of the configured `llama-server`.                                                                                                                             |
+| `flags.ts`        | `useFlags()` (hook over a private store) | `GET /api/flags`, read each time a field that needs it appears: the flag catalogue of the configured `llama-server`.                                                                                          |
 | `settings.ts`     | `useSettingsEditor()` (hook, no store)   | `GET` and `PATCH /api/settings`, with per-field validation errors.                                                                                                                                            |
 
 ### Monitoring history
@@ -490,3 +490,7 @@ flags, quoted values), drawn under a transparent textarea by `components/CodeTex
 is refused (a reserved flag by default; `serverArgIssue` or `benchArgIssue` for a run), and `catalog={false}` turns off
 completion, help and the unknown-flag warning for `llama-bench`, which has no catalogue. `EnvEditor` is the
 `KEY=value` field of a profile, a run and a sweep, with its parse error or its hint.
+
+`features/profiles/draft.ts` holds what the profile form does with a profile saved while it is open: `followSaved()` (an
+untouched form takes the newer version, an edited one keeps its text) and `isOutdated()` (the notice). The form blocks a
+navigation that would drop its edits (`useBlocker`).

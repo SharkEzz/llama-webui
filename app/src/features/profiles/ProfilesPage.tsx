@@ -27,6 +27,10 @@ export function ProfilesPage() {
   useEffect(() => {
     void reload().catch((e: unknown) => toast.error(errorMessage(e)));
     call((api) => api.settings.get()).then(setSettings, () => {});
+    // A profile may have been saved in another tab meanwhile.
+    const onFocus = () => void reload().catch(() => {});
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [reload]);
 
   const creating = params.get('new') === '1';

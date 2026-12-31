@@ -6,18 +6,30 @@ export function shellQuote(args: ReadonlyArray<string>): string {
   return args.map((a) => (SAFE.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`)).join(' ');
 }
 
+/** The length of the backslash and line break at `i`, which a shell drops; 0 when there is none. */
+function continuationAt(text: string, i: number): number {
+  if (text[i] !== '\\') return 0;
+  if (text[i + 1] === '\n') return 2;
+  return text[i + 1] === '\r' && text[i + 2] === '\n' ? 3 : 0;
+}
+
 /**
- * The words of a line as a POSIX shell would read them, without expansion: blanks separate; '…' keeps
- * everything; "…" keeps everything but \" and \\; a backslash outside quotes keeps the next character;
- * '' or "" is an empty word. The inverse of `shellQuote`. Returns why when the line cannot be read.
+ * The words of a text as a POSIX shell would read them, without expansion: blanks and line breaks separate; '…' keeps
+ * everything; "…" keeps everything but \" and \\; a backslash outside quotes keeps the next character; a backslash at
+ * the end of a line joins it to the next one, except in '…'; '' or "" is an empty word. The inverse of `shellQuote`. Returns why when the line cannot be read.
  */
 export function shellSplit(text: string): string[] | { error: string } {
   const words: string[] = [];
   let word = '';
   let inWord = false;
   for (let i = 0; i < text.length; i++) {
+    const joined = continuationAt(text, i);
+    if (joined > 0) {
+      i += joined - 1;
+      continue;
+    }
     const c = text[i]!;
-    if (c === ' ' || c === '\t') {
+    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
       if (inWord) words.push(word);
       word = '';
       inWord = false;
@@ -37,7 +49,9 @@ export function shellSplit(text: string): string[] | { error: string } {
         if (i >= text.length) return { error: 'unclosed quote' };
         const d = text[i]!;
         if (d === '"') break;
-        if (d === '\\' && (text[i + 1] === '"' || text[i + 1] === '\\')) word += text[++i];
+        const cut = continuationAt(text, i);
+        if (cut > 0) i += cut - 1;
+        else if (d === '\\' && (text[i + 1] === '"' || text[i + 1] === '\\')) word += text[++i];
         else word += d;
       }
     } else word += c;

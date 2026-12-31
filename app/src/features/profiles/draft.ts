@@ -32,6 +32,30 @@ export function draftOf(p: Profile | null, initial?: Partial<Draft>): Draft {
   };
 }
 
+export const sameDraft = (a: Draft, b: Draft): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** What the form holds: what is typed, and the saved profile it was typed over (null for a new one). */
+export interface FormState {
+  draft: Draft;
+  base: Profile | null;
+}
+
+/**
+ * The form once `profile`, the profile as now saved, is seen: an untouched form takes a newer version, an edited one
+ * keeps its text. The same object when nothing changes.
+ */
+export function followSaved(form: FormState, profile: Profile | null): FormState {
+  const { draft, base } = form;
+  if (profile === null || base === null || profile.updatedAt <= base.updatedAt) return form;
+  if (sameDraft(draft, draftOf(base))) return { draft: draftOf(profile), base: profile };
+  // Saved again as it was: there is nothing to warn about.
+  return sameDraft(draftOf(base), draftOf(profile)) ? { draft, base: profile } : form;
+}
+
+/** Whether `profile` was saved by someone else since the form was opened: saving would write over it. */
+export const isOutdated = ({ base }: FormState, profile: Profile | null): boolean =>
+  profile !== null && base !== null && profile.updatedAt > base.updatedAt;
+
 /** Whether a saved change alters the llama-server command (everything but the name): a running server must restart. */
 export function commandChanged(before: Profile, after: Profile): boolean {
   const { name: _a, ...a } = draftOf(before);

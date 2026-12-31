@@ -8,8 +8,9 @@ import {
   type Settings,
   specTypeFor,
 } from '@llama-webui/shared';
-import { Copy, Download, Play, Save, Trash2 } from 'lucide-react';
+import { Copy, Download, Play, Save, Trash2, TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useBeforeUnload, useBlocker } from 'react-router';
 import { toast } from 'sonner';
 import { ArgsEditor } from '@/components/args/ArgsEditor';
 import { parseArgs, parseEnv } from '@/components/args/argsText';
@@ -17,6 +18,7 @@ import { EnvEditor } from '@/components/args/EnvEditor';
 import { specTypeError } from '@/components/args/specType';
 import { SpecTypeField } from '@/components/args/SpecTypeField';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
@@ -26,7 +28,7 @@ import { errorMessage } from '@/lib/api';
 import { type PickerKind, useModels } from '@/lib/models';
 import { createProfile, deleteProfile, duplicateProfile, type NewProfile, updateProfile } from '@/lib/profiles';
 import { isRunning, restartServer, startProfile, useServer } from '@/lib/server';
-import { commandChanged, type Draft, draftOf } from './draft';
+import { commandChanged, type Draft, draftOf, followSaved, type FormState, isOutdated, sameDraft } from './draft';
 import { type FieldErrors, fieldErrors } from './errors';
 
 interface ProfileFormProps {
@@ -39,14 +41,26 @@ interface ProfileFormProps {
 }
 
 export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: ProfileFormProps) {
-  const [draft, setDraft] = useState(() => draftOf(profile, initial));
+  const [form, setForm] = useState<FormState>(() => ({ draft: draftOf(profile, initial), base: profile }));
+  // The profile was saved by someone else: taken in the render that sees it, unless the form was edited.
+  const followed = followSaved(form, profile);
+  if (followed !== form) setForm(followed);
+  const { draft, base } = followed;
+  const outdated = isOutdated(followed, profile);
+  const setDraft = (f: (d: Draft) => Draft) => setForm((now) => ({ ...now, draft: f(now.draft) }));
   const models = useModels((s) => s.list);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
   const [restartAsk, setRestartAsk] = useState(false);
   const view = useServer((s) => s.view);
   const isActive = profile !== null && view?.profileId === profile.id && isRunning(view);
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(draftOf(profile)), [draft, profile]);
+  const dirty = useMemo(() => !sameDraft(draft, draftOf(base)), [draft, base]);
+  // The fields a new profile is opened with are not an edit.
+  const edited = base === null ? !sameDraft(draft, draftOf(null, initial)) : dirty;
+  const blocker = useBlocker(edited);
+  useBeforeUnload((e) => {
+    if (edited) e.preventDefault();
+  });
 
   const set = (k: keyof Draft) => (e: { target: { value: string } }) =>
     setDraft((d) => ({ ...d, [k]: e.target.value }));
@@ -82,6 +96,8 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
     try {
       const saved = profile ? await updateProfile(profile.id, input) : await createProfile(input);
       setErrors({});
+      // What was typed while it was being saved stays, as an edit of the saved version.
+      setForm((now) => ({ draft: now.draft === draft ? draftOf(saved) : now.draft, base: saved }));
       toast.success(profile ? 'Profile saved' : 'Profile created');
       // The running server still uses the previous version: offer to restart it.
       if (profile && isActive && commandChanged(profile, saved)) setRestartAsk(true);
@@ -156,6 +172,23 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
         void save();
       }}
     >
+      {outdated && profile && (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>This profile was changed elsewhere</AlertTitle>
+          <AlertDescription>
+            <p>Saving replaces that version with yours.</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setForm({ draft: draftOf(profile), base: profile })}
+            >
+              Discard my changes and load it
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {field('name', 'Name')}
         {field('cwd', 'Working directory', {
@@ -216,6 +249,17 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
         onConfirm={restartServer}
       />
 
+      <ConfirmDialog
+        open={blocker.state === 'blocked'}
+        onCancel={() => blocker.reset?.()}
+        title="Discard your changes?"
+        description={`The changes to ${base ? `“${base.name}”` : 'the new profile'} are not saved.`}
+        cancelLabel="Keep editing"
+        confirmLabel="Discard"
+        destructive
+        onConfirm={() => blocker.proceed?.()}
+      />
+
       {errors.form && <p className="text-sm text-destructive">{errors.form}</p>}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-5">
@@ -242,6 +286,8 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
             <Button
               type="button"
               variant="ghost"
+              disabled={dirty}
+              title={dirty ? 'Save first' : undefined}
               onClick={() =>
                 void duplicateProfile(profile.id).then(
                   (p) => {
@@ -271,6 +317,8 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, initial }: 
                 onConfirm={() =>
                   deleteProfile(profile.id).then(
                     () => {
+                      // Its edits go with it, without asking.
+                      setForm({ draft: draftOf(base), base });
                       toast.success('Profile deleted');
                       onDeleted();
                     },
