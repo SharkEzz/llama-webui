@@ -39,7 +39,8 @@ with the earlier messages sent to it as history.
 ## Send a message
 
 Type in the box at the bottom and press <Kbd>Enter</Kbd> to send. <Kbd>Shift</Kbd> + <Kbd>Enter</Kbd> adds a new
-line.
+line. The text stays in the box until llama-webui has it: if the message cannot be sent, the reason is shown and you can
+send it again.
 
 Each message sends the whole conversation to `llama-server`: the system prompt, then every earlier message and reply.
 Reasoning is not sent back, and failed replies are left out.

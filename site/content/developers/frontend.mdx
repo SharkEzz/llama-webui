@@ -214,6 +214,12 @@ conversation whose reply is still running (`live: true`) attaches to it with `GE
 another conversation aborts the stream, which only unsubscribes: the generation goes on on the server (see
 [Chat runs](/developers/server/chat/)).
 
+`open()` numbers its reads: of two quick switches, only the last one asked for is shown, and a
+read still awaited is dropped when a message is sent. `send()` resolves once the reply
+starts, which is when the message box empties; a refusal or a lost request is shown and keeps the text. `ChatPage` calls
+`reopen()` each time the `/ws` channel opens again, which reads the conversation of the address even if it never loaded,
+and sends to that one only.
+
 A flush renders only the end of the reply. The page and the thread read the store through selectors, and `Message`,
 `Reasoning` and `CodeBlock` are memoized: the conversation list, the composer and the finished messages do not render
 again during a reply.
@@ -482,7 +488,7 @@ is shown as text. Code blocks go through `highlight()` in `app/src/lib/highlight
   `--shiki-dark` from the `dark` class, so switching theme does not highlight again.
 
 `features/chat/CodeBlock.tsx` shows the plain text first and highlights it after 120 ms without changes, since a
-streamed block changes on every frame. The argument editor does not use Shiki: `components/args/highlight.tsx`
+streamed block changes on every frame; the highlighted version is only shown for the very text it was made from. The argument editor does not use Shiki: `components/args/highlight.tsx`
 colors the arguments itself, using the flag catalogue read from `llama-server --help` (known, refused and unknown
 flags, quoted values), drawn under a transparent textarea by `components/CodeTextarea.tsx`.
 

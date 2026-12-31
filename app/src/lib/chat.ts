@@ -26,13 +26,16 @@ interface ChatState {
   current: ConversationDetail | null;
   streaming: Streaming | null;
   loadList: () => Promise<void>;
-  /** Opens a conversation and reattaches to its in-progress reply, if any. */
+  /** Opens a conversation and reattaches to its in-progress reply, if any. The last one asked for wins. */
   open: (id: number | null) => Promise<void>;
+  /** After a lost connection: reads the conversation asked for again, which may never have been read. */
+  reopen: () => Promise<void>;
   create: () => Promise<number>;
   patch: (p: ConversationPatch) => Promise<void>;
   rename: (id: number, title: string) => Promise<void>;
   remove: (id: number) => Promise<void>;
-  send: (text: string) => Promise<void>;
+  /** Resolves once the reply starts (the server has the message), or with false: not sent, the error was shown. */
+  send: (text: string) => Promise<boolean>;
   regenerate: () => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -53,9 +56,59 @@ export const makeChatStore = ({ call, callStream }: ChatCalls) =>
   create<ChatState>((set, get) => {
     /** Stream followed for the open conversation; aborting it does not stop generation on the server. */
     let follow: AbortController | null = null;
+    /** The conversation last asked for, shown or not, and the number of that request: a later one makes it stale. */
+    let wanted: number | null = null;
+    let asked = 0;
+    /** The last read has not answered yet. */
+    let reading = false;
 
-    /** Follows a stream: text accumulates and is pushed to the store only once per frame. */
-    const consume = async (conversationId: number, reply: ReplyCall) => {
+    /** Reads conversation `id` and shows it; one already shown stays when it cannot be read. */
+    const load = async (id: number) => {
+      wanted = id;
+      asked += 1;
+      const mine = asked;
+      reading = true;
+      follow?.abort();
+      set({ streaming: null });
+      try {
+        const c = await call((api) => api.chat.get({ params: { id } }));
+        if (mine !== asked) return;
+        reading = false;
+        set({ current: c });
+        // A 204 (the reply ended meanwhile) is an empty stream: the saved state is reread.
+        if (c.live)
+          void consume(id, (api) =>
+            api.chat.follow({ params: { id } }).pipe(Effect.map((answer) => answer ?? Stream.empty)),
+          );
+      } catch (e) {
+        if (mine !== asked) return;
+        reading = false;
+        if (get().current?.id !== id) set({ current: null });
+        toast.error(errorMessage(e));
+      }
+    };
+
+    /** The answer of a read still awaited is dropped; whether there was one. */
+    const dropRead = (): boolean => {
+      const dropped = reading;
+      asked += 1;
+      reading = false;
+      return dropped;
+    };
+
+    /** Shows `current` without a request; an answer still awaited is dropped. */
+    const show = (current: ConversationDetail | null) => {
+      wanted = current?.id ?? null;
+      dropRead();
+      follow?.abort();
+      set({ current, streaming: null });
+    };
+
+    /**
+     * Follows a stream: text accumulates and is pushed to the store only once per frame. `onStart`, for a reply the user
+     * asked for: called when it starts.
+     */
+    const consume = async (conversationId: number, reply: ReplyCall, onStart?: () => void) => {
       follow?.abort();
       const ctl = new AbortController();
       follow = ctl;
@@ -73,10 +126,13 @@ export const makeChatStore = ({ call, callStream }: ChatCalls) =>
       };
       // Typed by its assertion: set by `onEvent`, which a narrowing to `false` would not see
       let ended = false as boolean;
+      let started = false as boolean;
       const onEvent = (e: ChatEvent) => {
         if (ctl.signal.aborted) return;
         const cur = get().current;
         if (e.type === 'start') {
+          started = true;
+          onStart?.();
           if (cur?.id === conversationId) {
             // Regeneration: the last reply goes away (the server deleted it).
             const messages = e.user
@@ -113,20 +169,36 @@ export const makeChatStore = ({ call, callStream }: ChatCalls) =>
         // Stream ended without “done” (server restarted or cut off), or nothing running (204): reread the saved state.
         if (!ended && !ctl.signal.aborted) {
           if (get().streaming?.conversationId === conversationId) set({ streaming: null });
-          if (get().current?.id === conversationId) {
-            follow = null;
-            set({ current: null });
-            void get().open(conversationId);
-          }
+          if (get().current?.id === conversationId) void load(conversationId);
         }
       } catch (e) {
         if (!ctl.signal.aborted) {
           if (get().streaming?.conversationId === conversationId) set({ streaming: null });
-          // Connection lost: reread the saved state. Anything else is the endpoint's refusal.
-          if (errorTag(e) === 'ApiUnreachable') void get().open(conversationId);
-          else toast.error(errorMessage(e));
+          // Connection lost: reread the saved state. Anything else, or a request that never reached the server: said.
+          const lost = errorTag(e) === 'ApiUnreachable' && (started || onStart === undefined);
+          if (!lost) toast.error(errorMessage(e));
+          else if (get().current?.id === conversationId) void load(conversationId);
         }
       }
+    };
+
+    /**
+     * Asks for a reply in conversation `id`; resolves once it starts, or with false when it does not. A read made before
+     * would erase what it adds: its answer is dropped, and it is made again when no reply starts.
+     */
+    const ask = (id: number, reply: ReplyCall): Promise<boolean> => {
+      const dropped = dropRead();
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      let started = false as boolean;
+      void consume(id, reply, () => {
+        started = true;
+        resolve(true);
+      }).then(() => {
+        if (started) return;
+        if (dropped && get().current?.id === id) void load(id);
+        resolve(false);
+      });
+      return promise;
     };
 
     return {
@@ -144,31 +216,27 @@ export const makeChatStore = ({ call, callStream }: ChatCalls) =>
 
       open: async (id) => {
         if (id === null) {
-          follow?.abort();
-          set({ current: null, streaming: null });
+          show(null);
           return;
         }
-        if (get().current?.id === id && (get().streaming?.conversationId === id || !get().current?.live)) return;
-        follow?.abort();
-        set({ streaming: null });
-        try {
-          const c = await call((api) => api.chat.get({ params: { id } }));
-          set({ current: c });
-          // A 204 (the reply ended meanwhile) is an empty stream: the saved state is reread.
-          if (c.live)
-            void consume(id, (api) =>
-              api.chat.follow({ params: { id } }).pipe(Effect.map((reply) => reply ?? Stream.empty)),
-            );
-        } catch (e) {
-          set({ current: null });
-          toast.error(errorMessage(e));
+        const { current, streaming } = get();
+        if (current?.id === id && (streaming?.conversationId === id || !current.live)) {
+          // Back on the one shown: the answer for another, still awaited, is dropped.
+          wanted = id;
+          dropRead();
+          return;
         }
+        await load(id);
+      },
+
+      reopen: async () => {
+        // A stream that still runs ends by itself, and rereads the conversation if it was cut.
+        if (wanted !== null && follow === null) await load(wanted);
       },
 
       create: async () => {
         const c = await call((api) => api.chat.create({ payload: {} }));
-        follow?.abort();
-        set({ current: c, streaming: null });
+        show(c);
         void get().loadList();
         return c.id;
       },
@@ -195,23 +263,20 @@ export const makeChatStore = ({ call, callStream }: ChatCalls) =>
 
       remove: async (id) => {
         await call((api) => api.chat.remove({ params: { id } }));
-        if (get().current?.id === id) {
-          follow?.abort();
-          set({ current: null, streaming: null });
-        }
+        if (get().current?.id === id || wanted === id) show(null);
         await get().loadList();
       },
 
       send: async (text) => {
         const cur = get().current;
-        if (!cur) return;
-        await consume(cur.id, (api) => api.chat.send({ params: { id: cur.id }, payload: { content: text } }));
+        if (!cur) return false;
+        return ask(cur.id, (api) => api.chat.send({ params: { id: cur.id }, payload: { content: text } }));
       },
 
       regenerate: async () => {
         const cur = get().current;
         if (!cur) return;
-        await consume(cur.id, (api) => api.chat.regenerate({ params: { id: cur.id } }));
+        await ask(cur.id, (api) => api.chat.regenerate({ params: { id: cur.id } }));
       },
 
       stop: async () => {
