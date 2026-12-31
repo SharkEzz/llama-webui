@@ -25,8 +25,8 @@ import {
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { whichFrom } from '../bench/which.ts';
 import { GgufReader, stampOf } from '../models/GgufReader.ts';
-import { boundedText } from '../process/bounded.ts';
 import { closeWithin } from '../process/followed.ts';
+import { helpOf } from '../process/help.ts';
 import { cacheLoad, cacheLookup } from '../runtime/Metrics.ts';
 import type { BuiltCommand } from '../supervisor/command.ts';
 import { modelOfArgs, serverCommand } from './serverArgs.ts';
@@ -34,7 +34,6 @@ import { modelOfArgs, serverCommand } from './serverArgs.ts';
 /** The dry runs kept: a profile started again does not run it again. */
 const CAPACITY = 32;
 const TOOL = 'llama-fit-params';
-const MAX_HELP = 1024 * 1024;
 /**
  * Variables of the server the dry run does not get: the file it logs to, the colors of its log, which hide its lines from
  * the reader, and `--fit-print`, which prints something else.
@@ -140,10 +139,9 @@ export class DryRuns extends Context.Service<
         /** The flags `tool` takes. */
         const readCatalog = Effect.fnUntraced(function* (tool: Tool) {
           yield* cacheLoad('fit_flags');
-          const [text, code] = yield* running(tool.file, ['--help'], { stderr: 'ignore' }, ({ stdout, exitCode }) =>
-            Effect.all([boundedText(stdout, MAX_HELP), exitCode], { concurrency: 2 }),
+          const text = yield* running(tool.file, ['--help'], { stderr: 'ignore' }, helpOf).pipe(
+            Effect.catchTag('HelpFailed', ({ message }) => DryRunFailed.make({ message: `${TOOL} ${message}` })),
           );
-          if (code !== 0) return yield* DryRunFailed.make({ message: `${TOOL} --help exited with code ${code}` });
           const catalog = catalogOfHelp(text);
           return catalog ?? (yield* DryRunFailed.make({ message: `${TOOL} --help lists no flag` }));
         });

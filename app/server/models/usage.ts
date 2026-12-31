@@ -1,7 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off FileSystem of effect has no rmdir: an empty folder goes in one step
 import { rmdir } from 'node:fs/promises';
 import {
-  activeProfileId,
   type ModelDeleted,
   type ModelEntry,
   ModelInUse,
@@ -90,11 +89,10 @@ export const modelUsage = Effect.fn('models.modelUsage')(function* (
     }),
   );
 
-  const state = yield* supervisor.state;
-  const activeId = activeProfileId(state);
-  // The profile of the server llama-webui runs, when it opens the model.
+  const used = yield* supervisor.profilesInUse;
+  // The profile of the server llama-webui runs or launches, when it opens the model.
   const running = yield* Effect.filter(
-    Arr.filter(opened, ({ profile }) => profile.id === activeId),
+    Arr.filter(opened, ({ profile }) => used.includes(profile.id)),
     ({ model, mmproj, draft }) => usesAny([model, mmproj, draft]),
   );
   /** Without the running server: a benchmark in progress first, then a download. */

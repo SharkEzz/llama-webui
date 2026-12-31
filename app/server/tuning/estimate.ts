@@ -1,4 +1,5 @@
 import {
+  EXPERT_TENSORS,
   type BenchDevice,
   type BenchParams,
   type CacheType,
@@ -19,7 +20,6 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
 import type { ModelInfo, TensorInfo } from '../models/gguf.ts';
-import { EXPERTS } from '../models/sizes.ts';
 import {
   budgetBytes,
   cardComputeBytes,
@@ -133,7 +133,7 @@ export const estimate = (input: EstimateInput): Estimate => {
   const pinnedCtx = positive(input.ctx) ? Option.some(input.ctx) : Option.none<number>();
   const preset = presetOf(input.preset);
   const L = model.blockCount;
-  const isMoe = model.expertCount > 0 && Arr.some(model.tensors, (t) => EXPERTS.test(t.name));
+  const isMoe = model.expertCount > 0 && Arr.some(model.tensors, (t) => EXPERT_TENSORS.test(t.name));
   const allowOverflow = input.preset === 'big';
   const threads = pinned.t ?? Math.max(1, hw.cpu.physicalCores);
   const batch = pinned.b ?? DEFAULT_BATCH;
@@ -195,7 +195,7 @@ export const estimate = (input: EstimateInput): Estimate => {
   /** What the first card copies, one at a time, to compute the experts or the layers left in RAM. */
   const copiedOf: Readonly<Record<Kind['name'], number>> = {
     gpu: 0,
-    'moe-cpu': largestTensor((t) => EXPERTS.test(t.name)),
+    'moe-cpu': largestTensor((t) => EXPERT_TENSORS.test(t.name)),
     partial: largestTensor((t) => Str.startsWith('blk.')(t.name)),
     cpu: 0,
   };

@@ -1,7 +1,5 @@
-import { joinOverrides, reservedVariableIssue, shellQuote, shellSplit } from '@llama-webui/shared';
+import { ENV_NAME, isFlag, joinOverrides, reservedVariableIssue, shellQuote, shellSplit } from '@llama-webui/shared';
 import { Option } from 'effect';
-
-const isFlag = (a: string) => a.length > 1 && a.startsWith('-') && !/^-\d/.test(a);
 
 /** One line per flag and its values, shell-quoted. */
 export function formatArgs(args: readonly string[]): string {
@@ -47,7 +45,7 @@ export function parseEnv(text: string): Record<string, string> | { error: string
     const eq = line.indexOf('=');
     if (eq <= 0) return { error: `line ${i + 1}: expected KEY=value` };
     const key = line.slice(0, eq).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return { error: `line ${i + 1}: invalid variable name “${key}”` };
+    if (!ENV_NAME.test(key)) return { error: `line ${i + 1}: invalid variable name “${key}”` };
     const reserved = reservedVariableIssue(key);
     if (Option.isSome(reserved)) return { error: `line ${i + 1}: ${reserved.value}` };
     env[key] = line.slice(eq + 1);

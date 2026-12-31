@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { KIND_LABEL, PHASE_LABEL, STATUS_LABEL, useBench } from '@/lib/bench';
 import { formatDuration, formatPct, formatRate, formatStddev } from '@/lib/format';
+import { stem } from '@/lib/stem';
 import { useNow } from '@/lib/useNow';
-import { formatAccept, modelName, vramTotal } from './format';
+import { formatAccept, vramTotal } from './format';
 
 /** The current run (phase, progress, latest lines, Cancel), otherwise the last run's summary. */
 export function BenchLiveCard() {
@@ -99,7 +100,7 @@ function RunHeader({ kind, model, status }: { kind: 'bench' | 'server'; model: s
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Badge variant="secondary">{KIND_LABEL[kind]}</Badge>
-      <span className="min-w-0 truncate font-mono text-sm">{modelName(model)}</span>
+      <span className="min-w-0 truncate font-mono text-sm">{stem(model)}</span>
       {status && <span className="text-xs text-muted-foreground">{status}</span>}
     </div>
   );

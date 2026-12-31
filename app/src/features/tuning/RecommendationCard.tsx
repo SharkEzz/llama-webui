@@ -1,4 +1,4 @@
-import type { BenchParams, Estimate } from '@llama-webui/shared';
+import { type BenchParams, type Estimate, FIELD_ORDER, paramFlag } from '@llama-webui/shared';
 import { Gauge, Lock, Pencil, TriangleAlert, UserPlus, Wand2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -15,22 +15,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { flagNames, useFlags } from '@/lib/flags';
 import { formatBps, formatBytes } from '@/lib/format';
 import { useTuning } from '@/lib/tuning';
-import {
-  benchFromEstimate,
-  PIN_LABEL,
-  PIN_OF_ROW,
-  type PinKey,
-  parsePin,
-  pinValue,
-  profileFromEstimate,
-} from './actions';
+import { benchFromEstimate, PIN_OF_ROW, type PinKey, parsePin, pinValue, profileFromEstimate } from './actions';
 import { MemoryBars } from './MemoryBars';
 
 /** Generation throughput used to quantify the disk reads of a model that overflows RAM. */
 const REF_TPS = 10;
 
 /** The recommended configuration, flag by flag, with its memory budgets; each value can be pinned. */
-const isParam = (key: string): key is keyof BenchParams => Object.hasOwn(PIN_LABEL, key);
+const isParam = (key: string): key is keyof BenchParams => FIELD_ORDER.some((k) => k === key);
 
 export function RecommendationCard() {
   const modelPath = useTuning((s) => s.modelPath);
@@ -96,13 +88,13 @@ export function RecommendationCard() {
               <span className="text-muted-foreground">Pinned:</span>
               {pins.map(({ k, v }) => (
                 <Badge key={k} variant="secondary" className="gap-1 pr-0.5 font-mono">
-                  {PIN_LABEL[k]} {pinValue(v)}
+                  {paramFlag(k)} {pinValue(v)}
                   <Button
                     variant="ghost"
                     size="icon-xs"
                     className="size-4"
                     onClick={() => useTuning.getState().unpin(k)}
-                    aria-label={`Unpin ${PIN_LABEL[k]}`}
+                    aria-label={`Unpin ${paramFlag(k)}`}
                   >
                     <X />
                   </Button>

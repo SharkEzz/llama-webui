@@ -33,13 +33,15 @@ import { linesOf } from '../logs/lines.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { causeMessage, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/followed.ts';
+import { dyingWithUs } from '../process/setpriv.ts';
+import { stopGently } from '../process/stopGently.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { type BuiltCommand, buildCommand } from '../supervisor/command.ts';
 import { checkVariables } from '../supervisor/variables.ts';
 import type { BenchFinish } from './BenchRunsRepo.ts';
 import { benchFailure } from './parse.ts';
-import { runTrial, stopGently } from './trial.ts';
+import { runTrial } from './trial.ts';
 import { startVramProbe } from './vram.ts';
 
 /** What a run gives back: its status and measures, its VRAM and disk peaks, its log tail, its duration. */
@@ -137,7 +139,7 @@ export const commandOf = Effect.fn('execute.commandOf')(function* (spec: BenchSp
     ...spec.benchArgs,
   ];
   const command: RunCommand = {
-    argv: ['setpriv', '--pdeathsig', 'KILL', '--', ...bench],
+    argv: dyingWithUs(bench),
     display: shellQuote(bench),
     server: Option.none(),
   };
@@ -280,7 +282,7 @@ export const execute = Effect.fn('execute.execute')(function* (options: {
   const spawned = Effect.fnUntraced(function* (program: Followed) {
     yield* Ref.set(current, Option.some(program));
     if (yield* Ref.get(cancelled))
-      yield* stopGently({ program, killTimeout: options.killTimeout, say }).pipe(Effect.forkIn(scope));
+      yield* stopGently({ program, killTimeout: options.killTimeout, onSigkill: say }).pipe(Effect.forkIn(scope));
   });
 
   const runBench = Effect.fnUntraced(function* (argv: ReadonlyArray<string>) {
@@ -401,7 +403,8 @@ export const execute = Effect.fn('execute.execute')(function* (options: {
     yield* line('cancellation requested');
     yield* setLive({});
     const program = yield* Ref.get(current);
-    if (Option.isSome(program)) yield* stopGently({ program: program.value, killTimeout: options.killTimeout, say });
+    if (Option.isSome(program))
+      yield* stopGently({ program: program.value, killTimeout: options.killTimeout, onSigkill: say });
     const stopped: BenchFinish = { status: 'cancelled' };
     return stopped;
   });

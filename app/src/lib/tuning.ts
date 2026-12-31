@@ -35,7 +35,8 @@ import { create } from 'zustand';
 import { parseArgs, parseEnv } from '@/components/args/argsText';
 import { call, errorMessage, errorTag } from './api';
 import { formatShortDate } from './format';
-import { onWs, useWs } from './ws';
+import { stem } from './stem';
+import { onOpen, onWs, useWs } from './ws';
 
 interface TuningState {
   hardware: TuningHardware | null;
@@ -117,12 +118,6 @@ let estimateTimer: ReturnType<typeof setTimeout> | null = null;
 let planTimer: ReturnType<typeof setTimeout> | null = null;
 let estimateSeq = 0;
 let planSeq = 0;
-
-const modelName = (p: string) =>
-  p
-    .split('/')
-    .pop()!
-    .replace(/\.gguf$/, '');
 
 /** An action that takes the gate: a `ServerRunning` refusal → the client asks for confirmation. */
 async function guarded(fn: () => Promise<unknown>): Promise<'ok' | 'confirm' | 'error'> {
@@ -264,8 +259,7 @@ export function sweepSpecOf(state: SweepForm, modelPath: string): SweepSpec {
   const flags = placed ? splitMoePlacement(state.serverArgs).args : state.serverArgs;
   return {
     name:
-      state.run.name.trim() ||
-      `${modelName(modelPath)} · ${presetOf(state.preset).label} · ${formatShortDate(new Date())}`,
+      state.run.name.trim() || `${stem(modelPath)} · ${presetOf(state.preset).label} · ${formatShortDate(new Date())}`,
     modelPath,
     mmprojPath: state.mmprojPath,
     draftPath: state.draftPath,
@@ -640,7 +634,5 @@ export function startTuningSync(): void {
     if (current) useTuning.setState({ current: { ...current, runs: current.runs.filter((r) => !ids.includes(r.id)) } });
   });
   onWs('sweep-deleted', ({ payload: { id } }) => dropSweep(id));
-  useWs.subscribe((s, prev) => {
-    if (s.status === 'open' && prev.status !== 'open') void useTuning.getState().loadSweeps();
-  });
+  onOpen(useWs, () => void useTuning.getState().loadSweeps());
 }

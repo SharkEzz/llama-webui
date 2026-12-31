@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
-import { flagNameOf } from './llama/flags.ts';
+import { flagNameOf, isFlag } from './llama/flags.ts';
 import { LaunchEnv, reservedFlag, reservedFlagMessage, SpecType } from './profile.ts';
 import { LoadProgress } from './server.ts';
 import type { FitVerdict } from './tuning.ts';
@@ -106,32 +106,36 @@ export const StoredBenchParams = Schema.Struct({
   description: 'Stored llama.cpp flags associated with a benchmark run, draft or sweep.',
 }) satisfies Schema.Codec<BenchParams>;
 
+/** The flag of a field, as llama-webui passes it to llama-server and to llama-bench: a field has the name of its flag. */
+export const paramFlag = (key: Key): string => `-${key}`;
+
 interface Field {
   readonly key: Key;
-  readonly short: string;
   readonly long: ReadonlyArray<string>;
 }
 
-/** Fixed field order, with each field's short flag and its llama-server long forms. */
+/** Fixed field order, with the llama-server long forms of each field's flag. */
 const FIELDS: ReadonlyArray<Field> = [
-  { key: 'ngl', short: '-ngl', long: ['--gpu-layers', '--n-gpu-layers'] },
-  { key: 'ot', short: '-ot', long: ['--override-tensor'] },
-  { key: 'ncmoe', short: '-ncmoe', long: ['--n-cpu-moe'] },
-  { key: 'dev', short: '-dev', long: ['--device'] },
-  { key: 'ts', short: '-ts', long: ['--tensor-split'] },
-  { key: 'sm', short: '-sm', long: ['--split-mode'] },
-  { key: 'fa', short: '-fa', long: ['--flash-attn'] },
-  { key: 'ctk', short: '-ctk', long: ['--cache-type-k'] },
-  { key: 'ctv', short: '-ctv', long: ['--cache-type-v'] },
-  { key: 't', short: '-t', long: ['--threads'] },
-  { key: 'b', short: '-b', long: ['--batch-size'] },
-  { key: 'ub', short: '-ub', long: ['--ubatch-size'] },
+  { key: 'ngl', long: ['--gpu-layers', '--n-gpu-layers'] },
+  { key: 'ot', long: ['--override-tensor'] },
+  { key: 'ncmoe', long: ['--n-cpu-moe'] },
+  { key: 'dev', long: ['--device'] },
+  { key: 'ts', long: ['--tensor-split'] },
+  { key: 'sm', long: ['--split-mode'] },
+  { key: 'fa', long: ['--flash-attn'] },
+  { key: 'ctk', long: ['--cache-type-k'] },
+  { key: 'ctv', long: ['--cache-type-v'] },
+  { key: 't', long: ['--threads'] },
+  { key: 'b', long: ['--batch-size'] },
+  { key: 'ub', long: ['--ubatch-size'] },
 ];
-/** The flag of each field, as llama-webui passes it to llama-server and to llama-bench (`-ngl`, `-ot`…). */
-export const PARAM_FLAGS: ReadonlyArray<string> = Arr.map(FIELDS, (f) => f.short);
+/** The flags of the fields (`-ngl`, `-ot`…). */
+export const PARAM_FLAGS: ReadonlyArray<string> = Arr.map(FIELDS, (f) => paramFlag(f.key));
 /** Fixed field order (translation, cartesian product of a sweep, labels). */
 export const FIELD_ORDER: ReadonlyArray<Key> = Arr.map(FIELDS, (f) => f.key);
-const BY_FLAG = new Map(Arr.flatMap(FIELDS, (f) => Arr.map([f.short, ...f.long], (flag) => [flag, f] as const)));
+const BY_FLAG = new Map(
+  Arr.flatMap(FIELDS, (f) => Arr.map([paramFlag(f.key), ...f.long], (flag) => [flag, f] as const)),
+);
 
 export const BenchKind = Schema.Literals(['bench', 'server']).annotate({
   identifier: 'BenchKind',
@@ -157,7 +161,10 @@ export type BenchStatus = typeof BenchStatus.Type;
 /** The flag of an argument (the part before `=`) when one of the fields covers it, with the field to use. */
 const fieldIssue = (arg: string): Option.Option<string> => {
   const flag = flagNameOf(arg);
-  return Option.map(Option.fromUndefinedOr(BY_FLAG.get(flag)), (field) => `${flag}: use the ${field.short} field`);
+  return Option.map(
+    Option.fromUndefinedOr(BY_FLAG.get(flag)),
+    (field) => `${flag}: use the ${paramFlag(field.key)} field`,
+  );
 };
 
 /** An argument check can also inspect the argument list when the editor or schema has parsed it. */
@@ -456,12 +463,7 @@ export function joinOverrides(args: ReadonlyArray<string>): Array<string> {
     const arg = args[i]!;
     out.push(arg);
     let value = args[i + 1];
-    if (
-      Str.includes('=')(arg) ||
-      !OVERRIDE_FLAGS.has(flagNameOf(arg)) ||
-      value === undefined ||
-      /^--?[a-z]/i.test(value)
-    )
+    if (Str.includes('=')(arg) || !OVERRIDE_FLAGS.has(flagNameOf(arg)) || value === undefined || isFlag(value))
       continue;
     i++;
     for (let next = args[i + 1]; next !== undefined && !Str.startsWith('-')(next); next = args[i + 1]) {
@@ -597,10 +599,10 @@ function flagValue(key: Key, value: NonNullable<BenchParams[Key]>, tool: BenchKi
 }
 
 function toArgs(p: BenchParams, tool: BenchKind): Array<string> {
-  return Arr.flatMap(FIELDS, ({ key, short }) => {
+  return Arr.flatMap(FIELD_ORDER, (key) => {
     const value = p[key];
     if (value === undefined) return [];
-    return Option.match(flagValue(key, value, tool), { onNone: () => [], onSome: (s) => [short, s] });
+    return Option.match(flagValue(key, value, tool), { onNone: () => [], onSome: (s) => [paramFlag(key), s] });
   });
 }
 

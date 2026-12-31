@@ -29,13 +29,10 @@ import type { ChildProcessSpawner } from 'effect/process';
 import { BenchHardware } from '../bench/BenchHardware.ts';
 import { AppConfig } from '../config/AppConfig.ts';
 import { isTestOffline } from '../http/proxyEnv.ts';
+import { CHECK_FAILED, CHECK_FRESH, isCheckDue } from '../runtime/updateCheck.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { git } from './git.ts';
 import { LOG_ARGS, parseLog } from './gitLog.ts';
-
-/** How long a check is good for, and how long a failed one waits before the page's next look asks again. */
-const FRESH: Duration.Input = '6 hours';
-const FAILED: Duration.Input = '5 minutes';
 
 const CLONE_TIMEOUT: Duration.Input = '30 minutes';
 const FETCH_TIMEOUT: Duration.Input = '5 minutes';
@@ -249,24 +246,14 @@ export class LlamaRepo extends Context.Service<
         });
         const clone = download.pipe(onNetwork, Effect.andThen(status), Effect.withSpan('LlamaRepo.clone'));
 
-        const passed = (at: Option.Option<number>, ms: number, now: number) =>
-          Option.match(at, { onNone: () => true, onSome: (last) => now - last >= ms });
-
         /** Whether the last answer and the last failure are old enough to ask again without being told to. */
         const due = Effect.gen(function* () {
           const { checkLlamaUpdates } = yield* settings.get;
           if (!checkLlamaUpdates) return false;
           const now = yield* Clock.currentTimeMillis;
           const { failed } = yield* Ref.get(work);
-          const answeredAt = yield* checkedAt;
-          return (
-            passed(answeredAt, freshMs, now) &&
-            passed(
-              Option.map(failed, ({ at }) => at),
-              failedMs,
-              now,
-            )
-          );
+          const last = { answered: yield* checkedAt, failed: Option.map(failed, ({ at }) => at) };
+          return isCheckDue({ last, freshMs, failedMs, now });
         });
 
         const fetchNew = Effect.fnUntraced(function* (force: boolean) {
@@ -354,7 +341,13 @@ export class LlamaRepo extends Context.Service<
       const paths = yield* Path.Path;
       const offline = yield* isTestOffline;
       const root = paths.resolve(dataDir, 'llama.cpp');
-      return LlamaRepo.layerWith({ root, url: LLAMA_CPP_URL, online: !offline, fresh: FRESH, failed: FAILED });
+      return LlamaRepo.layerWith({
+        root,
+        url: LLAMA_CPP_URL,
+        online: !offline,
+        fresh: CHECK_FRESH,
+        failed: CHECK_FAILED,
+      });
     }),
   );
 }

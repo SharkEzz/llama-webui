@@ -36,7 +36,10 @@ export class ServerStopTooSlow extends Schema.TaggedError<
 >()(
   'ServerStopTooSlow',
   { message: Schema.String },
-  { httpApiStatus: 409, description: 'ServerStopTooSlow: An in-progress llama-server stop did not finish in time.' },
+  {
+    httpApiStatus: 409,
+    description: 'ServerStopTooSlow: An in-progress llama-server stop or launch did not finish in time.',
+  },
 ) {}
 
 /**

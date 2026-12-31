@@ -120,7 +120,8 @@ The Effect language service (`tsconfig.effect.json`) is blocking, warnings inclu
   (`Effect.all([Stream.mkString(Stream.decodeText(out)), handle.exitCode], { concurrency: 2 })`), bound the output
   (`Stream.mapEffect` counting bytes), treat a non-zero code as a failure, and put the whole run under
   `Effect.timeout`: a timeout interrupts the run, the scope closes and the program is killed (`flags/Flags.ts`). A
-  one-shot command whose output is not read: `spawner.exitCode(command)`. Tests write their programs as shell
+  `--help` is read by `readHelp` of `app/server/process/help.ts`, a command that must die with llama-webui is wrapped
+  by `dyingWithUs` of `process/setpriv.ts`. A one-shot command whose output is not read: `spawner.exitCode(command)`. Tests write their programs as shell
   scripts in a scoped temporary folder (`flags/Flags.test.ts`).
 - A result per key computed once: `Cache.makeWith(lookup, { capacity, timeToLive })`, a failure kept for
   `Duration.zero` so the next call runs it again; concurrent gets of one key share the lookup.
@@ -152,9 +153,9 @@ The model is `app/server/supervisor/Supervisor.ts`.
   `handle.kill({ killSignal: 'SIGTERM' }).pipe(Effect.interruptible, Effect.timeoutOption(timeout))`, then
   `kill({ killSignal: 'SIGKILL' })` on none. `Effect.interruptible` lets the timeout end the wait, in a finalizer
   too. `forceKillAfter` of `ChildProcess.make` is the backstop of a scope closed on a live process.
-- **A stop that a person asked for** (a cancel: `stopGently` of `app/server/bench/trial.ts`) is that stop in two
+- **A stop that a person asked for** (a cancel: `stopGently` of `app/server/process/stopGently.ts`, the supervisor's stop too) is that stop in two
   signals on a followed program, the wait an option (`killTimeout`: 5 s in the app, 1 s in the tests) and the
-  escalation told in the ring (`[llama-webui] not stopped after <ms> ms, SIGKILL`, as `Supervisor.ts`), then it
+  escalation told in the ring by its caller (`onSigkill`: `[llama-webui] not stopped after <ms> ms, SIGKILL`), then it
   awaits `ended`. It is not `Followed.stop`: closing the scope sends the spawn's `killSignal` at once, which is what an
   interruption (llama-webui stopping) does. A program spawned after the cancel is stopped at once (`onSpawn`).
 - **An operation that outlives its request** (a start, a stop) runs in a fiber of the layer's scope
@@ -230,7 +231,7 @@ The model is `app/server/supervisor/Supervisor.ts`.
     fails with a `TransportError` (`fetch failed`), so the contract suite never leaves the machine.
   - No time limit and no redirect followed in the client: the caller bounds its wait (`HfClient`: 10 s per call,
     `Effect.timeoutOrElse`; a download: a stall of 60 s between two chunks) and follows the redirects it accepts
-    (`HfClient`: the same origin only, 5 at most; `downloads/transfer.ts`: 6, the token only to the endpoint's origin).
+    (`HfClient`: the same origin only, 5 at most; a file of a repository: `getFile` of `hf/resolveFile.ts`, 6, the token only to the endpoint's origin).
   - `HttpClient.withScope`: each request belongs to its caller's scope, a client that leaves aborts it.
 - **A queue in a layer's scope** (`app/server/downloads/Downloads.ts`):
   - one worker fiber per running item (up to the `maxConcurrentDownloads` setting), forked in the layer's scope, the

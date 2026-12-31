@@ -151,7 +151,7 @@ The buttons under the editor:
 - **Duplicate** creates a copy named `<name> (copy)` (then `(copy 2)`…) and opens it.
 - **Export** downloads this profile alone as a JSON file.
 - **Delete** asks for confirmation, then deletes the profile. It is disabled while `llama-server` runs this profile:
-  stop it first.
+  stop it first. It is refused while this profile is being launched.
 
 Editing a profile does not change a server that is already running. When you save the profile `llama-server` is
 running, and the change is more than a new name, a dialog offers to restart it now: **Restart** relaunches it with the

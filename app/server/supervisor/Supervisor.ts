@@ -1,4 +1,5 @@
 import {
+  activeProfileId,
   type ModelMemory,
   type ModelsSseEvent,
   OperationInProgress,
@@ -12,6 +13,7 @@ import {
   stateLoadProgress,
 } from '@llama-webui/shared';
 import {
+  Array as Arr,
   Cause,
   Clock,
   Context,
@@ -42,6 +44,7 @@ import { LogRing } from '../logs/LogRing.ts';
 import { DryRuns } from '../memory/DryRuns.ts';
 import { causeMessage, type Ending, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/followed.ts';
+import { stopGently } from '../process/stopGently.ts';
 import { LlamaMetrics } from '../runtime/Metrics.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { WsHub } from '../ws/WsHub.ts';
@@ -61,6 +64,8 @@ interface Held {
   /** What `--moe-cache-fit` picked for `last`; null until llama-server logs it. */
   readonly moeCache: PickedMoeCache | null;
   readonly proc: Option.Option<Running>;
+  /** The command of the start or switch in progress. */
+  readonly launching: Option.Option<BuiltCommand>;
   /** Active memory breakdown from `/models/sse`; null when not loaded, sleeping, or unsupported. */
   readonly memory: ModelMemory | null;
   /** Last memory breakdown received from `/models/sse` for this server, restored on wakeup from sleep. */
@@ -105,6 +110,13 @@ export class Supervisor extends Context.Service<
     readonly state: Effect.Effect<ServerState>;
     /** The last command launched (kept after a stop), none before any launch. */
     readonly lastCommand: Effect.Effect<Option.Option<BuiltCommand>>;
+    /**
+     * The command of the start or switch in progress, none otherwise. `state` says nothing of a launch before its
+     * process runs: it stays `idle` for the seconds of the dry run.
+     */
+    readonly launching: Effect.Effect<Option.Option<BuiltCommand>>;
+    /** The profiles that must not go away: the one of the server that runs and the one being launched. */
+    readonly profilesInUse: Effect.Effect<ReadonlyArray<number>>;
     readonly view: Effect.Effect<ServerView>;
     /**
      * The API key the active server asks for: the one a managed server was launched with, that of the settings for an
@@ -169,6 +181,7 @@ export class Supervisor extends Context.Service<
           last: Option.none(),
           moeCache: null,
           proc: Option.none(),
+          launching: Option.none(),
           memory: null,
           lastLoadedMemory: null,
         });
@@ -575,19 +588,14 @@ export class Supervisor extends Context.Service<
                 })
               : Option.none(),
           );
-          // The wait is made interruptible for the timeout to end it, in a finalizer too.
-          const { handle } = running.program;
           const stopAt = yield* Clock.currentTimeMillis;
-          const stopped = yield* handle
-            .kill({ killSignal: 'SIGTERM' })
-            .pipe(Effect.ignore, Effect.interruptible, Effect.timeoutOption(killTimeout));
-          if (Option.isNone(stopped)) {
-            yield* Metric.update(LlamaMetrics.sigkill, 1);
-            yield* ring.push(`[llama-webui] not stopped after ${Duration.toMillis(killTimeout)} ms, SIGKILL`);
-            yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore);
-          }
-          // Its exit handled by the fiber that watches it: the state says so, its scope is closed.
-          yield* running.program.ended;
+          // Done once its exit was handled by the fiber that watches it: the state says so, its scope is closed.
+          yield* stopGently({
+            program: running.program,
+            killTimeout,
+            onSigkill: (text) =>
+              Metric.update(LlamaMetrics.sigkill, 1).pipe(Effect.andThen(ring.push(`[llama-webui] ${text}`))),
+          });
           const endAt = yield* Clock.currentTimeMillis;
           yield* Metric.update(LlamaMetrics.stop, Duration.millis(endAt - stopAt));
         });
@@ -601,24 +609,32 @@ export class Supervisor extends Context.Service<
             ),
           );
 
-        /** `operation` if no other one runs, else `OperationInProgress`. */
-        const exclusive = <A, E>(operation: Effect.Effect<A, E>) =>
+        const setLaunching = (launching: Option.Option<BuiltCommand>) =>
+          SynchronizedRef.update(held, (now) => ({ ...now, launching }));
+
+        /** `operation`, which launches `cmd`, if no other one runs, else `OperationInProgress`. */
+        const exclusive = <A, E>(cmd: BuiltCommand, operation: Effect.Effect<A, E>) =>
           Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               if (!(yield* Semaphore.takeIfAvailable(lock, 1))) {
                 return yield* OperationInProgress.make({ message: 'operation in progress, try again' });
               }
-              const fiber = yield* operation.pipe(Effect.ensuring(Semaphore.release(lock, 1)), Effect.forkIn(ops));
+              yield* setLaunching(Option.some(cmd));
+              const fiber = yield* operation.pipe(
+                Effect.ensuring(setLaunching(Option.none()).pipe(Effect.andThen(Semaphore.release(lock, 1)))),
+                Effect.forkIn(ops),
+              );
               return yield* restore(Fiber.join(fiber));
             }),
           );
 
         const start = Effect.fn('Supervisor.start')(function* (cmd: BuiltCommand) {
-          return yield* exclusive(doStart(cmd));
+          return yield* exclusive(cmd, doStart(cmd));
         });
 
         const switchTo = Effect.fn('Supervisor.switchTo')(function* (cmd: BuiltCommand) {
           return yield* exclusive(
+            cmd,
             doStop.pipe(
               Effect.andThen(doStart(cmd)),
               // No server runs after the stop: the start cannot find one.
@@ -670,6 +686,15 @@ export class Supervisor extends Context.Service<
         return Supervisor.of({
           state: SynchronizedRef.get(held).pipe(Effect.map((h) => h.state)),
           lastCommand: SynchronizedRef.get(held).pipe(Effect.map((h) => h.last)),
+          launching: SynchronizedRef.get(held).pipe(Effect.map((h) => h.launching)),
+          profilesInUse: SynchronizedRef.get(held).pipe(
+            Effect.map((h) =>
+              Arr.getSomes([
+                Option.fromNullOr(activeProfileId(h.state)),
+                Option.map(h.launching, (cmd) => cmd.profileId),
+              ]),
+            ),
+          ),
           view: SynchronizedRef.get(held).pipe(Effect.map(viewOf)),
           apiKey: SynchronizedRef.get(held).pipe(
             Effect.flatMap((h) =>

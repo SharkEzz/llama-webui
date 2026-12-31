@@ -1,4 +1,5 @@
 import {
+  EXPERT_TENSORS,
   type BenchDevice,
   type BenchParams,
   deviceRole,
@@ -10,7 +11,6 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
-import { EXPERTS } from '../models/sizes.ts';
 import {
   budgetBytes,
   type ComputeSizing,
@@ -238,7 +238,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
     const rule = Arr.findFirst(rules, (r) => r.re.test(t.name));
     const target = Option.isSome(rule)
       ? rule.value.target
-      : Option.isSome(layer) && layer.value < ncmoe && EXPERTS.test(t.name)
+      : Option.isSome(layer) && layer.value < ncmoe && EXPERT_TENSORS.test(t.name)
         ? CPU
         : isInputTensor(t.name)
           ? CPU
@@ -248,7 +248,7 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
     if (target === CPU) {
       ram += t.bytes;
       cpuWeights += t.bytes;
-      if (EXPERTS.test(t.name)) cpuExpertsBytes += t.bytes;
+      if (EXPERT_TENSORS.test(t.name)) cpuExpertsBytes += t.bytes;
       else if (Option.isSome(layer)) cpuOtherBytes += t.bytes;
       if (Option.isSome(layer)) copiedBytes = Math.max(copiedBytes, t.bytes);
     } else {

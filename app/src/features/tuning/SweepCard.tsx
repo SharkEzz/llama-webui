@@ -7,9 +7,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { modelName } from '@/features/bench/format';
 import { PHASE_LABEL } from '@/lib/bench';
 import { formatDuration, plural } from '@/lib/format';
+import { stem } from '@/lib/stem';
 import { useTuning } from '@/lib/tuning';
 import { useNow } from '@/lib/useNow';
 import { SWEEP_STATUS } from './constants';
@@ -74,7 +74,7 @@ export function SweepCard() {
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
           {running && <span className="font-medium">{sweep.name}</span>}
-          <span className="font-mono text-xs text-muted-foreground">{modelName(sweep.spec.modelPath)}</span>
+          <span className="font-mono text-xs text-muted-foreground">{stem(sweep.spec.modelPath)}</span>
           <span className="text-muted-foreground">{presetOf(sweep.spec.preset).label}</span>
           <span className="num text-muted-foreground">
             p {sweep.spec.p} · n {sweep.spec.n} · r {sweep.spec.r}

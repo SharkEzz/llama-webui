@@ -1,16 +1,7 @@
 import type { DownloadItem, DownloadLive, HfGgufInfo } from '@llama-webui/shared';
 import { GiB } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
-import {
-  baseName,
-  hfReference,
-  hubFileUrl,
-  isRegular,
-  memoryRows,
-  offloadedWeightsBytes,
-  queueParts,
-  shortSha,
-} from './details';
+import { hfReference, hubFileUrl, isRegular, memoryRows, offloadedWeightsBytes, queueParts, shortSha } from './details';
 
 const SHA = 'a'.repeat(40);
 
@@ -146,8 +137,6 @@ test('memoryRows: a table read on demand and the weights kept in RAM are in no t
 
 test('the links and labels of a variant', () => {
   expect(shortSha(SHA)).toBe('aaaaaaaaaaaa');
-  expect(baseName('Q8_0/repo-Q8_0-00001-of-00003.gguf')).toBe('repo-Q8_0-00001-of-00003.gguf');
-  expect(baseName('m.gguf')).toBe('m.gguf');
   expect(hubFileUrl('https://huggingface.co/org/repo', SHA, 'Q8 0/m#1.gguf')).toBe(
     `https://huggingface.co/org/repo/blob/${SHA}/Q8%200/m%231.gguf`,
   );

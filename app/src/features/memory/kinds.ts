@@ -1,4 +1,4 @@
-import { MEMORY_KIND_LABEL, type MemoryKind, type MemoryMap } from '@llama-webui/shared';
+import { layerRole, MEMORY_KIND_LABEL, type MemoryKind, type MemoryMap } from '@llama-webui/shared';
 
 /** From the bottom of a layer to its top: the same place in every layer, whatever its size. */
 export const KIND_ORDER: readonly MemoryKind[] = [
@@ -61,18 +61,27 @@ export const backgroundOf = ({ color, hatched }: Look): string =>
     ? `repeating-linear-gradient(135deg, ${color} 0 2px, color-mix(in oklch, ${color} 40%, transparent) 2px 4px)`
     : color;
 
-/** Names of GGUF tensors and of caches, as someone types them in the search field: the kinds the server gives them. */
+/**
+ * What someone types in the search field and `layerRole` does not read as the server does: a name outside of the layers,
+ * a cache, the experts without the start of their name.
+ */
 const NAMES: readonly (readonly [RegExp, readonly MemoryKind[]])[] = [
-  [/exps/, ['experts']],
-  [/embd|^per_layer/, ['embedding', 'on-demand']],
   [/^output[._]/, ['output']],
-  [/norm|_scale$/, ['norm']],
-  [/^ssm|linear_attn/, ['ssm']],
-  [/^(?:cross_)?attn|^indexer/, ['attention', 'ssm']],
-  [/^ffn|^exp_probs/, ['ffn']],
+  [/^(?:ffn_)?(?:(?:gate|up|down|gate_up)_)?(?:ch)?exps/, ['experts']],
+  [/^(?:token_)?embd|^per_layer/, ['embedding', 'on-demand']],
   [/^cache_[kv]/, ['kv']],
   [/^cache_r/, ['state']],
 ];
+
+/** The kinds a tensor or a cache of this name can have; null for none. */
+function kindsNamed(name: string): readonly MemoryKind[] | null {
+  const known = NAMES.find(([re]) => re.test(name))?.[1];
+  if (known !== undefined) return known;
+  const role = layerRole(name);
+  // The attention tensors of a recurrent layer are its linear attention.
+  if (role === 'attention') return ['attention', 'ssm'];
+  return role && [role];
+}
 
 export interface Query {
   /** The layer it names, null for any. */
@@ -91,6 +100,6 @@ export function parseQuery(raw: string): Query {
   const rest = m ? (m[2] ?? '') : text;
   if (rest === '') return { layer, kinds: null, text: '' };
   const byLabel = KIND_ORDER.filter((kind) => MEMORY_KIND_LABEL[kind].toLowerCase().includes(rest));
-  const kinds = byLabel.length > 0 ? byLabel : (NAMES.find(([re]) => re.test(rest))?.[1] ?? null);
+  const kinds = byLabel.length > 0 ? byLabel : kindsNamed(rest);
   return { layer, kinds, text: kinds === null ? rest : '' };
 }

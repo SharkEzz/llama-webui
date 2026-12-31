@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, describe, it } from '@effect/vitest';
 import { DEFAULT_SETTINGS, type Profile, type ServerState } from '@llama-webui/shared';
-import { Array as Arr, Effect, Fiber, Layer, Option, Schedule, type Scope, String as Str } from 'effect';
+import { Array as Arr, Effect, Fiber, Layer, Option, Ref, Schedule, type Scope, String as Str } from 'effect';
 import { TestClock } from 'effect/testing';
 import { LogRing } from '../logs/LogRing.ts';
 import { type BuiltCommand, buildCommand } from '../supervisor/command.ts';
@@ -216,6 +216,8 @@ const StillStopping = Layer.succeed(
     }),
     apiKey: Effect.succeed(null),
     lastCommand: Effect.succeedNone,
+    launching: Effect.succeedNone,
+    profilesInUse: Effect.succeed([]),
     view: Effect.die('not used'),
     changes: Effect.die('not used'),
     memory: Effect.succeed(null),
@@ -248,7 +250,7 @@ describe('gate on a stop that never ends', () => {
             yield* TestClock.adjust('2 seconds');
             const refused = yield* Fiber.join(acquiring);
             assert.strictEqual(refused._tag, 'ServerStopTooSlow');
-            assert.strictEqual(refused.message, 'llama-server is taking too long to stop: try again');
+            assert.strictEqual(refused.message, 'llama-server is taking too long to stop or to start: try again');
             const held = yield* gate.held;
             assert.isFalse(held);
           }),
@@ -257,5 +259,55 @@ describe('gate on a stop that never ends', () => {
       ),
       Effect.scoped,
     ),
+  );
+});
+
+/** The stub, launching `cmd`: idle, then starting once `spawned`. */
+const launchingUntil = Effect.fnUntraced(function* (cmd: BuiltCommand, spawned: Ref.Ref<boolean>) {
+  const stub = yield* Supervisor;
+  const starting = {
+    kind: 'starting',
+    profile: 'A',
+    profileId: 1,
+    pid: 1,
+    host: cmd.host,
+    port: cmd.port,
+    since: 0,
+  } as const;
+  return Supervisor.of({
+    ...stub,
+    launching: spawned.pipe(
+      Ref.get,
+      Effect.map((done) => (done ? Option.none() : Option.some(cmd))),
+    ),
+    state: spawned.pipe(
+      Ref.get,
+      Effect.map((done): ServerState => (done ? starting : { kind: 'idle' })),
+    ),
+  });
+});
+
+describe('gate during a launch', () => {
+  it.effect('a launch whose process does not run yet is waited for: the gate then sees the server', () =>
+    Effect.gen(function* () {
+      const context = yield* Layer.build(StillStopping);
+      yield* Effect.gen(function* () {
+        const cmd = yield* commandOf({ id: 1, name: 'A', port: 8080 });
+        const spawned = yield* Ref.make(false);
+        const supervisor = yield* launchingUntil(cmd, spawned);
+        const gate = yield* makeGate({ stoppingTimeout: '60 seconds', poll: '100 millis' }).pipe(
+          Effect.provideService(Supervisor, supervisor),
+        );
+        const acquiring = yield* gate.acquire({ stopServer: false }).pipe(Effect.flip, Effect.forkChild);
+        yield* TestClock.adjust('3 seconds');
+        const early = yield* Effect.sync(() => acquiring.pollUnsafe());
+        const taken = yield* gate.held;
+        assert.deepStrictEqual([early, taken], [undefined, false]);
+        yield* Ref.set(spawned, true);
+        yield* TestClock.adjust('100 millis');
+        const refused = yield* Fiber.join(acquiring);
+        assert.strictEqual(refused._tag, 'ServerRunning');
+      }).pipe(Effect.provideContext(context));
+    }).pipe(Effect.scoped),
   );
 });

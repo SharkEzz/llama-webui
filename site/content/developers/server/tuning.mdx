@@ -25,7 +25,7 @@ searches for the placement a preset prefers. It also reviews the system settings
 | `app/server/tuning/http.ts`, `setup.ts`      | `TuningHandlers` and `SetupHandlers`                                                               |
 | `app/server/hardware/CpuInfo.ts`, `cpu.ts`   | `CpuInfo` on `readCpuInfo()`: model, cores, threads, flags, NUMA nodes                             |
 | `app/server/models/GgufReader.ts`, `gguf.ts` | `GgufReader`: GGUF header to `ModelInfo`, cached                                                   |
-| `app/server/models/sizes.ts`                 | `tensorBytes()`, `EXPERTS`                                                                         |
+| `app/server/models/sizes.ts`                 | `tensorBytes()`, `weightSizes()`                                                                   |
 | `app/server/testing/tuning.ts`               | `fakeModel()` and `hw3()`, for tests                                                               |
 | `packages/webui-shared/src/tuning.ts`        | `PRESETS`, `NOISE`, `deviceRole()`, `gpuDevices()`, `Estimate`, `Fit`, `Check`…                    |
 
@@ -89,7 +89,7 @@ really takes.
 
 </Callout>
 
-`EXPERTS = /ffn_(gate|up|down|gate_up)_(ch)?exps/` (`app/server/models/sizes.ts`) matches the tensors that `--n-cpu-moe` moves to
+`EXPERT_TENSORS = /ffn_(gate|up|down|gate_up)_(ch)?exps/` (`packages/webui-shared/src/llama/tensors.ts`) matches the tensors that `--n-cpu-moe` moves to
 the CPU, as in llama.cpp; shared experts (`_shexp`) stay. For the estimator, a model is a MoE when `expertCount > 0`
 and at least one tensor matches.
 
@@ -285,7 +285,7 @@ applies wins:
    a host buffer (`CPU`, `CPU_REPACK`, `CUDA_Host`…) means RAM. Any other target adds the issue
    `unknown device: <target> (-ot <rule>)`, which makes the verdict `no`, and is counted in RAM. An invalid pattern
    adds an issue.
-2. An expert tensor (`EXPERTS`) of a layer below `-ncmoe`: RAM.
+2. An expert tensor (`EXPERT_TENSORS`) of a layer below `-ncmoe`: RAM.
 3. The token embeddings (`token_embd.*`) and a per-layer embedding table that is not read on demand: RAM.
 4. A layer tensor: the device of its layer.
 5. Anything else (output, output norm): the device of layer `L` in the split above when `-ngl` is not 0, otherwise RAM.

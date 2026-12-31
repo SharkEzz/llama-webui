@@ -1,14 +1,13 @@
 import { gguf } from '@huggingface/gguf';
 import { HfGgufUnreadable, type HfFile, HfUnreachable } from '@llama-webui/shared';
-import { Array as Arr, Effect, type FileSystem, Number as Num, Option, Predicate, Stream, String as Str } from 'effect';
-import { type HttpClientError, HttpClientRequest, type HttpClientResponse } from 'effect/http';
+import { Array as Arr, Effect, type FileSystem, Number as Num, Predicate, Stream } from 'effect';
+import type { HttpClientError, HttpClientResponse } from 'effect/http';
 import type { ParsedShard } from '../models/gguf.ts';
 import { type HubError, hubError, reasonOf } from './HfClient.ts';
 import { HfHttp } from './HfHttp.ts';
-import { hfEndpoint, hfToken, hubHeaders } from './token.ts';
+import { getFile, resolveUrl } from './resolveFile.ts';
+import { hfEndpoint, hfToken } from './token.ts';
 
-/** How many redirects a range request follows (the Hub's `resolve` answers one, to the CDN): the next one fails it. */
-const MAX_REDIRECTS = 6;
 /**
  * The most bytes one answer may carry: `@huggingface/gguf` asks for 2 MB at a time, so a bigger body is a server that
  * ignored the end of the range.
@@ -22,15 +21,6 @@ interface Chunk {
   readonly bytes: ArrayBuffer;
   readonly contentRange: string | undefined;
 }
-
-/** The URL of `path` in `repo` at `revision`, each segment of the path encoded. */
-export const resolveUrl = (options: {
-  readonly endpoint: string;
-  readonly repo: string;
-  readonly revision: string;
-  readonly path: string;
-}): string =>
-  `${options.endpoint}/${options.repo}/resolve/${options.revision}/${Arr.join(Arr.map(Str.split(options.path, '/'), encodeURIComponent), '/')}`;
 
 /** The text of a failure of the parser (an `Error`'s message, else the value). */
 const messageOf = (error: unknown): string =>
@@ -87,39 +77,23 @@ export const readRemoteGguf = Effect.fn('remoteGguf.read')(function* (options: {
   const http = yield* HfHttp;
   const { token } = yield* hfToken;
   const endpoint = yield* hfEndpoint;
-  const origin = Option.map(Option.fromNullishOr(URL.parse(endpoint)), (url) => url.origin);
   const services = yield* Effect.context();
 
-  /** The answer to `range` of the file at `start`, its redirects followed. */
-  const chunk = (start: string, range: string): Effect.Effect<Chunk, HubError | HfGgufUnreadable> =>
+  /** The answer to `range` of the file at `url`, its redirects followed. */
+  const chunk = (url: string, range: string): Effect.Effect<Chunk, HubError | HfGgufUnreadable> =>
     Effect.gen(function* () {
-      let url = start;
-      for (let hops = 0; ; hops++) {
-        const onEndpoint = Option.exists(origin, (o) => URL.parse(url)?.origin === o);
-        const headers = { ...hubHeaders(onEndpoint ? token : null), range };
-        const response = yield* http
-          .execute(HttpClientRequest.get(url, { headers }))
-          .pipe(Effect.mapError(unreachable));
-        const location = response.headers.location;
-        if (response.status >= 300 && response.status < 400 && location !== undefined) {
-          if (hops === MAX_REDIRECTS)
-            return yield* HfUnreachable.make({ message: 'Too many redirects from Hugging Face' });
-          const next = URL.parse(location, url);
-          if (next === null) {
-            return yield* HfUnreachable.make({ message: `Hugging Face unreachable: invalid redirect to ${location}` });
-          }
-          url = next.href;
-          continue;
-        }
-        const contentRange = response.headers['content-range'];
-        if (response.status === 416) return { bytes: new ArrayBuffer(0), contentRange };
-        if (response.status === 200) {
-          return yield* HfUnreachable.make({ message: 'Hugging Face sent the whole file instead of its header' });
-        }
-        if (response.status !== 206) return yield* hubError(response, { repo: options.repo, hasToken: token !== null });
-        const bytes = yield* boundedBody(response);
-        return { bytes, contentRange };
+      const response = yield* getFile({ url, endpoint, token, range }).pipe(
+        Effect.provideService(HfHttp, http),
+        Effect.catchTag('TooManyRedirects', ({ message }) => HfUnreachable.make({ message })),
+      );
+      const contentRange = response.headers['content-range'];
+      if (response.status === 416) return { bytes: new ArrayBuffer(0), contentRange };
+      if (response.status === 200) {
+        return yield* HfUnreachable.make({ message: 'Hugging Face sent the whole file instead of its header' });
       }
+      if (response.status !== 206) return yield* hubError(response, { repo: options.repo, hasToken: token !== null });
+      const bytes = yield* boundedBody(response);
+      return { bytes, contentRange };
     }).pipe(Effect.scoped);
 
   /** One part parsed: the parser's requests answered by `chunk`, the first refusal of the Hub kept as the error. */

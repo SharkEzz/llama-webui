@@ -11,9 +11,6 @@ import {
 /** The commit as the panels show it: its first 12 hex digits. */
 export const shortSha = (sha: string) => sha.slice(0, 12);
 
-/** The last segment of a path in the repository. */
-export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-
 /** The page of a file of the repository on Hugging Face, at the commit (`<repoUrl>/blob/<sha>/<path>`). */
 export const hubFileUrl = (repoUrl: string, revision: string, path: string) =>
   `${repoUrl}/blob/${revision}/${path.split('/').map(encodeURIComponent).join('/')}`;

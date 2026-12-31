@@ -1,6 +1,6 @@
 import { Config, Context, Effect, Layer, Option, Path } from 'effect';
 import type { CliFlags } from './Cli.ts';
-import { homeDir } from './Home.ts';
+import { expandHomeIn, homeDir } from './Home.ts';
 
 /** A flag that was given, else `config`. */
 const flagOr = <A>(flag: Option.Option<A>, config: Config.Config<A>): Config.Config<A> =>
@@ -18,7 +18,8 @@ export class AppConfig extends Context.Service<
     readonly port: number;
     /**
      * `--data-dir`, else `LLAMA_WEBUI_DATA_DIR`, else `$XDG_DATA_HOME/llama-webui`, else `~/.local/share/llama-webui`.
-     * Not created here.
+     * `~` and `~/…` are the home directory (a shell leaves them as they are in `.env` and after `--data-dir=`). Not
+     * created here.
      */
     readonly dataDir: string;
     /** `LLAMA_WEBUI_DEV=1`: the server runs from source under `pnpm dev`. */
@@ -43,7 +44,7 @@ export class AppConfig extends Context.Service<
             Config.String('LLAMA_WEBUI_DATA_DIR').pipe(
               Config.orElse(() => dataHome.pipe(Config.map((dir) => path.join(dir, 'llama-webui')))),
             ),
-          ),
+          ).pipe(Config.map(expandHomeIn(home, path))),
           dev: Config.Boolean('LLAMA_WEBUI_DEV').pipe(Config.withDefault(false)),
           devToolsUrl: Config.String('LLAMA_WEBUI_DEVTOOLS_URL').pipe(Config.withDefault('ws://localhost:34437')),
         });

@@ -1,4 +1,4 @@
-import type { ModelWeights } from '@llama-webui/shared';
+import { EXPERT_TENSORS, type ModelWeights } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Order, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import type { TensorInfo } from './gguf.ts';
@@ -30,8 +30,6 @@ export const tensorBytes: {
 });
 
 const LAYER = /^blk\.(\d+)\./;
-/** What --n-cpu-moe moves to the CPU (llama.cpp: ffn_(up|down|gate_up|gate)_(ch|)exps); shared experts (_shexp) stay. */
-export const EXPERTS = /ffn_(gate|up|down|gate_up)_(ch)?exps/;
 
 const byIndex = Order.mapInput(Order.Number, (l: LayerSizes) => l.index);
 
@@ -49,7 +47,7 @@ export const weightSizes = (tensors: ReadonlyArray<TensorInfo>): WeightSizes => 
       const index = Number(m.value[1]);
       const l = layers.get(index) ?? { index, expertsBytes: 0, otherBytes: 0 };
       layers.set(index, l);
-      if (EXPERTS.test(t.name)) l.expertsBytes += t.bytes;
+      if (EXPERT_TENSORS.test(t.name)) l.expertsBytes += t.bytes;
       else l.otherBytes += t.bytes;
     } else if (Str.startsWith('token_embd.')(t.name)) embedBytes += t.bytes;
     else if (Str.startsWith('output.')(t.name)) outputBytes += t.bytes;
