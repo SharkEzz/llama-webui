@@ -258,18 +258,82 @@ it.live('one message larger than the limit does not close a client that reads', 
   }),
 );
 
-it.live('a client closed for being too slow gets 4001', () =>
+it.live('a client closed for being too slow gets 4001, after an unbroken start of what was published', () =>
   Effect.gen(function* () {
-    const { open, hub } = yield* start({ maxBacklog: 1000 });
+    const { open, hub } = yield* start({ maxBacklog: 20_000 });
     const client = yield* open();
     yield* next(client, 'hello');
-    // Published together: one of them finds others still waiting.
-    yield* Effect.forEach(Arr.range(1, 20), () => hub.publish(large(5000)), {
-      concurrency: 'unbounded',
-      discard: true,
-    });
+    const numbered = Arr.makeBy(50, (i): WsMessage => ({
+      type: 'hello',
+      payload: { serverTime: i, bootId: Str.repeat(5000)('x') },
+    }));
+    // Published at once: one of them finds others still waiting.
+    yield* Effect.forEach(numbered, hub.publish, { discard: true });
     const closed = yield* Effect.promise(() => client.closed).pipe(Effect.timeout('2 seconds'));
     assert.deepStrictEqual(closed, { code: 4001, reason: 'too slow' });
+    const got = client.messages.slice(1);
+    assert.deepStrictEqual(got, numbered.slice(0, got.length));
+  }),
+);
+
+/** A hub on the test clock, and a client of it whose every write after its hello waits, but for the close. */
+const blocked = Effect.fn('blocked')(function* (
+  options: Parameters<typeof WsHub.layerWith>[0],
+  before: ReadonlyArray<WsMessage> = [],
+) {
+  const ctx = yield* Layer.build(
+    WsHub.layerWith(options).pipe(Layer.provideMerge(AppInfo.layer), Layer.provideMerge(Shutdown.layer)),
+  );
+  const hub = Context.get(ctx, WsHub);
+  yield* Effect.forEach(before, hub.publish, { discard: true });
+  const greeted = yield* Deferred.make<void>();
+  const closed = yield* Deferred.make<number>();
+  const write = (chunk: Uint8Array | string | Socket.CloseEvent) =>
+    Socket.isCloseEvent(chunk)
+      ? closed.pipe(Deferred.succeed(chunk.code), Effect.asVoid)
+      : Deferred.succeed(greeted, undefined).pipe(Effect.flatMap((first) => (first ? Effect.void : Effect.never)));
+  const socket = Socket.make({
+    reader: Effect.succeed({ pull: Effect.never, upgrade: () => Effect.void }),
+    writer: Effect.succeed({ write, writeAll: () => Effect.never }),
+  });
+  const attached = yield* hub.attach(socket).pipe(Effect.forkChild);
+  yield* Deferred.await(greeted);
+  return { hub, closed, attached };
+});
+
+it.effect('a client stuck on the snapshot of its greeting is closed by the heartbeat', () =>
+  Effect.gen(function* () {
+    const { hub, closed, attached } = yield* blocked({ pingInterval: '15 seconds' }, [snapshot(1)]);
+    yield* TestClock.adjust('30 seconds');
+    const before = yield* hub.size;
+    yield* TestClock.adjust('15 seconds');
+    const code = yield* Deferred.await(closed);
+    yield* Fiber.join(attached);
+    const after = yield* hub.size;
+    assert.deepStrictEqual([before, code, after], [1, 4000, 0]);
+  }),
+);
+
+it.effect('a client stuck on the snapshot of its greeting is closed when it falls too far behind', () =>
+  Effect.gen(function* () {
+    const { hub, closed, attached } = yield* blocked({ pingInterval: '15 seconds', maxBacklog: 1000 }, [snapshot(1)]);
+    yield* Effect.forEach(Arr.range(1, 2), () => hub.publish(large(5000)), { discard: true });
+    const code = yield* Deferred.await(closed);
+    assert.strictEqual(code, 4001);
+    yield* Fiber.join(attached);
+  }),
+);
+
+it.effect('the message that finds a client over the limit takes it out at once', () =>
+  Effect.gen(function* () {
+    const { hub, attached } = yield* blocked({ pingInterval: '15 seconds', maxBacklog: 1000 });
+    yield* hub.publish(large(5000));
+    const before = yield* hub.size;
+    yield* hub.publish(large(5000));
+    // Read in the same turn as the publish: the client's own fiber has not run yet.
+    const after = yield* hub.size;
+    assert.deepStrictEqual([before, after], [1, 0]);
+    yield* Fiber.join(attached);
   }),
 );
 
