@@ -25,7 +25,7 @@ const placed = (
   layers: ModelPlacement['layers'] = { offloaded: 9, total: 9 },
 ): ModelPlacement => ({ launchSeq: 0, layers, buffers });
 
-const NOTHING: LaunchLayout = { devices: [], rules: [] };
+const NOTHING: LaunchLayout = { devices: [], rules: [], ctx: null };
 
 const layoutOf = (
   options: Partial<LayoutInput> & { readonly buffers: ReadonlyArray<PlacementBuffer>; readonly offloaded?: number },
@@ -69,7 +69,7 @@ describe('memoryLayout', () => {
 
   test('follows the order of the split, not that of the names', () => {
     const buffers = [buffer('CPU_Mapped', 300), buffer('CUDA0', 1501), buffer('CUDA1', 2000)];
-    const launch = { devices: ['CUDA1', 'CUDA0'], rules: [] };
+    const launch = { devices: ['CUDA1', 'CUDA0'], rules: [], ctx: null };
     const byLog = layoutOf({ buffers, launch });
     expect(layersOn(byLog, 'CUDA1', 'attention')).toStrictEqual([0, 1, 2, 3, 4]);
     // Without a log, -dev says the order.
@@ -81,7 +81,7 @@ describe('memoryLayout', () => {
     const layout = layoutOf({
       buffers: [buffer('CPU_Mapped', 300), buffer('CUDA_Host', 600), buffer('CUDA0', 1200), buffer('CUDA1', 1701)],
       args: ['-ncmoe', '2', '-ot', 'blk\\.2\\.ffn_up_exps=CUDA1'],
-      launch: { devices: ['CUDA0', 'CUDA1'], rules: [{ pattern: 'blk\\.4\\.ffn_down.*', device: 'CUDA1' }] },
+      launch: { ctx: null, devices: ['CUDA0', 'CUDA1'], rules: [{ pattern: 'blk\\.4\\.ffn_down.*', device: 'CUDA1' }] },
     });
     expect(gaps(layout)).toStrictEqual([
       ['Host', 0],
@@ -111,6 +111,29 @@ describe('memoryLayout', () => {
     expect(layersOn(twice, 'Host', 'experts')).toStrictEqual([0, 1, 2, 3, 4]);
     for (const layout of [ramFirst, cardFirst, twice])
       expect(Arr.filter(gaps(layout), ([, gap]) => gap !== 0)).toStrictEqual([]);
+  });
+
+  test('shares the cache at the context llama-server opened, and as --swa-full sizes it', () => {
+    // Every other layer has a window of 1,024 tokens; the file has a context of 32,768.
+    const model: ModelInfo = {
+      ...MODEL,
+      contextLength: 32_768,
+      slidingWindow: 1024,
+      swaLayers: Arr.makeBy(8, (i) => i % 2 === 0),
+    };
+    const shares = (args: ReadonlyArray<string>, ctx: number | null) => {
+      const buffers = [buffer('CPU_Mapped', 300), { ...buffer('CUDA0', 3501), kvBytes: 100 * MiB }];
+      const layout = layoutOf({ model, buffers, args, launch: { ...NOTHING, ctx } });
+      const kv = Arr.flatMap(layout.map.devices, (d) =>
+        Arr.flatMap(d.groups, (g) => (g.kind === 'kv' ? [g.bytes] : [])),
+      );
+      return Num.round((kv[1] ?? 0) / (kv[0] ?? 1), 3);
+    };
+    // The window of the 4 slots and a micro-batch: 4,608 cells.
+    expect(shares([], null)).toBe(Num.round(32_768 / 4608, 3));
+    expect(shares([], 16_384)).toBe(Num.round(16_384 / 4608, 3));
+    expect(shares(['-c', '32768'], 16_384)).toBe(Num.round(16_384 / 4608, 3));
+    expect(shares(['--swa-full'], 16_384)).toBe(1);
   });
 
   test('no rule moves a table read on demand', () => {

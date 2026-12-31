@@ -31,6 +31,7 @@ export const FIT_DONE = 'common_fit_params: fitting params to free memory took';
 export const USING_DEVICE = /using device (\S+) \((?:.*\) \(([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f])\))?/i;
 /** The layers offloaded, then those the model has (its output counts as one). */
 export const LAYERS_OFFLOADED = /offloaded (\d+)\/(\d+) layers to GPU/;
+const CONTEXT_SIZE = /llama_context: n_ctx +=\s*(\d+)/;
 const HOST = 'CPU';
 
 /** What a layer that only partly fits leaves out (`get_overflow_pattern`), by what it keeps. */
@@ -60,10 +61,29 @@ export interface LaunchLayout {
    * nothing or failed.
    */
   rules: TensorRule[];
+  /** The context it opened, which `--fit` lowers when none is asked for; null when the log does not say it. */
+  ctx: number | null;
 }
 
 /** The layout of the main model, from the lines of one launch (a draft model loads after it). */
-export function launchLayout(lines: readonly string[]): LaunchLayout {
+export const launchLayout = (lines: readonly string[]): LaunchLayout => ({
+  ...splitOf(lines),
+  ctx: contextOf(lines),
+});
+
+/** The size of the first context opened once `--fit` is done: the main model's (an MTP or a draft opens its own next). */
+function contextOf(lines: readonly string[]): number | null {
+  let fitting = false;
+  for (const line of lines) {
+    if (line.includes(FIT_START)) fitting = true;
+    else if (line.includes(FIT_DONE)) fitting = false;
+    const size = fitting ? null : CONTEXT_SIZE.exec(line);
+    if (size !== null) return Number(size[1]);
+  }
+  return null;
+}
+
+function splitOf(lines: readonly string[]): Omit<LaunchLayout, 'ctx'> {
   let fitted = new Map<string, { layers: number; partial: number }>();
   let fractions = new Map<number, string>();
   let devices = new Set<string>();

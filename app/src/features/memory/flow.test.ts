@@ -1,7 +1,7 @@
 import { MiB, type MemoryGroup, type MemoryKind, type MemoryMap } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
 import { memoryMap } from './fixtures';
-import { hopsOf, lit, litHops, MIN_PASS_MS, paceOf, routeOf, visitsOf, within } from './flow';
+import { hopsOf, lit, litHops, MIN_PASS_MS, paceOf, paceText, routeOf, visitsOf, within } from './flow';
 import { layoutMap } from './layout';
 
 const map = memoryMap();
@@ -76,6 +76,13 @@ test('paceOf slows a measured token down by a round factor, enough to follow it'
   for (const tps of [0.5, 3, 42.7, 900, 100_000]) expect(paceOf(tps).passMs).toBeGreaterThanOrEqual(MIN_PASS_MS);
   expect(paceOf(null).slowdown).toBeNull();
   expect(paceOf(0).slowdown).toBeNull();
+});
+
+test('paceText says that a slow model generates, even without a token in the last sample', () => {
+  const text = (phase: Parameters<typeof paceText>[0], tps: number | null) => paceText(phase, tps, paceOf(tps));
+  expect(text('generating', 100)).toContain('measured');
+  expect(text('generating', 0)).toMatch(/^Generating/);
+  expect(text('idle', null)).toMatch(/^Nothing is generated now/);
 });
 
 test('lit ends with the block of the token, the others weaker and once each', () => {

@@ -11,6 +11,7 @@ const VALUES: ReadonlyArray<readonly [variable: string, flag: string]> = [
   ['LLAMA_ARG_N_CPU_FFN', '-ncffn'],
   ['LLAMA_ARG_DEVICE', '-dev'],
   ['LLAMA_ARG_SPLIT_MODE', '-sm'],
+  ['LLAMA_ARG_TENSOR_SPLIT', '-ts'],
   ['LLAMA_ARG_LAZY_MODE', '-lzm'],
   ['LLAMA_ARG_CTX_SIZE', '-c'],
   ['LLAMA_ARG_N_PARALLEL', '-np'],
@@ -19,6 +20,7 @@ const VALUES: ReadonlyArray<readonly [variable: string, flag: string]> = [
   ['LLAMA_ARG_CACHE_TYPE_V', '-ctv'],
 ];
 const CPU_MOE = 'LLAMA_ARG_CPU_MOE';
+const SWA_FULL = 'LLAMA_ARG_SWA_FULL';
 const KV_OFFLOAD = 'LLAMA_ARG_KV_OFFLOAD';
 /** The negated form llama.cpp still reads: set, whatever its value, it wins over the other. */
 const NO_KV_OFFLOAD = 'LLAMA_ARG_NO_KV_OFFLOAD';
@@ -27,6 +29,7 @@ const NO_KV_OFFLOAD = 'LLAMA_ARG_NO_KV_OFFLOAD';
 export const PLACEMENT_VARIABLES: ReadonlyArray<string> = [
   ...Arr.map(VALUES, ([variable]) => variable),
   CPU_MOE,
+  SWA_FULL,
   KV_OFFLOAD,
   NO_KV_OFFLOAD,
 ];
@@ -46,6 +49,7 @@ export const argsOfEnvironment = (env: Readonly<Record<string, string>>): Readon
       Option.match(Record.get(env, variable), { onNone: () => [], onSome: (value) => [flag, value] }),
     ),
     ...(Option.exists(Record.get(env, CPU_MOE), isOn) ? ['-cmoe'] : []),
+    ...(Option.exists(Record.get(env, SWA_FULL), isOn) ? ['--swa-full'] : []),
     ...Option.match(kvOffload, { onNone: () => [], onSome: (on) => [on ? '-kvo' : '-nkvo'] }),
   ];
 };
@@ -64,6 +68,19 @@ export const serverCommand = (
   const own = withoutSetpriv(argv);
   return { binary: own[0] ?? '', args: Arr.map(Arr.drop(own, 1), dashed) };
 };
+
+/**
+ * What a launched server was asked, its arguments after those its variables stand for: `inherited`, the ones of
+ * llama-webui (`PLACEMENT_VARIABLES`), under those of its own command.
+ */
+export const launchedArgs = (launched: {
+  readonly argv: ReadonlyArray<string>;
+  readonly env: Readonly<Record<string, string>>;
+  readonly inherited: Readonly<Record<string, string>>;
+}): ReadonlyArray<string> => [
+  ...argsOfEnvironment({ ...launched.inherited, ...launched.env }),
+  ...serverCommand(launched.argv).args,
+];
 
 /** The model file `args` name (`-m`, `--model`, `=` form), the last one as llama-server takes it. */
 export const modelOfArgs = (args: ReadonlyArray<string>): Option.Option<string> =>

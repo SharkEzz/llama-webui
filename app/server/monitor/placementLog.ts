@@ -50,8 +50,6 @@ const MMPROJ = /^(?:clip\w*|(?:reserve|alloc)_compute_meta):/;
 /** One device of the Meta device that -sm tensor creates: its buffers are logged as `Meta()`, at their largest. */
 const META_MEMBER = /llama_prepare_model_devices: - device \d+: (\S+)/;
 const META = 'Meta(';
-/** -ts / --tensor-split on the launch line: “3,1”, “3/1”, “-ts=3,1”. */
-const TENSOR_SPLIT = /(?:^|\s)(?:-ts|--tensor-split)(?:=|\s+)(\S+)/;
 
 /** A line that can change the placement: avoids rereading the whole ring on every batch of request logs. */
 export const RELEVANT =
@@ -146,14 +144,17 @@ const group = (match: RegExpExecArray, i: number): string => match[i] ?? '';
  * counted per context (an MTP's adds to the model's) and a context reserved again keeps only its last size. After
  * “model loaded”, a reservation can only grow the main context (its line does not name it), and another load is the
  * same model back from a sleep: the parsing ends there.
- * The fitting probes (-fit, visible at -lv 5) come before the load: they are skipped.
+ * The fitting probes (-fit, visible at -lv 5) come before the load: they are skipped. `split`: the `-ts` the server was
+ * launched with (its argument or its variable), which the log does not tell from the text of its command.
  */
-export const parseLoad = (lines: ReadonlyArray<LogLine>): ParsedLoad | null =>
-  lastLaunch(lines).pipe(Option.map(loadOf), Option.getOrNull);
-
-/** The placement of `parseLoad`, on its own. */
-export const parsePlacement = (lines: ReadonlyArray<LogLine>): ModelPlacement | null =>
-  parseLoad(lines)?.placement ?? null;
+export const parseLoad = (options: {
+  readonly lines: ReadonlyArray<LogLine>;
+  readonly split: ReadonlyArray<number>;
+}): ParsedLoad | null =>
+  lastLaunch(options.lines).pipe(
+    Option.map((launch) => loadOf({ ...launch, split: options.split })),
+    Option.getOrNull,
+  );
 
 /** Device → PCI busId map from the last launch in `lines` (“using device” and NCCL rank lines). */
 export const parseBusIds = (lines: ReadonlyArray<LogLine>): ReadonlyMap<string, string> =>
@@ -173,9 +174,11 @@ export const parseBusIds = (lines: ReadonlyArray<LogLine>): ReadonlyMap<string, 
 const loadOf = ({
   launch,
   after,
+  split,
 }: {
   readonly launch: LogLine;
   readonly after: ReadonlyArray<LogLine>;
+  readonly split: ReadonlyArray<number>;
 }): ParsedLoad => {
   const busIds = ncclBusIds(after);
   const buffers = new Map<string, Tally>();
@@ -286,7 +289,7 @@ const loadOf = ({
     for (const { device, bytes } of ctx.copies.values()) add(device, bytes, true);
   }
   for (const tally of buffers.values()) tally.busId = busIds.get(tally.device) ?? null;
-  const spread = spreadMeta(Arr.fromIterable(buffers.values()), metaMembers, launch.text, busIds);
+  const spread = spreadMeta(Arr.fromIterable(buffers.values()), metaMembers, split, busIds);
   return {
     placement: {
       launchSeq: launch.seq,
@@ -361,22 +364,18 @@ const parseP2p = (lines: ReadonlyArray<LogLine>): Option.Option<P2pStatus> => {
 /**
  * With -sm tensor, llama-server logs the buffers of the Meta device that groups the GPUs (`Meta()`), each at the size
  * of its largest per-device part. Each member gets its share: `size × ts[i] / max(ts)` for the model and the cache
- * (equal parts without -ts), the whole compute buffer (each device has its own), and the same for a draft model. These
+ * (equal parts without `split`, the `-ts` it was launched with), the whole compute buffer (each device has its own), and the same for a draft model. These
  * figures are `estimated`.
  */
 const spreadMeta = (
   buffers: ReadonlyArray<Tally>,
   members: ReadonlyArray<string>,
-  launch: string,
+  split: ReadonlyArray<number>,
   busIds: ReadonlyMap<string, string>,
 ): ReadonlyArray<Tally> => {
   const isMeta = (b: Tally) => Str.startsWith(META)(b.device);
   const meta = Arr.filter(buffers, isMeta);
   if (!Arr.isReadonlyArrayNonEmpty(meta) || !Arr.isReadonlyArrayNonEmpty(members)) return buffers;
-  const split = Option.fromNullishOr(TENSOR_SPLIT.exec(launch)?.[1]).pipe(
-    Option.map((ts) => Arr.map(Str.split(ts, /[,/]/), Number)),
-    Option.getOrElse((): ReadonlyArray<number> => []),
-  );
   const weights = Arr.map(members, (_, i) =>
     Arr.isReadonlyArrayEmpty(split)
       ? 1

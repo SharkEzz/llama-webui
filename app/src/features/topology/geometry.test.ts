@@ -14,6 +14,7 @@ import {
   SCALE_MAX,
   SCALE_MIN,
   straight,
+  threadTiles,
 } from './geometry';
 
 const p = (x: number, y: number): Point => ({ x, y });
@@ -145,4 +146,15 @@ describe('fitScale', () => {
     expect(fitScale({ w: 0, h: 0 }, natural)).toBe(SCALE_MIN);
     expect(fitScale({ w: 800, h: 600 }, { w: 0, h: 0 })).toBe(1);
   });
+});
+
+test('threadTiles: every thread keeps a tile one can see, in the room of the socket', () => {
+  for (const threads of [4, 12, 16, 24, 32, 64, 128, 256, 257, 384, 512, 768, 1024]) {
+    const { columns, gap, width, height } = threadTiles(threads);
+    const rows = Math.ceil(threads / columns);
+    expect((width - (columns - 1) * gap) / columns).toBeGreaterThanOrEqual(4);
+    expect((height - (rows - 1) * gap) / rows).toBeGreaterThanOrEqual(1);
+    expect(width).toBeLessThanOrEqual(160);
+    expect(height).toBeLessThanOrEqual(97);
+  }
 });

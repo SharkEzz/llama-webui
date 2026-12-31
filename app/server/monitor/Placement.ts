@@ -1,6 +1,8 @@
-import type { ModelMemory, ModelPlacement, ServerState } from '@llama-webui/shared';
+import { type ModelMemory, type ModelPlacement, paramsFromServerArgs, type ServerState } from '@llama-webui/shared';
 import { Array as Arr, Context, Effect, Equal, type FileSystem, Layer, Option, type Path, Ref, Stream } from 'effect';
 import { LogRing } from '../logs/LogRing.ts';
+import { launchedArgs, PLACEMENT_VARIABLES } from '../memory/serverArgs.ts';
+import { variablesInEnvironment } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { parseBusIds, parseLoad, type ParsedLoad, RELEVANT } from './placementLog.ts';
@@ -69,6 +71,17 @@ export class Placement extends Context.Service<
         const memoryChanges = yield* supervisor.memoryChanges;
         const batches = yield* ring.batches;
 
+        // What a server launched here inherits, under the variables of its command.
+        const inherited = yield* variablesInEnvironment(PLACEMENT_VARIABLES);
+        /** The `-ts` of the last command launched, empty without one. */
+        const launchedSplit = Effect.map(
+          supervisor.lastCommand,
+          Option.match({
+            onNone: (): ReadonlyArray<number> => [],
+            onSome: ({ argv, env }) => paramsFromServerArgs(launchedArgs({ argv, env, inherited })).params.ts ?? [],
+          }),
+        );
+
         /** What to hold once the placement is recomputed from `state`, `memory` and the log ring. */
         const reread = (held: Held, state: ServerState, memory: ModelMemory | null): Effect.Effect<Held> => {
           const next = { state, memory, suspended: false };
@@ -83,13 +96,13 @@ export class Placement extends Context.Service<
           ) {
             return Effect.succeed({ ...next, current: null, last: kept, suspended: true });
           }
-          return Effect.map(ring.since(0), (lines): Held => {
+          return Effect.zipWith(ring.since(0), launchedSplit, (lines, split): Held => {
             const remembered = (load: ParsedLoad): Held => ({
               ...next,
               current: load.placement,
               last: Option.some({ pid: state.pid, load }),
             });
-            const load = parseLoad(lines);
+            const load = parseLoad({ lines, split });
             const parsed = load?.placement ?? null;
             // The launch line left the ring: what was read of this server while it was there stands.
             const keptLoad = load === null ? Option.map(kept, (last) => last.load) : Option.none();

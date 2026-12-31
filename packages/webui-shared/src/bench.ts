@@ -504,7 +504,8 @@ function readValue(key: Key, raw: string): Option.Option<BenchParams[Key]> {
     case 'dev':
       return Option.some(listOf(raw));
     case 'ts': {
-      const parts = Arr.map(listOf(raw), numberOf);
+      // As llama.cpp cuts it (`[,/]+`), the spaces around a number being skipped.
+      const parts = Arr.map(Arr.filter(Str.split(raw, /[,/]/), Str.isNonEmpty), (part) => numberOf(Str.trim(part)));
       return Arr.isArrayNonEmpty(parts) ? Option.all(parts) : Option.none();
     }
     case 'sm':

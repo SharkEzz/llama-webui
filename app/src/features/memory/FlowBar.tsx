@@ -2,8 +2,8 @@ import { MEMORY_KIND_LABEL, type Phase } from '@llama-webui/shared';
 import { Pause, Play } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '@/components/ui/button';
-import { fmt, formatInt, formatRate, plural } from '@/lib/format';
-import { type Pace, routeOf, type Visit, within } from './flow';
+import { formatInt, plural } from '@/lib/format';
+import { type Pace, paceText, routeOf, type Visit, within } from './flow';
 import { deviceName, layerTitle } from './names';
 import { useToken } from './useTokenFlow';
 
@@ -14,14 +14,6 @@ interface FlowBarProps {
   pace: Pace;
   running: boolean;
   onRun: (running: boolean) => void;
-}
-
-/** What the speed of the token on screen stands for. */
-function paceText(phase: Phase, tps: number | null, { slowdown }: Pace): string {
-  if (phase === 'generating' && tps !== null && slowdown !== null)
-    return `${formatRate(tps)} measured: a token every ${fmt(1000 / tps, 1)} ms, shown ${formatInt(slowdown)}× slower.`;
-  if (phase === 'prompt') return 'Reading the prompt: a pass carries a batch of tokens, its pace is not measured.';
-  return 'Nothing is generated now: an example, at a pace of its own.';
 }
 
 /** Devices that work on the same step. */

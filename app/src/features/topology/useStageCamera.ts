@@ -76,6 +76,8 @@ export function useStageCamera(natural: Size): StageCamera {
     if (!el) return;
     // The wheel zooms here: it does not scroll the page under the drawing
     event.preventDefault();
+    // A sideways swipe is not a zoom
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
     const box = el.getBoundingClientRect();
     zoom(wheelFactor(event.deltaY, event.deltaMode === WheelEvent.DOM_DELTA_LINE, event.ctrlKey), {
       x: event.clientX - box.left,
@@ -98,6 +100,11 @@ export function useStageCamera(natural: Size): StageCamera {
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || d.id !== event.pointerId || !room) return;
+    if (!d.moved && (event.buttons & 1) === 0) {
+      // Released outside the frame, before it was a drag: the frame did not hold the pointer and was not told
+      drag.current = null;
+      return;
+    }
     const dx = event.clientX - d.x;
     const dy = event.clientY - d.y;
     if (!d.moved) {

@@ -1,9 +1,15 @@
 import { NodeServices } from '@effect/platform-node';
 import { layer } from '@effect/vitest';
-import { type LogLine, P2P_LOG_LINE, type PlacementBuffer } from '@llama-webui/shared';
+import {
+  lastLaunch,
+  type LogLine,
+  P2P_LOG_LINE,
+  paramsFromServerArgs,
+  type PlacementBuffer,
+} from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Option, Path, String as Str, Struct } from 'effect';
 import { expect } from 'vitest';
-import { parseLoad, parsePlacement } from './placementLog.ts';
+import { parseLoad } from './placementLog.ts';
 
 const MiB = 1024 ** 2;
 
@@ -17,6 +23,12 @@ const readTestdata = Effect.fn('readTestdata')(function* (name: string) {
 const fixture = () => readTestdata('llama-server-load.txt');
 const lines = (text: string, from = 0): LogLine[] =>
   Arr.map(Str.split(text, '\n'), (t, i) => ({ seq: from + i, text: t, level: 'info', kind: 'other' }));
+/** The placement of a server launched with the command its launch line writes. */
+const parsePlacement = (logged: ReadonlyArray<LogLine>) => {
+  const command = Option.match(lastLaunch(logged), { onNone: () => '', onSome: ({ launch }) => launch.text });
+  const { params } = paramsFromServerArgs(Str.split(command, ' '));
+  return parseLoad({ lines: logged, split: params.ts ?? [] })?.placement ?? null;
+};
 const join = Arr.join('\n');
 const devices = Arr.map((b: PlacementBuffer) => b.device);
 const byDevice = (buffers: ReadonlyArray<PlacementBuffer>) => new Map(Arr.map(buffers, (b) => [b.device, b]));
@@ -304,7 +316,8 @@ layer(NodeServices.layer)((it) => {
 
   it.effect('parseLoad: what an MTP context holds is told apart, and is still part of the placement', () =>
     Effect.gen(function* () {
-      const load = (name: string) => Effect.map(readTestdata(name), (text) => parseLoad(lines(text))!);
+      const load = (name: string) =>
+        Effect.map(readTestdata(name), (text) => parseLoad({ lines: lines(text), split: [] })!);
       // Buffers of its own: its KV cache and its compute buffers.
       const own = yield* load('llama-server-load-mtp.txt');
       expect(own.beside.get('ROCm0')).toEqual({ kvBytes: 252 * MiB, computeBytes: 454.06 * MiB });
