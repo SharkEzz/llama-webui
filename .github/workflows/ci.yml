@@ -6,6 +6,7 @@ name: CI
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [master]
   # Started by hand (`gh workflow run ci.yml --ref master`) when a push did not trigger it.
@@ -17,7 +18,7 @@ permissions:
 
 # A new push to a pull request cancels its run still going; every run on master goes to its end.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
