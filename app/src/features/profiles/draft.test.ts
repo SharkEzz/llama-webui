@@ -1,6 +1,6 @@
 import type { Profile } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
-import { commandChanged, draftOf, followSaved, isOutdated } from './draft';
+import { commandChanged, draftOf, followSaved, isOutdated, keepsForm } from './draft';
 
 const base: Profile = {
   id: 1,
@@ -48,4 +48,17 @@ test('after a save, the list still has the older version for a moment: the form 
   expect(followSaved(form, base)).toBe(form);
   expect(isOutdated(form, base)).toBe(false);
   expect(followSaved({ draft: draftOf(null), base: null }, base).base).toBeNull();
+});
+
+test('an address that shows the same form keeps its edits; any other one leaves it', () => {
+  // The profile shown without an id in the address (the first one), then written into it.
+  expect(keepsForm(base, '', '?id=1')).toBe(true);
+  expect(keepsForm(base, '?id=1', '?id=1')).toBe(true);
+  expect(keepsForm(base, '?id=1', '?id=2')).toBe(false);
+  expect(keepsForm(base, '?id=1', '?new=1')).toBe(false);
+  expect(keepsForm(base, '?id=1', '')).toBe(false);
+  expect(keepsForm(null, '?new=1', '?new=1')).toBe(true);
+  expect(keepsForm(null, '?new=1', '?id=1')).toBe(false);
+  // “New profile” over one prefilled from a model starts again empty.
+  expect(keepsForm(null, '?new=1&model=/m/a.gguf', '?new=1')).toBe(false);
 });

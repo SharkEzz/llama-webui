@@ -56,6 +56,16 @@ export function followSaved(form: FormState, profile: Profile | null): FormState
 export const isOutdated = ({ base }: FormState, profile: Profile | null): boolean =>
   profile !== null && base !== null && profile.updatedAt > base.updatedAt;
 
+/**
+ * Whether going from `current` to `next` (the search of two addresses of the Profiles page) keeps the form of `base` on
+ * screen, with what is typed in it: the same profile, or the same new one.
+ */
+export function keepsForm(base: Profile | null, current: string, next: string): boolean {
+  const to = new URLSearchParams(next);
+  if (base !== null) return !to.has('new') && to.get('id') === String(base.id);
+  return to.get('new') === '1' && to.get('model') === new URLSearchParams(current).get('model');
+}
+
 /** Whether a saved change alters the llama-server command (everything but the name): a running server must restart. */
 export function commandChanged(before: Profile, after: Profile): boolean {
   const { name: _a, ...a } = draftOf(before);

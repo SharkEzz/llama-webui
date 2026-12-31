@@ -24,7 +24,10 @@ export class ProfileNameTaken extends Schema.TaggedError<
 export class ProfileRunning extends Schema.TaggedError<ProfileRunning, { readonly ProfileRunning: unique symbol }>()(
   'ProfileRunning',
   { message: Schema.String },
-  { httpApiStatus: 409, description: 'ProfileRunning: The profile belongs to the currently running llama-server.' },
+  {
+    httpApiStatus: 409,
+    description: 'ProfileRunning: The profile belongs to the llama-server that runs or is being launched.',
+  },
 ) {}
 
 /** The file of every profile, in the import format (`llama-webui-profiles.json`). */
@@ -108,7 +111,7 @@ export class ProfilesApi extends HttpApiGroup.make('profiles')
       OpenApi.annotations({
         summary: 'Delete a profile',
         description:
-          'Deletes a profile by id (`204 No Content`). Refused with `409 ProfileRunning` while it belongs to the running server.',
+          'Deletes a profile by id (`204 No Content`). Refused with `409 ProfileRunning` while it belongs to the server that runs or is being launched.',
       }),
     ),
     HttpApiEndpoint.post('duplicate', '/api/profiles/:id/duplicate', {

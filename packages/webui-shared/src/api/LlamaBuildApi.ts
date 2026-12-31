@@ -137,7 +137,8 @@ export class LlamaBuildInUse extends Schema.TaggedError<LlamaBuildInUse, { reado
   { message: Schema.String },
   {
     httpApiStatus: 409,
-    description: 'LlamaBuildInUse: The build is the `binary` setting, or the llama-server that runs is its own.',
+    description:
+      'LlamaBuildInUse: The build is the `binary` setting, or that of the llama-server that runs or is being launched.',
   },
 ) {}
 
