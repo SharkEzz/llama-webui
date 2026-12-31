@@ -287,7 +287,11 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, onEdited, i
         cancelLabel="Keep editing"
         confirmLabel="Discard"
         destructive
-        onConfirm={() => blocker.proceed?.()}
+        onConfirm={() => {
+          // The next address may keep this form on screen (/profiles without an id): its edits go first.
+          setForm({ draft: draftOf(base, base ? undefined : initial), base });
+          blocker.proceed?.();
+        }}
       />
 
       {errors.form && <p className="text-sm text-destructive">{errors.form}</p>}
