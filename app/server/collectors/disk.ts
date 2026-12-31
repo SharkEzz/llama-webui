@@ -24,14 +24,23 @@ export const parseDiskstats = (text: string): Map<string, Counters> => {
   return out;
 };
 
-/** Whole physical disks: the `/sys/block` entries backed by a device, minus loop, ram and zram. */
+/**
+ * Whole physical disks: the `/sys/block` entries backed by a device, minus loop, ram and zram, and minus the hidden ones
+ * (each path of an NVMe drive under native multipath, whose reads and writes its visible entry counts).
+ */
 export const physicalDisks = Effect.fn('disk.physicalDisks')(function* (sysBlockRoot: string = '/sys/block') {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const entries = yield* fs.readDirectory(sysBlockRoot).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
   const real = Arr.filter(entries, (entry) => !/^(loop|ram|zram)\d/.test(entry));
   const backed = yield* Effect.filter(real, (entry) =>
-    fs.stat(path.join(sysBlockRoot, entry, 'device')).pipe(Effect.isSuccess),
+    Effect.gen(function* () {
+      const hidden = yield* fs
+        .readFileString(path.join(sysBlockRoot, entry, 'hidden'))
+        .pipe(Effect.orElseSucceed(() => '0'));
+      if (Str.trim(hidden) === '1') return false;
+      return yield* fs.stat(path.join(sysBlockRoot, entry, 'device')).pipe(Effect.isSuccess);
+    }),
   );
   return Arr.sort(backed, Order.String);
 });

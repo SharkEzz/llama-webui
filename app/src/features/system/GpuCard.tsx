@@ -43,7 +43,12 @@ export function GpuCard({ gpu: g }: { gpu: GpuSample }) {
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-start gap-6">
-            <Gauge label="Utilization" value={Math.round(g.utilPct ?? 0)} size={88} tone="blue" />
+            <Gauge
+              label="Utilization"
+              value={g.utilPct === null ? null : Math.round(g.utilPct)}
+              size={88}
+              tone="blue"
+            />
             <Gauge
               label={`VRAM ${formatBytes(g.vramUsedBytes, 1)}`}
               value={Math.round(vramPct)}

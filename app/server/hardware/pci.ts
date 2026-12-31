@@ -136,7 +136,14 @@ const blockDevices = Effect.fnUntraced(function* (sysRoot: string) {
   const disks = yield* physicalDisks(dir);
   const found = yield* Effect.forEach(disks, (block) =>
     Effect.gen(function* () {
-      const ctrlPath = yield* fs.realPath(path.join(dir, block, 'device')).pipe(Effect.option);
+      const device = yield* fs.realPath(path.join(dir, block, 'device')).pipe(Effect.option);
+      if (Option.isNone(device)) return Option.none<BlockDev>();
+      // Under native multipath the device is the NVMe subsystem, which is on no bus: its first controller is.
+      const inside = yield* fs.readDirectory(device.value).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      const controller = Arr.findFirst(Arr.sort(inside, Order.String), (name) => /^nvme\d+$/.test(name));
+      const ctrlPath = Option.isNone(controller)
+        ? device
+        : yield* fs.realPath(path.join(device.value, controller.value)).pipe(Effect.option);
       if (Option.isNone(ctrlPath)) return Option.none<BlockDev>();
       const sectors = yield* readNum(path.join(dir, block, 'size'));
       return Option.some({

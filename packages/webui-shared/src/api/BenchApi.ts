@@ -16,7 +16,7 @@ export class BenchRunning extends Schema.TaggedError<BenchRunning, { readonly Be
   { httpApiStatus: 409, description: 'BenchRunning: A benchmark run or sweep already holds the GPUs.' },
 ) {}
 
-/** A file of the spec is not on disk: `Model not found: <path>` or `Projector not found: <path>`. */
+/** A file of the spec is not on disk: `Model not found: <path>`, `Projector not found: <path>` or `Draft model not found: <path>`. */
 export class BenchFileMissing extends Schema.TaggedError<
   BenchFileMissing,
   { readonly BenchFileMissing: unique symbol }
@@ -25,7 +25,7 @@ export class BenchFileMissing extends Schema.TaggedError<
   { message: Schema.String },
   {
     httpApiStatus: 404,
-    description: 'BenchFileMissing: The model or projector path in the spec does not exist on disk.',
+    description: 'BenchFileMissing: The model, projector or draft model path in the spec does not exist on disk.',
   },
 ) {}
 

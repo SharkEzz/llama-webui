@@ -103,6 +103,25 @@ test('a follow answered 204 (the reply ended meanwhile) rereads the conversation
   expect(store.getState().streaming).toBeNull();
 });
 
+test('the list shows the reply that starts, and a quiet read of it says no failure', async () => {
+  const shown = vi.spyOn(toast, 'error');
+  const summary = { id: 1, title: 't', updatedAt: 1, messageCount: 0, modelPath: null, live: false };
+  const { store } = server({
+    'GET /api/chat': [() => json(200, [summary]), () => new Response('down', { status: 502 })],
+    'GET /api/chat/1': () => json(200, detail(1, [], false)),
+    'POST /api/chat/1/messages': () => sse([{ type: 'start', user, assistant: streaming }], 'open'),
+  });
+  await store.getState().loadList();
+  await store.getState().open(1);
+  await store.getState().send('Hi');
+  expect(store.getState().list).toEqual([{ ...summary, live: true }]);
+  await store.getState().loadList(true);
+  expect(shown).not.toHaveBeenCalled();
+  await store.getState().loadList();
+  expect(shown).toHaveBeenCalledTimes(1);
+  await store.getState().open(null);
+});
+
 test('a reply that ends without done (the server restarted) rereads the conversation', async () => {
   const { store, routes } = server({
     'GET /api/chat/1': [() => json(200, detail(1, [], false)), () => json(200, detail(1, [user, saved], false))],

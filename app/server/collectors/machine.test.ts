@@ -161,8 +161,17 @@ layer(NodeServices.layer)('machine samplers', (it) => {
         for (const name of ['sdb', 'nvme0n1', 'loop0', 'zram0']) {
           yield* fs.makeDirectory(path.join(block, name, 'device'), { recursive: true });
         }
+        // A drive under native multipath: its visible entry, and one hidden entry per path.
+        for (const [name, hidden] of [
+          ['nvme1n1', '0'],
+          ['nvme1c0n1', '1'],
+          ['nvme1c1n1', '1'],
+        ] as const) {
+          yield* fs.makeDirectory(path.join(block, name, 'device'), { recursive: true });
+          yield* fs.writeFileString(path.join(block, name, 'hidden'), `${hidden}\n`);
+        }
         const listed = yield* physicalDisks(block);
-        assert.deepStrictEqual(listed, ['nvme0n1', 'sdb']);
+        assert.deepStrictEqual(listed, ['nvme0n1', 'nvme1n1', 'sdb']);
         const absent = yield* physicalDisks(path.join(sys, 'absent'));
         assert.deepStrictEqual(absent, []);
       }),

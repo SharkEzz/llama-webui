@@ -352,4 +352,41 @@ export const MIGRATIONS: Record<string, Migration> = {
   );`),
   // every model is read again: heads given per layer were read as one, a truncated file as a whole one
   '0025_model_cache_heads': statements(`DELETE FROM model_cache;`),
+  // conversations and messages rebuilt with AUTOINCREMENT, ids kept: a deleted conversation's id is never given to a
+  // new one, which a tab still open on the old one would write into.
+  '0026_chat_autoincrement': rebuild({
+    version: 26,
+    sqls: [
+      `CREATE TABLE conversations_v2(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+        model_path TEXT,
+        sampling_json TEXT NOT NULL,
+        system_prompt TEXT NOT NULL,
+        thinking INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );`,
+      `INSERT INTO conversations_v2(id, title, profile_id, model_path, sampling_json, system_prompt, thinking, created_at, updated_at) SELECT id, title, profile_id, model_path, sampling_json, system_prompt, thinking, created_at, updated_at FROM conversations;`,
+      `DROP TABLE conversations;`,
+      `ALTER TABLE conversations_v2 RENAME TO conversations;`,
+      `CREATE TABLE messages_v2(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        reasoning TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        error TEXT,
+        stats_json TEXT,
+        model_path TEXT,
+        created_at INTEGER NOT NULL
+      );`,
+      `INSERT INTO messages_v2(id, conversation_id, role, content, reasoning, status, error, stats_json, model_path, created_at) SELECT id, conversation_id, role, content, reasoning, status, error, stats_json, model_path, created_at FROM messages;`,
+      `DROP TABLE messages;`,
+      `ALTER TABLE messages_v2 RENAME TO messages;`,
+      `CREATE INDEX messages_by_conversation ON messages(conversation_id, id);`,
+    ],
+  }),
 };

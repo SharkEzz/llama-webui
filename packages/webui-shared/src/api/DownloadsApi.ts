@@ -92,7 +92,7 @@ export class DownloadsApi extends HttpApiGroup.make('downloads')
       OpenApi.annotations({
         summary: 'Retry a failed or canceled download',
         description:
-          'Re-queues a `failed` or `canceled` item (`202 Accepted`), resuming from any surviving `.part` file.',
+          'Re-queues an item whose status is `error` or `canceled` (`202 Accepted`), resuming from any surviving `.part` file.',
       }),
     ),
   )

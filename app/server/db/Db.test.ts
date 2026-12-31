@@ -76,7 +76,7 @@ layer(NodeServices.layer)('Db', (it) => {
       const after = yield* withDb(file, (sql) =>
         Effect.all({ rows: rowsOf(sql), migrations: sql`SELECT migration_id, name FROM effect_sql_migrations` }),
       );
-      assert.strictEqual(after.migrations.length, 25);
+      assert.strictEqual(after.migrations.length, 26);
       assert.deepStrictEqual(after.migrations[16], { migration_id: 17, name: 'profiles_autoincrement' });
       assert.deepStrictEqual(after.migrations[17], { migration_id: 18, name: 'profiles_draft' });
       assert.deepStrictEqual(after.migrations[18], { migration_id: 19, name: 'quality' });
@@ -85,6 +85,7 @@ layer(NodeServices.layer)('Db', (it) => {
       assert.deepStrictEqual(after.migrations[22], { migration_id: 23, name: 'model_cache_quant' });
       assert.deepStrictEqual(after.migrations[23], { migration_id: 24, name: 'download_parts' });
       assert.deepStrictEqual(after.migrations[24], { migration_id: 25, name: 'model_cache_heads' });
+      assert.deepStrictEqual(after.migrations[25], { migration_id: 26, name: 'chat_autoincrement' });
       // Migration 18 adds two columns to each profile, NULL when its arguments hold no draft flag.
       assert.deepStrictEqual(after.rows, {
         ...before,
@@ -101,7 +102,7 @@ layer(NodeServices.layer)('Db', (it) => {
       yield* withDb(file, (sql) =>
         Effect.gen(function* () {
           const version = yield* sql`SELECT version FROM schema_version`;
-          assert.deepStrictEqual(version, [{ version: 25 }]);
+          assert.deepStrictEqual(version, [{ version: 26 }]);
           const profiles = yield* sql`SELECT id, name FROM profiles ORDER BY id`;
           assert.deepStrictEqual(profiles, [
             { id: 3, name: 'a' },
@@ -175,7 +176,7 @@ layer(NodeServices.layer)('Db', (it) => {
         path.join(dataDir, 'llama-webui.sqlite'),
         (sql) => sql`SELECT version FROM schema_version`,
       );
-      assert.deepStrictEqual(version, [{ version: 25 }]);
+      assert.deepStrictEqual(version, [{ version: 26 }]);
     }),
   );
 
@@ -236,13 +237,32 @@ layer(NodeServices.layer)('Db', (it) => {
     }),
   );
 
+  it.effect("a deleted conversation's id is never given to a new one", () =>
+    Effect.gen(function* () {
+      const file = yield* tempFile('legacy-v17.sqlite');
+      const ids = yield* withDb(file, (sql) =>
+        Effect.gen(function* () {
+          const add = sql`INSERT INTO conversations(title, sampling_json, system_prompt, created_at, updated_at)
+            VALUES ('t', '{}', '', 1, 1) RETURNING id`;
+          const first = yield* add;
+          yield* sql`DELETE FROM conversations`;
+          const left = yield* sql`SELECT count(*) AS n FROM messages`;
+          assert.deepStrictEqual(left, [{ n: 0 }]);
+          const second = yield* add;
+          return [Number(first[0]?.id), Number(second[0]?.id)] as const;
+        }),
+      );
+      assert.strictEqual(ids[1], ids[0] + 1);
+    }),
+  );
+
   it.effect('opening twice runs nothing the second time', () =>
     Effect.gen(function* () {
       const file = yield* tempFile();
       const first = yield* withDb(file, countsOf);
       const second = yield* withDb(file, countsOf);
       assert.deepStrictEqual(second, first);
-      assert.deepStrictEqual(first.migrations, [{ n: 25 }]);
+      assert.deepStrictEqual(first.migrations, [{ n: 26 }]);
     }),
   );
 

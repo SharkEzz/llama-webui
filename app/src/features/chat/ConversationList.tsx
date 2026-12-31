@@ -1,5 +1,5 @@
 import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import {
   AlertDialog,
@@ -22,10 +22,21 @@ import { Input } from '@/components/ui/input';
 import { useChat } from '@/lib/chat';
 import { cn } from '@/lib/utils';
 
+/** How often the list is read again while a reply this page does not follow is being written. */
+const LIVE_REFRESH_MS = 3000;
+
 /** Conversations, most recent first; rename and delete from each row's menu. */
 export function ConversationList({ onNew, onDeleted }: { onNew: () => void; onDeleted: (id: number) => void }) {
   const list = useChat((s) => s.list);
   const currentId = useChat((s) => s.current?.id);
+  const loadList = useChat((s) => s.loadList);
+  // Nothing tells the end of a reply in another conversation: the list is read again until its dot goes.
+  const elsewhere = useChat((s) => s.list.some((c) => c.live && c.id !== s.streaming?.conversationId));
+  useEffect(() => {
+    if (!elsewhere) return;
+    const timer = setInterval(() => void loadList(true), LIVE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [elsewhere, loadList]);
   const rename = useChat((s) => s.rename);
   const remove = useChat((s) => s.remove);
   const [renaming, setRenaming] = useState<{ id: number; title: string } | null>(null);
