@@ -1,7 +1,6 @@
 import { filterLogs, type LogLevel } from '@llama-webui/shared';
 import { ArrowDownToLine, Copy, Eraser, ScrollText, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
 import { GLASS } from '@/components/glass/glass';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -9,8 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { errorMessage } from '@/lib/api';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { formatInt, plural } from '@/lib/format';
 import { hideCurrentLogs, startLogsSync, useLogs } from '@/lib/logs';
 import { cn } from '@/lib/utils';
@@ -99,10 +97,7 @@ export function LogsPage() {
           size="sm"
           disabled={lines.length === 0}
           onClick={() =>
-            void copyText(lines.map((l) => l.text).join('\n')).then(
-              () => toast.success(`${lines.length} ${plural(lines.length, 'line')} copied`),
-              (e: unknown) => toast.error(errorMessage(e)),
-            )
+            void copy(lines.map((l) => l.text).join('\n'), `${lines.length} ${plural(lines.length, 'line')} copied`)
           }
         >
           <Copy /> Copy

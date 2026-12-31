@@ -6,9 +6,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { formatBytes } from '@/lib/format';
+import { gpuShown, type SettingsChange } from '@/lib/settings';
 import { useDraft } from '@/lib/useDraft';
 
-/** Environment variables, `KEY=value` per line, committed on blur when they parse and changed. */
+/**
+ * Environment variables, `KEY=value` per line, committed on blur when they parse and changed. After a refused value, the
+ * saved one is committed too, which clears the error.
+ */
 export function EnvField(props: {
   id: string;
   label?: string;
@@ -31,7 +35,7 @@ export function EnvField(props: {
         value={draft}
         onChange={setDraft}
         onBlur={() => {
-          if (!('error' in parsed) && formatEnv(parsed) !== saved) props.onCommit(parsed);
+          if (!('error' in parsed) && (formatEnv(parsed) !== saved || props.error)) props.onCommit(parsed);
         }}
         highlight={highlightEnv}
         placeholder={props.placeholder ?? 'CUDA_VISIBLE_DEVICES=0,1\nGGML_CUDA_P2P=1'}
@@ -46,7 +50,10 @@ export function EnvField(props: {
   );
 }
 
-/** Text setting committed on blur or Enter (only when it changed); `secret` hides what is typed. */
+/**
+ * Text setting committed on blur or Enter, only when it changed or replaces a refused value (which clears its error);
+ * `secret` hides what is typed.
+ */
 export function TextField(props: {
   id: string;
   label: string;
@@ -60,7 +67,7 @@ export function TextField(props: {
 }) {
   const [draft, setDraft] = useDraft(props.value);
   const commit = () => {
-    if (draft.trim() !== props.value) props.onCommit(draft.trim());
+    if (draft.trim() !== props.value || props.error) props.onCommit(draft.trim());
   };
   return (
     <div className="flex flex-col gap-1.5">
@@ -114,7 +121,7 @@ export function GpuSwitches({
 }: {
   gpus: readonly { busId: string; name: string; vramTotalBytes: number }[];
   hidden: readonly string[];
-  onChange: (hidden: string[]) => void;
+  onChange: (change: SettingsChange) => void;
 }) {
   return gpus.map((g) => (
     <SwitchRow
@@ -123,7 +130,7 @@ export function GpuSwitches({
       label={g.name}
       hint={`${g.busId}${g.vramTotalBytes > 0 ? `, ${formatBytes(g.vramTotalBytes, 0)}` : ''}`}
       checked={!hidden.includes(g.busId)}
-      onChange={(on) => onChange(on ? hidden.filter((b) => b !== g.busId) : [...hidden, g.busId])}
+      onChange={(on) => onChange(gpuShown(g.busId, on))}
     />
   ));
 }

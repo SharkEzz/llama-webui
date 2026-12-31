@@ -443,7 +443,8 @@ a setting the monitor or the collectors depend on also goes into `MonitorSetting
 `app/src/features/settings/SettingsPage.tsx` has four tabs (**General**, **llama.cpp**, **Monitoring**, **Appearance**). Add a field
 from `fields.tsx` (`TextField`, `SwitchRow`) to the right section and save it with `save({ key: value })` from
 `useSettingsEditor()` (`app/src/lib/settings.ts`). When the server refuses the value (`SettingsInvalid`), `errors.<key>`
-holds the message of its issue, which `TextField` shows under the field. The first-run checklist
+holds the message of its issue, which `TextField` shows under the field. A list where one entry changes takes a
+function of the saved settings, `save((saved) => ({ … }))`, so that two quick changes add up. The first-run checklist
 (`app/src/features/home/`) shares the editor and the fields.
 
   </Step>

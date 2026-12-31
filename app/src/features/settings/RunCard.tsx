@@ -7,14 +7,12 @@ import {
 } from '@llama-webui/shared';
 import { Check, Circle, CircleDot, Copy, Square, Terminal, X } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { LogList } from '@/features/logs/LogList';
 import { LogRow } from '@/features/logs/LogRow';
-import { errorMessage } from '@/lib/api';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { formatDuration, formatInt } from '@/lib/format';
 import { buildName, unlistedText, useLlamaCompile } from '@/lib/llamaCompile';
 import { useNow } from '@/lib/useNow';
@@ -121,14 +119,8 @@ function Steps({ run }: { run: LlamaBuildRun }) {
   );
 }
 
-const copyAll = async (lines: ReadonlyArray<LlamaBuildLine>) => {
-  try {
-    await copyText(lines.map((line) => line.text).join('\n'));
-    toast.success('Output copied');
-  } catch (e) {
-    toast.error(errorMessage(e));
-  }
-};
+const copyAll = (lines: ReadonlyArray<LlamaBuildLine>) =>
+  copy(lines.map((line) => line.text).join('\n'), 'Output copied');
 
 /** What git, CMake and the compilers write; it follows the last line while it is in view. */
 function Output() {
