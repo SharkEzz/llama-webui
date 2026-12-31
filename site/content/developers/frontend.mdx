@@ -214,7 +214,8 @@ conversation whose reply is still running (`live: true`) attaches to it with `GE
 another conversation aborts the stream, which only unsubscribes: the generation goes on on the server (see
 [Chat runs](/developers/server/chat/)).
 
-`open()` numbers its reads: of two quick switches, only the last one asked for is shown. `send()` resolves once the reply
+`open()` numbers its reads: of two quick switches, only the last one asked for is shown, and a
+read still awaited is dropped when a message is sent. `send()` resolves once the reply
 starts, which is when the message box empties; a refusal or a lost request is shown and keeps the text. `ChatPage` calls
 `reopen()` each time the `/ws` channel opens again, which reads the conversation of the address even if it never loaded,
 and sends to that one only.

@@ -251,3 +251,48 @@ test('a conversation that could not be read is read on reconnection', async () =
   await store.getState().reopen();
   expect(store.getState().current?.id).toBe(5);
 });
+
+/** The conversation 1, whose second read answers when `late` does; the replies to the message sent meanwhile. */
+const reread = async (replies: ReadonlyArray<() => Response>) => {
+  const late = Promise.withResolvers<Response>();
+  const reads = [
+    Promise.resolve(json(200, detail(1, [], false))),
+    late.promise,
+    Promise.resolve(json(200, detail(1, [user, saved], false))),
+  ];
+  const posts = [...replies];
+  const asked: string[] = [];
+  const fetchImpl = ((_: string | URL, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    asked.push(method);
+    return method === 'POST' ? Promise.resolve(posts.shift()?.()) : reads.shift();
+  }) as typeof fetch;
+  const store = makeChatStore({ call: makeCall(Api, fetchImpl), callStream: makeCallStream(Api, fetchImpl) });
+  await store.getState().open(1);
+  const reopened = store.getState().reopen();
+  const answer = () => {
+    late.resolve(json(200, detail(1, [], false)));
+    return reopened;
+  };
+  return { store, asked, answer };
+};
+
+test('a read still awaited does not erase a message sent after it', async () => {
+  const { store, answer } = await reread([() => sse([{ type: 'start', user, assistant: streaming }], 'open')]);
+  expect(await store.getState().send('Hi')).toBe(true);
+  await answer();
+  expect(store.getState().current?.messages).toEqual([user, streaming]);
+  expect(store.getState().streaming?.conversationId).toBe(1);
+  await store.getState().open(null);
+});
+
+test('a read dropped for a message that is refused is made again', async () => {
+  vi.spyOn(toast, 'error').mockReturnValue(1);
+  const { store, asked, answer } = await reread([
+    () => json(409, { _tag: 'ReplyInProgress', message: 'A reply is already in progress in this conversation' }),
+  ]);
+  expect(await store.getState().send('Hi')).toBe(false);
+  await answer();
+  await vi.waitFor(() => expect(store.getState().current?.messages).toEqual([user, saved]));
+  expect(asked).toEqual(['GET', 'GET', 'POST', 'GET']);
+});
