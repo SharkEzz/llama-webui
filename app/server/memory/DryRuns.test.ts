@@ -57,6 +57,7 @@ ${body}
     argv: ['setpriv', '--pdeathsig', 'KILL', '--', path.join(dir, binary), '-m', 'm.gguf', ...args],
     display: '',
     cwd: dir,
+    modelPath: path.join(dir, 'm.gguf'),
     env: {
       A: '1',
       LLAMA_ARG_LOG_FILE: path.join(dir, 'server.log'),

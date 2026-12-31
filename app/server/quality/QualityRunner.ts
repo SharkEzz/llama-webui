@@ -451,6 +451,7 @@ export class QualityRunner extends Context.Service<
           );
           const body = requestBody({
             prompt,
+            sample: item.sample,
             maxTokens: maxTokensOf({ benchmark: run.benchmark, sampling: run.sampling, slotContext: job.slotContext }),
             sampling: run.sampling,
           });

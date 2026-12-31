@@ -55,9 +55,20 @@ export const totalSlotsOf = (props: Readonly<Record<string, unknown>>): number |
 export const slotContextOf = (props: Readonly<Record<string, unknown>>): number | null =>
   positiveAt(props, ['default_generation_settings', 'n_ctx']);
 
-/** The body of one streamed request: the prompt as the user's message, `temperature` and `seed` only when set. */
+/** llama-server's seed that draws a new one for each request (`LLAMA_DEFAULT_SEED`). */
+const RANDOM_SEED = 0xffff_ffff;
+
+/** The seed of a sample: the run's for the first, the next ones after it (the same seed gives the same reply again). */
+const seedOf = (seed: number, sample: number): number =>
+  seed < 0 || seed >= RANDOM_SEED ? seed : (seed + sample) % RANDOM_SEED;
+
+/**
+ * The body of one streamed request: the prompt as the user's message, `temperature` and `seed` only when set. Each
+ * `sample` of a question has a seed of its own (`seedOf`).
+ */
 export const requestBody = (options: {
   readonly prompt: string;
+  readonly sample: number;
   readonly maxTokens: number;
   readonly sampling: QualitySamplingStored;
 }): Readonly<Record<string, unknown>> => ({
@@ -65,7 +76,7 @@ export const requestBody = (options: {
   stream: true,
   max_tokens: options.maxTokens,
   ...(options.sampling.temperature === undefined ? {} : { temperature: options.sampling.temperature }),
-  ...(options.sampling.seed === undefined ? {} : { seed: options.sampling.seed }),
+  ...(options.sampling.seed === undefined ? {} : { seed: seedOf(options.sampling.seed, options.sample) }),
 });
 
 /** The bytes of one character (a code point) in UTF-8. */

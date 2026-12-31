@@ -52,6 +52,7 @@ answer at once.
 
 **Advanced** holds four optional settings: **Concurrency** (how many questions are asked at once, the server's slots by
 default), **Max tokens** (16,384 by default, or the slot's context when it is smaller), **Temperature** and **Seed**.
+With several samples per question, each sample adds one to the seed, so that the replies differ.
 An empty field leaves the server's own value, shown as the field's placeholder: by default, a run uses your profile's
 sampling settings.
 

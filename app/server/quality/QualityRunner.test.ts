@@ -316,9 +316,14 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('QualityRunner', 
       assert.deepStrictEqual(done.sampling, { maxTokens: 64, temperature: 0, seed: 42 });
       assert.strictEqual(llama.bodies().length, 4);
       for (const body of llama.bodies()) {
-        const { messages: _, ...rest } = body as Record<string, unknown>;
-        assert.deepStrictEqual(rest, { stream: true, max_tokens: 64, temperature: 0, seed: 42 });
+        const { messages: _, seed: _seed, ...others } = body as Record<string, unknown>;
+        assert.deepStrictEqual(others, { stream: true, max_tokens: 64, temperature: 0 });
       }
+      // The second sample of a question has the next seed.
+      assert.deepStrictEqual(
+        Arr.map(llama.bodies(), (body) => (body as Record<string, unknown>).seed),
+        [42, 42, 43, 43],
+      );
       const items = yield* itemsOf(run.id);
       assert.deepStrictEqual(
         Arr.map(items, (i) => `${i.questionId}#${i.sample}`),

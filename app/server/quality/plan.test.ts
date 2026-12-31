@@ -76,7 +76,7 @@ describe('maxTokensOf', () => {
 
 describe('requestBody', () => {
   it('sends the prompt, a stream and max_tokens, with no sampling key unless set', () => {
-    expect(requestBody({ prompt: 'Q?', maxTokens: 10, sampling: {} })).toEqual({
+    expect(requestBody({ prompt: 'Q?', sample: 0, maxTokens: 10, sampling: {} })).toEqual({
       messages: [{ role: 'user', content: 'Q?' }],
       stream: true,
       max_tokens: 10,
@@ -84,13 +84,22 @@ describe('requestBody', () => {
   });
 
   it('adds temperature and seed when set, a temperature of 0 included', () => {
-    expect(requestBody({ prompt: 'Q?', maxTokens: 10, sampling: { temperature: 0, seed: 7 } })).toEqual({
+    expect(requestBody({ prompt: 'Q?', sample: 0, maxTokens: 10, sampling: { temperature: 0, seed: 7 } })).toEqual({
       messages: [{ role: 'user', content: 'Q?' }],
       stream: true,
       max_tokens: 10,
       temperature: 0,
       seed: 7,
     });
+  });
+
+  it('gives each sample a seed of its own: the same one would give the same reply', () => {
+    const seeds = (seed: number) =>
+      Arr.map([0, 1, 2], (sample) => requestBody({ prompt: 'Q?', sample, maxTokens: 10, sampling: { seed } }).seed);
+    expect(seeds(42)).toEqual([42, 43, 44]);
+    // 4,294,967,295 asks llama-server for a random one: never reached by counting, kept when it is what was asked.
+    expect(seeds(4_294_967_294)).toEqual([4_294_967_294, 0, 1]);
+    expect(seeds(4_294_967_295)).toEqual([4_294_967_295, 4_294_967_295, 4_294_967_295]);
   });
 });
 
