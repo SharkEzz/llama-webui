@@ -8,7 +8,6 @@ import {
 } from '@llama-webui/shared';
 import { ArrowLeft, Check, ChevronRight, Copy, Download, ExternalLink, Lock } from 'lucide-react';
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,7 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage, errorTag } from '@/lib/api';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { useDownloads } from '@/lib/downloads';
 import { formatBytes } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -333,7 +332,7 @@ function VariantDetails({ v, repo }: { v: HfVariant; repo: HfRepo }) {
                   type="button"
                   className="font-mono text-muted-foreground hover:text-foreground"
                   title={`SHA-256 ${f.sha256} (copy)`}
-                  onClick={() => void copyText(f.sha256 ?? '').then(() => toast.success('SHA-256 copied'))}
+                  onClick={() => void copy(f.sha256 ?? '', 'SHA-256 copied')}
                 >
                   {f.sha256.slice(0, 8)}
                 </button>
@@ -362,7 +361,7 @@ function VariantDetails({ v, repo }: { v: HfVariant; repo: HfRepo }) {
             size="xs"
             variant="outline"
             title="The reference llama-server's -hf option takes"
-            onClick={() => void copyText(reference).then(() => toast.success(`${reference} copied`))}
+            onClick={() => void copy(reference, `${reference} copied`)}
           >
             <Copy /> Copy {reference}
           </Button>

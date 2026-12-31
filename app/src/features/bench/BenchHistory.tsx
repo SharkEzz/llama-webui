@@ -29,7 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { KIND_LABEL, STATUS_LABEL, useBench } from '@/lib/bench';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { formatDuration, formatRate, formatShortDate, formatStddev } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { BenchCompareDialog } from './BenchCompareDialog';
@@ -300,7 +300,7 @@ export function BenchHistory() {
                           <DropdownMenuItem disabled={r.status === 'running'} onClick={() => void toProfile(r.id)}>
                             <UserPlus /> Create profile
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => void copyText(r.command)}>
+                          <DropdownMenuItem onClick={() => void copy(r.command)}>
                             <Copy /> Copy command
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />

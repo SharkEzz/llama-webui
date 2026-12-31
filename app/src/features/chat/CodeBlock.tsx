@@ -1,7 +1,7 @@
 import { Check, Copy } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { highlight } from '@/lib/highlight';
 
 /**
@@ -36,7 +36,8 @@ export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string;
           size="icon-xs"
           aria-label="Copy code"
           onClick={() =>
-            void copyText(code).then(() => {
+            void copy(code).then((ok) => {
+              if (!ok) return;
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             })

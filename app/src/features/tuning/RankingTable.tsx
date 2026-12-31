@@ -33,7 +33,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatAccept, vramTotal } from '@/features/bench/format';
 import { STATUS_LABEL } from '@/lib/bench';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { fmt, formatDuration, formatInt, formatStddev } from '@/lib/format';
 import { useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
@@ -195,7 +195,7 @@ function Ranking({
                         >
                           <UserPlus /> Create profile
                         </DropdownMenuItem>
-                        <DropdownMenuItem disabled={!r.run.command} onClick={() => void copyText(r.run.command)}>
+                        <DropdownMenuItem disabled={!r.run.command} onClick={() => void copy(r.run.command)}>
                           <Copy /> Copy command
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => void navigate(`/bench?run=${r.run.id}`)}>
