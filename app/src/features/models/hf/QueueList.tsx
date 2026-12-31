@@ -1,4 +1,4 @@
-import { type DownloadItem, draftTypeOf, isDownloadActive } from '@llama-webui/shared';
+import { fileName, type DownloadItem, draftTypeOf, isDownloadActive } from '@llama-webui/shared';
 import { Check, ChevronRight, ExternalLink, RotateCcw, Trash2, X } from 'lucide-react';
 import React, { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +10,7 @@ import { downloadPath, useDownloads } from '@/lib/downloads';
 import { formatBps, formatBytes, formatDuration, formatPct } from '@/lib/format';
 import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/utils';
-import { baseName, isRegular, queueParts, shortSha, type QueuePart } from './details';
+import { isRegular, queueParts, shortSha, type QueuePart } from './details';
 import { DetailsHeading, GgufDetails } from './GgufDetails';
 
 const MAX_FINISHED = 20;
@@ -164,7 +164,7 @@ function QueueDetails({ item, endpoint }: { item: DownloadItem; endpoint: string
           {parts.map((p) => (
             <li key={p.path} className="flex items-baseline gap-2 text-xs">
               <span className="min-w-0 flex-1 truncate font-mono" title={p.path}>
-                {baseName(p.path)}
+                {fileName(p.path)}
               </span>
               <span className="num text-muted-foreground">
                 {p.state === 'current' ? `${formatBytes(p.bytes)} of ${formatBytes(p.size)}` : formatBytes(p.size)}

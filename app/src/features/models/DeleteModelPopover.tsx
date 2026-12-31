@@ -1,4 +1,4 @@
-import type { ModelUsage } from '@llama-webui/shared';
+import { fileName, type ModelUsage } from '@llama-webui/shared';
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -85,7 +85,7 @@ export function DeleteModelPopover({ path, onDeleted }: { path: string; onDelete
               <div className="flex max-h-24 flex-col gap-0.5 overflow-y-auto">
                 {usage.files.map((f) => (
                   <p key={f} className="font-mono text-xs break-all text-muted-foreground">
-                    {f.split('/').pop()}
+                    {fileName(f)}
                   </p>
                 ))}
               </div>

@@ -5,8 +5,8 @@ import { GlassCard } from '@/components/glass/GlassCard';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { modelName } from '@/features/bench/format';
 import { formatRate, formatShortDate } from '@/lib/format';
+import { stem } from '@/lib/stem';
 import { useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
 import { SWEEP_STATUS } from './constants';
@@ -55,7 +55,7 @@ export function SweepHistory() {
               >
                 <TableCell className="max-w-56 truncate font-medium">{s.name}</TableCell>
                 <TableCell className="max-w-40 truncate font-mono text-xs" title={s.spec.modelPath}>
-                  {modelName(s.spec.modelPath)}
+                  {stem(s.spec.modelPath)}
                 </TableCell>
                 <TableCell className="text-xs">{presetOf(s.spec.preset).label}</TableCell>
                 <TableCell className="text-right num text-xs">

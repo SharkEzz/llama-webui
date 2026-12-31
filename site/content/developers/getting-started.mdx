@@ -175,7 +175,7 @@ more scripts of its own (`check-links`, `demo-seed`, `screenshots`, `og`, `typec
     - `http/` the HTTP server: routes, guard, trailing slash, request errors, static files, SSE, the address check, and `ownClient()`, what each outgoing HTTP client is made with
     - `db/` the SQLite connection and the migrations
     - `ws/` the `/ws` hub
-    - `process/` `followProgram()`: a program that lasts, its lines and its end
+    - `process/` `followProgram()`: a program that lasts, its lines and its end; `stopGently()`, `readHelp()` and the `setpriv` prefix
     - `llama/` `LlamaHttp`, the probes of a llama-server, the `/proc` scan, the chat stream
     - `supervisor/` the managed `llama-server`: command line, states, external server watch
     - `flags/` the `--help` flag catalog

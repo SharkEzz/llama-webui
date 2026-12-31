@@ -23,11 +23,14 @@ const DENSE_TO_FULL = 'converting dense-only layers to full layers';
 /** `--moe-cache-fit` kept every expert in RAM, as `-cmoe` does (`common_moe_cache_fit`, before `--fit`). */
 const MOE_CACHE_FIT = 'same as: -cmoe --moe-cache-mib';
 const MOE_CACHE_PICKED = /common_moe_cache_fit: same as: (.*--moe-cache-mib .*)$/;
-const FIT_START = 'fitting params to device memory ...';
+/** The lines `--fit` starts and ends with, whatever it decides: between them, the log is that of its trial loads. */
+export const FIT_START = 'fitting params to device memory ...';
 const FIT_FAILED = 'common_fit_params: failed to fit params';
-const FIT_DONE = 'common_fit_params: fitting params to free memory took';
-const USING = /using device (\S+) \(/;
-const OFFLOADED = /offloaded (\d+)\/(\d+) layers to GPU/;
+export const FIT_DONE = 'common_fit_params: fitting params to free memory took';
+/** A device the model is loaded on: its ggml name, and its PCI address when the backend knows it. */
+export const USING_DEVICE = /using device (\S+) \((?:.*\) \(([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f])\))?/i;
+/** The layers offloaded, then those the model has (its output counts as one). */
+export const LAYERS_OFFLOADED = /offloaded (\d+)\/(\d+) layers to GPU/;
 const HOST = 'CPU';
 
 /** What a layer that only partly fits leaves out (`get_overflow_pattern`), by what it keeps. */
@@ -92,12 +95,12 @@ export function launchLayout(lines: readonly string[]): LaunchLayout {
       fractions.set(Number(fraction[1]), fraction[2]!);
       continue;
     }
-    const using = USING.exec(line);
+    const using = USING_DEVICE.exec(line);
     if (using !== null) {
       devices.add(using[1]!);
       continue;
     }
-    const offloaded = fitting ? null : OFFLOADED.exec(line);
+    const offloaded = fitting ? null : LAYERS_OFFLOADED.exec(line);
     if (offloaded !== null) {
       const moeRules = moeInRam ? [{ pattern: EXPERTS, device: HOST }] : [];
       const first = Number(offloaded[2]) - Number(offloaded[1]);

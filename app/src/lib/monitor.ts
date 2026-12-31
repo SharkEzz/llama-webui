@@ -1,7 +1,7 @@
 import { defer, type HistoryDump, type Snapshot } from '@llama-webui/shared';
 import { create } from 'zustand';
 import { call as webCall } from './api';
-import { onWs, useWs, type WsStatus } from './ws';
+import { onOpen, onWs, useWs, type WsLike } from './ws';
 
 /**
  * Client-side history: timestamps (s, for uPlot) and one series per key, aligned point by point (null = gap).
@@ -48,14 +48,6 @@ function append(h: ClientHistory, s: Snapshot) {
     h.times.splice(0, extra);
     for (const values of h.series.values()) values.splice(0, extra);
   }
-}
-
-/** What the store follows of the push channel: its status (the web's `useWs`, or a store of a test). */
-interface WsLike {
-  getState: () => { readonly status: WsStatus };
-  subscribe: (
-    listener: (state: { readonly status: WsStatus }, prev: { readonly status: WsStatus }) => void,
-  ) => () => void;
 }
 
 /** The calls and the channel the store uses: the web's, or in a test a fake `fetch` and a store of its own. */
@@ -126,8 +118,8 @@ export const makeMonitor = ({ call, ws }: MonitorDeps) => {
     if (ws.getState().status === 'open') void reloadHistory();
   };
 
-  ws.subscribe((s, prev) => {
-    if (wanted && s.status === 'open' && prev.status !== 'open') void reloadHistory();
+  onOpen(ws, () => {
+    if (wanted) void reloadHistory();
   });
 
   return { store, snapshot, hello, wantHistory };

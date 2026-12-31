@@ -4,7 +4,7 @@
  * they are created (their order in a buffer), those the model does not use, the layers that hold a cache, and the graph
  * node by node. Where the layers go is not read: it depends on the memory that was free then.
  */
-import { type FlagCatalog, flagOf } from './flags.ts';
+import { type FlagCatalog, flagOf, isFlag } from './flags.ts';
 
 /** What makes a program log the graph (`ggml-backend.cpp`): 2 adds the nodes to the splits. */
 export const DRY_RUN_ENV = { GGML_SCHED_DEBUG: '2' } as const;
@@ -40,9 +40,6 @@ const NOT_KEPT = new Set([
   '--log-verbosity',
   '--offline',
 ]);
-
-/** `-1` and `-0.5` are values: a flag starts with a dash and a letter. */
-const isFlag = (arg: string): boolean => /^--?[a-z]/i.test(arg);
 
 /**
  * The arguments of the dry run of a server started with `args`: those `catalog` (the `--help` of `llama-fit-params`)

@@ -16,9 +16,9 @@ import { parseArgs } from 'node:util';
 import { DENSE_FFN } from '../../app/server/memory/layout.ts';
 import { blockSize, fileTypeName, tensorTypeName } from '../../app/server/models/ggml.ts';
 import { BLOCK_KEY_ARCHS, HOUSEHOLDERS, INDEXER_ROWS, SWA_PERIODS } from '../../app/server/models/gguf.ts';
-import { EXPERTS } from '../../app/server/models/sizes.ts';
 import { LAZY_ARCHS, LAZY_MIN_BYTES, PIPELINE_COPIES, SERVER_SLOTS } from '../../app/server/tuning/memory.ts';
 import { draftTypeOf } from '../../packages/webui-shared/src/llama/drafts.ts';
+import { EXPERT_TENSORS } from '../../packages/webui-shared/src/llama/tensors.ts';
 import {
   type Arch,
   archsOf,
@@ -156,7 +156,7 @@ function constantGaps(source: Checkout): string[] {
     }),
     ...differs({ what: 'copies of a pipeline between cards', theirs: copies, ours: String(PIPELINE_COPIES) }),
     ...differs({ what: 'slots of a server that is not told', theirs: slots, ours: String(SERVER_SLOTS) }),
-    ...patternGaps(source, { name: 'LLM_FFN_EXPS_REGEX', ours: EXPERTS }),
+    ...patternGaps(source, { name: 'LLM_FFN_EXPS_REGEX', ours: EXPERT_TENSORS }),
     ...patternGaps(source, { name: 'LLM_FFN_DENSE_REGEX', ours: DENSE_FFN }),
     ...Array.from(draftPrefixesOf(source)).flatMap(([type, prefix]) =>
       differs({ what: `draft model \`${prefix}\``, theirs: type, ours: draftTypeOf(`${prefix}model.gguf`) }),

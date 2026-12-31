@@ -1,14 +1,9 @@
-import type { MemoryKind } from '@llama-webui/shared';
+import { layerRole, type MemoryKind } from '@llama-webui/shared';
 import { Option, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
-import { EXPERTS } from '../models/sizes.ts';
 import { isInputTensor } from '../tuning/memory.ts';
 
 const LAYER = /^blk\.(\d+)\.(.*)$/;
-const NORM = /norm|_scale$/;
-const RECURRENT = /^ssm_|linear_attn/;
-const ATTENTION = /^(?:attn_|cross_attn_|indexer\.)/;
-const FEED_FORWARD = /^(?:ffn_|exp_probs)/;
 
 /** The layer of a tensor, null outside of them. */
 export const layerOf = (name: string): number | null => {
@@ -27,10 +22,9 @@ export const weightKind = (options: { readonly model: ModelInfo; readonly name: 
   const { model, name } = options;
   const m = Option.fromNullishOr(LAYER.exec(name));
   if (Option.isNone(m)) return isInputTensor(name) || isWithFirstLayer(name) ? 'embedding' : 'output';
-  const [, layer = '', role = ''] = m.value;
-  if (EXPERTS.test(role)) return 'experts';
-  if (NORM.test(role)) return 'norm';
-  if (RECURRENT.test(role)) return 'ssm';
-  if (ATTENTION.test(role)) return model.recurrentLayers[Number(layer)] === true ? 'ssm' : 'attention';
-  return FEED_FORWARD.test(role) ? 'ffn' : 'norm';
+  const [, layer = '', rest = ''] = m.value;
+  const role = layerRole(rest);
+  if (role === 'attention' && model.recurrentLayers[Number(layer)] === true) return 'ssm';
+  // A name the app does not know: with the small helper tensors.
+  return role ?? 'norm';
 };

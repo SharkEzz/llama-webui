@@ -157,6 +157,7 @@ export * from './llama/health.ts';
 export * from './llama/metrics.ts';
 export * from './llama/models.ts';
 export * from './llama/process.ts';
+export * from './llama/tensors.ts';
 export * from './llamaBuild.ts';
 export * from './logs.ts';
 export * from './memoryMap.ts';

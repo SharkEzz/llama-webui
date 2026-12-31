@@ -21,7 +21,7 @@ import { create } from 'zustand';
 import { formatEnv, parseArgs, parseEnv } from '@/components/args/argsText';
 import { errorMessage, errorTag, call as webCall } from './api';
 import { plural } from './format';
-import { onWs, useWs } from './ws';
+import { onOpen, onWs, useWs } from './ws';
 
 /** The form as typed: all text, converted on submit (the server validates and returns per-field errors). */
 export interface BenchForm {
@@ -451,9 +451,7 @@ export function startBenchSync(): void {
   onWs('bench-progress', receive);
   onWs('bench-run', receive);
   onWs('bench-deleted', receive);
-  useWs.subscribe((s, prev) => {
-    if (s.status === 'open' && prev.status !== 'open') void useBench.getState().load();
-  });
+  onOpen(useWs, () => void useBench.getState().load());
 }
 
 export const PHASE_LABEL: Record<BenchLive['phase'], string> = {

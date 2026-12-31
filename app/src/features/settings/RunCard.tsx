@@ -5,13 +5,13 @@ import {
   type LlamaBuildRun,
   type LlamaBuildStep,
 } from '@llama-webui/shared';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { Check, Circle, CircleDot, Copy, Square, Terminal, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { LogList } from '@/features/logs/LogList';
 import { LogRow } from '@/features/logs/LogRow';
 import { errorMessage } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
@@ -121,9 +121,6 @@ function Steps({ run }: { run: LlamaBuildRun }) {
   );
 }
 
-const SLACK_PX = 40;
-const ROW_PX = 20;
-
 const copyAll = async (lines: ReadonlyArray<LlamaBuildLine>) => {
   try {
     await copyText(lines.map((line) => line.text).join('\n'));
@@ -136,65 +133,18 @@ const copyAll = async (lines: ReadonlyArray<LlamaBuildLine>) => {
 /** What git, CMake and the compilers write; it follows the last line while it is in view. */
 function Output() {
   const lines = useLlamaCompile((s) => s.lines);
-  const scroller = useRef<HTMLElement>(null);
-  const userScroll = useRef(false);
   const [follow, setFollow] = useState(true);
-  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual is the virtualizer of choice; nothing memoizes what it returns
-  const virtualizer = useVirtualizer({
-    count: lines.length,
-    getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_PX,
-    overscan: 20,
-    getItemKey: (i) => lines[i]!.seq,
-  });
-  const last = lines.at(-1)?.seq;
-  useEffect(() => {
-    if (follow && last !== undefined) virtualizer.scrollToIndex(lines.length - 1, { align: 'end' });
-  }, [follow, last, lines.length, virtualizer]);
 
   return (
     <div className="relative">
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the handlers only tell a scroll by the user from one by the page */}
-      <section
-        ref={scroller}
-        aria-label="Output of the build"
+      <LogList
+        label="Output of the build"
         className="h-72 overflow-y-auto rounded-md border border-border bg-well p-3"
-        onWheel={(e) => {
-          if (e.deltaY < 0) userScroll.current = true;
-        }}
-        onPointerDown={() => (userScroll.current = true)}
-        onPointerUp={() => (userScroll.current = false)}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < SLACK_PX;
-          if (atBottom) {
-            userScroll.current = false;
-            setFollow(true);
-          } else if (userScroll.current) setFollow(false);
-        }}
-        onKeyDown={(e) => {
-          if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) userScroll.current = true;
-        }}
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the scrolling area must be reachable from the keyboard
-        tabIndex={0}
-      >
-        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-          {virtualizer.getVirtualItems().map((v) => {
-            const line = lines[v.index]!;
-            return (
-              <div
-                key={v.key}
-                data-index={v.index}
-                ref={virtualizer.measureElement}
-                className="absolute inset-x-0 top-0"
-                style={{ transform: `translateY(${v.start}px)` }}
-              >
-                <LogRow line={{ ...line, level: classifyLine(line.text).level, kind: 'other' }} />
-              </div>
-            );
-          })}
-        </div>
-      </section>
+        lines={lines}
+        render={(line) => <LogRow line={{ ...line, level: classifyLine(line.text).level, kind: 'other' }} />}
+        follow={follow}
+        onFollow={setFollow}
+      />
       <Button
         variant="secondary"
         size="icon-sm"

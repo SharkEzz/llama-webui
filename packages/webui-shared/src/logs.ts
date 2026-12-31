@@ -28,6 +28,16 @@ export type LogLine = typeof LogLine.Type;
 /** Log line written by llama-webui before each llama-server launch; the model placement is read from the next lines. */
 export const LAUNCH_LOG_PREFIX = '[llama-webui] launch:';
 
+/** The last launch `lines` hold: the line llama-webui wrote before it, and what was logged since. */
+export const lastLaunch = (
+  lines: ReadonlyArray<LogLine>,
+): Option.Option<{ readonly launch: LogLine; readonly after: ReadonlyArray<LogLine> }> =>
+  Arr.findLastIndex(lines, (line) => Str.startsWith(LAUNCH_LOG_PREFIX)(line.text)).pipe(
+    Option.flatMap((start) =>
+      Option.map(Arr.get(lines, start), (launch) => ({ launch, after: Arr.drop(lines, start + 1) })),
+    ),
+  );
+
 /**
  * Log line written by llama-webui after the launch line when the server's environment sets `GGML_CUDA_P2P`: llama.cpp
  * then enables direct transfers between the GPUs whose driver allows it, and logs nothing about it.
