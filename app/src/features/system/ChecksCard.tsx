@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { call } from '@/lib/api';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { formatBps, plural } from '@/lib/format';
 import { pickerItems, useModels } from '@/lib/models';
 import { useServer } from '@/lib/server';
@@ -233,7 +233,7 @@ function CheckRow({ check: c }: { check: Check }) {
         {c.command && (
           <div className="flex items-start gap-1.5 rounded-md bg-well py-1 pr-1 pl-2.5 inset-shadow-well">
             <code className="min-w-0 flex-1 py-0.5 font-mono text-xs break-all">{c.command}</code>
-            <Button variant="ghost" size="icon-xs" onClick={() => void copyText(c.command!)} aria-label="Copy command">
+            <Button variant="ghost" size="icon-xs" onClick={() => void copy(c.command!)} aria-label="Copy command">
               <Copy />
             </Button>
           </div>

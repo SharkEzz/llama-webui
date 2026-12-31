@@ -3,7 +3,7 @@ import { Check, Copy, RotateCcw } from 'lucide-react';
 import { memo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { Markdown } from './Markdown';
 import { MessageStats } from './MessageStats';
 import { Reasoning } from './Reasoning';
@@ -60,7 +60,8 @@ export const Message = memo(function Message({ message, live, canRegenerate, onR
                 size="icon-xs"
                 aria-label="Copy the reply"
                 onClick={() =>
-                  void copyText(content).then(() => {
+                  void copy(content).then((ok) => {
+                    if (!ok) return;
                     setCopied(true);
                     setTimeout(() => setCopied(false), 1500);
                   })

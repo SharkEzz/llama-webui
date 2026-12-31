@@ -322,7 +322,8 @@ existing databases:
   (`DEFAULT_TITLE = 'New conversation'`) and can be titled automatically.
 
 Validation errors come back field by field: the profile form and the settings editor map the `issues` of a
-`RequestInvalid` (`issues[i].path[0]`) to their fields, and other errors become toasts.
+`RequestInvalid` (`issues[i].path[0]`) to their fields, and other errors become toasts. A copy
+button calls `copy(text, done?)` (`lib/clipboard.ts`), which shows a refused copy as a toast too.
 
 ## Formatting numbers and dates
 

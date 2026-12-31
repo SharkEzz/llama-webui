@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 
 /** done: passes; todo: required and failing; warn: optional, could be better; info: nothing to do; loading. */
@@ -57,7 +57,7 @@ export function Command({ children }: { children: string }) {
   return (
     <div className="flex items-start gap-1.5 rounded-md bg-well py-1 pr-1 pl-2.5 inset-shadow-well">
       <code className="min-w-0 flex-1 py-0.5 font-mono text-xs break-all">{children}</code>
-      <Button variant="ghost" size="icon-xs" onClick={() => void copyText(children)} aria-label="Copy command">
+      <Button variant="ghost" size="icon-xs" onClick={() => void copy(children)} aria-label="Copy command">
         <Copy />
       </Button>
     </div>

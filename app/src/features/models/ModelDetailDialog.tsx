@@ -2,7 +2,6 @@ import type { ModelDetail } from '@llama-webui/shared';
 import { Copy, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,7 +15,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Facts } from '@/features/system/Facts';
 import { call, errorMessage } from '@/lib/api';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { downloadPath, useDownloads } from '@/lib/downloads';
 import { formatBytes, formatInt, formatParams } from '@/lib/format';
 import { useModelUpdates } from '@/lib/modelUpdates';
@@ -125,7 +124,7 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
             variant="ghost"
             disabled={!path}
             onClick={() => {
-              if (path) void copyText(path).then(() => toast.success('Path copied'));
+              if (path) void copy(path, 'Path copied');
             }}
           >
             <Copy /> Copy path

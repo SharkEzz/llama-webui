@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
@@ -31,7 +30,7 @@ import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { LogRow } from '@/features/logs/LogRow';
 import { call, errorMessage } from '@/lib/api';
-import { copyText } from '@/lib/clipboard';
+import { copy } from '@/lib/clipboard';
 import { formatDuration, formatInt, formatPct } from '@/lib/format';
 import { startLogsSync, useLogs } from '@/lib/logs';
 import { useProfiles } from '@/lib/profiles';
@@ -351,16 +350,7 @@ function CommandCard({
       icon={Terminal}
       actions={
         command && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              void copyText(command).then(
-                () => toast.success('Command copied'),
-                (e: unknown) => toast.error(errorMessage(e)),
-              )
-            }
-          >
+          <Button variant="ghost" size="sm" onClick={() => void copy(command, 'Command copied')}>
             <Copy /> Copy
           </Button>
         )
