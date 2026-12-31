@@ -1,15 +1,11 @@
 import { catalogOfHelp, type FlagCatalog, FlagsUnavailable } from '@llama-webui/shared';
 import { Cache, Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path } from 'effect';
-import { ChildProcess, ChildProcessSpawner } from 'effect/process';
+import { ChildProcessSpawner } from 'effect/process';
 import { which } from '../bench/which.ts';
 import { expandHome } from '../config/Home.ts';
-import { boundedText } from '../process/bounded.ts';
+import { readHelp } from '../process/help.ts';
 import { CacheMetrics, cacheLoad, cacheLookup } from '../runtime/Metrics.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
-
-/** How long `--help` may run, and how much it may print. */
-const HELP_TIMEOUT = '5 seconds';
-const MAX_OUTPUT = 16 * 1024 * 1024;
 
 /** The flags of the configured llama-server, from its `--help`. */
 export class Flags extends Context.Service<
@@ -46,28 +42,21 @@ export class Flags extends Context.Service<
       });
 
       /** `<binary> --help` parsed; the reason it gave no catalogue is not kept, only that it gave none. */
-      const readHelp = Effect.fn('Flags.readHelp')(
+      const readCatalog = Effect.fn('Flags.readCatalog')(
         function* (binary: string) {
           yield* cacheLoad('flags');
-          const handle = yield* spawner.spawn(
-            ChildProcess.make(binary, ['--help'], { stdin: 'ignore', stderr: 'ignore', forceKillAfter: '1 second' }),
-          );
-          const [text, code] = yield* Effect.all([boundedText(handle.stdout, MAX_OUTPUT), handle.exitCode], {
-            concurrency: 2,
-          });
-          if (code !== 0) return yield* Effect.fail(`exit code ${code}`);
+          const text = yield* readHelp(binary);
           const catalog = catalogOfHelp(text);
           return catalog ?? (yield* Effect.fail('no flag listed'));
         },
-        Effect.scoped,
-        Effect.timeout(HELP_TIMEOUT),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.trackDuration(CacheMetrics.flagsHelp),
         (effect, binary) =>
           Effect.mapError(effect, () => FlagsUnavailable.make({ message: `llama-server --help failed (${binary})` })),
       );
 
       /** The catalogue of `binary` and the stamp of its file, read before `--help` runs. */
-      const load = (binary: string) => Effect.all({ stamp: stampOf(binary), catalog: readHelp(binary) });
+      const load = (binary: string) => Effect.all({ stamp: stampOf(binary), catalog: readCatalog(binary) });
 
       // A success stays until its file's stamp changes; a failure is not kept, so the next call runs `--help` again.
       const cache = yield* Cache.makeWith(load, {

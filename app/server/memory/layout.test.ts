@@ -494,7 +494,9 @@ test('weightKind sorts the tensors of real models by role', () => {
   expect(kinds(['output.weight', 'output_norm.weight', 'output_hc_up.weight'])).toStrictEqual(
     Arr.replicate('output', 3),
   );
-  expect(kinds(['blk.1.attn_q.weight', 'blk.1.indexer.k_proj.weight'])).toStrictEqual(['attention', 'attention']);
+  expect(
+    kinds(['blk.1.attn_q.weight', 'blk.1.indexer.k_proj.weight', 'blk.1.indexer_compressor_kv.weight']),
+  ).toStrictEqual(Arr.replicate('attention', 3));
   expect(kinds(['blk.0.attn_qkv_gate.weight', 'blk.0.ssm_out.weight'])).toStrictEqual(['ssm', 'ssm']);
   expect(kinds(['blk.0.ffn_down_exps.weight', 'blk.0.ffn_gate_up_exps.weight'])).toStrictEqual(['experts', 'experts']);
   expect(kinds(['blk.0.ffn_down_shexp.weight', 'blk.0.ffn_gate_inp.weight'])).toStrictEqual(['ffn', 'ffn']);

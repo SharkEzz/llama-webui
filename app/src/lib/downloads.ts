@@ -13,7 +13,7 @@ import { create } from 'zustand';
 import { errorMessage, call as webCall } from './api';
 import { useModels } from './models';
 import { useModelUpdates } from './modelUpdates';
-import { onWs, useWs } from './ws';
+import { onOpen, onWs, useWs } from './ws';
 
 /**
  * Absolute path of a downloaded item's model (its first shard): what the models list and the detail dialog use.
@@ -281,9 +281,7 @@ export function startDownloadsSync(options: { readonly navigate: (to: string) =>
   onWs('download-progress', receive);
   onWs('download', receive);
   onWs('download-deleted', receive);
-  useWs.subscribe((s, prev) => {
-    if (s.status === 'open' && prev.status !== 'open') void useDownloads.getState().load();
-  });
+  onOpen(useWs, () => void useDownloads.getState().load());
 }
 
 /** Overall progress of the queue (0–1), null when idle: finished bytes of the active items plus the live files. */

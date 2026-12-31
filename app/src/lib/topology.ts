@@ -1,7 +1,7 @@
 import type { ModelPlacement, TopologyGraph } from '@llama-webui/shared';
 import { create } from 'zustand';
 import { call as webCall } from './api';
-import { onWs, useWs, type WsStatus } from './ws';
+import { onWs, readWhileShown, useWs, type WsLike } from './ws';
 
 interface TopologyState {
   /** Hardware graph (sysfs); null until it has been read. */
@@ -10,14 +10,6 @@ interface TopologyState {
   placement: ModelPlacement | null;
   /** The last read of /api/topology failed. */
   error: boolean;
-}
-
-/** What the store follows of the push channel: its status (the web's `useWs`, or a store of a test). */
-interface WsLike {
-  getState: () => { readonly status: WsStatus };
-  subscribe: (
-    listener: (state: { readonly status: WsStatus }, prev: { readonly status: WsStatus }) => void,
-  ) => () => void;
 }
 
 /** The calls and the channel the store uses: the web's, or in a test a fake `fetch` and a store of its own. */
@@ -60,24 +52,8 @@ export const makeTopology = ({ call, ws }: TopologyDeps) => {
     store.setState({ placement });
   };
 
-  /**
-   * Reads the graph while a page shows it; the returned function stops. With the channel open, at once; while it
-   * connects, once it opens (one read on a cold load, after which no placement message is missed); with the channel
-   * down, at once (the page shows the graph or the failure without waiting). Then again on each reconnect.
-   */
-  const watch = (): (() => void) => {
-    let read = false;
-    const readNow = () => {
-      read = true;
-      void refresh();
-    };
-    if (ws.getState().status !== 'connecting') readNow();
-    return ws.subscribe((s, prev) => {
-      if (s.status === 'open' && prev.status !== 'open') readNow();
-      // The first connection failed: read anyway, the page then says whether the server answers.
-      else if (s.status === 'closed' && !read) readNow();
-    });
-  };
+  /** Reads the graph while a page shows it (`readWhileShown`); the returned function stops. */
+  const watch = (): (() => void) => readWhileShown(ws, () => void refresh());
 
   return { store, refresh, receive, watch };
 };

@@ -22,6 +22,7 @@ import { type HttpClientError, HttpClientRequest } from 'effect/http';
 import { AppConfig } from '../config/AppConfig.ts';
 import { type HubError, hubError, reasonOf } from '../hf/HfClient.ts';
 import { HfHttp } from '../hf/HfHttp.ts';
+import { getFile, resolveUrl } from '../hf/resolveFile.ts';
 import { hfEndpoint, hfToken, hubHeaders } from '../hf/token.ts';
 import { parseCsv } from './csv.ts';
 import { fixedOrder, fnv1a } from './order.ts';
@@ -36,8 +37,6 @@ const GPQA_FILE = 'gpqa_diamond.csv';
 const MMLU_PRO_REPO = 'TIGER-Lab/MMLU-Pro';
 /** The rows of a page the datasets server gives at most. */
 const PAGE_LENGTH = 100;
-/** How many redirects the GPQA download follows (the Hub's `resolve` answers one, to the CDN): the next one fails it. */
-const MAX_REDIRECTS = 6;
 /** The filler the MMLU-Pro options are padded with. */
 const FILLER = 'N/A';
 /** The file of the MMLU-Pro pages received so far while the download goes on: not a `.json`, so never taken as a dataset. */
@@ -445,26 +444,23 @@ export class QualityDatasets extends Context.Service<
           Effect.gen(function* () {
             const { token } = yield* hfToken.pipe(Effect.provideService(FileSystem.FileSystem, fs));
             const endpoint = yield* hfEndpoint;
-            const origin = Option.map(Option.fromNullishOr(URL.parse(endpoint)), (url) => url.origin);
-            let url = `${endpoint}/datasets/${GPQA_REPO}/resolve/${GPQA_REVISION}/${GPQA_FILE}`;
-            for (let hops = 0; ; hops++) {
-              const onEndpoint = Option.exists(origin, (o) => URL.parse(url)?.origin === o);
-              const response = yield* http
-                .execute(HttpClientRequest.get(url, { headers: hubHeaders(onEndpoint ? token : null) }))
-                .pipe(Effect.mapError((error) => error.pipe(reasonOf, unreachable)));
-              const location = response.headers.location;
-              if (response.status >= 300 && response.status < 400 && location !== undefined) {
-                if (hops === MAX_REDIRECTS) return yield* unreachable('too many redirects');
-                const next = URL.parse(location, url);
-                if (next === null) return yield* unreachable(`invalid redirect to ${location}`);
-                url = next.href;
-                continue;
-              }
-              if (response.status < 200 || response.status >= 300) {
-                return yield* hubError(response, { repo: GPQA_REPO, hasToken: token !== null });
-              }
-              return yield* response.text.pipe(Effect.mapError((error) => error.pipe(reasonOf, unreachable)));
+            const response = yield* getFile({
+              url: resolveUrl({
+                endpoint,
+                repo: `datasets/${GPQA_REPO}`,
+                revision: GPQA_REVISION,
+                path: GPQA_FILE,
+              }),
+              endpoint,
+              token,
+            }).pipe(
+              Effect.provideService(HfHttp, http),
+              Effect.catchTag('TooManyRedirects', ({ message }) => HfUnreachable.make({ message })),
+            );
+            if (response.status < 200 || response.status >= 300) {
+              return yield* hubError(response, { repo: GPQA_REPO, hasToken: token !== null });
             }
+            return yield* response.text.pipe(Effect.mapError((error) => error.pipe(reasonOf, unreachable)));
           }),
         ).pipe(
           Effect.catchTag('Transient', ({ error }) => Effect.fail(error)),

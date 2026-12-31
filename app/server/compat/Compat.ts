@@ -21,7 +21,6 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Effect, Option, Result, Schema, String as Str } from 'effect';
 import type { HttpClientResponse } from 'effect/http';
-import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { BenchHardware } from '../bench/BenchHardware.ts';
 import { BenchRunner } from '../bench/BenchRunner.ts';
 import { which } from '../bench/which.ts';
@@ -30,7 +29,7 @@ import { expandHome, homeDir } from '../config/Home.ts';
 import { Flags } from '../flags/Flags.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { baseUrlOf, readProps, targetOf } from '../llama/probes.ts';
-import { boundedText } from '../process/bounded.ts';
+import { readHelp } from '../process/help.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
@@ -67,9 +66,6 @@ const PROPS_FIELDS: ReadonlyArray<readonly [string, (props: ServerProps) => unkn
 
 /** How long one request to llama-server may take. */
 const PROBE_TIMEOUT = '2 seconds';
-/** How long `llama-bench --help` may run, and how much it may print. */
-const HELP_TIMEOUT = '5 seconds';
-const MAX_HELP = 1024 * 1024;
 
 /** A check before its outcome. */
 interface Check {
@@ -226,18 +222,10 @@ const binaryChecks = Effect.gen(function* () {
 /** The flags `<bench> --help` lists; none when it fails, times out or lists nothing. */
 const benchHelp = Effect.fn('Compat.benchHelp')(
   function* (bench: string) {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const handle = yield* spawner.spawn(
-      ChildProcess.make(bench, ['--help'], { stdin: 'ignore', stderr: 'ignore', forceKillAfter: '1 second' }),
-    );
-    const [text, code] = yield* Effect.all([boundedText(handle.stdout, MAX_HELP), handle.exitCode], {
-      concurrency: 2,
-    });
-    const listed = code === 0 ? parseBenchHelp(text) : [];
+    const text = yield* readHelp(bench);
+    const listed = parseBenchHelp(text);
     return Arr.isArrayNonEmpty(listed) ? Option.some(new Set(listed)) : Option.none<ReadonlySet<string>>();
   },
-  Effect.scoped,
-  Effect.timeout(HELP_TIMEOUT),
   Effect.orElseSucceed(() => Option.none<ReadonlySet<string>>()),
 );
 

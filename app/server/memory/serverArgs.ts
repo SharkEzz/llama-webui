@@ -1,7 +1,6 @@
 import { Array as Arr, Option, Record, String as Str } from 'effect';
+import { withoutSetpriv } from '../process/setpriv.ts';
 
-/** What ends the options of `setpriv` in the command of a managed server. */
-const END_OF_OPTIONS = '--';
 const MODEL_FLAGS = ['-m', '--model'];
 
 /** The variables llama-server reads as a flag with a value, among those that tell where a model goes and its caches' size. */
@@ -62,16 +61,7 @@ const dashed = (arg: string): string => {
 export const serverCommand = (
   argv: ReadonlyArray<string>,
 ): { readonly binary: string; readonly args: ReadonlyArray<string> } => {
-  const own =
-    argv[0] === 'setpriv'
-      ? Option.match(
-          Arr.findFirstIndex(argv, (arg) => arg === END_OF_OPTIONS),
-          {
-            onNone: () => argv,
-            onSome: (i) => Arr.drop(argv, i + 1),
-          },
-        )
-      : argv;
+  const own = withoutSetpriv(argv);
   return { binary: own[0] ?? '', args: Arr.map(Arr.drop(own, 1), dashed) };
 };
 

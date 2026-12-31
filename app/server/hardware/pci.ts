@@ -13,7 +13,9 @@ import {
 } from 'effect';
 import { physicalDisks } from '../collectors/disk.ts';
 import { readTrimmed } from '../collectors/read.ts';
+import { parseMeminfo } from '../collectors/system.ts';
 import { readCpuInfo } from './cpu.ts';
+import { isGpuClass, vendorOf } from './pciDevice.ts';
 import { isHostBridge, readLinkCurrent, readLinkMax, readNum, slotLink } from './pcieLink.ts';
 import { displayName, PciIds } from './PciIds.ts';
 import { chipsetLabel, cpuLabel } from './pciLabels.ts';
@@ -70,12 +72,6 @@ const isChipset = Effect.fnUntraced(function* (up: string, root: string, entry: 
   if (upVendor === null || upVendor !== rootVendor) return false;
   return removable !== 'removable' && !/thunderbolt|usb4/i.test(Option.getOrElse(entry, () => ''));
 });
-
-const VENDORS: Readonly<Record<string, TopologyNode['vendor']>> = {
-  '0x10de': 'nvidia',
-  '0x1002': 'amd',
-  '0x8086': 'intel',
-};
 
 /** PCIe link `from → to` whose downstream side is `linkPath` and upstream port `portPath`; no link attributes: internal. */
 const pcieLink = Effect.fnUntraced(function* (
@@ -157,8 +153,8 @@ const blockDevices = Effect.fnUntraced(function* (sysRoot: string) {
 const ramNode = Effect.fnUntraced(function* (sysRoot: string, procRoot: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const mem = yield* readTrimmed(path.join(procRoot, 'meminfo'));
-  const kb = Number(/^MemTotal:\s+(\d+)\s*kB/m.exec(mem ?? '')?.[1]);
+  const meminfo = yield* readTrimmed(path.join(procRoot, 'meminfo'));
+  const mem = parseMeminfo(meminfo ?? '');
   const hwmon = path.join(sysRoot, 'class', 'hwmon');
   const entries = yield* fs.readDirectory(hwmon).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
   const readings = yield* Effect.forEach(entries, (entry) =>
@@ -174,7 +170,7 @@ const ramNode = Effect.fnUntraced(function* (sysRoot: string, procRoot: string) 
     kind: 'ram',
     label: 'Memory',
     detail: {
-      totalBytes: Number.isFinite(kb) ? kb * 1024 : null,
+      totalBytes: mem?.totalBytes ?? null,
       dimms: temps.length > 0 ? temps.length : null,
       tempC: Arr.isReadonlyArrayNonEmpty(temps) ? Arr.max(temps, Num.Order) : null,
     },
@@ -232,7 +228,7 @@ export const readPciTopology = Effect.fn('pci.readPciTopology')(function* (
 
   for (const busId of busIds) {
     const cls = (yield* readTrimmed(path.join(devicesDir, busId, 'class'))) ?? '';
-    const kind = Str.startsWith('0x03')(cls) ? 'gpu' : Str.startsWith('0x0108')(cls) ? 'nvme' : null;
+    const kind = isGpuClass(cls) ? 'gpu' : Str.startsWith('0x0108')(cls) ? 'nvme' : null;
     if (kind === null) continue;
     const real = yield* fs.realPath(path.join(devicesDir, busId)).pipe(Effect.option);
     if (Option.isNone(real)) continue;
@@ -270,7 +266,7 @@ export const readPciTopology = Effect.fn('pci.readPciTopology')(function* (
     }
 
     const id = `pci:${busId}`;
-    const vendor = VENDORS[vendorId ?? ''] ?? 'other';
+    const vendor = vendorOf(vendorId);
     if (kind === 'gpu') {
       nodes.push({
         id,

@@ -1,4 +1,5 @@
 import {
+  fileName,
   type DownloadItem,
   type HfRepo,
   type HfVariant,
@@ -21,7 +22,7 @@ import { copyText } from '@/lib/clipboard';
 import { useDownloads } from '@/lib/downloads';
 import { formatBytes } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { baseName, hfReference, hubFileUrl, isRegular } from './details';
+import { hfReference, hubFileUrl, isRegular } from './details';
 import { FitBadge } from './FitBadge';
 import { DetailsHeading, GgufDetails } from './GgufDetails';
 import { useVramBytes } from './vram';
@@ -326,7 +327,7 @@ function VariantDetails({ v, repo }: { v: HfVariant; repo: HfRepo }) {
                 rel="noreferrer"
                 title={f.path}
               >
-                {baseName(f.path)}
+                {fileName(f.path)}
               </a>
               {f.sha256 && (
                 <button

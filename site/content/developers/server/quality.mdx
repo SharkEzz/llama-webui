@@ -60,7 +60,7 @@ Requests go through `HfHttp` (the proxy of the environment, `LLAMA_WEBUI_TEST_OF
 
 - **GPQA Diamond** is read through `<HF_ENDPOINT>/datasets/Idavidrein/gpqa/resolve/<revision>/gpqa_diamond.csv` at a
   **revision pinned in the code** (`GPQA_REVISION`), which is the dataset's version. The token (`hfToken`) is sent to
-  the endpoint's origin only; the redirects (the Hub answers one, to its CDN) are followed by hand, six at most, and
+  the endpoint's origin only; the redirects (the Hub answers one, to its CDN) are followed by `getFile()` of `app/server/hf/resolveFile.ts`, six at most, and
   the token does not follow them. A refused access gives `HfGated`, `HfUnauthorized` or `HfNotFound`, worded by the
   Hub client's `hubError`. The CSV is parsed by `parseCsv()` into the question, the correct answer first, then the three
   incorrect ones.

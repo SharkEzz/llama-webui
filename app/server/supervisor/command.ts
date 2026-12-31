@@ -8,6 +8,7 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Config, ConfigProvider, Effect, Option, Path, Predicate, Record, String as Str } from 'effect';
 import { expandHomeIn, homeDir } from '../config/Home.ts';
+import { dyingWithUs } from '../process/setpriv.ts';
 
 /** What the supervisor runs for a profile, and what it tells about it. */
 export interface BuiltCommand {
@@ -191,7 +192,7 @@ export const commandOf = (options: {
     '--props',
   ];
   return {
-    argv: ['setpriv', '--pdeathsig', 'KILL', '--', ...server],
+    argv: dyingWithUs(server),
     display: shellQuote(server),
     cwd: profilePaths({ profile, home, cwd: options.cwd, path }).cwd,
     env,

@@ -206,13 +206,14 @@ const bench = [
   ...spec.benchArgs,
 ];
 const command: RunCommand = {
-  argv: ['setpriv', '--pdeathsig', 'KILL', '--', ...bench],
+  argv: dyingWithUs(bench),
   display: shellQuote(bench),
   server: Option.none(),
 };
 ```
 
-The displayed command leaves out the `setpriv` prefix.
+`dyingWithUs()` (`app/server/process/setpriv.ts`) puts `setpriv --pdeathsig KILL --` before the command; the displayed
+command leaves it out.
 
   </Tab>
   <Tab title="Server">
@@ -297,7 +298,7 @@ changes it.
   </Step>
   <Step title="Stop">
 
-The server is always stopped, whatever happened (`stopGently()`, in a finalizer of the trial's scope): `SIGTERM`,
+The server is always stopped, whatever happened (`stopGently()` of `app/server/process/stopGently.ts`, in a finalizer of the trial's scope): `SIGTERM`,
 then `SIGKILL` after 5 seconds. An interruption (llama-webui stopping) kills it at once (`killSignal: 'SIGKILL'`).
 
   </Step>

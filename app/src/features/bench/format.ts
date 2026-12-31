@@ -1,9 +1,6 @@
 import { type BenchRun, benchArgs, type Measure, serverArgs, shellQuote } from '@llama-webui/shared';
 import { fmt, formatRate, formatStddev } from '@/lib/format';
 
-/** File name without directory or `.gguf`. */
-export const modelName = (path: string) => (path.split('/').pop() ?? path).replace(/\.gguf$/, '');
-
 /** The run's flags in its tool's syntax (plus the extra flags for a server run). */
 export function flagsOf(run: BenchRun): string {
   const s = run.spec;

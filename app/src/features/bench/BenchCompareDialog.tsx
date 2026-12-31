@@ -1,27 +1,29 @@
-import { type BenchParams, type BenchRun, benchArgs, serverArgs } from '@llama-webui/shared';
+import { type BenchParams, type BenchRun, benchArgs, paramFlag, serverArgs } from '@llama-webui/shared';
 import { TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { KIND_LABEL } from '@/lib/bench';
 import { formatShortDate } from '@/lib/format';
+import { stem } from '@/lib/stem';
 import { cn } from '@/lib/utils';
 import { BenchBars } from './BenchBars';
-import { formatAccept, formatMeasure, formatMib, modelName } from './format';
+import { formatAccept, formatMeasure, formatMib } from './format';
 
-const PARAM_ROWS: { key: keyof BenchParams; label: string }[] = [
-  { key: 'ngl', label: '-ngl' },
-  { key: 'ncmoe', label: '-ncmoe' },
-  { key: 'dev', label: '-dev' },
-  { key: 'ts', label: '-ts' },
-  { key: 'sm', label: '-sm' },
-  { key: 'fa', label: '-fa' },
-  { key: 'ctk', label: '-ctk' },
-  { key: 'ctv', label: '-ctv' },
-  { key: 'ot', label: '-ot' },
-  { key: 't', label: '-t' },
-  { key: 'b', label: '-b' },
-  { key: 'ub', label: '-ub' },
+/** The parameters in the order of the table: the tensor overrides, which can be long, after the short values. */
+const PARAM_ROWS: readonly (keyof BenchParams)[] = [
+  'ngl',
+  'ncmoe',
+  'dev',
+  'ts',
+  'sm',
+  'fa',
+  'ctk',
+  'ctv',
+  'ot',
+  't',
+  'b',
+  'ub',
 ];
 
 /** A flag's value in the run's tool syntax (“default” when absent). */
@@ -107,12 +109,12 @@ export function BenchCompareDialog({
             )}
             {row(
               'Model',
-              runs.map((r) => modelName(r.spec.modelPath)),
+              runs.map((r) => stem(r.spec.modelPath)),
             )}
-            {PARAM_ROWS.map((p) =>
+            {PARAM_ROWS.map((key) =>
               row(
-                p.label,
-                runs.map((r) => paramText(r, p.key)),
+                paramFlag(key),
+                runs.map((r) => paramText(r, key)),
               ),
             )}
             {row(

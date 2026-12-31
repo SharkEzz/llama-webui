@@ -9,7 +9,7 @@ import type {
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { errorMessage, call as webCall } from './api';
-import { onWs, useWs } from './ws';
+import { onOpen, onWs, useWs } from './ws';
 
 /** The messages of the quality runs on the push channel. */
 type QualityMessage = Extract<WsMessage, { type: 'quality-run' | 'quality-progress' | 'quality-deleted' }>;
@@ -165,9 +165,7 @@ export function startQualitySync(): void {
   onWs('quality-progress', receive);
   onWs('quality-run', receive);
   onWs('quality-deleted', receive);
-  useWs.subscribe((s, prev) => {
-    if (s.status === 'open' && prev.status !== 'open') void useQuality.getState().load();
-  });
+  onOpen(useWs, () => void useQuality.getState().load());
 }
 
 /**

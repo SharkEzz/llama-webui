@@ -12,6 +12,12 @@ export interface FlagCatalog {
   byName: Map<string, Flag>;
 }
 
+/**
+ * Whether an argument names a flag (`-c`, `--numa`, `--ctx-size=8192`, and `---c`, which llama-server refuses), not a
+ * value (`-1`, `-.5`, `-`).
+ */
+export const isFlag = (arg: string): boolean => /^-(?!\.?\d)./.test(arg);
+
 const HELP_COLUMN = 40;
 const INDENT = ' '.repeat(HELP_COLUMN);
 const SECTION = /^----- (.+) -----$/;
@@ -172,7 +178,7 @@ export function unknownFlags(catalog: FlagCatalog, args: ReadonlyArray<string>):
   const unknown: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg.length < 2 || !arg.startsWith('-') || /^-\d/.test(arg)) continue;
+    if (!isFlag(arg)) continue;
     if (!acceptsFlag(catalog, arg)) unknown.push(withoutValue(arg));
     if (!arg.includes('=') && flagOf(catalog, arg)?.value !== undefined) i++;
   }

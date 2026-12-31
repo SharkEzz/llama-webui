@@ -1,6 +1,7 @@
 import { Option } from 'effect';
 import { afterEach, expect, test, vi } from 'vitest';
-import { decodeFrame } from './ws';
+import { create } from 'zustand';
+import { decodeFrame, onOpen, type WsStatus } from './ws';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -25,4 +26,16 @@ test('a frame that does not decode is none, and logged with why', () => {
     expect(message).toBe('llama-webui: a message of the server does not decode');
     expect(error).toHaveProperty('_tag', 'SchemaError');
   }
+});
+
+test('onOpen runs on each opening of the channel, until stopped', () => {
+  const ws = create<{ status: WsStatus }>()(() => ({ status: 'connecting' }));
+  const opened = vi.fn<() => void>();
+  const stop = onOpen(ws, opened);
+  for (const status of ['open', 'open', 'closed', 'open'] as const) ws.setState({ status });
+  expect(opened).toHaveBeenCalledTimes(2);
+  stop();
+  ws.setState({ status: 'closed' });
+  ws.setState({ status: 'open' });
+  expect(opened).toHaveBeenCalledTimes(2);
 });
