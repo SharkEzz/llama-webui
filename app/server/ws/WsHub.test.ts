@@ -276,10 +276,14 @@ it.live('a client closed for being too slow gets 4001, after an unbroken start o
   }),
 );
 
-/** A hub on the test clock, and a client of it whose every write after its hello waits, but for the close. */
+/**
+ * A hub on the test clock, and a client of it whose every write after its hello waits, but for the close; `pull` is
+ * what it sends (nothing by default), `writes` how many messages were given to its socket.
+ */
 const blocked = Effect.fn('blocked')(function* (
   options: Parameters<typeof WsHub.layerWith>[0],
   before: ReadonlyArray<WsMessage> = [],
+  pull: Effect.Effect<Arr.NonEmptyReadonlyArray<string>> = Effect.never,
 ) {
   const ctx = yield* Layer.build(
     WsHub.layerWith(options).pipe(Layer.provideMerge(AppInfo.layer), Layer.provideMerge(Shutdown.layer)),
@@ -288,17 +292,21 @@ const blocked = Effect.fn('blocked')(function* (
   yield* Effect.forEach(before, hub.publish, { discard: true });
   const greeted = yield* Deferred.make<void>();
   const closed = yield* Deferred.make<number>();
+  const writes = yield* Ref.make(0);
   const write = (chunk: Uint8Array | string | Socket.CloseEvent) =>
     Socket.isCloseEvent(chunk)
       ? closed.pipe(Deferred.succeed(chunk.code), Effect.asVoid)
-      : Deferred.succeed(greeted, undefined).pipe(Effect.flatMap((first) => (first ? Effect.void : Effect.never)));
+      : Ref.update(writes, Num.increment).pipe(
+          Effect.andThen(Deferred.succeed(greeted, undefined)),
+          Effect.flatMap((first) => (first ? Effect.void : Effect.never)),
+        );
   const socket = Socket.make({
-    reader: Effect.succeed({ pull: Effect.never, upgrade: () => Effect.void }),
+    reader: Effect.succeed({ pull, upgrade: () => Effect.void }),
     writer: Effect.succeed({ write, writeAll: () => Effect.never }),
   });
   const attached = yield* hub.attach(socket).pipe(Effect.forkChild);
   yield* Deferred.await(greeted);
-  return { hub, closed, attached };
+  return { hub, closed, attached, writes };
 });
 
 it.effect('a client stuck on the snapshot of its greeting is closed by the heartbeat', () =>
@@ -321,6 +329,29 @@ it.effect('a client stuck on the snapshot of its greeting is closed when it fall
     const code = yield* Deferred.await(closed);
     assert.strictEqual(code, 4001);
     yield* Fiber.join(attached);
+  }),
+);
+
+it.effect('the snapshot of the greeting counts in what waits for a client', () =>
+  Effect.gen(function* () {
+    // The snapshot alone is over the limit, encoded for this client: no other was connected when it was published.
+    const { hub, attached } = yield* blocked({ pingInterval: '15 seconds', maxBacklog: 100 }, [snapshot(1)]);
+    yield* hub.publish(large(5000));
+    const size = yield* hub.size;
+    assert.strictEqual(size, 0);
+    yield* Fiber.join(attached);
+  }),
+);
+
+it.effect('a client that sends pongs but does not read has one ping waiting at most', () =>
+  Effect.gen(function* () {
+    const pongs = Effect.succeed(Arr.of('{"type":"pong"}')).pipe(Effect.delay('5 seconds'));
+    const { hub, writes } = yield* blocked({ pingInterval: '15 seconds' }, [], pongs);
+    yield* TestClock.adjust('5 minutes');
+    const size = yield* hub.size;
+    const written = yield* Ref.get(writes);
+    // Its hello and one ping.
+    assert.deepStrictEqual([size, written], [1, 2]);
   }),
 );
 

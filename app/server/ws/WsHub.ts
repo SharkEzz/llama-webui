@@ -12,6 +12,7 @@ import {
   Queue,
   Ref,
   Schema,
+  Semaphore,
   String as Str,
   SynchronizedRef,
 } from 'effect';
@@ -40,29 +41,23 @@ const Flush: unique symbol = Symbol('WsHub.Flush');
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(WsMessage));
 
-/**
- * A published message, encoded once by `publish` for every client when one is connected: the text, or null when no
- * client was counted then (each client that still gets it encodes it itself: one subscribed meanwhile, the greeting).
- */
-interface Outgoing {
+/** The last snapshot published: its text, or null when no client was connected to encode it for. */
+interface Kept {
   readonly message: WsMessage;
   readonly text: string | null;
 }
 
 /** A connected client, as the hub sees it. */
 interface Client {
-  /** What was published to it and not taken yet, in order. */
-  readonly queue: Queue.Queue<Outgoing | typeof Flush>;
+  /** The texts to send it after its hello, in order: the snapshot kept, then what is published. */
+  readonly queue: Queue.Queue<string | typeof Flush>;
   /** Completed once it took `Flush` (or left). */
   readonly flushed: Deferred.Deferred<void>;
-  /** The characters published to it and not written to its socket yet. */
+  /** The characters queued for it and not written to its socket yet. */
   readonly backlog: Ref.Ref<number>;
   /** Completed when a message was published while its backlog was over the limit: it is then closed. */
   readonly tooSlow: Deferred.Deferred<void>;
 }
-
-/** What a message adds to a backlog: nothing for one that no client was counted for. */
-const sizeOf = (out: Outgoing): number => out.text?.length ?? 0;
 
 /** A message that does not encode (a number that is not finite…) is a bug of what published it: logged, not sent. */
 const encodeOrLog = (message: WsMessage): Effect.Effect<Option.Option<string>> =>
@@ -110,7 +105,7 @@ export class WsHub extends Context.Service<
         // more, and a page would wait that long for its first values. Published and kept in one step under its lock,
         // and read in the step that counts a client in: the client gets it then every message published after it,
         // none twice and none missed.
-        const lastSnapshot = yield* SynchronizedRef.make<Option.Option<Outgoing>>(Option.none());
+        const lastSnapshot = yield* SynchronizedRef.make<Option.Option<Kept>>(Option.none());
 
         yield* shutdown.before(
           Effect.gen(function* () {
@@ -145,15 +140,34 @@ export class WsHub extends Context.Service<
           );
 
         /**
-         * Queues a message for a client. One already over the limit leaves in this same step: it gets neither this
-         * message nor a later one, which would hide from it that this one is missing.
+         * Queues the text of a message for a client. One already over the limit leaves in this same step: it gets
+         * neither this message nor a later one, which would hide from it that this one is missing.
          */
-        const enqueue = Effect.fnUntraced(function* (client: Client, out: Outgoing) {
-          const waiting = yield* Ref.getAndUpdate(client.backlog, (size) => size + sizeOf(out));
-          if (waiting <= maxBacklog) return yield* Queue.offer(client.queue, out);
+        const enqueue = Effect.fnUntraced(function* (client: Client, text: string) {
+          const waiting = yield* Ref.getAndUpdate(client.backlog, (size) => size + text.length);
+          if (waiting <= maxBacklog) return yield* Queue.offer(client.queue, text);
           yield* leave(client);
           return yield* Deferred.succeed(client.tooSlow, undefined);
         });
+
+        /**
+         * Counts a client in and queues the last snapshot for it, in one step under the lock of `publish`. A snapshot
+         * published while no client was connected is encoded here, for the next ones too; one that does not encode is
+         * logged and kept no longer.
+         */
+        const admit = (client: Client) =>
+          SynchronizedRef.updateEffect(
+            lastSnapshot,
+            Effect.fnUntraced(function* (last) {
+              yield* join(client);
+              if (Option.isNone(last)) return last;
+              const { message, text: known } = last.value;
+              const text = known === null ? yield* encodeOrLog(message) : Option.some(known);
+              if (Option.isNone(text)) return Option.none();
+              yield* enqueue(client, text.value);
+              return Option.some({ message, text: text.value });
+            }),
+          );
 
         const attach = Effect.fn('WsHub.attach')(
           function* (socket: Socket.Socket) {
@@ -168,31 +182,25 @@ export class WsHub extends Context.Service<
               );
             const send = (message: WsMessage) =>
               Effect.flatMap(encodeOrLog(message), Option.match({ onNone: () => Effect.void, onSome: sendText }));
-            /** A published message: its text when `publish` encoded it, else encoded here. */
-            const sendOut = (out: Outgoing) => (out.text === null ? send(out.message) : sendText(out.text));
             const client: Client = {
-              queue: yield* Queue.unbounded<Outgoing | typeof Flush>(),
+              queue: yield* Queue.unbounded<string | typeof Flush>(),
               flushed: yield* Deferred.make<void>(),
               backlog: yield* Ref.make(0),
               tooSlow: yield* Deferred.make<void>(),
             };
-            const greeting = yield* SynchronizedRef.modifyEffect(lastSnapshot, (last) =>
-              join(client).pipe(Effect.as([last, last] as const)),
-            );
+            yield* admit(client);
 
-            /** Its hello and the last snapshot, before anything else is written to it. */
             const greet = Effect.gen(function* () {
               const serverTime = yield* Clock.currentTimeMillis;
               yield* send({ type: 'hello', payload: { serverTime, bootId: info.bootId } });
-              if (Option.isSome(greeting)) yield* sendOut(greeting.value);
             });
             const forward = Queue.take(client.queue).pipe(
               Effect.flatMap((item) =>
                 item === Flush
                   ? Deferred.succeed(client.flushed, undefined)
                   : Effect.andThen(
-                      sendOut(item),
-                      Ref.update(client.backlog, (waiting) => waiting - sizeOf(item)),
+                      sendText(item),
+                      Ref.update(client.backlog, (waiting) => waiting - item.length),
                     ),
               ),
               Effect.forever,
@@ -200,11 +208,12 @@ export class WsHub extends Context.Service<
 
             const missed = yield* Ref.make(0);
             // The ping is written apart: a write to a client that does not read waits for it, and the count must go on.
+            // One at a time: a client that sends pongs without reading would have one more waiting at each tick.
+            const pinging = yield* Semaphore.make(1);
+            const ping = Semaphore.withPermitsIfAvailable(pinging, 1, send({ type: 'ping' }));
             const heartbeat = Effect.sleep(pingInterval).pipe(
               Effect.andThen(Ref.getAndUpdate(missed, Num.increment)),
-              Effect.tap((unanswered) =>
-                unanswered < MAX_MISSED ? Effect.forkScoped(send({ type: 'ping' })) : Effect.void,
-              ),
+              Effect.tap((unanswered) => (unanswered < MAX_MISSED ? Effect.forkScoped(ping) : Effect.void)),
               Effect.repeat({ until: (unanswered) => unanswered >= MAX_MISSED }),
               Effect.andThen(Metric.update(WsMetrics.heartbeatClosed, 1)),
               Effect.as(new Socket.CloseEvent(4000, 'heartbeat')),
@@ -224,7 +233,7 @@ export class WsHub extends Context.Service<
               Effect.forever,
             );
             // Until the client closes (`pull` then fails) or is to be closed, whatever write waits meanwhile, its
-            // greeting included. The close frame waits behind what the socket still holds, so its answer may never
+            // hello included. The close frame waits behind what the socket still holds, so its answer may never
             // come: the client is forgotten at once, its queue with it.
             const closing = yield* greet.pipe(
               Effect.andThen(Effect.forkScoped(forward)),
@@ -243,17 +252,18 @@ export class WsHub extends Context.Service<
           // once and neither sent nor kept.
           publish: Effect.fn(function* (message) {
             yield* Metric.update(WsMetrics.published, message.type);
-            const connected = (yield* Ref.get(clients)).size > 0;
-            const text = connected ? yield* encodeOrLog(message) : Option.none<string>();
-            if (connected && Option.isNone(text)) return;
-            const out: Outgoing = { message, text: Option.getOrNull(text) };
             // Uninterruptible: a publisher interrupted midway would leave some clients without the message.
             yield* SynchronizedRef.updateEffect(
               lastSnapshot,
               Effect.fnUntraced(function* (last) {
-                const connectedNow = yield* Ref.get(clients);
-                yield* Effect.forEach(connectedNow, (client) => enqueue(client, out), { discard: true });
-                return message.type === 'snapshot' ? Option.some(out) : last;
+                const keep = (text: string | null) =>
+                  message.type === 'snapshot' ? Option.some({ message, text }) : last;
+                const connected = yield* Ref.get(clients);
+                if (connected.size === 0) return keep(null);
+                const text = yield* encodeOrLog(message);
+                if (Option.isNone(text)) return last;
+                yield* Effect.forEach(connected, (client) => enqueue(client, text.value), { discard: true });
+                return keep(text.value);
               }, Effect.uninterruptible),
             );
           }),
