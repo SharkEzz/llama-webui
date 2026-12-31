@@ -83,9 +83,10 @@ export const tensorSplit = (options: {
     model.arch === 'gemma4' ? rotationAfter(layer, (other) => other > layer && !isShared(other)) : rotationOf(layer);
 
   const headsOf = (layer: number): ReadonlyArray<number> => {
-    const groups = model.headCount / Math.max(1, model.headCountKv[layer] ?? 1);
+    const queries = model.headCounts[layer] ?? model.headCount;
+    const groups = queries / Math.max(1, model.headCountKv[layer] ?? 1);
     const head = isSwa(layer) ? model.keyLengthSwa : model.keyLength;
-    const size = model.headCount * head;
+    const size = queries * head;
     if (isRecurrent(layer) || !(size > 0) || !Number.isInteger(groups)) return shares;
     // A card holds whole groups of the heads that share a key, of 128 elements or more when there is enough of them.
     const group = groups * head;
