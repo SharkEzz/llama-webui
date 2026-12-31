@@ -46,7 +46,11 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
     if (!path) return;
     const ac = new AbortController();
     call((api) => api.models.info({ query: { path } }), { signal: ac.signal }).then(
-      (d) => !ac.signal.aborted && setDetail(d),
+      (d) => {
+        if (ac.signal.aborted) return;
+        setDetail(d);
+        setError(null);
+      },
       (e: unknown) => !ac.signal.aborted && setError(errorMessage(e)),
     );
     return () => ac.abort();
@@ -61,12 +65,13 @@ export function ModelDetailDialog({ path, onClose }: { path: string | null; onCl
           <DialogTitle className="pr-6 font-mono text-sm break-all">{detail?.relPath ?? path}</DialogTitle>
           <DialogDescription>{detail?.name || 'GGUF header'}</DialogDescription>
         </DialogHeader>
-        {error ? (
+        {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
-        ) : !detail || !w ? (
-          <Skeleton className="h-64" />
+        )}
+        {!detail || !w ? (
+          !error && <Skeleton className="h-64" />
         ) : (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             {update && (

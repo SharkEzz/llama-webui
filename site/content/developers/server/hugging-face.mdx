@@ -362,7 +362,8 @@ destination path at once, so a `.part` always has a single writer.
 
 1. `HF_TOKEN`, or the older `HUGGING_FACE_HUB_TOKEN`, from the environment;
 2. otherwise the file written by `hf auth login`, at `hfTokenPath`: `HF_TOKEN_PATH` when set, else
-   `$HF_HOME/token`, with `HF_HOME` defaulting to `$XDG_CACHE_HOME/huggingface`, then `~/.cache/huggingface`.
+   `$HF_HOME/token`, with `HF_HOME` defaulting to `$XDG_CACHE_HOME/huggingface`, then `~/.cache/huggingface`. `~/` is the home folder in
+   each of them, as for the CLI: no shell expands it in `.env`.
 
 It runs on every call (each API request and each download attempt), so an `hf auth login` done while llama-webui runs
 is picked up without a restart. The environment variables are read through Effect's `Config`, from the process

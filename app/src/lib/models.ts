@@ -15,7 +15,10 @@ interface ModelsState {
   /** Why the last scan failed; null once one succeeds. The last list stays meanwhile. */
   error: string | null;
   loading: boolean;
-  /** Rescans the models folder (the server only rereads changed files). */
+  /**
+   * Rescans the models folder (the server only rereads changed files). Asked for during a scan, which may have passed
+   * the change already, it scans once more after it; the promise settles after the last one.
+   */
   refresh: () => Promise<void>;
   /** What deleting the model at `path` removes (files, profiles using it) and why it is refused, if it is. */
   usage: (path: string) => Promise<ModelUsage>;
@@ -33,27 +36,42 @@ export interface ModelsCalls {
 
 /** The models folder's store, making its calls through `calls`. */
 export const makeModelsStore = ({ call }: ModelsCalls) =>
-  create<ModelsState>((set, get) => ({
-    list: null,
-    error: null,
-    loading: false,
-    refresh: async () => {
-      if (get().loading) return;
+  create<ModelsState>((set, get) => {
+    let running: Promise<void> | null = null;
+    let asked = 0;
+    const scan = async () => {
       set({ loading: true });
-      using _loading = defer(() => set({ loading: false }));
-      try {
-        set({ list: await call((api) => api.models.list()), error: null });
-      } catch (e) {
-        set({ error: errorMessage(e) });
-      }
-    },
-    usage: (path) => call((api) => api.models.usage({ query: { path } })),
-    deleteModel: async (path, deleteProfiles) => {
-      const deleted = await call((api) => api.models.remove({ payload: { path, deleteProfiles } }));
-      await get().refresh();
-      return deleted;
-    },
-  }));
+      using _loading = defer(() => {
+        running = null;
+        set({ loading: false });
+      });
+      let answered;
+      do {
+        answered = asked;
+        try {
+          set({ list: await call((api) => api.models.list()), error: null });
+        } catch (e) {
+          set({ error: errorMessage(e) });
+        }
+      } while (answered !== asked);
+    };
+    return {
+      list: null,
+      error: null,
+      loading: false,
+      refresh: () => {
+        asked += 1;
+        running ??= scan();
+        return running;
+      },
+      usage: (path) => call((api) => api.models.usage({ query: { path } })),
+      deleteModel: async (path, deleteProfiles) => {
+        const deleted = await call((api) => api.models.remove({ payload: { path, deleteProfiles } }));
+        await get().refresh();
+        return deleted;
+      },
+    };
+  });
 
 export const useModels = makeModelsStore({ call: webCall });
 

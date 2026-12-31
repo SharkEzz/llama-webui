@@ -59,10 +59,12 @@ export function ServerPage() {
     );
   }, [reload]);
 
-  // Suggested profile: the server's, otherwise the last used, otherwise the first.
-  const fallbackId = view?.profileId ?? defaultId ?? profiles[0]?.id ?? null;
-  const selectedId = selected !== null ? Number(selected) : fallbackId;
-  const selectedProfile = profiles.find((p) => p.id === selectedId);
+  // The profile chosen, else the server's, else the last used, else the first: the first of them that still exists.
+  const selectedProfile =
+    [selected === null ? null : Number(selected), view?.profileId, defaultId]
+      .map((id) => profiles.find((p) => p.id === id))
+      .find((p) => p !== undefined) ?? profiles[0];
+  const selectedId = selectedProfile?.id ?? null;
   const currentProfile = profiles.find((p) => p.id === view?.profileId);
   const items = useMemo(() => profiles.map((p) => ({ value: String(p.id), label: p.name })), [profiles]);
 

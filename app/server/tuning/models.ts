@@ -1,4 +1,5 @@
 import {
+  GGUF_FILE,
   DraftNotFound,
   ModelNotFound,
   ModelPathInvalid,
@@ -18,7 +19,7 @@ const isFile = Effect.fn('tuning.isFile')(function* (path: string) {
 
 /** The form of a model path: an absolute path to a `.gguf` file (400 otherwise). */
 export const checkPathForm = (path: string): Effect.Effect<void, ModelPathInvalid> =>
-  Str.startsWith('/')(path) && Str.endsWith('.gguf')(path)
+  Str.startsWith('/')(path) && GGUF_FILE.test(path)
     ? Effect.void
     : Effect.fail(ModelPathInvalid.make({ message: 'Expected an absolute path to a .gguf file' }));
 

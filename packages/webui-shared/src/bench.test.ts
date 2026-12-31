@@ -324,6 +324,8 @@ test('paramsFromServerArgs reads -ts as llama.cpp cuts it, the last one given', 
   const ts = (...args: string[]) => paramsFromServerArgs(args).params.ts;
   expect(ts('-ts', '3/1')).toStrictEqual([3, 1]);
   expect(ts('-ts', '3, 1')).toStrictEqual([3, 1]);
+  expect(ts('-ts', '.5,1.,0.25')).toStrictEqual([0.5, 1, 0.25]);
+  expect(ts('-ts', '.,1')).toBeUndefined();
   expect(ts('-ts', '1,1', '--tensor_split', '3,1')).toStrictEqual([3, 1]);
   expect(ts('-ts', 'a,1')).toBeUndefined();
 });

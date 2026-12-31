@@ -170,6 +170,21 @@ describe('scan', () => {
     ),
   );
 
+  it.effect('scanModels lists a .GGUF file, whatever the case of its extension', () =>
+    fresh(
+      Effect.gen(function* () {
+        const { root, write } = yield* workspace;
+        yield* write('LOUD.GGUF');
+        yield* write('notes.gguf.txt');
+        const models = yield* scanModels(root);
+        assert.deepStrictEqual(
+          Arr.map(models, (m) => [m.relPath, m.ok]),
+          [['LOUD.GGUF', true]],
+        );
+      }),
+    ),
+  );
+
   it.effect('scanModels reports an incomplete shard set as missing shard', () =>
     fresh(
       Effect.gen(function* () {

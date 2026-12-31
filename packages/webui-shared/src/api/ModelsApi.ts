@@ -92,7 +92,7 @@ const RequiredPath = Schema.String.check(Schema.isMinLength(1, { message: 'path 
 
 const absoluteGguf = 'Absolute path to a .gguf file expected';
 /** The path of a GGUF: under the models folder, or a profile's (else `ModelPathRefused`). */
-const GgufPath = Schema.String.check(Schema.isPattern(/^\/.*\.gguf$/su, { message: absoluteGguf })).pipe(
+const GgufPath = Schema.String.check(Schema.isPattern(/^\/.*\.[gG][gG][uU][fF]$/su, { message: absoluteGguf })).pipe(
   Schema.annotateKey({ messageMissingKey: absoluteGguf }),
 );
 

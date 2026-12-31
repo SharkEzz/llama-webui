@@ -1,5 +1,5 @@
 import { parseGGUFQuantLabel, parseGgufShardFilename } from '@huggingface/gguf';
-import { draftTypeOf, type HfFile, type HfVariant } from '@llama-webui/shared';
+import { GGUF_FILE, draftTypeOf, type HfFile, type HfVariant } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from 'effect';
 
 /** A variant as the repository's files make it, before what is on disk is known. */
@@ -16,7 +16,7 @@ const bySize = Order.combine(
 );
 
 /** A GGUF that is a model or a projector: imatrix files can be GGUF too (calibration data, not a model; #31). */
-const isOffered = (file: HfFile): boolean => /\.gguf$/i.test(file.path) && !/^imatrix/i.test(basename(file.path));
+const isOffered = (file: HfFile): boolean => GGUF_FILE.test(file.path) && !/^imatrix/i.test(basename(file.path));
 
 /** The group of a file: its shard set (prefix and count), else the file alone. */
 const groupOf = (file: HfFile): string => {

@@ -38,6 +38,7 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const list = useModels((s) => s.list);
+  const error = useModels((s) => s.error);
   const refresh = useModels((s) => s.refresh);
   const items = pickerItems(list?.models ?? [], kind);
 
@@ -57,7 +58,11 @@ export function ModelPicker({
         <Command className={COMMAND_SPACING}>
           <CommandInput placeholder={LABELS[kind].search} />
           <CommandList className="max-h-80 p-2">
-            <CommandEmpty>{list ? `No files in ${list.setting}` : 'Loading…'}</CommandEmpty>
+            <CommandEmpty>
+              {items.length > 0
+                ? 'No file matches the search'
+                : (error ?? (list ? `No files in ${list.setting}` : 'Loading…'))}
+            </CommandEmpty>
             {items.map((m) => (
               <CommandItem
                 key={m.path}
