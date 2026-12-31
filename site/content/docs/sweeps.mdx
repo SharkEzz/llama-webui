@@ -112,7 +112,7 @@ configuration that fails, out of memory included, does not stop the sweep: the n
 <Screenshot name="tuning-sweep" alt="A finished sweep of 6 runs: the Validation (server) table with two runs tied for first place, the best one starred, then the Exploration (llama-bench) table ranking four configurations by generation speed" />
 
 The sweep card shows the progress: the item number, its configuration and phase, how many items succeeded or failed,
-the elapsed time and an estimate of the time left. The current item's output scrolls underneath. Each item is also
+the time its items have taken (a pause before **Resume** does not count) and an estimate of the time left. The current item's output scrolls underneath. Each item is also
 listed in the [Benchmark](/docs/benchmark/) history, under the **With sweeps** filter.
 
 ### How long it takes
@@ -181,7 +181,7 @@ The **…** menu of a result row has:
   profile you started from with the sweep's over them. Only
   successful runs can be saved.
 - **Copy command**: copies the exact command of the run.
-- **View in Benchmark**: opens the Benchmark page with this run selected in the history.
+- **View in Benchmark**: opens the Benchmark page with this run selected in the history, its filters cleared.
 
 If an exploration run was estimated **does not fit** (because you included such configurations), **Create profile**
 first opens **This configuration does not fit with the target context**: the profile may run out of memory at startup

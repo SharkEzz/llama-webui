@@ -298,7 +298,7 @@ export const QualityComparison = Schema.Struct({
   diff: Schema.NullOr(Schema.Finite),
   low: Schema.NullOr(Schema.Finite),
   high: Schema.NullOr(Schema.Finite),
-  /** The interval of the difference excludes 0. */
+  /** The interval of the difference excludes 0, on enough common questions (`MIN_COMMON_QUESTIONS`). */
   significant: Schema.Boolean,
   /** The two runs did not sample with the same settings. */
   samplingDiffers: Schema.Boolean,

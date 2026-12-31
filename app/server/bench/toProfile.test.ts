@@ -38,7 +38,8 @@ const sourceWith = (env: Record<string, string>): Profile => ({
 });
 
 const envOf = (run: BenchRun, source: Option.Option<Profile>) =>
-  profileInputOf({ run, name: 'p', sweep: Option.none(), source, modelsDir: '/m', home: '/home/u' }).env;
+  profileInputOf({ run, name: 'p', sweep: Option.none(), source, modelsDir: '/m', home: '/home/u', modelDir: '/m' })
+    .env;
 
 describe('profileInputOf', () => {
   it("gives the created profile the run's variables over its source profile's (#175)", () => {
@@ -69,6 +70,7 @@ describe('profileInputOf', () => {
       source: Option.none(),
       modelsDir: '/m',
       home: '/home/u',
+      modelDir: '/m/org',
     });
     assert.deepInclude(input, {
       cwd: '/m',
@@ -83,8 +85,29 @@ describe('profileInputOf', () => {
       source: Option.none(),
       modelsDir: '/m',
       home: '/home/u',
+      modelDir: '/m/org',
     });
     assert.notProperty(plain, 'draft');
     assert.notProperty(plain, 'specType');
+  });
+
+  it("keeps the folder of the run when a flag names a file from it, the source profile's or the model's", () => {
+    const from = (serverArgs: string[], source: Option.Option<Profile>) => {
+      const input = profileInputOf({
+        run: { ...runWith({}), spec: benchSpec({ kind: 'server', modelPath: '/m/org/a.gguf', serverArgs }) },
+        name: 'p',
+        sweep: Option.none(),
+        source,
+        modelsDir: '/m',
+        home: '/home/u',
+        modelDir: '/m/org',
+      });
+      return [input.cwd, input.model];
+    };
+    const template = ['--chat-template-file', 'my.jinja', '--temp', '0.7'];
+    const source = Option.some({ ...sourceWith({}), cwd: '~/work' });
+    assert.deepStrictEqual(from(template, source), ['~/work', '/m/org/a.gguf']);
+    assert.deepStrictEqual(from(template, Option.none()), ['/m/org', 'a.gguf']);
+    assert.deepStrictEqual(from(['--temp', '0.7', '--lora', '/l/x.gguf'], source), ['/m', 'org/a.gguf']);
   });
 });

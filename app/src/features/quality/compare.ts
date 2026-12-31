@@ -1,4 +1,4 @@
-import type { QualityComparison } from '@llama-webui/shared';
+import { MIN_COMMON_QUESTIONS, type QualityComparison } from '@llama-webui/shared';
 import { formatInt, num, plural } from '@/lib/format';
 import type { CompareFilter } from './rows';
 
@@ -19,6 +19,8 @@ export function verdictText(c: QualityComparison): string {
       : 'The two runs have no scored question in common.';
   }
   const interval = `The 95% interval (${signed(c.low)} to ${signed(c.high)} pts)`;
+  if (c.common < MIN_COMMON_QUESTIONS)
+    return `Only ${c.common} scored questions in common: at least ${MIN_COMMON_QUESTIONS} are needed to tell a difference from noise.`;
   if (!c.significant) return `No significant difference. ${interval} includes 0.`;
   const points = num(1).format(Math.abs(c.diff) * 100);
   return `B scores ${points} pts ${c.diff > 0 ? 'higher' : 'lower'}. ${interval} excludes 0.`;

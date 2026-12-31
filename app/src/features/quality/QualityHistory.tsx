@@ -47,14 +47,14 @@ export function QualityHistory() {
   // The run in progress is republished only when its status changes: its row reads the live score meanwhile.
   const runs = live === null ? stored : stored.map((r) => withLive(r, live));
   const loaded = useQuality((s) => s.loaded);
-  // Null: the benchmark of the newest run.
+  // Null, or a benchmark whose last run was deleted: the benchmark of the newest run.
   const [picked, setPicked] = useState<QualityBenchmark | null>(null);
   const [ticked, setTicked] = useState<readonly number[]>([]);
   const [deleting, setDeleting] = useState<QualityRun | null>(null);
   const navigate = useNavigate();
 
   const present = QualityBenchmarkOrder.filter((b) => runs.some((r) => r.benchmark === b));
-  const benchmark = picked ?? runs[0]?.benchmark ?? 'mmlu-pro';
+  const benchmark = picked !== null && present.includes(picked) ? picked : (runs[0]?.benchmark ?? 'mmlu-pro');
   const shown = runs.filter((r) => r.benchmark === benchmark);
   // A run deleted elsewhere leaves the selection by itself.
   const selected = shown.filter((r) => ticked.includes(r.id));

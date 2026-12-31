@@ -236,13 +236,22 @@ test('benchArgs refuses what llama-webui sets, a flag with its own field and a l
   ]);
 });
 
-test('only llama-bench refuses repeated lazy modes, including mixed aliases', () => {
-  for (const [args, index] of [
-    [['-lzm', 'off', '--lazy-mode', 'on'], '2'],
-    [['--lazy_mode=off', '-lzm=on'], '1'],
+test('benchArgs refuses a range: llama-bench would run each of its values', () => {
+  for (const range of ['0-50', '0-50+10', '1-64*2'])
+    expect(issuesFor({ ...base, benchArgs: ['--poll', range] })).toEqual([
+      { path: ['benchArgs', '1'], message: 'one value only: a range would run several tests' },
+    ]);
+});
+
+test('only llama-bench refuses a repeated flag, including mixed aliases', () => {
+  for (const [args, index, name] of [
+    [['-lzm', 'off', '--lazy-mode', 'on'], '2', '--lazy-mode'],
+    [['--lazy_mode=off', '-lzm=on'], '1', '--lazy-mode'],
+    [['--poll', '0', '--poll', '50'], '2', '--poll'],
+    [['-mg', '0', '--main-gpu', '1'], '2', '--main-gpu'],
   ] as const) {
     expect(issuesFor({ ...base, benchArgs: args })).toEqual([
-      { path: ['benchArgs', index], message: 'set --lazy-mode only once' },
+      { path: ['benchArgs', index], message: `set ${name} only once` },
     ]);
     expect(issuesFor({ ...base, serverArgs: args })).toEqual([]);
   }

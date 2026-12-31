@@ -46,7 +46,19 @@ export function BenchCompareDialog({
   const mixed = new Set(runs.map((r) => r.kind)).size > 1;
   const hw = (r: BenchRun) => JSON.stringify({ cpu: r.hardware.cpu, gpus: r.hardware.gpus.map((g) => g.name) });
   const otherHardware = new Set(runs.map(hw)).size > 1;
-  const gpuKeys = [...new Map(runs.flatMap((r) => r.vramPeak.map((v) => [v.key, v.name] as const))).entries()];
+  const gpus = [...new Map(runs.flatMap((r) => r.vramPeak.map((v) => [v.key, v.name] as const))).entries()];
+  // Two identical cards: numbered, in the order the runs name them.
+  const gpuRows = gpus.map(([key, name], i) => {
+    const same = gpus.filter(([, other]) => other === name).length > 1;
+    const rank = gpus.slice(0, i + 1).filter(([, other]) => other === name).length;
+    return { key, label: `VRAM ${name}${same ? ` #${rank}` : ''}` };
+  });
+  const file = (path: string | null) => (path === null || path === '' ? '—' : stem(path));
+  const env = (r: BenchRun) =>
+    Object.entries(r.spec.env)
+      .map(([k, v]) => `${k}=${v}`)
+      .toSorted()
+      .join(' ');
 
   const row = (label: string, values: string[], highlight = true) => {
     const differs = highlight && new Set(values).size > 1;
@@ -111,6 +123,18 @@ export function BenchCompareDialog({
               'Model',
               runs.map((r) => stem(r.spec.modelPath)),
             )}
+            {row(
+              'Projector',
+              runs.map((r) => file(r.spec.mmprojPath)),
+            )}
+            {row(
+              'Draft model',
+              runs.map((r) => file(r.spec.draftPath)),
+            )}
+            {row(
+              'Speculative types',
+              runs.map((r) => r.spec.specType || '—'),
+            )}
             {PARAM_ROWS.map((key) =>
               row(
                 paramFlag(key),
@@ -120,6 +144,14 @@ export function BenchCompareDialog({
             {row(
               'Other flags',
               runs.map((r) => (r.kind === 'server' ? r.spec.serverArgs.join(' ') || '—' : 'ignored')),
+            )}
+            {row(
+              'llama-bench flags',
+              runs.map((r) => (r.kind === 'bench' ? r.spec.benchArgs.join(' ') || '—' : 'ignored')),
+            )}
+            {row(
+              'Variables',
+              runs.map((r) => env(r) || '—'),
             )}
             {row(
               '-p / -n / -r',
@@ -140,9 +172,9 @@ export function BenchCompareDialog({
               runs.map((r) => formatAccept(r.draftAcceptPct)),
               false,
             )}
-            {gpuKeys.map(([key, name]) =>
+            {gpuRows.map(({ key, label }) =>
               row(
-                `VRAM ${name}`,
+                label,
                 runs.map((r) => {
                   const v = r.vramPeak.find((x) => x.key === key);
                   return v ? formatMib(v.mib) : '—';

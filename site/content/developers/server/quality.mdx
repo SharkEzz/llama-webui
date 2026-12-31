@@ -304,10 +304,13 @@ The statistics are pure functions of `packages/webui-shared/src/qualityStats.ts`
   over its questions.
 - **A run's interval** (`runInterval()`): with one sample per question, the Wilson score interval on the proportion
   (`z = 1.96`); with several, a Student's t interval of the mean of the question scores (the 0.975 quantile of a table
-  up to 30 degrees of freedom, 1.96 beyond), clamped to [0, 1]. Nothing (`null`) when no question is scored, or a single
+  up to 30 degrees of freedom, 1.96 beyond), clamped to [0, 1]. When every score is the same the t interval has no width:
+  the share of all questions with that score is taken at Wilson's lower bound, and the others anywhere from 0 to 1. Nothing (`null`) when no question is scored, or a single
   one with several samples.
 - **Comparing two runs** (`compareRuns()`, `GET /api/quality/compare?a=&b=`) is paired: on the questions both scored, the
-  mean of `b − a` with its t interval, and `significant` when the interval excludes 0. With fewer than two common
+  mean of `b − a` with its t interval, and `significant` when the interval excludes 0 on
+  `MIN_COMMON_QUESTIONS` (10) questions or more. Equal differences are widened the same way, the others anywhere from −1
+  to 1. With fewer than two common
   questions `diff`, `low` and `high` are `null`. `common` is the number of questions it used. The runs must be of the
   same benchmark and `promptVersion` (`409 QualityNotComparable`). `samplingDiffers` says that their `max_tokens`,
   `temperature` or `seed` differ: a `temperature` or a `seed` the run did not ask is read from its recorded server
