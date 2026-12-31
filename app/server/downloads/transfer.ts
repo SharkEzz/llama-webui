@@ -95,6 +95,9 @@ class Retryable extends Schema.TaggedError<Retryable, { readonly Retryable: uniq
   message: Schema.String,
 }) {}
 
+/** What tells a version of a file from another: its sha256, else the commit it is downloaded at. */
+const versionOf = (item: DownloadItem, file: DownloadFile): string => file.sha256 ?? `${item.repo}@${item.revision}`;
+
 /** The sha256 of the first `bytes` bytes of the `.part` of `path`. */
 interface HashState {
   readonly path: string;
@@ -136,7 +139,7 @@ const refused = (error: Exclude<HubError, HfRateLimited>): TransferFailed => {
 /**
  * The transfer: each file from `<endpoint>/<repo>/resolve/<revision>/<path>` through `HfHttp`, its redirects followed
  * by hand (6 at most, the token only to the endpoint's origin, never to the CDN), into its `.part` (resumed with a
- * `Range` request), hashed as it is written, then checked (size, sha256) and renamed into place. An attempt that
+ * `Range` request, for the same version of the file only), hashed as it is written, then checked (size, sha256) and renamed into place. An attempt that
  * fails in a transient way (network, 408, 429, 5xx, `stall` without data, a body or a range gone wrong) is logged and
  * started again after the next of `retryDelays` (published `retrying`), the budget reset after an attempt that
  * received data; once spent, the item fails with 502 and the last message.
@@ -297,6 +300,7 @@ export const transferWith = (options: {
         const dest = yield* Effect.orDie(fileDest(item.dir, file.path));
         yield* fs.rename(partPath(dest), dest).pipe(Effect.mapError(localFailure));
         yield* repo.filePlaced(item.id, file.path);
+        yield* repo.forgetPart(partPath(dest));
         const info = yield* Effect.option(fs.stat(dest));
         const now = yield* Clock.currentTimeMillis;
         yield* sources.put({
@@ -331,10 +335,16 @@ export const transferWith = (options: {
           yield* fs.makeDirectory(path.dirname(dest), { recursive: true }).pipe(Effect.mapError(localFailure));
           const found = yield* sizeAt(part);
           let offset = Option.getOrElse(found, () => 0);
-          if (offset > file.size) {
+          const version = versionOf(item, file);
+          const held = yield* repo.partVersion(part);
+          // The start of another version of the file: completed, it would mix the two. One without a record comes from an
+          // older llama-webui: a checksum tells a wrong one at the end, without a checksum nothing would.
+          const other = Option.match(held, { onNone: () => file.sha256 === null, onSome: (v) => v !== version });
+          if (offset > file.size || (offset > 0 && other)) {
             yield* remove(part);
             offset = 0;
           }
+          if (!Option.contains(held, version)) yield* repo.setPartVersion(part, version);
           yield* downloading(file, base + offset, false);
           const hash =
             file.sha256 === null ? Option.none<HashState>() : yield* Effect.asSome(hashOf(file, part, offset, base));

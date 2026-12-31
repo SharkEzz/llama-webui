@@ -10,7 +10,7 @@ domain owns the repository of its tables, a `Context.Service` that takes the `Sq
 | File                                    | Role                                                                                                           |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `app/server/db/Db.ts`                   | `layer` (the file of the data directory) and `layerAt(filename)`: opens the database and runs the migrations.  |
-| `app/server/db/migrations.ts`           | `MIGRATIONS` (keyed `0001_<name>` … `0023_<name>`) and `rebuild()`, a table rebuild checked for broken links.  |
+| `app/server/db/migrations.ts`           | `MIGRATIONS` (keyed `0001_<name>` … `0024_<name>`) and `rebuild()`, a table rebuild checked for broken links.  |
 | `app/server/db/LegacyBridge.ts`         | `recognise` and `keepSchemaVersion`: a database of an earlier version opens as it is, and still opens with it. |
 | `app/server/settings/SettingsRepo.ts`   | `SettingsRepo`: the `settings` table.                                                                          |
 | `app/server/profiles/ProfilesRepo.ts`   | `ProfilesRepo`: the `profiles` table.                                                                          |
@@ -18,7 +18,7 @@ domain owns the repository of its tables, a `Context.Service` that takes the `Sq
 | `app/server/bench/BenchRunsRepo.ts`     | `BenchRunsRepo`: the `bench_runs` table (one-off runs and sweep items).                                        |
 | `app/server/bench/SweepsRepo.ts`        | `SweepsRepo`: the `sweeps` table.                                                                              |
 | `app/server/quality/QualityRunsRepo.ts` | `QualityRunsRepo`: the `quality_runs` and `quality_items` tables.                                              |
-| `app/server/downloads/DownloadsRepo.ts` | `DownloadsRepo`: the `downloads` table (Hugging Face queue).                                                   |
+| `app/server/downloads/DownloadsRepo.ts` | `DownloadsRepo`: the `downloads` (Hugging Face queue) and `download_parts` tables.                             |
 | `app/server/models/ModelCacheRepo.ts`   | `ModelCacheRepo`: the `model_cache` table.                                                                     |
 | `app/server/models/ModelSourcesRepo.ts` | `ModelSourcesRepo`: the `model_sources` table.                                                                 |
 | `app/server/config/AppConfig.ts`        | `AppConfig.dataDir`: where the file lives.                                                                     |
@@ -81,7 +81,7 @@ Tests open a migrated database in memory with `Db.layerAt(':memory:')`, which `S
 
 ## Migrations
 
-`MIGRATIONS` has one entry per schema version, keyed `0001_<name>` … `0023_<name>` for `SqliteMigrator.fromRecord`,
+`MIGRATIONS` has one entry per schema version, keyed `0001_<name>` … `0024_<name>` for `SqliteMigrator.fromRecord`,
 each an effect that runs its statements: the 17 of the Nitro server, then those of the Effect server. The rule is written above it:
 
 ```ts title="app/server/db/migrations.ts"
@@ -151,19 +151,20 @@ the database again and runs it.
 Columns are `snake_case`. Columns ending in `_json` hold JSON text that the repository parses; timestamps are
 milliseconds since the epoch in `INTEGER` columns.
 
-| Table           | Repository          | Main columns                                                                                                                                                                                                                                                          |
-| --------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `settings`      | `SettingsRepo`      | `key` (primary key), `value_json`                                                                                                                                                                                                                                     |
-| `profiles`      | `ProfilesRepo`      | `id` (`AUTOINCREMENT`), `name` (unique), `model_path`, `mmproj_path`, `draft_path`, `spec_type`, `cwd`, `host`, `port`, `args_json`, `env_json`, `source`, `created_at`, `updated_at`                                                                                 |
-| `model_cache`   | `ModelCacheRepo`    | `path` (primary key), `stamp`, `summary_json`, `read_at`                                                                                                                                                                                                              |
-| `model_sources` | `ModelSourcesRepo`  | `path` (primary key), `repo`, `revision`, `repo_path`, `size`, `sha256`, `mtime`, `downloaded_at`: where a file on disk came from (see [Model updates](/developers/server/hugging-face/#model-updates)); migration 21 filled it from the finished downloads           |
-| `conversations` | `ConversationsRepo` | `id`, `title`, `profile_id`, `model_path`, `sampling_json`, `system_prompt`, `thinking`, `created_at`, `updated_at`                                                                                                                                                   |
-| `messages`      | `ConversationsRepo` | `id`, `conversation_id`, `role`, `content`, `reasoning`, `status`, `error`, `stats_json`, `model_path`, `created_at`                                                                                                                                                  |
-| `bench_runs`    | `BenchRunsRepo`     | `id` (`AUTOINCREMENT`), `kind`, `status`, `model_path`, `profile_id`, `args_json`, `command`, `hardware_json`, `pp_tps`, `tg_tps`, `stats_json`, `vram_mib_json`, `error`, `log_excerpt`, `duration_ms`, `sweep_id`, `sweep_label`, `fit`, `created_at`               |
-| `sweeps`        | `SweepsRepo`        | `id` (`AUTOINCREMENT`), `name`, `status`, `model_path`, `profile_id`, `spec_json`, `best_run_id`, `created_at`, `finished_at`                                                                                                                                         |
-| `downloads`     | `DownloadsRepo`     | `id` (`AUTOINCREMENT`), `repo`, `revision`, `variant_key`, `name`, `quant`, `kind`, `dir`, `files_json`, `status`, `bytes_done`, `total_bytes`, `error`, `code`, `created_at`, `finished_at`, `replaces` (1 for an update)                                            |
-| `quality_runs`  | `QualityRunsRepo`   | `id` (`AUTOINCREMENT`), `benchmark`, `size`, `samples`, `concurrency`, `sampling_json`, `status`, `error_json`, `server_json`, `model_path`, `profile_id`, `dataset_version`, `prompt_version`, `total_items`, `created_at`, `started_at`, `finished_at`, `paused_ms` |
-| `quality_items` | `QualityRunsRepo`   | `run_id`, `question_id`, `sample` (the three are the primary key), `status`, `extracted`, `expected`, `tokens`, `duration_ms`, `content`                                                                                                                              |
+| Table            | Repository          | Main columns                                                                                                                                                                                                                                                          |
+| ---------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `settings`       | `SettingsRepo`      | `key` (primary key), `value_json`                                                                                                                                                                                                                                     |
+| `profiles`       | `ProfilesRepo`      | `id` (`AUTOINCREMENT`), `name` (unique), `model_path`, `mmproj_path`, `draft_path`, `spec_type`, `cwd`, `host`, `port`, `args_json`, `env_json`, `source`, `created_at`, `updated_at`                                                                                 |
+| `model_cache`    | `ModelCacheRepo`    | `path` (primary key), `stamp`, `summary_json`, `read_at`                                                                                                                                                                                                              |
+| `model_sources`  | `ModelSourcesRepo`  | `path` (primary key), `repo`, `revision`, `repo_path`, `size`, `sha256`, `mtime`, `downloaded_at`: where a file on disk came from (see [Model updates](/developers/server/hugging-face/#model-updates)); migration 21 filled it from the finished downloads           |
+| `conversations`  | `ConversationsRepo` | `id`, `title`, `profile_id`, `model_path`, `sampling_json`, `system_prompt`, `thinking`, `created_at`, `updated_at`                                                                                                                                                   |
+| `messages`       | `ConversationsRepo` | `id`, `conversation_id`, `role`, `content`, `reasoning`, `status`, `error`, `stats_json`, `model_path`, `created_at`                                                                                                                                                  |
+| `bench_runs`     | `BenchRunsRepo`     | `id` (`AUTOINCREMENT`), `kind`, `status`, `model_path`, `profile_id`, `args_json`, `command`, `hardware_json`, `pp_tps`, `tg_tps`, `stats_json`, `vram_mib_json`, `error`, `log_excerpt`, `duration_ms`, `sweep_id`, `sweep_label`, `fit`, `created_at`               |
+| `sweeps`         | `SweepsRepo`        | `id` (`AUTOINCREMENT`), `name`, `status`, `model_path`, `profile_id`, `spec_json`, `best_run_id`, `created_at`, `finished_at`                                                                                                                                         |
+| `downloads`      | `DownloadsRepo`     | `id` (`AUTOINCREMENT`), `repo`, `revision`, `variant_key`, `name`, `quant`, `kind`, `dir`, `files_json`, `status`, `bytes_done`, `total_bytes`, `error`, `code`, `created_at`, `finished_at`, `replaces` (1 for an update)                                            |
+| `download_parts` | `DownloadsRepo`     | `path` (primary key), `version`: the version of the file each `.part` holds the start of (see [Downloads](/developers/server/hugging-face/))                                                                                                                          |
+| `quality_runs`   | `QualityRunsRepo`   | `id` (`AUTOINCREMENT`), `benchmark`, `size`, `samples`, `concurrency`, `sampling_json`, `status`, `error_json`, `server_json`, `model_path`, `profile_id`, `dataset_version`, `prompt_version`, `total_items`, `created_at`, `started_at`, `finished_at`, `paused_ms` |
+| `quality_items`  | `QualityRunsRepo`   | `run_id`, `question_id`, `sample` (the three are the primary key), `status`, `extracted`, `expected`, `tokens`, `duration_ms`, `content`                                                                                                                              |
 
 Foreign keys:
 

@@ -345,4 +345,9 @@ export const MIGRATIONS: Record<string, Migration> = {
   '0022_downloads_replaces': statements(`ALTER TABLE downloads ADD COLUMN replaces INTEGER NOT NULL DEFAULT 0;`),
   // the models whose quantization had no name yet are read again
   '0023_model_cache_quant': statements(`DELETE FROM model_cache WHERE summary_json LIKE '%"quant":"?"%';`),
+  // the version of the file each `.part` holds the start of: resumed for the same one only
+  '0024_download_parts': statements(`CREATE TABLE download_parts(
+    path TEXT PRIMARY KEY,
+    version TEXT NOT NULL
+  );`),
 };

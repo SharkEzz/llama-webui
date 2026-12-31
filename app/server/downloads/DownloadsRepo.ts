@@ -111,6 +111,11 @@ export class DownloadsRepo extends Context.Service<
     readonly remove: (id: number) => Effect.Effect<void>;
     /** Deletes the finished items (done, error, canceled); their ids, ascending. */
     readonly clearFinished: Effect.Effect<ReadonlyArray<number>>;
+    /** The version of the file whose start the `.part` at `path` holds; none for one of an older llama-webui. */
+    readonly partVersion: (path: string) => Effect.Effect<Option.Option<string>>;
+    readonly setPartVersion: (path: string, version: string) => Effect.Effect<void>;
+    /** The `.part` at `path` is no more: renamed into place. */
+    readonly forgetPart: (path: string) => Effect.Effect<void>;
   }
 >()('@llama-webui/app/server/downloads/DownloadsRepo') {
   static readonly layer: Layer.Layer<DownloadsRepo, never, SqlClient.SqlClient> = Layer.effect(
@@ -308,6 +313,25 @@ export class DownloadsRepo extends Context.Service<
         Effect.withSpan('DownloadsRepo.clearFinished'),
       );
 
+      const findPart = SqlSchema.findOneOption({
+        Request: Schema.String,
+        Result: Schema.Struct({ version: Schema.String }),
+        execute: (path) => sql`SELECT version FROM download_parts WHERE path = ${path}`,
+      });
+
+      const partVersion = Effect.fn('DownloadsRepo.partVersion')(function* (path: string) {
+        const row = yield* Effect.orDie(findPart(path));
+        return Option.map(row, ({ version }) => version);
+      });
+
+      const setPartVersion = Effect.fn('DownloadsRepo.setPartVersion')(function* (path: string, version: string) {
+        yield* Effect.orDie(sql`INSERT OR REPLACE INTO download_parts ${sql.insert({ path, version })}`);
+      });
+
+      const forgetPart = Effect.fn('DownloadsRepo.forgetPart')(function* (path: string) {
+        yield* Effect.orDie(sql`DELETE FROM download_parts WHERE path = ${path}`);
+      });
+
       return DownloadsRepo.of({
         create,
         createAll,
@@ -322,6 +346,9 @@ export class DownloadsRepo extends Context.Service<
         requeue,
         remove,
         clearFinished,
+        partVersion,
+        setPartVersion,
+        forgetPart,
       });
     }),
   );

@@ -728,7 +728,12 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Downloads', (it)
           full,
           DiskFull.make({ message: 'Not enough disk space: 0 MiB to download (plus 0 MiB margin), 0 MiB free' }),
         );
-        yield* setFree(1600);
+        // 700 bytes of a are written: the free space does not count them, 900 are enough.
+        yield* writeFile('a.gguf.part', 700);
+        yield* setFree(899);
+        const stillFull = yield* Effect.flip(downloads.enqueue([b]));
+        assert.instanceOf(stillFull, DiskFull);
+        yield* setFree(900);
         const created = yield* downloads.enqueue([b]);
         assert.deepStrictEqual(
           Arr.map(created, (item) => item.key),

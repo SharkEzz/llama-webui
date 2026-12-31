@@ -418,6 +418,46 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('transfer', (it) 
     ),
   );
 
+  it.effect('a .part is resumed for the version it was started for only', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const repo = yield* DownloadsRepo;
+        const { body, input: m } = yield* single();
+        const dest = yield* destOf('m.gguf');
+        // Started for a file its author replaced since.
+        yield* writePart('m.gguf', data(1500, 9));
+        yield* repo.setPartVersion(partPath(dest), hexOf(data(4000, 9)));
+        const item = yield* download(m);
+        assert.strictEqual(item.status, 'done');
+        yield* expectPlaced('m.gguf', body);
+        yield* expectEqual(ranges, [undefined]);
+        yield* expectEqual(repo.partVersion(partPath(dest)), Option.none());
+      }),
+    ),
+  );
+
+  it.effect('without a sha256, a .part is resumed at the commit it was started at only', () =>
+    withQueue(
+      Effect.gen(function* () {
+        const repo = yield* DownloadsRepo;
+        const { body, input: m } = yield* single();
+        const bare = { ...m, files: Arr.map(m.files, (file) => ({ ...file, sha256: null })) };
+        const fs = yield* FileSystem.FileSystem;
+        const dest = yield* destOf('m.gguf');
+        // Nothing says which version this one is of, and no checksum would tell.
+        yield* writePart('m.gguf', data(1500, 9));
+        yield* download(bare);
+        yield* expectPlaced('m.gguf', body);
+        yield* fs.remove(dest);
+        yield* writePart('m.gguf', body.subarray(0, 1500));
+        yield* repo.setPartVersion(partPath(dest), `${m.repo}@${m.revision}`);
+        yield* download(bare);
+        yield* expectPlaced('m.gguf', body);
+        yield* expectEqual(ranges, [undefined, 'bytes=1500-']);
+      }),
+    ),
+  );
+
   it.effect('starts over when the server ignores the Range header', () =>
     withQueue(
       Effect.gen(function* () {
