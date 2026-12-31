@@ -254,9 +254,9 @@ interface BenchState {
   toggle: (id: number) => void;
   /**
    * Selects a run and lets the history show it: every filter cleared, the oldest of a full selection dropped. Tells
-   * whether the history has it.
+   * whether the history has it; `replaced` when another run was asked for meanwhile.
    */
-  reveal: (id: number) => Promise<'shown' | 'missing' | 'failed'>;
+  reveal: (id: number) => Promise<'shown' | 'missing' | 'failed' | 'replaced'>;
   /** A message of the runs (`bench-run`, `bench-progress`, `bench-deleted`). */
   receive: (m: BenchMessage) => void;
 }
@@ -281,6 +281,8 @@ export const makeBenchStore = ({ call }: BenchCalls) => {
   /** The last read of the runs, and the last draft asked for the form: an older answer is dropped. */
   let loadSeq = 0;
   let draftSeq = 0;
+  /** The last run asked to be shown: an older one stops there. */
+  let revealSeq = 0;
   /** Whether the list shows a run: those of the sweeps only when they are asked for. */
   const shown = (run: BenchRun, filters: BenchFilters) => run.sweepId === null || filters.sweeps === 'all';
 
@@ -452,8 +454,12 @@ export const makeBenchStore = ({ call }: BenchCalls) => {
 
       async reveal(id) {
         set({ filters: { kind: 'all', model: 'all', status: 'all', sweeps: 'all' } });
+        const seq = ++revealSeq;
+        const isLast = () => seq === revealSeq;
         let outcome = await read();
-        while (outcome === 'replaced') outcome = await read();
+        // Two of them reading again would replace each other's read without end.
+        while (outcome === 'replaced' && isLast()) outcome = await read();
+        if (!isLast()) return 'replaced';
         if (outcome === 'failed') return 'failed';
         const { runs, selected } = get();
         if (!runs.some((r) => r.id === id)) return 'missing';
