@@ -254,7 +254,8 @@ was reloaded). `Markdown.test.ts` checks the retention after a garbage collectio
 - **Status.** `status` is `connecting`, `open` or `closed`. After the first drop it stays `closed` while retrying, so
   the status dot does not flicker. `WS_STATUS_UI` gives the label and tone: Connected, Connecting…, Disconnected.
 - **Heartbeat.** The client answers every `ping` with a `pong`. The server sends one every 15 seconds and closes a
-  connection that missed two (see [WebSocket](/developers/api/websocket/)).
+  connection that missed two, or one that reads too slowly (see [WebSocket](/developers/api/websocket/)): the page
+  reconnects and reads the current state again.
 - **Dispatch.** `onWs(type, fn)` registers a typed listener for one message type and returns its unsubscribe
   function. Each frame is decoded with the shared `WsMessage` schema and dispatched by `type`; a frame that does not decode
   (not JSON, a type or a field the page does not know) is skipped and logged to the console (`decodeFrame()`:
