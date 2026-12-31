@@ -11,6 +11,7 @@ import {
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { errorMessage, call as webCall } from './api';
+import { makeInFlight, settle, type Touched } from './inFlight';
 import { useModels } from './models';
 import { useModelUpdates } from './modelUpdates';
 import { onOpen, onWs, useWs } from './ws';
@@ -71,15 +72,6 @@ export interface DownloadsCalls {
   readonly navigate?: (to: string) => void;
 }
 
-/**
- * What the queue's messages changed while a request was in flight: each item's last state (null: deleted), and the
- * live progress. Newer than the reply, read before them: the reply does not undo them.
- */
-interface Touched {
-  readonly items: Map<number, DownloadItem | null>;
-  live?: { readonly value: ReadonlyArray<DownloadLive> };
-}
-
 const sameLive = (a: DownloadLive, b: DownloadLive) =>
   a.id === b.id &&
   a.phase === b.phase &&
@@ -102,17 +94,6 @@ const mergeLive = (
   });
 };
 
-/** The list read by `load`, with what the messages changed during the request in place of what it says. */
-const merged = (items: ReadonlyArray<DownloadItem>, touched: Touched): ReadonlyArray<DownloadItem> => {
-  const listed = new Set(items.map((i) => i.id));
-  const kept = items.flatMap((i) => {
-    const now = touched.items.get(i.id);
-    return now === undefined ? [i] : now === null ? [] : [now];
-  });
-  const added = [...touched.items.values()].filter((i): i is DownloadItem => i !== null && !listed.has(i.id));
-  return [...kept, ...added];
-};
-
 const fail = (e: unknown) => void toast.error(errorMessage(e));
 
 /** `items` with `item` in place of the one with its id, or added at the end. */
@@ -131,23 +112,16 @@ const modelPage = (path: string) => `/models?open=${encodeURIComponent(path)}`;
 
 /** The download queue's store, making its calls through `calls`. */
 export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCalls) => {
-  /** One per request in flight: `receive` records in each what it changes. */
-  const inFlight = new Set<Touched>();
+  /** What `receive` changes while a request is in flight. */
+  const inFlight = makeInFlight<DownloadItem, ReadonlyArray<DownloadLive>>();
   /** The headers read (`gguf`), by repository, commit and key: what a commit holds never changes. */
   const headers = new Map<string, HfGgufInfo>();
-  /** `request`'s reply, and what the messages changed while it was awaited. */
-  const during = async <A>(request: () => Promise<A>): Promise<{ readonly reply: A; readonly touched: Touched }> => {
-    const touched: Touched = { items: new Map() };
-    inFlight.add(touched);
-    try {
-      return { reply: await request(), touched };
-    } finally {
-      inFlight.delete(touched);
-    }
-  };
   /** `items` with those of a reply that are missing, but for one deleted while the reply was awaited. */
-  const addReplied = (items: ReadonlyArray<DownloadItem>, replied: ReadonlyArray<DownloadItem>, touched: Touched) =>
-    replied.reduce((acc, i) => (touched.items.get(i.id) === null ? acc : addMissing(acc, i)), items);
+  const addReplied = (
+    items: ReadonlyArray<DownloadItem>,
+    replied: ReadonlyArray<DownloadItem>,
+    touched: Touched<DownloadItem, unknown>,
+  ) => replied.reduce((acc, i) => (touched.items.get(i.id) === null ? acc : addMissing(acc, i)), items);
 
   return create<DownloadsState>((set, get) => ({
     items: [],
@@ -155,9 +129,10 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
 
     async load() {
       try {
-        const { reply, touched } = await during(() => call((api) => api.downloads.list()));
+        const { reply, touched } = await inFlight.during(() => call((api) => api.downloads.list()));
         const nextLive = touched.live ? touched.live.value : reply.live;
-        set({ items: merged(reply.items, touched), live: mergeLive(get().live, nextLive) });
+        const { listed, added } = settle(reply.items, touched);
+        set({ items: [...listed, ...added], live: mergeLive(get().live, nextLive) });
       } catch {
         // Offline: the WS reconnection reloads.
       }
@@ -165,7 +140,7 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
 
     async enqueue(repo, revision, keys) {
       try {
-        const { reply, touched } = await during(() =>
+        const { reply, touched } = await inFlight.during(() =>
           call((api) => api.downloads.create({ payload: { repo, revision, keys } })),
         );
         if (reply.items.length === 0) toast.info('Already downloaded');
@@ -179,7 +154,7 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
 
     async update(path) {
       try {
-        const { reply, touched } = await during(() => call((api) => api.models.update({ payload: { path } })));
+        const { reply, touched } = await inFlight.during(() => call((api) => api.models.update({ payload: { path } })));
         set({ items: addReplied(get().items, reply.items, touched) });
         return true;
       } catch (e) {
@@ -193,10 +168,9 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
     },
 
     async retry(id) {
-      await during(() => call((api) => api.downloads.retry({ params: { id } }))).then(
-        ({ reply, touched }) => set({ items: addReplied(get().items, [reply], touched) }),
-        fail,
-      );
+      await inFlight
+        .during(() => call((api) => api.downloads.retry({ params: { id } })))
+        .then(({ reply, touched }) => set({ items: addReplied(get().items, [reply], touched) }), fail);
     },
 
     async remove(id) {
@@ -210,18 +184,18 @@ export const makeDownloadsStore = ({ call, downloaded, navigate }: DownloadsCall
     receive(m) {
       switch (m.type) {
         case 'download-progress':
-          for (const touched of inFlight) touched.live = { value: m.payload };
+          inFlight.progressed(m.payload);
           set({ live: mergeLive(get().live, m.payload) });
           return;
         case 'download-deleted': {
           const gone = new Set(m.payload.ids);
-          for (const touched of inFlight) for (const id of gone) touched.items.set(id, null);
+          inFlight.deleted(gone);
           set({ items: get().items.filter((i) => !gone.has(i.id)) });
           return;
         }
         case 'download': {
           const item = m.payload;
-          for (const touched of inFlight) touched.items.set(item.id, item);
+          inFlight.changed(item);
           const prev = get().items.find((i) => i.id === item.id);
           set({ items: upsert(get().items, item) });
           if (prev?.status === item.status) return;

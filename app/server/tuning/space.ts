@@ -6,7 +6,7 @@ import {
   type PlanItem,
   type PlanResult,
   type SweepSpec,
-  sweepCtx,
+  validationCtx,
   type TuningHardware,
 } from '@llama-webui/shared';
 import { Array as Arr, Option } from 'effect';
@@ -21,6 +21,8 @@ export interface PlanInput {
   readonly spec: SweepSpec;
   readonly mmprojBytes: number;
   readonly draftBytes: number;
+  /** The measured bandwidth of the model's disk; missing: not measured. */
+  readonly diskBytesPerSec?: number | undefined;
 }
 
 const RANK: Readonly<Record<Fit['verdict'], number>> = { fits: 0, tight: 1, no: 2 };
@@ -39,8 +41,8 @@ const harder = (a: Fit, b: Fit): Fit =>
  * Each item is measured with the cache types llama.cpp gives it (`-ctv` defaults to f16, not to `-ctk`) and with the
  * `--lazy-mode` of the sweep's flags.
  */
-export const planSweep = ({ model, hw, spec, mmprojBytes, draftBytes }: PlanInput): PlanResult => {
-  const ctx = sweepCtx(spec);
+export const planSweep = ({ model, hw, spec, mmprojBytes, draftBytes, diskBytesPerSec }: PlanInput): PlanResult => {
+  const ctx = validationCtx(spec);
   const { items: all, droppedTs } = expandSpace(spec.base, spec.space);
   // Both phases share the verdict. Count the table if either phase keeps it resident.
   const bench = Option.getOrUndefined(lazyModeOf(spec.benchArgs)) ?? 'auto';
@@ -78,6 +80,11 @@ export const planSweep = ({ model, hw, spec, mmprojBytes, draftBytes }: PlanInpu
     items,
     excluded,
     droppedTs,
-    estimatedSeconds: estimatedSweepSeconds({ items: items.length, fileBytes: model.fileBytes, r: spec.r }),
+    estimatedSeconds: estimatedSweepSeconds({
+      items: items.length,
+      fileBytes: model.fileBytes,
+      r: spec.r,
+      bytesPerSec: diskBytesPerSec,
+    }),
   };
 };

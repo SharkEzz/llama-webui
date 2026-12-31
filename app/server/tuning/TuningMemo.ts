@@ -17,7 +17,7 @@ const makeMemo = <A>() =>
 
 /**
  * The last estimate and the last disk measure of each model, for the checks (`/api/tuning/estimate` and
- * `/api/tuning/disk-speed` write what `/api/tuning/checks` reads), and the HIP targets of each build library read by
+ * `/api/tuning/disk-speed` write what `/api/tuning/checks` reads; the plan of a sweep reads the disk measure), and the HIP targets of each build library read by
  * the checks (by path, mtime and size). In memory, with the runtime: lost on a restart, which is harmless.
  */
 export class TuningMemo extends Context.Service<

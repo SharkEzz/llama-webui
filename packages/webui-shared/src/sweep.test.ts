@@ -2,9 +2,9 @@ import { Exit, Schema } from 'effect';
 import { expect, test } from 'vitest';
 import { issuesOf } from './api/errors.ts';
 import type { BenchRun, Measure } from './bench.ts';
-import { withCtx } from './bench.ts';
+import { withCtx, withMinCtx } from './bench.ts';
 import { STRICT } from './profile.ts';
-import { expandSpace, itemLabel, rankRuns, StoredSweepSpec, SweepSpec, sweepCtx } from './sweep.ts';
+import { expandSpace, itemLabel, rankRuns, StoredSweepSpec, SweepSpec, sweepCtx, validationCtx } from './sweep.ts';
 import { presetOf } from './tuning.ts';
 
 test('expandSpace crosses the dimensions in field order and applies -ts only where it fits', () => {
@@ -74,6 +74,15 @@ test('sweepCtx reads -c= and the last -c, like ctxFromArgs (#24)', () => {
   expect(sweepCtx({ serverArgs: ['-c=16384'], preset: 'chat' })).toBe(16384);
   expect(sweepCtx({ serverArgs: ['-c', '4096', '--ctx-size', '8192'], preset: 'chat' })).toBe(8192);
   expect(sweepCtx({ serverArgs: [], preset: 'chat' })).toBe(presetOf('chat').ctxMin);
+});
+
+test('a validation run has the context of its prompt, over a smaller -c', () => {
+  const sizes = { p: 512, n: 128 };
+  expect(validationCtx({ serverArgs: ['-c', '8192'], preset: 'chat', ...sizes })).toBe(8192);
+  expect(validationCtx({ serverArgs: ['-c', '4096'], preset: 'chat', p: 4096, n: 128 })).toBe(4096 + 128 + 512);
+  expect(withMinCtx(['-c', '8192', '--jinja'], 4736)).toEqual(['-c', '8192', '--jinja']);
+  expect(withMinCtx(['-c', '4096', '--jinja', '--ctx-size=2048'], 4736)).toEqual(['--jinja', '-c', '4736']);
+  expect(withMinCtx([], 4736)).toEqual(['-c', '4736']);
 });
 
 test('withCtx adds -c only when the flags set no context (#24)', () => {

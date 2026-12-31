@@ -195,6 +195,11 @@ effects and the sync functions.
 | `flags.ts`        | `useFlags()` (hook over a private store) | `GET /api/flags`, read each time a field that needs it appears: the flag catalogue of the configured `llama-server`.                                                                                          |
 | `settings.ts`     | `useSettingsEditor()` (hook, no store)   | `GET` and `PATCH /api/settings`, with per-field validation errors.                                                                                                                                            |
 
+A reply read while messages arrive can be older than they are. A store whose list is both read and pushed awaits its
+request through `makeInFlight()` (`inFlight.ts`), which records what the messages change meanwhile, and `settle()` keeps
+that over the reply: `downloads.ts`, `bench.ts` and `tuning.ts` do. When a second request replaces the first (another
+filter, another profile, another sweep), each one takes a number and only the last one is applied.
+
 ### Monitoring history
 
 `useMonitor` keeps a `ClientHistory`: timestamps in seconds (for uPlot) and one series per key, aligned point by point,

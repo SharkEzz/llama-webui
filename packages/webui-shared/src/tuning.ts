@@ -160,6 +160,8 @@ export const Estimate = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   preset: PresetId,
   params: BenchParams,
+  /** Layers of the model: a larger `-ncmoe` changes nothing. */
+  layers: Schema.Int,
   ctx: Schema.Int,
   /** K cache type of the configuration (pinned `ctk` included). */
   kv: Schema.Literals(CACHE_TYPES),

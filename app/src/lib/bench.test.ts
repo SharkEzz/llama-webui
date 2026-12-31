@@ -254,3 +254,69 @@ test('deleteFailed sends failed=1', async () => {
   ]);
   expect(toast.success).toHaveBeenCalledWith('2 runs deleted');
 });
+
+/** A reply sent when the test says so. */
+function held() {
+  let send: (r: Response) => void = () => {};
+  const reply = new Promise<Response>((resolve) => {
+    send = resolve;
+  });
+  return { reply, send: (body: unknown) => send(json(200, body)) };
+}
+
+/** The store on a server whose replies come one by one, in the order of the requests, when the test sends them. */
+function heldServer(count: number) {
+  const replies = Array.from({ length: count }, held);
+  let next = 0;
+  const fetchImpl = (() => replies[next++]?.reply ?? Promise.reject(new Error('one request too many'))) as typeof fetch;
+  return { store: makeBenchStore({ call: makeCall(Api, fetchImpl) }), replies };
+}
+
+test('a run that ended while the list was read stays ended (BEN-15)', async () => {
+  const { store, replies } = heldServer(1);
+  const loading = store.getState().load();
+  const { receive } = store.getState();
+  receive({ type: 'bench-run', payload: run({ id: 1, status: 'ok' }) });
+  receive({ type: 'bench-run', payload: run({ id: 3 }) });
+  receive({ type: 'bench-run', payload: run({ id: 4, sweepId: 9 }) });
+  receive({ type: 'bench-deleted', payload: { ids: [2] } });
+  receive({ type: 'bench-progress', payload: null });
+  replies[0]?.send({ runs: [run({ id: 2 }), run({ id: 1 })], live: live({ runId: 1 }) });
+  await loading;
+  expect(store.getState().runs.map((r) => [r.id, r.status])).toEqual([
+    [3, 'running'],
+    [1, 'ok'],
+  ]);
+  expect(store.getState().live).toBeNull();
+});
+
+test('the runs of the filter chosen last are shown, whichever answer comes last (BEN-15)', async () => {
+  const { store, replies } = heldServer(2);
+  store.getState().setFilters({ sweeps: 'all' });
+  store.getState().setFilters({ sweeps: 'none' });
+  replies[1]?.send({ runs: [run({ id: 1 })], live: null });
+  await vi.waitFor(() => expect(store.getState().loaded).toBe(true));
+  replies[0]?.send({ runs: [run({ id: 2, sweepId: 9 }), run({ id: 1 })], live: null });
+  await replies[0]?.reply;
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  expect(store.getState().runs.map((r) => r.id)).toEqual([1]);
+});
+
+test('a run to repeat is not replaced by the profile asked before it (BEN-15)', async () => {
+  const { store, replies } = heldServer(1);
+  const asked = store.getState().fromProfile(5);
+  store.getState().rerun(run({ id: 1 }));
+  replies[0]?.send({
+    modelPath: '/m/late.gguf',
+    mmprojPath: null,
+    draftPath: null,
+    specType: null,
+    profileId: 5,
+    params: {},
+    serverArgs: [],
+  });
+  await asked;
+  expect(store.getState().form.modelPath).toBe('/m/a.gguf');
+});

@@ -148,7 +148,15 @@ export const TuningHandlers = HttpApiBuilder.group(
       .handle('plan', ({ payload }) =>
         Effect.gen(function* () {
           const { model, mmproj, draft, hw } = yield* inputs(payload.spec);
-          return planSweep({ model, hw, spec: payload.spec, mmprojBytes: mmproj, draftBytes: draft });
+          const measured = yield* memo.diskSpeeds.get(payload.spec.modelPath);
+          return planSweep({
+            model,
+            hw,
+            spec: payload.spec,
+            mmprojBytes: mmproj,
+            draftBytes: draft,
+            diskBytesPerSec: Option.getOrUndefined(measured)?.bytesPerSec,
+          });
         }).pipe(Effect.provideContext(services), Effect.withSpan('TuningHandlers.plan')),
       );
   }),

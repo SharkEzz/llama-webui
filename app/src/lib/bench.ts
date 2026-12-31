@@ -21,6 +21,7 @@ import { create } from 'zustand';
 import { formatEnv, parseArgs, parseEnv } from '@/components/args/argsText';
 import { errorMessage, errorTag, call as webCall } from './api';
 import { plural } from './format';
+import { makeInFlight, settle } from './inFlight';
 import { onOpen, onWs, useWs } from './ws';
 
 /** The form as typed: all text, converted on submit (the server validates and returns per-field errors). */
@@ -266,8 +267,16 @@ export interface BenchCalls {
 const fail = (e: unknown) => void toast.error(errorMessage(e));
 
 /** The bench's store, making its calls through `calls`. */
-export const makeBenchStore = ({ call }: BenchCalls) =>
-  create<BenchState>()((set, get) => ({
+export const makeBenchStore = ({ call }: BenchCalls) => {
+  /** What `receive` changes while the runs are read. */
+  const inFlight = makeInFlight<BenchRun, BenchLive | null>();
+  /** The last read of the runs, and the last draft asked for the form: an older answer is dropped. */
+  let loadSeq = 0;
+  let draftSeq = 0;
+  /** Whether the list shows a run: those of the sweeps only when they are asked for. */
+  const shown = (run: BenchRun, filters: BenchFilters) => run.sweepId === null || filters.sweeps === 'all';
+
+  return create<BenchState>()((set, get) => ({
     runs: [],
     live: null,
     loaded: false,
@@ -279,11 +288,16 @@ export const makeBenchStore = ({ call }: BenchCalls) =>
     launching: false,
 
     async load() {
+      const seq = ++loadSeq;
       try {
-        const { runs: listed, live } = await call((api) =>
-          api.bench.runs({ query: { sweep: get().filters.sweeps, limit: String(HISTORY_LIMIT) } }),
+        const { reply, touched } = await inFlight.during(() =>
+          call((api) => api.bench.runs({ query: { sweep: get().filters.sweeps, limit: String(HISTORY_LIMIT) } })),
         );
-        const runs = [...listed];
+        if (seq !== loadSeq) return;
+        const { listed, added } = settle(reply.runs, touched);
+        // The newest first, as the server lists them.
+        const runs = [...added.filter((run) => shown(run, get().filters)).toSorted((a, b) => b.id - a.id), ...listed];
+        const live = touched.live ? touched.live.value : reply.live;
         set({ runs, live, loaded: true, selected: get().selected.filter((id) => runs.some((r) => r.id === id)) });
       } catch (e) {
         fail(e);
@@ -312,22 +326,25 @@ export const makeBenchStore = ({ call }: BenchCalls) =>
 
     async fromProfile(id) {
       const { form } = get();
+      const seq = ++draftSeq;
       if (id === null) {
         set({ form: { ...form, profileId: null }, errors: {} });
         return;
       }
       try {
         const draft = await call((api) => api.bench.fromProfile({ params: { id } }));
+        if (seq !== draftSeq) return;
         set({
           form: formFromSpec(draft, { ...EMPTY_FORM, kind: form.kind, p: form.p, n: form.n, r: form.r }),
           errors: {},
         });
       } catch (e) {
-        fail(e);
+        if (seq === draftSeq) fail(e);
       }
     },
 
     rerun(run) {
+      draftSeq++;
       set({ form: formFromSpec(run.spec), errors: {} });
     },
 
@@ -361,7 +378,7 @@ export const makeBenchStore = ({ call }: BenchCalls) =>
         const run = await call((api) => api.bench.run({ payload: { spec, stopServer } }));
         // The run's `bench-run` message may have come first: added only when it is not listed yet.
         const { runs, filters } = get();
-        const listed = runs.some((r) => r.id === run.id) || (run.sweepId !== null && filters.sweeps === 'none');
+        const listed = runs.some((r) => r.id === run.id) || !shown(run, filters);
         set({ errors: {}, runs: listed ? runs : [run, ...runs] });
         return 'ok';
       } catch (e) {
@@ -421,24 +438,28 @@ export const makeBenchStore = ({ call }: BenchCalls) =>
     receive(m) {
       switch (m.type) {
         case 'bench-progress':
+          inFlight.progressed(m.payload);
           set({ live: m.payload });
           return;
         case 'bench-run': {
           const run = m.payload;
+          inFlight.changed(run);
           const { runs, filters } = get();
-          if (run.sweepId !== null && filters.sweeps === 'none') return;
+          if (!shown(run, filters)) return;
           const i = runs.findIndex((r) => r.id === run.id);
           set({ runs: i === -1 ? [run, ...runs] : runs.map((r) => (r.id === run.id ? run : r)) });
           return;
         }
         case 'bench-deleted': {
           const gone = new Set(m.payload.ids);
+          inFlight.deleted(gone);
           const { runs, selected } = get();
           set({ runs: runs.filter((r) => !gone.has(r.id)), selected: selected.filter((id) => !gone.has(id)) });
         }
       }
     },
   }));
+};
 
 export const useBench = makeBenchStore({ call: webCall });
 

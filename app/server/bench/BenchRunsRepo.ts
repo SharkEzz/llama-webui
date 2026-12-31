@@ -179,11 +179,14 @@ export class BenchRunsRepo extends Context.Service<
     readonly create: (run: NewRun) => Effect.Effect<BenchRun>;
     /** A sweep's items, `queued` in the given order, in one transaction (command and hardware set at `begin`). */
     readonly enqueue: (sweepId: number, items: ReadonlyArray<QueuedItem>) => Effect.Effect<ReadonlyArray<BenchRun>>;
-    /** A queued item starts: `running`, its command and hardware frozen, its date the start. */
+    /**
+     * A queued item starts: `running`, its command and hardware frozen, its date the start. None when it is not queued any
+     * more (its sweep was cancelled).
+     */
     readonly begin: (
       id: number,
       start: { readonly command: string; readonly hardware: BenchHardware },
-    ) => Effect.Effect<BenchRun>;
+    ) => Effect.Effect<Option.Option<BenchRun>>;
     /** The first queued item of a sweep. */
     readonly nextQueued: (sweepId: number) => Effect.Effect<Option.Option<BenchRun>>;
     /** Back in the queue, its results cleared: it will be replayed. */
@@ -291,13 +294,15 @@ export class BenchRunsRepo extends Context.Service<
         function* (id: number, start: { readonly command: string; readonly hardware: BenchHardware }) {
           const hardware = yield* encodeHardware(start.hardware);
           const now = yield* Clock.currentTimeMillis;
-          yield* sql`UPDATE bench_runs SET ${sql.update({
+          const begun = yield* sql`UPDATE bench_runs SET ${sql.update({
             status: 'running',
             command: start.command,
             hardware_json: hardware,
             created_at: now,
-          })} WHERE id = ${id}`;
-          return yield* byId(id);
+          })} WHERE id = ${id} AND status = 'queued' RETURNING id`;
+          if (!Arr.isReadonlyArrayNonEmpty(begun)) return Option.none<BenchRun>();
+          const run = yield* byId(id);
+          return Option.some(run);
         },
         Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
       );

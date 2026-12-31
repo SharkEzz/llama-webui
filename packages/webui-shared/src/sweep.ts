@@ -64,13 +64,15 @@ export const StoredSweepSpace = Schema.Struct({
   description: 'Stored search-space dimensions of a sweep.',
 }) satisfies Schema.Codec<SweepSpace>;
 
-const nameMessage = '80 characters at most';
+/** The most characters of a sweep's name. */
+export const SWEEP_NAME_MAX = 80;
+const nameMessage = `${SWEEP_NAME_MAX} characters at most`;
 const Preset = Schema.Literals(PRESET_IDS);
 
 /** A sweep as a person asks for it (strict), its defaults applied. */
 export const SweepSpec = Schema.Struct({
   name: Schema.Trim.annotate({ message: 'required' })
-    .check(Schema.isMinLength(1, { message: 'required' }), Schema.isMaxLength(80, { message: nameMessage }))
+    .check(Schema.isMinLength(1, { message: 'required' }), Schema.isMaxLength(SWEEP_NAME_MAX, { message: nameMessage }))
     .annotateKey({ messageMissingKey: 'required' }),
   ...benchSpecBase,
   preset: Preset.annotate({ message: 'unknown preset' }),
@@ -211,6 +213,14 @@ export function sweepCtx(spec: Pick<SweepSpec, 'serverArgs' | 'preset'>): number
   return ctxFromArgs(spec.serverArgs) ?? presetOf(spec.preset).ctxMin;
 }
 
+/** What a validation request holds beside its `p` tokens of text: the instruction, the chat template, some margin. */
+const REQUEST_OVERHEAD = 512;
+
+/** The context of a sweep's validation runs, which the plan is made for: the sweep's, or more to hold the prompt and its answer. */
+export function validationCtx(spec: Pick<SweepSpec, 'serverArgs' | 'preset' | 'p' | 'n'>): number {
+  return Math.max(sweepCtx(spec), spec.p + spec.n + REQUEST_OVERHEAD);
+}
+
 /** What a run is scored against: the sweep's preset and its context. */
 export interface ScoreOptions {
   readonly preset: PresetId;
@@ -263,9 +273,19 @@ export const rankRuns: {
   return [...ranked, ...Arr.map(rest, (s) => ({ ...s, rank: null, tie: false }))];
 });
 
+/** The read bandwidth a load is assumed to have when the model's disk was not measured. */
 const LOAD_BYTES_PER_SEC = 1.5 * 1024 ** 3;
 
-/** Rough duration of a sweep: one load per item plus ~10 s per repetition. */
-export function estimatedSweepSeconds(o: { items: number; fileBytes: number; r: number }): number {
-  return Math.round(o.items * (o.fileBytes / LOAD_BYTES_PER_SEC + 10 * o.r));
+/**
+ * Rough duration of a sweep: one load per item, at the disk's measured bandwidth (`bytesPerSec`) when there is one, plus
+ * ~10 s per repetition.
+ */
+export function estimatedSweepSeconds(o: {
+  readonly items: number;
+  readonly fileBytes: number;
+  readonly r: number;
+  readonly bytesPerSec?: number | undefined;
+}): number {
+  const speed = o.bytesPerSec !== undefined && o.bytesPerSec > 0 ? o.bytesPerSec : LOAD_BYTES_PER_SEC;
+  return Math.round(o.items * (o.fileBytes / speed + 10 * o.r));
 }

@@ -1,4 +1,12 @@
-import { type BenchDevice, CACHE_TYPES, FLASH_ATTN, gpuDevices, SPLIT_MODES, serverArgs } from '@llama-webui/shared';
+import {
+  type BenchDevice,
+  CACHE_TYPES,
+  FLASH_ATTN,
+  gpuDevices,
+  SPLIT_MODES,
+  serverArgs,
+  SWEEP_NAME_MAX,
+} from '@llama-webui/shared';
 import { Plus, Sparkles, Waypoints, X } from 'lucide-react';
 import { useState } from 'react';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -8,7 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toggleDevice } from '@/features/bench/benchFormLook';
-import { otSuggestions, parseOverrides, useTuning } from '@/lib/tuning';
+import { nearbyNcmoe, otSuggestions, parseOverrides, useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
 import { PlanTable } from './PlanTable';
 
@@ -39,7 +47,7 @@ export function SpaceEditor() {
   const gpus = gpuDevices(hw?.devices ?? []);
   const baseArgs = serverArgs(base);
   const ncmoe = estimate?.params.ncmoe ?? 0;
-  const around = ncmoe > 0 ? [ncmoe - 8, ncmoe - 4, ncmoe, ncmoe + 4, ncmoe + 8].filter((x) => x >= 0) : [0, 4, 8, 16];
+  const around = nearbyNcmoe(ncmoe, estimate?.layers ?? Number.POSITIVE_INFINITY);
 
   return (
     <GlassCard
@@ -157,7 +165,7 @@ export function SpaceEditor() {
                 id="sweep-name"
                 value={run.name}
                 placeholder="automatic: model · preset · date"
-                maxLength={80}
+                maxLength={SWEEP_NAME_MAX}
                 onChange={(e) => setRun({ name: e.target.value })}
               />
             </Field>

@@ -1607,6 +1607,7 @@
       "diskReadBytesPerToken",
       "fit",
       "kv",
+      "layers",
       "moeCache",
       "ok",
       "params",

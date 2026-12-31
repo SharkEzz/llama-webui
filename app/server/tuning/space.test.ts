@@ -11,6 +11,26 @@ const moe = fakeModel({ layers: 48, experts: 128, expertBytesPerLayer: 310 * MiB
 const specOf = (input: SweepSpecInput) => Schema.decodeEffect(SweepSpec)(input).pipe(Effect.orDie);
 
 describe('planSweep', () => {
+  it.effect('counts the loads at the measured bandwidth of the disk, and plans a context the prompt fits in', () =>
+    Effect.gen(function* () {
+      const spec = yield* specOf({
+        name: 's',
+        modelPath: '/m/a.gguf',
+        preset: 'chat',
+        r: 1,
+        serverArgs: ['-c', '4096'],
+        space: {},
+      });
+      const input = { model: moe, hw: hw3(), spec, mmprojBytes: 0, draftBytes: 0 };
+      const at = (diskBytesPerSec?: number) => planSweep({ ...input, diskBytesPerSec }).estimatedSeconds;
+      const slow = 500 * 1024 ** 2;
+      assert.strictEqual(at(slow), Math.round(moe.fileBytes / slow + 10));
+      assert.isBelow(at(), at(slow));
+      const ramOf = (p: number) => planSweep({ ...input, spec: { ...spec, p } }).items[0]?.fit;
+      assert.notDeepEqual(ramOf(16384), ramOf(1024));
+    }),
+  );
+
   it.effect('crosses -ncmoe with device sets and drops what does not fit unless asked', () =>
     Effect.gen(function* () {
       const spec = yield* specOf({
