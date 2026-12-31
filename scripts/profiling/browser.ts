@@ -246,6 +246,22 @@ const KIND_OF_TYPE: Record<string, ResourceKind> = {
   Fetch: 'api',
 };
 
+/**
+ * A request as the load counts it, its URL without `baseUrl`. None for a `data:` URL (a font inlined in the CSS):
+ * nothing leaves the browser, and Chromium reports it on some loads of a page and not on others.
+ */
+export function requestOf(
+  url: string,
+  type: string | undefined,
+  baseUrl: string,
+): { kind: ResourceKind; url: string } | null {
+  if (url.startsWith('data:')) return null;
+  return {
+    kind: url.includes('/api/') ? 'api' : (KIND_OF_TYPE[type ?? ''] ?? 'other'),
+    url: url.startsWith(baseUrl) ? url.slice(baseUrl.length) : url,
+  };
+}
+
 /** What a counter grew by; a reload in a new renderer process starts it again from zero. */
 const grown = (before: number, after: number) => (after >= before ? after - before : after);
 
@@ -296,12 +312,10 @@ export async function loadAndKeep(
   const ws = { snapshotAt: 0 };
   const connect: Record<string, Frames> = {};
   session.on('Network.requestWillBeSent', (ev) => {
+    const request = requestOf(ev.request.url, ev.type, ctx.instance.baseUrl);
+    if (request === null) return;
     if (t0 === 0) t0 = ev.timestamp;
-    const kind = ev.request.url.includes('/api/') ? 'api' : (KIND_OF_TYPE[ev.type ?? ''] ?? 'other');
-    const short = ev.request.url.startsWith(ctx.instance.baseUrl)
-      ? ev.request.url.slice(ctx.instance.baseUrl.length)
-      : ev.request.url;
-    requests.set(ev.requestId, { kind, url: short, start: ev.timestamp, end: 0, wire: 0, decoded: 0 });
+    requests.set(ev.requestId, { ...request, start: ev.timestamp, end: 0, wire: 0, decoded: 0 });
   });
   session.on('Network.dataReceived', (ev) => {
     const r = requests.get(ev.requestId);

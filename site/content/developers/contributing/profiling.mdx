@@ -224,7 +224,8 @@ path and nothing of the machine but what a failed scenario's message holds.
 | API body, `/ws` frame               | 10 %                       | 1 KiB   |
 
 The last three kinds come from the `wire` scenario and do not depend on the machine: the same code gives the same
-figures. A body or a frame part of which follows the clock (the monitor's history, the uptimes) keeps a wider threshold.
+figures. A resource inlined in the CSS (a `data:` URL, as the smallest font files) is not counted as a request: nothing
+leaves the browser, and Chromium reports it on some loads only. A body or a frame part of which follows the clock (the monitor's history, the uptimes) keeps a wider threshold.
 With `--fail-on-growth`, one of them that grows past its threshold ends the command with exit 3, and `summary.md`
 lists them first; one that shrinks never does.
 
