@@ -492,6 +492,11 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('ChatRuns', (it) 
       const runs = yield* runsWith({});
       const conv = yield* repo.create({ profileId: null, modelPath: null });
       const model = path.resolve('m.gguf');
+      // The profile names another model since: the one that answers is the one it was launched with.
+      yield* profiles.update({
+        id: profile.id,
+        input: { name: 'fake', model: 'edited.gguf', port, args: [], env: {} },
+      });
       const events = yield* Stream.runCollect((yield* runs.send(conv.id, 'Hi')).events);
       const [start] = events;
       assert.strictEqual(start?.type === 'start' ? start.assistant.model : null, model);

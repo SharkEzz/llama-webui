@@ -110,6 +110,8 @@ export interface BuiltCommand {
   /** The server's command, shell-quoted, without the `setpriv` prefix. */
   readonly display: string;
   readonly cwd: string;
+  /** The model, as llama-server opens it from `cwd`: the profile may name another one since. */
+  readonly modelPath: string;
   /** The settings' variables, then the profile's: what is laid over llama-webui's own environment. */
   readonly env: Readonly<Record<string, string>>;
   /** `GGML_CUDA_P2P` is set, in `env` or in llama-webui's environment. */

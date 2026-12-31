@@ -335,13 +335,14 @@ export const maxTokensOf = (options: {
 
 /**
  * The time a run has spent stopped once it is resumed at `now`: the gap since its end added. A run left running by a
- * process that was killed has no end, so its stop is not known: nothing is added.
+ * process that was killed has no end, so its stop is not known: nothing is added. Nor for one stopped while it was being
+ * prepared: its duration is counted from a start that comes after.
  */
 export const pausedAfter: {
-  (now: number): (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>) => number;
-  (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>, now: number): number;
-} = dual(2, (run: Pick<QualityRun, 'pausedMs' | 'finishedAt'>, now: number): number =>
-  run.finishedAt === null ? run.pausedMs : run.pausedMs + Math.max(0, now - run.finishedAt),
+  (now: number): (run: Pick<QualityRun, 'startedAt' | 'pausedMs' | 'finishedAt'>) => number;
+  (run: Pick<QualityRun, 'startedAt' | 'pausedMs' | 'finishedAt'>, now: number): number;
+} = dual(2, (run: Pick<QualityRun, 'startedAt' | 'pausedMs' | 'finishedAt'>, now: number): number =>
+  run.startedAt === null || run.finishedAt === null ? run.pausedMs : run.pausedMs + Math.max(0, now - run.finishedAt),
 );
 
 /** How long a run has run: from its start to its end (`now` while it goes on), the time it spent stopped left out. */

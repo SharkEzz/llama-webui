@@ -7,6 +7,7 @@ import { resolveProfilePaths } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { type ChatReply, ChatRuns } from './ChatRuns.ts';
 import { ConversationsRepo } from './ConversationsRepo.ts';
+import { launchedModel } from './target.ts';
 
 const encodeEvent = Schema.encodeEffect(ChatSseEvent);
 
@@ -43,16 +44,17 @@ export const ChatHandlers = HttpApiBuilder.group(
       Effect.withSpan('ChatHandlers.list'),
     );
 
-    /** A conversation on the profile `id` and its model, as llama-server opens it. */
+    /** A conversation on the profile `id` and its model: the one that runs, else the profile's, as llama-server opens it. */
     const onProfile = Effect.fn('ChatHandlers.onProfile')(function* (id: number) {
       const profile = yield* profiles.get(id);
       const { model } = yield* resolveProfilePaths(profile).pipe(Effect.provideService(Path.Path, path));
-      return yield* repo.create({ profileId: profile.id, modelPath: model });
+      const running = yield* launchedModel(id).pipe(Effect.provideService(Supervisor, supervisor));
+      return yield* repo.create({ profileId: profile.id, modelPath: Option.getOrElse(running, () => model) });
     });
 
     /**
      * A conversation on a profile: omitted, the profile of the server llama-webui runs (starting, ready or stopping),
-     * else none; null, none. The model is the profile's, as llama-server opens it.
+     * else none; null, none. The model is the one it was launched with, else the profile's.
      */
     const create = Effect.fn('ChatHandlers.create')(function* (profileId: number | null | undefined) {
       const state = yield* supervisor.state;

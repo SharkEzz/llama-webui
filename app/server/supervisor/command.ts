@@ -17,6 +17,8 @@ export interface BuiltCommand {
   /** The server's command, shell-quoted, without the `setpriv` prefix. */
   readonly display: string;
   readonly cwd: string;
+  /** The model, as llama-server opens it from `cwd`: the profile may name another one since. */
+  readonly modelPath: string;
   /** The settings' variables, then the profile's: what is laid over llama-webui's own environment. */
   readonly env: Readonly<Record<string, string>>;
   /** `GGML_CUDA_P2P` is set, in `env` or in llama-webui's environment. */
@@ -174,6 +176,7 @@ export const commandOf = (options: {
     return value === null ? [] : [flag, expandHomeIn(value, home, path)];
   };
   const specType = given(profile.specType);
+  const paths = profilePaths({ profile, home, cwd: options.cwd, path });
   const server = [
     expandHomeIn(settings.binary, home, path),
     '-m',
@@ -194,7 +197,8 @@ export const commandOf = (options: {
   return {
     argv: dyingWithUs(server),
     display: shellQuote(server),
-    cwd: profilePaths({ profile, home, cwd: options.cwd, path }).cwd,
+    cwd: paths.cwd,
+    modelPath: paths.model,
     env,
     p2p: Record.has(env, P2P_VARIABLE) || options.p2pInEnvironment,
     apiKey,
