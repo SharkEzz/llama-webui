@@ -86,6 +86,16 @@ test('reload stores the list and keeps the last error', async () => {
   expect(store.getState()).toMatchObject({ list: second, error: null, loading: false });
 });
 
+test('a scan asked for during another one runs once more after it', async () => {
+  const first = list([entry('/models/a.gguf')]);
+  const second = list([entry('/models/a.gguf'), entry('/models/b.gguf')]);
+  const { store, seen } = server({ 'GET /api/models': [json(200, first), json(200, second)] });
+  const { refresh } = store.getState();
+  await Promise.all([refresh(), refresh(), refresh()]);
+  expect(store.getState()).toMatchObject({ list: second, loading: false });
+  expect(seen).toHaveLength(2);
+});
+
 test('deleteModel sends the path and deleteProfiles', async () => {
   const deleted = { deletedFiles: ['/models/a.gguf'], deletedProfiles: [3] };
   const { store, seen } = server({

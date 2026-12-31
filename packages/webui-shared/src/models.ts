@@ -2,6 +2,9 @@ import { Effect, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { DRAFT_TYPES } from './llama/drafts.ts';
 
+/** The end of a GGUF's name, in either case: a file named `….GGUF` is a model too. */
+export const GGUF_FILE = /\.[gG][gG][uU][fF]$/;
+
 export const ModelKind = Schema.Literals(['model', 'mmproj']).annotate({
   identifier: 'ModelKind',
   description: 'Kind of GGUF file: main language model or multimodal projector (mmproj).',

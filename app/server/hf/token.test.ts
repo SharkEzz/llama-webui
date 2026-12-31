@@ -41,6 +41,9 @@ layer(NodeFileSystem.layer)('token', (it) => {
       yield* gives(hfTokenPath, { ...home, XDG_CACHE_HOME: '/c' }, '/c/huggingface/token');
       yield* gives(hfTokenPath, { ...home, XDG_CACHE_HOME: '/c', HF_HOME: '/h/' }, '/h/token');
       yield* gives(hfTokenPath, { ...home, HF_TOKEN_PATH: '/t', HF_HOME: '/h' }, '/t');
+      yield* gives(hfTokenPath, { ...home, HF_HOME: '~/hf' }, '/home/u/hf/token');
+      yield* gives(hfTokenPath, { ...home, HF_HOME: '~' }, '/home/u/token');
+      yield* gives(hfTokenPath, { ...home, HF_TOKEN_PATH: '~/t' }, '/home/u/t');
     }),
   );
 

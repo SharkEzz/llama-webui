@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { flagNameOf, isFlag } from './llama/flags.ts';
+import { GGUF_FILE } from './models.ts';
 import { LaunchEnv, reservedFlag, reservedFlagMessage, SpecType } from './profile.ts';
 import { LoadProgress } from './server.ts';
 import type { FitVerdict } from './tuning.ts';
@@ -247,7 +248,7 @@ export const benchArgsField = argsField(benchArgIssue);
 const ModelPath = Schema.String.annotate({ message: 'required' })
   .check(
     Schema.isStartingWith('/', { message: 'expected an absolute path' }),
-    Schema.isEndingWith('.gguf', { message: 'expected a .gguf file' }),
+    Schema.isPattern(GGUF_FILE, { message: 'expected a .gguf file' }),
   )
   .annotateKey({ messageMissingKey: 'required' });
 
@@ -431,9 +432,9 @@ const isOneOf =
   (raw: string): Option.Option<L[number]> =>
     Arr.findFirst(literals, (literal) => literal === raw);
 
-/** A number written in decimal (`-2`, `0.5`), if it is one. */
+/** A number written in decimal (`-2`, `0.5`, `.5`), if it is one. */
 const numberOf = (s: string): Option.Option<number> =>
-  /^-?\d+(\.\d+)?$/.test(s) ? Option.some(Number(s)) : Option.none();
+  /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? Option.some(Number(s)) : Option.none();
 /** A non-negative integer written in digits, if it is one. */
 const intOf = (s: string): Option.Option<number> => (/^\d+$/.test(s) ? Option.some(Number(s)) : Option.none());
 const listOf = (s: string): Array<string> => Arr.filter(Str.split(s, ','), Str.isNonEmpty);

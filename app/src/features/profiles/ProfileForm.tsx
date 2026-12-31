@@ -66,6 +66,9 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, onEdited, i
   const [restartAsk, setRestartAsk] = useState(false);
   const view = useServer((s) => s.view);
   const isActive = profile !== null && view?.profileId === profile.id && isRunning(view);
+  // Until llama-server is gone, the server refuses to start another profile and to delete this one.
+  const stopping = view?.state.kind === 'stopping';
+  const inUse = isActive || (stopping && view.state.profileId === profile?.id);
   const dirty = useMemo(() => !sameDraft(draft, draftOf(base)), [draft, base]);
   // The fields a new profile is opened with are not an edit.
   const edited = base === null ? !sameDraft(draft, draftOf(null, initial)) : dirty;
@@ -305,13 +308,15 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, onEdited, i
             <Button
               type="button"
               variant="secondary"
-              disabled={dirty || isRunning(view) || view?.state.kind === 'external'}
+              disabled={dirty || isRunning(view) || stopping || view?.state.kind === 'external'}
               title={
                 dirty
                   ? 'Save first'
                   : isRunning(view)
                     ? 'A server is already running: use Switch on the Server page'
-                    : undefined
+                    : stopping
+                      ? 'llama-server is stopping'
+                      : undefined
               }
               onClick={() => void startProfile(profile.id)}
             >
@@ -362,8 +367,8 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, onEdited, i
                   <Button
                     type="button"
                     variant="destructive"
-                    disabled={isActive}
-                    title={isActive ? 'Stop the server first' : undefined}
+                    disabled={inUse}
+                    title={isActive ? 'Stop the server first' : inUse ? 'llama-server is stopping' : undefined}
                   >
                     <Trash2 /> Delete
                   </Button>

@@ -211,7 +211,7 @@ Downloads from the [Models](/docs/models/) page use the same token as Hugging Fa
 looks for it in this order:
 
 1. the `HF_TOKEN` environment variable (or its older name, `HUGGING_FACE_HUB_TOKEN`);
-2. the file written by `hf auth login`: `HF_TOKEN_PATH` if set, else `$HF_HOME/token`. `HF_HOME` defaults to
+2. the file written by `hf auth login`: `HF_TOKEN_PATH` if set, else `$HF_HOME/token` (`~/` works in both). `HF_HOME` defaults to
    `$XDG_CACHE_HOME/huggingface`, else `~/.cache/huggingface`.
 
 The token is only needed for gated or private repositories, and gives higher rate limits. Without one, public models

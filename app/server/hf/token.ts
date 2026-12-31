@@ -36,17 +36,19 @@ const under = (dir: string, ...parts: ReadonlyArray<string>): string =>
 
 /**
  * Where `hf auth login` writes the token: `HF_TOKEN_PATH`, else `$HF_HOME/token`, else
- * `$XDG_CACHE_HOME/huggingface/token`, else `~/.cache/huggingface/token` (an empty variable counts as unset).
+ * `$XDG_CACHE_HOME/huggingface/token`, else `~/.cache/huggingface/token` (an empty variable counts as unset). As the
+ * CLI does, `~/` is the home folder: no shell expands it in `.env`.
  */
 export const hfTokenPath: Effect.Effect<string> = Effect.gen(function* () {
   const home = yield* homeDir;
-  return yield* Config.String('HF_TOKEN_PATH').pipe(
+  const path = yield* Config.String('HF_TOKEN_PATH').pipe(
     Config.orElse(() => Config.String('HF_HOME').pipe(Config.map((hfHome) => under(hfHome, 'token')))),
     Config.orElse(() =>
       Config.String('XDG_CACHE_HOME').pipe(Config.map((cache) => under(cache, 'huggingface', 'token'))),
     ),
     Config.orElse(() => Config.succeed(under(home, '.cache', 'huggingface', 'token'))),
   );
+  return Str.startsWith('~/')(path) ? under(home, Str.slice(2)(path)) : path;
 }).pipe(Effect.orDie, Effect.withSpan('token.hfTokenPath'));
 
 /**

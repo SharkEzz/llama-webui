@@ -1,5 +1,5 @@
 import { parseGgufShardFilename } from '@huggingface/gguf';
-import { draftTypeOf, type ModelEntry, type ModelSummary } from '@llama-webui/shared';
+import { GGUF_FILE, draftTypeOf, type ModelEntry, type ModelSummary } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Metric, Number as Num, Option, Order, Path, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import { cacheLoad, cacheLookup, ModelMetrics } from '../runtime/Metrics.ts';
@@ -83,7 +83,7 @@ export const toSummary: {
 }));
 
 /**
- * The `*.gguf` files under `root` (relative paths, `/`-separated): names starting with “.” are skipped, directory
+ * The `*.gguf` files (`*.GGUF` too) under `root` (relative paths, `/`-separated): names starting with “.” are skipped, directory
  * links are not followed, a `.gguf` link is kept when it leads to a regular file, a folder that cannot be read is
  * skipped.
  */
@@ -100,7 +100,7 @@ const ggufFiles = Effect.fnUntraced(function* (root: string) {
         if (Str.startsWith('.')(entry.name)) return Effect.succeed([]);
         const at = Str.isEmpty(rel) ? entry.name : `${rel}/${entry.name}`;
         if (entry.type === 'Directory') return walk(at);
-        if (!Str.endsWith('.gguf')(entry.name)) return Effect.succeed([]);
+        if (!GGUF_FILE.test(entry.name)) return Effect.succeed([]);
         if (entry.type === 'File') return Effect.succeed([at]);
         if (entry.type !== 'SymbolicLink') return Effect.succeed([]);
         return fs.stat(path.join(root, at)).pipe(

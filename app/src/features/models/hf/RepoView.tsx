@@ -113,26 +113,29 @@ export function RepoView({
     </Button>
   );
 
-  if (error)
+  const failure = error && (
+    <Alert variant="destructive">
+      <AlertTitle>{id}</AlertTitle>
+      <AlertDescription>
+        <p>{error.message}</p>
+        {error.tag === 'HfGated' && (
+          <a
+            className="inline-flex items-center gap-1 underline underline-offset-2"
+            href={`${endpoint}/${id}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open the repository <ExternalLink className="size-3" />
+          </a>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+  if (!repo && error)
     return (
       <div className="flex flex-col gap-2">
         {back}
-        <Alert variant="destructive">
-          <AlertTitle>{id}</AlertTitle>
-          <AlertDescription>
-            <p>{error.message}</p>
-            {error.tag === 'HfGated' && (
-              <a
-                className="inline-flex items-center gap-1 underline underline-offset-2"
-                href={`${endpoint}/${id}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open the repository <ExternalLink className="size-3" />
-              </a>
-            )}
-          </AlertDescription>
-        </Alert>
+        {failure}
         {error.tag === 'HfNotFound' && notFound}
       </div>
     );
@@ -178,6 +181,8 @@ export function RepoView({
   return (
     <div className="flex flex-col gap-3">
       {back}
+      {/* A reload that failed: what was read before stays. */}
+      {failure}
       <div className="flex flex-col gap-0.5">
         <a
           className="inline-flex w-fit items-center gap-1 font-medium underline-offset-2 hover:underline"
