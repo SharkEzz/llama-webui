@@ -16,7 +16,8 @@ export class TuningHardware extends Context.Service<
     /**
      * The devices `llama-bench --list-devices` gives for the `binary` setting (`~` expanded), with the live memory of
      * the monitor's GPUs; why the list is not trusted; the CPU (`CpuInfo`, read once); the RAM of the last snapshot, else of
-     * `/proc/meminfo`, else 0.
+     * `/proc/meminfo`, else 0. The RAM the running llama-server holds (`heldBytes`) counts as available, as its VRAM does: a
+     * restart frees it.
      */
     readonly read: Effect.Effect<Hardware>;
   }
@@ -48,13 +49,14 @@ export class TuningHardware extends Context.Service<
           const live = snapshot?.system?.mem ?? null;
           const text = live === null ? yield* Effect.provideContext(readText(meminfo), platform) : null;
           const mem = live ?? parseMeminfo(text ?? '');
+          const total = mem?.totalBytes ?? 0;
           const list = yield* bench.devices(benchBinary(expanded));
           const hardware: Hardware = {
             devices: withLiveMemory(list.devices, snapshot?.allGpus ?? []),
             devicesError: list.error,
             cpu: yield* cpuInfo.read,
-            ramTotalBytes: mem?.totalBytes ?? 0,
-            ramAvailableBytes: mem?.availableBytes ?? 0,
+            ramTotalBytes: total,
+            ramAvailableBytes: Math.min(total, (mem?.availableBytes ?? 0) + (snapshot?.proc?.heldBytes ?? 0)),
           };
           return hardware;
         }).pipe(Effect.withSpan('TuningHardware.read'));

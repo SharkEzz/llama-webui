@@ -3,7 +3,7 @@ import { assert, layer } from '@effect/vitest';
 import { Effect, FileSystem, Option, Path } from 'effect';
 import { TestClock } from 'effect/testing';
 import { devMajorMinor, makeDiskSampler, physicalDisks, resolveModelDisk } from './disk.ts';
-import { makeProcSampler } from './proc.ts';
+import { makeProcSampler, parseHeld } from './proc.ts';
 import { makeSystemSampler } from './system.ts';
 
 const write = Effect.fnUntraced(function* (file: string, text: string) {
@@ -178,19 +178,34 @@ layer(NodeServices.layer)('machine samplers', (it) => {
           const procStat = (ticks: number) =>
             `42 (llama server) S 1 1 1 0 -1 0 0 0 0 0 ${ticks} ${ticks} 0 0 20 0 1 0 1 0 0\n`;
           const dir = path.join(proc, '42');
-          yield* write(path.join(dir, 'status'), 'Name:\tllama\nVmRSS:\t   2048 kB\n');
+          yield* write(
+            path.join(dir, 'status'),
+            'Name:\tllama\nVmLck:\t 0 kB\nVmRSS:\t   2048 kB\nRssAnon:\t 512 kB\nRssFile:\t 1500 kB\nRssShmem:\t 36 kB\n',
+          );
           yield* write(path.join(dir, 'stat'), procStat(100));
           const sampler = yield* makeProcSampler({ procRoot: proc });
           const first = yield* sampler.sample(42);
-          assert.deepStrictEqual(first, Option.some({ cpuPct: 0, rssBytes: 2048 * 1024 }));
+          assert.deepStrictEqual(first, Option.some({ cpuPct: 0, rssBytes: 2048 * 1024, heldBytes: 548 * 1024 }));
           yield* TestClock.adjust('2 seconds');
           yield* write(path.join(dir, 'stat'), procStat(150));
           const second = yield* sampler.sample(42);
           // 100 more ticks in 2 s of 100 ticks/s: one core at 50 %.
-          assert.deepStrictEqual(second, Option.some({ cpuPct: 50, rssBytes: 2048 * 1024 }));
+          assert.deepStrictEqual(second, Option.some({ cpuPct: 50, rssBytes: 2048 * 1024, heldBytes: 548 * 1024 }));
           const gone = yield* sampler.sample(43);
           assert.isTrue(Option.isNone(gone));
         }),
       ),
   );
+
+  it('the held memory of a process counts a mapped model it locked, once', () => {
+    const status = (locked: number, anon: number, file: number) =>
+      `VmLck:\t${locked} kB\nRssAnon:\t${anon} kB\nRssFile:\t${file} kB\nRssShmem:\t0 kB\n`;
+    // Mapped and not locked: the kernel can drop the pages of the file.
+    assert.strictEqual(parseHeld(status(0, 100, 5000)), 100 * 1024);
+    // `--mlock` on a mapped model.
+    assert.strictEqual(parseHeld(status(4000, 100, 5000)), 4100 * 1024);
+    // `--mlock` on a model read in memory: the locked pages are the anonymous ones.
+    assert.strictEqual(parseHeld(status(4000, 4100, 300)), 4100 * 1024);
+    assert.strictEqual(parseHeld(''), 0);
+  });
 });

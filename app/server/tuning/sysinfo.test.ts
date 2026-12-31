@@ -90,6 +90,7 @@ describe('sysinfo', () => {
         yield* write('proc/sys/vm/swappiness', '10\n');
         yield* write('proc/cmdline', 'BOOT_IMAGE=/vmlinuz iommu=pt\n');
         yield* fs.makeDirectory(at('sys/class/iommu/dmar0'), { recursive: true });
+        yield* write('sys/bus/pci/devices/0000:01:00.0/iommu_group/type', 'identity\n');
         yield* write('proc/modules', 'nvidia_uvm 2076672 0 - Live 0x0\nnvidia 14389248 1 nvidia_uvm, Live 0x0\n');
         yield* write('sys/module/nvidia/version', '580.95.05\n');
         yield* write(
@@ -108,7 +109,10 @@ describe('sysinfo', () => {
         yield* write('llama.cpp/build/bin/libggml-base.so', '');
         yield* write('llama.cpp/build/bin/libother.so', '');
         yield* gitRepo(at('llama.cpp'), 1_700_000_000);
-        const model = yield* write('models/m.gguf', 'x');
+        yield* write('models/m.gguf', 'x');
+        // The models folder reached through a symlink of another filesystem.
+        yield* fs.symlink(at('models'), at('link'));
+        const model = at('link/m.gguf');
         yield* write(
           'proc/mounts',
           `/dev/nvme0n1p2 / ext4 rw 0 0\nfs ${at('models')} xfs rw 0 0\nfs ${at('mo')} btrfs rw 0 0\n`,
@@ -132,6 +136,7 @@ describe('sysinfo', () => {
         assert.strictEqual(readings.swappiness, 10);
         assert.strictEqual(readings.cmdline, 'BOOT_IMAGE=/vmlinuz iommu=pt');
         assert.strictEqual(readings.iommuActive, true);
+        assert.deepStrictEqual(readings.iommuTypes, { '0000:01:00.0': 'identity' });
         assert.deepStrictEqual(readings.modules, ['nvidia_uvm', 'nvidia']);
         assert.deepStrictEqual(readings.backendLibs, ['libggml-base.so', 'libggml-cuda.so']);
         assert.strictEqual(readings.driver, '580.95.05');
@@ -170,6 +175,7 @@ describe('sysinfo', () => {
           swappiness: null,
           cmdline: '',
           iommuActive: null,
+          iommuTypes: {},
           modules: [],
           backendLibs: [],
           driver: null,
@@ -392,5 +398,12 @@ describe('sysinfo', () => {
     assert.strictEqual(fsTypeOf({ mounts, path: '/data/modelsX/m.gguf' }), 'xfs');
     assert.strictEqual(fsTypeOf({ mounts, path: '/home/m.gguf' }), 'ext4');
     assert.strictEqual(fsTypeOf({ mounts: null, path: '/m.gguf' }), null);
+  });
+
+  it('fsTypeOf reads an escaped mount point, and the share mounted over its automount', () => {
+    const mounts =
+      '/dev/a / ext4 rw 0 0\nnas:/my /mnt/my\\040models nfs4 rw 0 0\nsystemd-1 /mnt/auto autofs rw 0 0\nnas:/b /mnt/auto cifs rw 0 0\n';
+    assert.strictEqual(fsTypeOf({ mounts, path: '/mnt/my models/m.gguf' }), 'nfs4');
+    assert.strictEqual(fsTypeOf({ mounts, path: '/mnt/auto/m.gguf' }), 'cifs');
   });
 });

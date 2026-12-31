@@ -27,6 +27,8 @@ export interface SysReadings {
   readonly cmdline: string;
   /** /sys/class/iommu has entries; null when the directory is unreadable. */
   readonly iommuActive: boolean | null;
+  /** The default domain of each asked PCI device, by bus id: `identity` is passthrough, `DMA` or `DMA-FQ` is not. */
+  readonly iommuTypes: Readonly<Record<string, string>>;
   readonly modules: ReadonlyArray<string>;
   /** Basenames of libggml-*.so next to the resolved binary. */
   readonly backendLibs: ReadonlyArray<string>;
@@ -405,11 +407,18 @@ const buildChecks = (ctx: CheckContext, hasNvidia: boolean): Array<Check> => [
 
 // Kernel and model disk
 
-/** Only matters between cards: a warning with two retained cards or more and no passthrough. */
+/**
+ * Only matters between cards: a warning with two retained cards or more and no passthrough. Passthrough is what the kernel
+ * says of the retained cards (a kernel can be built with it as its default), else what its command line asks for.
+ */
 const iommuCheck = (ctx: CheckContext): Check => {
   const check = checkOf('kernel', 'kernel.iommu', 'IOMMU', 'slower copies between cards');
-  const { iommuActive: active, cmdline } = ctx.readings;
-  const pt = /\biommu=pt\b/.test(cmdline) || /\bamd_iommu=off\b/.test(cmdline) || /\bintel_iommu=off\b/.test(cmdline);
+  const { iommuActive: active, iommuTypes, cmdline } = ctx.readings;
+  const asked = /\b(iommu=pt|amd_iommu=off|intel_iommu=off)\b/.test(cmdline);
+  const pt =
+    asked ||
+    (Arr.isReadonlyArrayNonEmpty(ctx.retainedBusIds) &&
+      Arr.every(ctx.retainedBusIds, (bus) => iommuTypes[bus] === 'identity'));
   if (active === null) return check('unknown', '/sys/class/iommu unreadable');
   if (!active || pt) return check('ok', active ? 'passthrough' : 'inactive');
   if (ctx.retainedBusIds.length < 2) return check('ok', 'active, single card');

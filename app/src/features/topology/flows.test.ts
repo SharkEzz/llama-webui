@@ -101,7 +101,7 @@ const snapshot = {
     gpu({ busId: '0000:08:00.0', vendor: 'amd', utilPct: 35, vramUsedBytes: 11 * 1024 ** 3, pcieGen: 4, pcieWidth: 4 }),
     gpu({ busId: '0000:0d:00.0', vendor: 'amd', hidden: true }),
   ],
-  proc: { cpuPct: 140, rssBytes: 3 * 1024 ** 3 },
+  proc: { cpuPct: 140, rssBytes: 3 * 1024 ** 3, heldBytes: 0 },
   system: {
     cpuPct: 18,
     corePct: [],
@@ -180,7 +180,7 @@ test('linkFlows / nodeLive: with perf, the memory link carries measured DRAM tra
   const s = {
     ...snapshot,
     system: { ...snapshot.system, memBw: { readBps: 3e9, writeBps: 1e9 } },
-    proc: { cpuPct: 140, rssBytes: 3 * 1024 ** 3, dramBps: 2.5e9 },
+    proc: { cpuPct: 140, rssBytes: 3 * 1024 ** 3, heldBytes: 0, dramBps: 2.5e9 },
   } as Snapshot;
   expect(linkFlows(graph, s).get('cpu-ram')).toMatchObject({ fwdBps: 1e9, backBps: 3e9, activity: null });
   const ram = nodeLive(graph, s, placement).get('ram')!;

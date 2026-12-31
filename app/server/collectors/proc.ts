@@ -20,13 +20,34 @@ export const parseRss = (status: string): number | null => {
   return m === null ? null : Number(m[1]) * 1024;
 };
 
+/**
+ * `/proc/<pid>/status`: the memory the kernel cannot take back while the process runs, in bytes. Its anonymous and shared
+ * pages, and the mapped files it locked (`--mlock` on a mapped model): the other pages of a mapped file count as
+ * available in `/proc/meminfo`. Locked pages (`VmLck`) that exceed the files in memory are anonymous ones, counted already.
+ */
+export const parseHeld = (status: string): number => {
+  const field = (name: string): number => {
+    const m = new RegExp(`^${name}:\\s+(\\d+)\\s*kB`, 'm').exec(status);
+    return m === null ? 0 : Number(m[1]) * 1024;
+  };
+  const locked = field('VmLck');
+  return field('RssAnon') + field('RssShmem') + (locked <= field('RssFile') ? locked : 0);
+};
+
+/** What a sample gives of a process. */
+export interface ProcReading {
+  readonly cpuPct: number;
+  readonly rssBytes: number;
+  readonly heldBytes: number;
+}
+
 interface Previous {
   readonly pid: number;
   readonly ticks: number;
   readonly at: number;
 }
 
-/** CPU % (of one core) and resident memory of a process, against the previous sample of the same pid. */
+/** CPU % (of one core), resident and held memory of a process, against the previous sample of the same pid. */
 export const makeProcSampler = Effect.fn('ProcSampler.make')(function* (options: { readonly procRoot?: string } = {}) {
   const path = yield* Path.Path;
   const procRoot = options.procRoot ?? '/proc';
@@ -47,9 +68,9 @@ export const makeProcSampler = Effect.fn('ProcSampler.make')(function* (options:
     );
     const st = statText === null ? null : parseStat(statText);
     const rss = statusText === null ? null : parseRss(statusText);
-    if (st === null || rss === null) {
+    if (st === null || rss === null || statusText === null) {
       yield* forget(pid);
-      return Option.none<{ cpuPct: number; rssBytes: number }>();
+      return Option.none<ProcReading>();
     }
     const ticks = st.utime + st.stime;
     const at = yield* Clock.currentTimeMillis;
@@ -58,7 +79,11 @@ export const makeProcSampler = Effect.fn('ProcSampler.make')(function* (options:
       onNone: () => 0,
       onSome: (p) => (p.pid === pid && at > p.at ? ((ticks - p.ticks) / CLK_TCK / ((at - p.at) / 1000)) * 100 : 0),
     });
-    return Option.some({ cpuPct: Math.max(0, cpuPct), rssBytes: rss });
+    return Option.some<ProcReading>({
+      cpuPct: Math.max(0, cpuPct),
+      rssBytes: rss,
+      heldBytes: parseHeld(statusText),
+    });
   });
 
   return { sample } as const;

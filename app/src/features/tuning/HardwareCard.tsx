@@ -76,7 +76,9 @@ export function HardwareCard() {
             </dd>
             <dt className="text-muted-foreground">CPU</dt>
             <dd className="min-w-0 truncate text-right" title={hw.cpu.model}>
-              {hw.cpu.physicalCores} cores · {hw.cpu.model}
+              {hw.cpu.physicalCores} cores
+              {hw.cpu.performanceCores < hw.cpu.physicalCores && ` (${hw.cpu.performanceCores} performance)`} ·{' '}
+              {hw.cpu.model}
             </dd>
           </dl>
           <p className="text-xs text-muted-foreground">

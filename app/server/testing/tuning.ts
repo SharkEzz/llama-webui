@@ -102,7 +102,14 @@ export const hw3 = (o: { ramAvailableGiB?: number } = {}): TuningHardware => ({
     dev('BLAS', 'OpenBLAS', 0, 0),
   ],
   devicesError: null,
-  cpu: { model: 'AMD Ryzen 5 9600X', physicalCores: 6, logicalThreads: 12, flags: ['avx2', 'avx512f'], numaNodes: 1 },
+  cpu: {
+    model: 'AMD Ryzen 5 9600X',
+    physicalCores: 6,
+    performanceCores: 6,
+    logicalThreads: 12,
+    flags: ['avx2', 'avx512f'],
+    numaNodes: 1,
+  },
   ramTotalBytes: 61 * GiB,
   ramAvailableBytes: (o.ramAvailableGiB ?? 55) * GiB,
 });

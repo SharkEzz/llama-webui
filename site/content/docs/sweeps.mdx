@@ -49,7 +49,7 @@ a suggestion to add it, and click × on a value to remove it.
 | `-sm`          | Toggle `none`, `layer`, `row`, `tensor`         |                                                                                                                              |
 | `-ub`          | Whole numbers                                   | 256, 512, 1024, 2048                                                                                                         |
 | `-b`           | Whole numbers                                   | 512, 2048, 4096                                                                                                              |
-| `-t`           | Whole numbers                                   | Your physical core count and thread count                                                                                    |
+| `-t`           | Whole numbers                                   | Your performance core, physical core and thread counts                                                                       |
 
 **Start from the recommendation** fills in a few rows for you: `-ncmoe` around the recommended value when the model keeps
 experts in RAM; a few `-dev` sets (the recommended one, all cards, all CUDA cards, the largest card alone) when there is

@@ -132,7 +132,7 @@ for each flag, and the bars next to it show the estimated memory on each device 
 How it chooses the cards:
 
 1. It takes the devices from `llama-bench --list-devices` and keeps the dedicated cards. A Vulkan device whose name
-   matches a CUDA card is a **duplicate**, a Vulkan device named after the processor is an **iGPU**, and the CPU is a
+   matches a CUDA card is a **duplicate**, an integrated GPU (named after the processor, `AMD Radeon Graphics`, Intel UHD…) is an **iGPU**, and the CPU is a
    **host**: none of them is offered.
 2. It orders the cards CUDA first, in `--list-devices` order, then the others.
 3. It tries sets of cards in this order: each CUDA card alone, all CUDA cards together, each of the other cards alone,
@@ -156,11 +156,10 @@ To force a choice, click the pencil next to the `-dev` value, type the devices (
 estimator then looks for the best placement on those cards. `-ts` can be pinned the same way, with one proportion per
 pinned device. When the result suits you, click **Create profile**, or **Run a benchmark** to measure it first.
 
-<Callout type="warning" title="An AMD iGPU under ROCm">
+<Callout type="note" title="An integrated GPU in the recommendation">
 
-ROCm names an AMD integrated GPU `AMD Radeon Graphics`, not after the processor. The **Hardware** card then shows it
-without the **iGPU** badge, and the estimator counts its shared memory as a card. If an integrated GPU appears in the
-recommended `-dev`, pin `-dev` to your dedicated cards.
+Integrated GPUs are recognised by name. If one appears in the **Hardware** card without the **iGPU** badge, its shared
+memory is counted as a card: pin `-dev` to your dedicated cards.
 
 </Callout>
 

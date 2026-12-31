@@ -20,6 +20,7 @@ import {
 import { Array as Arr, Option } from 'effect';
 import { dual } from 'effect/Function';
 import { selectUsedGpus } from '../collectors/gpu.ts';
+import type { ProcReading } from '../collectors/proc.ts';
 import {
   finite,
   finiteDisk,
@@ -152,7 +153,7 @@ export interface TickReading {
   readonly raw: LlamaRaw | null;
   /** Every card, sorted by bus id, hidden and sleeping ones included. */
   readonly allGpus: ReadonlyArray<GpuSample>;
-  readonly proc: { readonly cpuPct: number; readonly rssBytes: number } | null;
+  readonly proc: ProcReading | null;
   /** Bytes/s llama-server fetched from DRAM (perf); null if unknown. */
   readonly dramBps: number | null;
   /** None: the collector is off; null: its read failed. */
@@ -285,6 +286,7 @@ export const endTick: {
           : {
               cpuPct: finite(reading.proc.cpuPct),
               rssBytes: finite(reading.proc.rssBytes),
+              heldBytes: finite(reading.proc.heldBytes),
               dramBps: finiteOrNull(reading.dramBps),
             },
     }),

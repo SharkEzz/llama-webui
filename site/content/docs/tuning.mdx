@@ -19,14 +19,16 @@ running model is not touched. Measure it with a [benchmark](/docs/benchmark/), o
 The **Hardware** card lists the devices llama.cpp sees, as reported by `llama-bench --list-devices`: their id
 (`CUDA0`, `Vulkan3`, `ROCm0`…), name, and free and total memory. The free memory is read live from the
 [monitor](/docs/system/), and a card used by another program (a desktop session, another model) says how much it holds:
-**2.1 GiB used by other processes**. Below them are the available and total RAM, and the CPU's physical cores and
-model.
+**2.1 GiB used by other processes**. Below them are the available and total RAM, and the CPU's physical cores (with
+its performance cores, on a hybrid Intel CPU) and model. The available RAM includes what the running llama-server holds:
+a restart with the new flags frees it.
 
 The estimator only places the model on dedicated cards. Devices it skips carry a badge:
 
 - **duplicate**: a card already listed through another backend, such as an NVIDIA card or an AMD card (ROCm) that
   also appears through Vulkan;
-- **iGPU**: an integrated GPU that shares system RAM, such as the Ryzen iGPU (`AMD Radeon Graphics` through ROCm).
+- **iGPU**: an integrated GPU that shares system RAM, such as the Ryzen iGPU (`AMD Radeon Graphics` through ROCm) or, beside a
+  dedicated card, an Intel UHD or a Radeon 780M. On a machine without a dedicated card, such an iGPU is used as the GPU.
 
 The device list needs `llama-bench` next to `llama-server`. Without it the card shows **No devices: check the binary in
 Settings.**, and the only placement left is the CPU.
@@ -107,7 +109,7 @@ has three columns: **Flag**, **Value** and **Why**.
 | `-c`                     | Always                                    | The context. **Why** gives the total memory estimated for the whole configuration.                                                                                                          |
 | `-fa`                    | Always                                    | `on`: faster attention, and required for a quantized KV cache.                                                                                                                              |
 | `-ctk / -ctv`            | Always                                    | The KV cache type: `f16`, or `q8_0` (half the size, negligible loss). With `-fa off` pinned, `f8_e4m3` when `f16` does not fit (half the size, no flash attention needed; CUDA cards only). |
-| `-t`                     | Always                                    | The number of physical CPU cores.                                                                                                                                                           |
+| `-t`                     | Always                                    | The number of physical CPU cores; on a hybrid Intel CPU, of performance cores only.                                                                                                         |
 | `-b / -ub`               | Always                                    | Batch 2048, micro-batch from the preset.                                                                                                                                                    |
 | `--fit`                  | Always                                    | `off`: what gets measured is exactly what gets written.                                                                                                                                     |
 | `--load-mode mmap+mlock` | `-ngl` leaves whole layers in RAM         | Locks the model in memory. Only when no `-ncmoe` is used, nothing overflows RAM and at least 2 GiB of RAM is left.                                                                          |

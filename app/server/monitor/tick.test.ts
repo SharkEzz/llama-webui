@@ -71,7 +71,7 @@ const idle = (at: number, over: Partial<TickReading> = {}): TickReading => ({
 
 /** An active tick of llama-server `pid` at `at`. */
 const active = (at: number, pid: number, over: Partial<TickReading> = {}): TickReading =>
-  idle(at, { active: true, pid, raw: raw({ at }), proc: { cpuPct: 150, rssBytes: 1e9 }, ...over });
+  idle(at, { active: true, pid, raw: raw({ at }), proc: { cpuPct: 150, rssBytes: 1e9, heldBytes: 5e8 }, ...over });
 
 /** One whole tick: `beginTick`, then `endTick`. */
 const run = (memory: TickMemory, history: History, reading: TickReading) =>
@@ -219,7 +219,7 @@ describe('tick', () => {
     assert.deepStrictEqual(snapshot.queue, { processing: 1, deferred: 2, busySlots: 0.5 });
     assert.deepStrictEqual(snapshot.kv, { usedTokens: 250, totalTokens: 1000 });
     assert.strictEqual(snapshot.points[SERIES.gpuUtil('nvidia:GPU-1')], null);
-    assert.deepStrictEqual(snapshot.proc, { cpuPct: 150, rssBytes: 1e9, dramBps: 3e9 });
+    assert.deepStrictEqual(snapshot.proc, { cpuPct: 150, rssBytes: 1e9, heldBytes: 5e8, dramBps: 3e9 });
     // Only the card holding more than 64 MiB of llama-server's VRAM is one of its cards.
     assert.deepStrictEqual(
       Arr.map(snapshot.gpus, (g) => g.key),
@@ -399,7 +399,7 @@ describe('tick', () => {
               procVramBytes: Number.NaN,
             }),
           ],
-          proc: { cpuPct: Number.POSITIVE_INFINITY, rssBytes: Number.NaN },
+          proc: { cpuPct: Number.POSITIVE_INFINITY, rssBytes: Number.NaN, heldBytes: Number.NaN },
           dramBps: Number.NaN,
           system: Option.some(system({ cpuPct: Number.NaN, corePct: [Number.NEGATIVE_INFINITY] })),
           disk: Option.some({

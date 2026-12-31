@@ -145,7 +145,9 @@ export function SpaceEditor() {
               values={space.t ?? []}
               onChange={(t) => setSpace({ t })}
               parse={(t) => int(t) || 'an integer'}
-              suggestions={hw ? [...new Set([hw.cpu.physicalCores, hw.cpu.logicalThreads])] : []}
+              suggestions={
+                hw ? [...new Set([hw.cpu.performanceCores, hw.cpu.physicalCores, hw.cpu.logicalThreads])] : []
+              }
             />
           </div>
 

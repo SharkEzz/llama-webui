@@ -324,17 +324,40 @@ export const baseName = (name: string): string =>
  * Role of a `--list-devices` device: a dedicated card (`gpu`), the copy of a card already seen through a native
  * backend (`duplicate`: Vulkan next to CUDA or ROCm), an iGPU sharing the RAM (`integrated`) or the host (BLAS, CPU).
  * iGPUs: Vulkan names them after the processor (“AMD Ryzen 5 9600X 6-Core Processor”), ROCm “AMD Radeon Graphics”,
- * with no model number (the desktop Ryzen iGPU; the large APUs, “Radeon 8060S Graphics”, stay usable GPUs).
+ * with no model number (the desktop Ryzen iGPU). One with a model number (`isMobileIgpu`) is `integrated` beside a
+ * dedicated card only: alone, it is the GPU of the machine. The large APUs (“Radeon 8060S Graphics”) are always one.
  */
 export type DeviceRole = 'gpu' | 'duplicate' | 'integrated' | 'host';
+
+/** An iGPU by its name alone, whatever the other devices. */
+const isDesktopIgpu = (name: string): boolean =>
+  /processor|\bAPU\b/i.test(name) || /^AMD Radeon(\(TM\))? Graphics$/i.test(name);
+
+/**
+ * An iGPU whose name carries a model: every Intel GPU (“Intel(R) UHD Graphics 770”, “Intel(R) Arc(tm) Graphics (MTL)”)
+ * but the cards (“Arc(tm) A770”, “Arc(tm) Pro B60”, “Iris(R) Xe MAX”, “Data Center GPU”; the B370 and B390 are iGPUs), the laptop Radeons (“Radeon
+ * 780M Graphics”: three digits and an M, where a card says RX) and the Vega of the first Ryzen (3 to 11 units).
+ */
+const isMobileIgpu = (name: string): boolean =>
+  (/\bIntel\b/i.test(name) && !/\bArc\b.*\b(?!B3[79]0)[AB]\d{2,3}[A-Z]?\b|\bMAX\b|\bData Center\b/i.test(name)) ||
+  /\bRadeon(\(TM\))? \d{3}M\b/i.test(name) ||
+  /\bVega ([3-9]|1[01])\b/i.test(name);
+
+const isHost = (d: BenchDevice): boolean => d.backend === 'BLAS' || d.backend === 'CPU' || d.totalMib <= 0;
+
+/** A card with its own memory, as far as its name tells. */
+const isDedicated = (d: BenchDevice): boolean => {
+  const name = baseName(d.name);
+  return !isHost(d) && !isDesktopIgpu(name) && !isMobileIgpu(name);
+};
 
 export const deviceRole: {
   (all: ReadonlyArray<BenchDevice>): (d: BenchDevice) => DeviceRole;
   (d: BenchDevice, all: ReadonlyArray<BenchDevice>): DeviceRole;
 } = dual(2, (d: BenchDevice, all: ReadonlyArray<BenchDevice>): DeviceRole => {
-  if (d.backend === 'BLAS' || d.backend === 'CPU' || d.totalMib <= 0) return 'host';
+  if (isHost(d)) return 'host';
   const name = baseName(d.name);
-  if (/processor|\bAPU\b/i.test(name) || /^AMD Radeon(\(TM\))? Graphics$/i.test(name)) return 'integrated';
+  if (isDesktopIgpu(name) || (isMobileIgpu(name) && Arr.some(all, isDedicated))) return 'integrated';
   const rank = rankOf(d.backend);
   if (Arr.some(all, (o) => rankOf(o.backend) < rank && o.totalMib > 0 && baseName(o.name) === name)) return 'duplicate';
   return 'gpu';

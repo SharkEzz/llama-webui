@@ -199,6 +199,8 @@ export type DiskSample = typeof DiskSample.Type;
 export const CpuInfo = Schema.Struct({
   model: Schema.String,
   physicalCores: Schema.Int,
+  /** The physical cores without the efficiency cores of a hybrid Intel CPU: the threads llama.cpp takes by itself. */
+  performanceCores: Schema.Int,
   logicalThreads: Schema.Int,
   flags: Schema.Array(Schema.String),
   numaNodes: Schema.Int,
@@ -243,11 +245,16 @@ export const Snapshot = Schema.Struct({
    * Pid of the server whose VRAM on the GPUs was read after its load ended. Absent when it is not known, before that, asleep and while it loads: `procVramBytes` may miss buffers it is still allocating.
    */
   settledPid: Schema.optionalKey(Schema.Int),
-  /** `dramBps`: bytes/s fetched from DRAM by llama-server (perf, core event); missing or null = unknown. */
+  /**
+   * `heldBytes`: the part of `rssBytes` the kernel cannot take back while llama-server runs (its own and locked memory, not
+   * the pages of a mapped model). `dramBps`: bytes/s fetched from DRAM by llama-server (perf, core event); missing or
+   * null = unknown.
+   */
   proc: Schema.NullOr(
     Schema.Struct({
       cpuPct: Schema.Finite,
       rssBytes: Schema.Finite,
+      heldBytes: Schema.Finite,
       dramBps: Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey),
     }),
   ),
