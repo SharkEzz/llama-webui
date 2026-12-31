@@ -1,14 +1,14 @@
-import { activeProfileId, ProfileRunning } from '@llama-webui/shared';
+import { ProfileRunning } from '@llama-webui/shared';
 import { Effect } from 'effect';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ProfilesRepo } from './ProfilesRepo.ts';
 
-/** Refuses the profile of the server llama-webui runs (starting, ready or stopping). */
+/** Refuses the profile of the server llama-webui runs (starting, ready or stopping) or launches. */
 export const refuseRunning = Effect.fn('refuseRunning')(function* (id: number) {
   const supervisor = yield* Supervisor;
-  const state = yield* supervisor.state;
-  if (activeProfileId(state) === id) {
+  const used = yield* supervisor.profilesInUse;
+  if (used.includes(id)) {
     return yield* ProfileRunning.make({ message: 'This profile belongs to the running server: stop it first' });
   }
 });

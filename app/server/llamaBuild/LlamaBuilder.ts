@@ -292,13 +292,14 @@ export class LlamaBuilder extends Context.Service<
           const file = yield* Effect.flatMap(expandHome(binary), which);
           return yield* file.pipe(Option.map(real), Effect.transposeOption);
         }).pipe(Effect.provideContext(context));
-        /** The program of the llama-server that runs, ours or not. */
+        /** The program of the llama-server that runs or is being launched, ours or not. */
         const inRun = Effect.gen(function* () {
           const now = yield* supervisor.state;
-          if (now.kind === 'idle' || now.kind === 'crashed') return Option.none<string>();
+          const launching = yield* supervisor.launching;
+          if (Option.isNone(launching) && (now.kind === 'idle' || now.kind === 'crashed')) return Option.none<string>();
           if (now.kind === 'external')
             return now.pid === null ? Option.none<string>() : yield* Effect.option(fs.readLink(`/proc/${now.pid}/exe`));
-          const last = yield* supervisor.lastCommand;
+          const last = Option.isSome(launching) ? launching : yield* supervisor.lastCommand;
           if (Option.isNone(last)) return Option.none<string>();
           const { argv, cwd } = last.value;
           const file = yield* whichFrom({ cwd, name: serverCommand(argv).binary });

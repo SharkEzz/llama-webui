@@ -37,6 +37,8 @@ picks `dataDir`, the first of:
 3. `$XDG_DATA_HOME/llama-webui`;
 4. `~/.local/share/llama-webui`.
 
+A `~` at the start of the first two is the home directory (`expandHomeIn()`).
+
 Users set it as described in [Configuration](/docs/configuration/#data-directory). `main.ts` checks that the address
 is free before it builds the services, so a second instance on a port already taken exits without touching the data
 directory of the first.

@@ -120,7 +120,7 @@ duration, the size, the result of the check). The id is `b13811-20261230-074454`
 
 - `POST …/builds/:id/use` sets the `binary` setting. Nothing else changes it, and `llama-server` is not restarted.
 - `DELETE …/builds/:id` is refused (`409` `LlamaBuildInUse`) for the build in use and the one that runs, and during a
-  benchmark. The one that runs is the binary of `Supervisor.lastCommand`, behind its `setpriv` (`serverCommand()`), or
+  benchmark. The one that runs is the binary of `Supervisor.launching` or `lastCommand`, behind its `setpriv` (`serverCommand()`), or
   `/proc/<pid>/exe` for an external server.
 - After a build, `outdated()` deletes the ones past the last three that run, and those that failed the check once a
   newer one is made. The build in use and the one that runs are kept whatever their age.

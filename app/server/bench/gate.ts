@@ -39,7 +39,7 @@ export interface Gate {
   readonly stoppedCommand: Effect.Effect<Option.Option<BuiltCommand>>;
   /**
    * Takes the gate. Refused if an external server is running, or the managed one runs without `stopServer`. A stop
-   * already in progress is awaited (up to `stoppingTimeout`; nothing to restart afterwards). With `stopServer`, the
+   * or a launch already in progress is awaited (up to `stoppingTimeout`; nothing to restart after a stop). With `stopServer`, the
    * stop of a running server is forked, not awaited: `ready` waits for it.
    */
   readonly acquire: (options: {
@@ -73,7 +73,7 @@ const messageOf = (cause: Cause.Cause<unknown>): string => {
 };
 
 /**
- * The gate, on the supervisor: a stop in progress is looked at every `poll` (100 ms) for `stoppingTimeout`; the stop
+ * The gate, on the supervisor: a stop or a launch in progress is looked at every `poll` (100 ms) for `stoppingTimeout`; the stop
  * it starts runs in the caller's scope (the runner's), not in a request's.
  */
 export const makeGate = Effect.fn('makeGate')(function* (options: {
@@ -93,15 +93,18 @@ export const makeGate = Effect.fn('makeGate')(function* (options: {
 
   const acquire = Effect.fn('Gate.acquire')(
     function* (request: { readonly stopServer: boolean }) {
-      const now = yield* supervisor.state.pipe(
+      // A launch keeps the state `idle` until its process runs: taken then, the gate would let both load a model.
+      const { now } = yield* Effect.all({ launching: supervisor.launching, now: supervisor.state }).pipe(
         Effect.repeat({
           schedule: Schedule.spaced(options.poll ?? '100 millis'),
-          until: (s) => s.kind !== 'stopping',
+          until: (s) => s.now.kind !== 'stopping' && Option.isNone(s.launching),
         }),
         Effect.timeoutOrElse({
           duration: options.stoppingTimeout,
           orElse: () =>
-            Effect.fail(ServerStopTooSlow.make({ message: 'llama-server is taking too long to stop: try again' })),
+            Effect.fail(
+              ServerStopTooSlow.make({ message: 'llama-server is taking too long to stop or to start: try again' }),
+            ),
         }),
       );
       if (now.kind === 'external')

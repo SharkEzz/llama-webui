@@ -98,9 +98,10 @@ server it stopped (`stoppedCommand`), the stop in progress, and the release in p
 `acquire({ stopServer })` takes the gate, or refuses with a `409` (the runner has already refused a second benchmark
 with `BenchRunning` `A benchmark is running`):
 
-1. If the managed server is stopping, it waits for the stop, polling every 100 ms for up to 60 seconds
-   (`stoppingTimeout`), then fails with `ServerStopTooSlow` `llama-server is taking too long to stop: try again`. A
-   stop that someone else started leaves nothing to restart.
+1. If the managed server is stopping or being launched (`Supervisor.launching`: its state stays `idle` until its process
+   runs), it waits for the end of it, polling every 100 ms for up to 60 seconds (`stoppingTimeout`), then fails with
+   `ServerStopTooSlow` `llama-server is taking too long to stop or to start: try again`. A stop that someone else started
+   leaves nothing to restart.
 2. If an external server runs: `ExternalServerRunning` `An external llama-server is running on port N: stop it
 first`.
 3. If the managed server is starting, ready or sleeping and `stopServer` is false: `ServerRunning`. The web app tells it by its

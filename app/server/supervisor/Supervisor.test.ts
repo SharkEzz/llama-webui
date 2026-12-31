@@ -815,6 +815,37 @@ layer(NodeServices.layer, { excludeTestServices: true })('Supervisor', (it) => {
     }),
   );
 
+  it.effect('a launch is seen from its first step: its command and its profile, while the state is still idle', () =>
+    Effect.gen(function* () {
+      const running = yield* Deferred.make<void>();
+      const goOn = yield* Deferred.make<void>();
+      const dryRuns = Layer.succeed(DryRuns, {
+        prepare: () => Deferred.succeed(running, undefined).pipe(Effect.andThen(Deferred.await(goOn))),
+        of: () => Effect.succeedNone,
+      });
+      yield* fresh({ dryRuns })(
+        Effect.gen(function* () {
+          const supervisor = yield* Supervisor;
+          const cmd = yield* launchOf();
+          const assertUsed = (launching: Option.Option<BuiltCommand>, profiles: ReadonlyArray<number>) =>
+            Effect.all([supervisor.launching, supervisor.profilesInUse]).pipe(
+              Effect.map((seen) => assert.deepStrictEqual(seen, [launching, profiles])),
+            );
+          yield* assertUsed(Option.none(), []);
+          const starting = yield* supervisor.start(cmd).pipe(Effect.forkScoped);
+          yield* Deferred.await(running);
+          yield* assertState({ kind: 'idle' });
+          yield* assertUsed(Option.some(cmd), [cmd.profileId]);
+          yield* Deferred.succeed(goOn, undefined);
+          yield* Fiber.join(starting);
+          yield* assertUsed(Option.none(), [cmd.profileId]);
+          yield* supervisor.stop;
+          yield* assertUsed(Option.none(), []);
+        }),
+      );
+    }),
+  );
+
   it.effect('the end of the layer kills a server that ignores SIGTERM after the timeout', () =>
     Effect.gen(function* () {
       const before = yield* Clock.currentTimeMillis;

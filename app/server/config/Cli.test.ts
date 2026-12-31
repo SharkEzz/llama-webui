@@ -76,6 +76,15 @@ layer(TestLayer)('cli', (it) => {
     }),
   );
 
+  it.effect('~ is the home directory in the data directory, from the variable and from the flag', () =>
+    Effect.gen(function* () {
+      const env = { HOME: '/home/u', LLAMA_WEBUI_DATA_DIR: '~/llama-data' };
+      const byVariable = Option.getOrThrow((yield* run([], env)).started);
+      const byFlag = Option.getOrThrow((yield* run(['--data-dir=~/other'], env)).started);
+      assert.deepStrictEqual([byVariable.dataDir, byFlag.dataDir], ['/home/u/llama-data', '/home/u/other']);
+    }),
+  );
+
   it.effect('an empty variable is ignored', () =>
     Effect.gen(function* () {
       const env = { HOME: '/home/u', LLAMA_WEBUI_HOST: '', LLAMA_WEBUI_PORT: '', LLAMA_WEBUI_DATA_DIR: '' };

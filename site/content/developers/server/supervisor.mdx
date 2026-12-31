@@ -363,7 +363,8 @@ permit:
 
 - `start` and `switchTo` go through `exclusive()`, which fails at once with `OperationInProgress`
   `operation in progress, try again` (`409`) when the permit is taken. The operation runs in a fiber of the
-  supervisor, so it ends even when the request is interrupted.
+  supervisor, so it ends even when the request is interrupted. `launching` is its command until it ends: `state` says
+  nothing of a launch before its process runs, and stays `idle` during the dry run.
 - `stop` and the layer's finalizer do not fail: they wait for the permit, then run.
 
 The errors are the tagged errors of `ServerApi` (`packages/webui-shared/src/api/ServerApi.ts`), which the handlers
@@ -493,8 +494,8 @@ profileId, moeCache? }` (the supervisor's `view`). `command` is the last `displa
 - `activeProfileId(state)`: the profile of the managed server while it is `starting`, `ready`, `sleeping` or
   `stopping`, else `null`.
 - `servesRequests(state)`: whether `llama-server` takes requests: `ready`, `sleeping`, `starting` with `waking`, or
-  `external`. Deleting the running profile is refused with it (`ProfileRunning`), and the chat uses it as its default
-  profile.
+  `external`. The chat uses it as its default
+  profile. Deleting a profile is refused on `Supervisor.profilesInUse` (`ProfileRunning`): it, and the one being launched.
 
 The `bootId` of `/api/health` and of the WebSocket's `hello` is made by `AppInfo` (`app/server/config/AppInfo.ts`),
 a fresh UUID each time the services are built: the client ties its log numbering to it. In development, a save of a
@@ -511,7 +512,7 @@ port). The gate (`app/server/bench/gate.ts`), made by the `BenchRunner`, coordin
 - `acquire({ stopServer })` refuses with `409` `ExternalServerRunning` when the state is `external`, and with `409`
   `ServerRunning` (`llama-server is running (profile …): it will be stopped during the benchmark, then restarted`)
   when the managed server is `starting` or `ready` and `stopServer` is false: the client asks for confirmation. It
-  waits up to 60 seconds for a `stopping` state to finish (`ServerStopTooSlow` after that). With `stopServer`, it
+  waits up to 60 seconds for a `stopping` state or a launch in progress to finish (`ServerStopTooSlow` after that). With `stopServer`, it
   records the last command and forks the stop; `ready` waits for it.
 - `release(rebuild)` restarts the stopped server with `supervisor.start` and frees the gate, also when the restart
   fails. `rebuild` (given by the runner) builds the command again from the profile as it is now, so edits saved during
