@@ -99,6 +99,38 @@ describe('tick', () => {
     }),
   );
 
+  it('a server whose pid is unknown does not hand its requests to the next one', () => {
+    const history = new History(10, 1000);
+    const m0 = metrics({ prompt_tokens_total: 0, prompt_seconds_total: 0 });
+    const m1 = metrics({ prompt_tokens_total: 100, prompt_seconds_total: 1 });
+    const unknown = (at: number, m: Map<string, number>) => active(at, 0, { pid: null, raw: raw({ at, metrics: m }) });
+    const first = run(initialMemory, history, unknown(1000, m0));
+    const second = run(first.memory, history, unknown(2000, m1));
+    assert.lengthOf(second.snapshot.recentRequests, 1);
+    const gone = run(second.memory, history, idle(3000));
+    const next = run(gone.memory, history, unknown(4000, metrics({ prompt_tokens_total: 5000 })));
+    assert.deepStrictEqual(next.snapshot.recentRequests, []);
+    assert.isNull(next.snapshot.lastRequest);
+    assert.strictEqual(next.memory.tickNo, 4);
+    assert.strictEqual(next.memory.ticksForPid, 1);
+  });
+
+  it('counts the cached tokens of a prompt that lasts longer than a tick', () => {
+    const history = new History(10, 1000);
+    const at = (t: number, prompt: number, cached: number) =>
+      active(t, 41, {
+        raw: raw({ at: t, metrics: metrics({ prompt_tokens_total: prompt, prompt_tokens_cached_total: cached }) }),
+      });
+    const first = run(initialMemory, history, at(1000, 0, 0));
+    const started = run(first.memory, history, at(2000, 0, 20_000));
+    assert.deepStrictEqual(started.snapshot.recentRequests, []);
+    const ended = run(started.memory, history, at(3000, 300, 20_000));
+    assert.deepStrictEqual(
+      Arr.map(ended.snapshot.recentRequests, (r) => [r.promptTokens, r.cachedTokens]),
+      [[300, 20_000]],
+    );
+  });
+
   it('a new pid resets the counters', () => {
     const history = new History(10, 1000);
     const m0 = metrics({ prompt_tokens_total: 0, prompt_seconds_total: 0 });

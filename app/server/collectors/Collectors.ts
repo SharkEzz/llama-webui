@@ -47,7 +47,10 @@ export interface AmdSource {
   readonly cards: ReadonlyArray<AmdCard>;
   readonly read: (card: AmdCard) => Effect.Effect<GpuReading>;
   /** The VRAM of `pid` per card; descriptors open on `skipNodes` (cards not to read) are not read. */
-  readonly procVram: (pid: number, skipNodes: ReadonlySet<string>) => Effect.Effect<ReadonlyMap<string, number>>;
+  readonly procVram: (
+    pid: number,
+    skipNodes: ReadonlySet<string>,
+  ) => Effect.Effect<Option.Option<ReadonlyMap<string, number>>>;
   /** A card the kernel put to sleep: listed, never read, so as not to wake it up. */
   readonly suspended: (card: AmdCard) => Effect.Effect<boolean>;
 }

@@ -299,6 +299,10 @@ test('linkFlows: saturation is the busier direction over the current capacity, a
   const slow = linkFlows(graph, withGpu({ pcieGen: 1, pcieWidth: 8, pcieRxBps: 1.9e9, pcieTxBps: 0 })).get('a')!;
   expect(slow.ratio).toBeCloseTo(0.95, 6);
   expect(slow.level).toBe('crit');
+  // The traffic was read on the full link, which has slowed down since: it is a share of the full one.
+  const rate = { pcieRateGen: 5, pcieRateWidth: 8, pcieRxBps: 1.9e9, pcieTxBps: 0 };
+  const ended = linkFlows(graph, withGpu({ pcieGen: 1, pcieWidth: 8, ...rate })).get('a')!;
+  expect(ended.ratio).toBeLessThan(0.1);
   // Unmeasured traffic or unknown capacity: no ratio, never an alert.
   const f = linkFlows(graph, snapshot);
   expect(f.get('d')).toMatchObject({ ratio: null, level: 'ok' });

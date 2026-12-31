@@ -222,7 +222,8 @@ export function linkFlows(graph: TopologyGraph, snapshot: Snapshot | null): Map<
     } else if (to.kind === 'gpu') {
       const g = gpuOf(snapshot, to);
       set(l, {
-        ...base(l, g?.pcieGen ?? l.genCur, g?.pcieWidth ?? l.widthCur),
+        // The link its traffic was read on, not the one it has slowed down to since.
+        ...base(l, g?.pcieRateGen ?? g?.pcieGen ?? l.genCur, g?.pcieRateWidth ?? g?.pcieWidth ?? l.widthCur),
         fwdBps: g?.pcieRxBps ?? null,
         backBps: g?.pcieTxBps ?? null,
       });

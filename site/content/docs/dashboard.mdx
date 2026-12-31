@@ -78,7 +78,8 @@ history, under its readings. The card is measured even when no server runs. **Al
 | **VRAM** _card name_ | VRAM in use on each GPU the server runs on, all processes included, with the amounts, the card's compute load and its temperature. Without a running server, every GPU is shown, except hidden and sleeping ones.  |
 | **Model disk**       | Read throughput of the disk that holds the running profile's model, with the disk's name (`nvme0n1`) and a curve of the reads over the history. When that disk is unknown, **Disks** shows the reads of all disks. |
 
-A GPU counts as used by the server once `llama-server` holds more than 64 MiB on it. The model disk is unknown for an
+A GPU counts as used by the server once `llama-server` holds more than 64 MiB on it. On an AMD card, what the
+`llama-server` of another user holds cannot be read, and the card counts when more than 64 MiB of it is in use. The model disk is unknown for an
 external server and for a model on btrfs, tmpfs or a network filesystem.
 
 If you turn off the **CPU and memory** collector in Settings, the CPU and RAM gauges stay at 0. With the **Disks**

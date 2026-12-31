@@ -24,7 +24,7 @@ export function CpuCard({ info, sample }: { info: CpuInfo | null; sample: System
               ['Load average (1, 5, 15 min)', sample.load ? sample.load.map((l) => dec(l)).join(', ') : '—'],
             ]}
           />
-          <CoreHeatmap cores={sample.corePct} />
+          <CoreHeatmap cores={sample.corePct} ids={sample.coreIds} />
           <TimeSeriesChart
             aria-label="Machine CPU load"
             height={120}

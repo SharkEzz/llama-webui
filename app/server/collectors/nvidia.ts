@@ -37,21 +37,22 @@ const numOrNull = (s: string | undefined): number | null => {
   return t === '' || !Number.isFinite(n) ? null : n;
 };
 
-/** One line of `nvidia-smi --query-gpu=… --format=csv,noheader,nounits`; none for anything else. */
+/**
+ * One line of `nvidia-smi --query-gpu=… --format=csv,noheader,nounits`; none for anything else. A card whose memory is
+ * `[N/A]` keeps its place with a size of 0, as through NVML.
+ */
 export const parseNvidiaGpuLine = (line: string): Option.Option<GpuReading> => {
   const f = Arr.map(Str.split(line, ','), Str.trim);
   const [, uuid = '', name = '', util, used, total, temp, power, bus = ''] = f;
-  const usedN = numOrNull(used);
-  const totalN = numOrNull(total);
-  if (f.length < 9 || !Str.startsWith('GPU-')(uuid) || usedN === null || totalN === null) return Option.none();
+  if (f.length < 9 || !Str.startsWith('GPU-')(uuid)) return Option.none();
   return Option.some({
     key: `nvidia:${uuid}`,
     vendor: 'nvidia',
     name,
     busId: normalizeBusId(bus),
     utilPct: numOrNull(util),
-    vramUsedBytes: usedN * MiB,
-    vramTotalBytes: totalN * MiB,
+    vramUsedBytes: (numOrNull(used) ?? 0) * MiB,
+    vramTotalBytes: (numOrNull(total) ?? 0) * MiB,
     tempC: numOrNull(temp),
     powerW: numOrNull(power),
   });

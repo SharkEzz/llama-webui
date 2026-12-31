@@ -19,7 +19,7 @@ import {
   Layer,
   Metric,
   Option,
-  Path,
+  type Path,
   Predicate,
   Queue,
   Ref,
@@ -29,15 +29,12 @@ import {
 import type { ChildProcessSpawner } from 'effect/process';
 import { Collectors, CollectorsNotApplied, type DiskSource } from '../collectors/Collectors.ts';
 import type { NvmlSystem } from '../collectors/nvml/protocol.ts';
-import { homeDir } from '../config/Home.ts';
 import type { PciIds } from '../hardware/PciIds.ts';
 import { keyed, LlamaHttp } from '../llama/LlamaHttp.ts';
 import { readLlama, type Target, targetOf } from '../llama/probes.ts';
 import { closeWithin } from '../process/followed.ts';
-import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { MonitorMetrics } from '../runtime/Metrics.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
-import { profilePaths } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { WsHub } from '../ws/WsHub.ts';
 import { collectGpus } from './gpus.ts';
@@ -93,7 +90,7 @@ interface Held {
   readonly history: History;
 }
 
-/** The model disk of a profile: found (`disk`), or not yet, and when the last lookup ended. */
+/** The disk of a model: found (`disk`), or not yet, and when the last lookup ended. */
 interface ModelDisk {
   readonly disk: string | null;
   readonly at: number;
@@ -144,7 +141,7 @@ export class Monitor extends Context.Service<
    * scope, their programs stopped at once, and waits 1 s at most for it (a program killed but stuck in a driver
    * call). Each tick comes `pollIntervalMs` after the start of the previous one (at once when it took longer), one
    * tick at a time. With nvidia-smi, llama-server's VRAM per card is refreshed and awaited on the first tick of a pid
-   * and on the one after its load ended, then in the background every `appsEvery` ticks. The model disk of a profile is looked up in the background, again `modelDiskRetry` after a miss. A tick
+   * and on the one after its load ended, then in the background every `appsEvery` ticks. The disk of a model is looked up in the background, again `modelDiskRetry` after a miss. A tick
    * that fails is logged and the next one still comes.
    */
   static readonly layerWith = <E, R>(options: {
@@ -152,14 +149,12 @@ export class Monitor extends Context.Service<
     readonly appsEvery: number;
     readonly collectors: Layer.Layer<Collectors, E, R>;
     readonly collectorsWait?: Duration.Input;
-  }): Layer.Layer<Monitor, never, R | Supervisor | SettingsRepo | ProfilesRepo | WsHub | LlamaHttp | Path.Path> =>
+  }): Layer.Layer<Monitor, never, R | Supervisor | SettingsRepo | WsHub | LlamaHttp> =>
     Layer.effect(
       Monitor,
       Effect.gen(function* () {
         const supervisor = yield* Supervisor;
-        const profiles = yield* ProfilesRepo;
         const hub = yield* WsHub;
-        const path = yield* Path.Path;
         const context = yield* Effect.context<LlamaHttp>();
         const scope = yield* Effect.scope;
         const retryMs = Duration.toMillis(Duration.fromInputUnsafe(options.modelDiskRetry));
@@ -170,7 +165,7 @@ export class Monitor extends Context.Service<
         const held = yield* Ref.make<Held>({ settings: initial, history: historyOf(initial) });
         const memory = yield* Ref.make<TickMemory>(initialMemory);
         const latest = yield* Ref.make<Snapshot | null>(null);
-        const modelDisks = yield* Ref.make<ReadonlyMap<number, ModelDisk>>(new Map());
+        const modelDisks = yield* Ref.make<ReadonlyMap<string, ModelDisk>>(new Map());
         /** Offered when the interval changes: the wait for the next tick starts over with it. */
         const wake = yield* Queue.sliding<void>(1);
         const lock = yield* Semaphore.make(1);
@@ -192,39 +187,39 @@ export class Monitor extends Context.Service<
           }),
         );
 
-        const setModelDisk = (id: number, entry: ModelDisk) =>
-          Ref.update(modelDisks, (known) => new Map(known).set(id, entry));
+        const setModelDisk = (model: string, entry: ModelDisk) =>
+          Ref.update(modelDisks, (known) => new Map(known).set(model, entry));
 
-        /** The disk that holds the model of profile `id`, looked up once; none for a missing profile or disk. */
-        const lookUpModelDisk = (id: number, disk: DiskSource) =>
-          Effect.gen(function* () {
-            const profile = yield* profiles.get(id);
-            const home = yield* homeDir;
-            const { model } = profilePaths({ profile, home, cwd: path.resolve('.'), path });
-            const found = yield* disk.resolveModelDisk(model);
-            return Option.getOrNull(found);
-          }).pipe(
-            Effect.orElseSucceed(() => null),
+        /** The disk that holds the file `model`, looked up once; none for a missing file or disk. */
+        const lookUpModelDisk = (model: string, disk: DiskSource) =>
+          disk.resolveModelDisk(model).pipe(
+            Effect.map(Option.getOrNull),
             fallbackOnDefect('modelDisk', null),
             Effect.flatMap((found) =>
-              Effect.flatMap(Clock.currentTimeMillis, (at) => setModelDisk(id, { disk: found, at, pending: false })),
+              Effect.flatMap(Clock.currentTimeMillis, (at) => setModelDisk(model, { disk: found, at, pending: false })),
             ),
           );
 
         /**
-         * The model disk of the server's profile as known now: null for an external or crashed server, with the disk
-         * collector off, and until a lookup found it. A lookup runs in a fiber of the layer's scope, never awaited: a
+         * The disk of the model the server was launched with, as known now: null for an external or crashed server, with
+         * the disk collector off, and until a lookup found it. A lookup runs in a fiber of the layer's scope, never awaited: a
          * stat on a dead mount must never hold a tick.
          */
         const modelDiskFor = Effect.fnUntraced(function* (state: ServerState, disk: Option.Option<DiskSource>) {
           if (Option.isNone(disk) || !('profileId' in state) || state.kind === 'crashed') return null;
-          const id = state.profileId;
+          const last = yield* supervisor.lastCommand;
+          const model = last.pipe(
+            Option.filter((cmd) => cmd.profileId === state.profileId),
+            Option.map((cmd) => cmd.modelPath),
+            Option.getOrNull,
+          );
+          if (model === null) return null;
           const now = yield* Clock.currentTimeMillis;
-          const known = (yield* Ref.get(modelDisks)).get(id);
+          const known = (yield* Ref.get(modelDisks)).get(model);
           const due = known === undefined || (known.disk === null && !known.pending && now - known.at >= retryMs);
           if (due) {
-            yield* setModelDisk(id, { disk: null, at: now, pending: true });
-            yield* Effect.forkIn(lookUpModelDisk(id, disk.value), scope);
+            yield* setModelDisk(model, { disk: null, at: now, pending: true });
+            yield* Effect.forkIn(lookUpModelDisk(model, disk.value), scope);
           }
           return known?.disk ?? null;
         });
@@ -443,7 +438,6 @@ export class Monitor extends Context.Service<
     Config.ConfigError,
     | Supervisor
     | SettingsRepo
-    | ProfilesRepo
     | WsHub
     | LlamaHttp
     | ChildProcessSpawner.ChildProcessSpawner

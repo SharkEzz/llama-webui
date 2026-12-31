@@ -41,6 +41,8 @@ const DETAILS = [
   'clockMemMhz',
   'pcieGen',
   'pcieWidth',
+  'pcieRateGen',
+  'pcieRateWidth',
   'pcieGenMax',
   'pcieWidthMax',
   'pcieRxBps',

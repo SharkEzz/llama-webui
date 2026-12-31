@@ -9,6 +9,7 @@ import {
   type MemBandwidth,
   mergeRequestStats,
   requestDelta,
+  withCachedTokens,
   type RequestRecord,
   type RequestStats,
   SERIES,
@@ -52,6 +53,8 @@ export interface TickMemory {
   readonly lastRequest: RequestStats | null;
   /** Most recent first. */
   readonly recentRequests: ReadonlyArray<RequestRecord>;
+  /** Cached tokens counted for a prompt that has not ended yet (`withCachedTokens`). */
+  readonly cachedWaiting: number;
   readonly spec: SpecStats | null;
 }
 
@@ -64,6 +67,7 @@ export const initialMemory: TickMemory = {
   prevMetrics: null,
   lastRequest: null,
   recentRequests: [],
+  cachedWaiting: 0,
   spec: null,
 };
 
@@ -111,12 +115,16 @@ export const slotsPlan: {
   },
 );
 
-/** Before the reads: a new pid resets every counter (no rate across two processes); counts the tick. */
+/**
+ * Before the reads: a new pid resets every counter (no rate across two processes), and so does a tick without a server:
+ * the pid of a server started by hand may be unknown, before and after it is replaced. Counts the tick.
+ */
 export const beginTick: {
   (pid: number | null, active: boolean): (memory: TickMemory) => TickMemory;
   (memory: TickMemory, pid: number | null, active: boolean): TickMemory;
 } = dual(3, (memory: TickMemory, pid: number | null, active: boolean): TickMemory => {
-  const kept: TickMemory = pid === memory.lastPid ? memory : { ...initialMemory, tickNo: memory.tickNo, lastPid: pid };
+  const kept: TickMemory =
+    active && pid === memory.lastPid ? memory : { ...initialMemory, tickNo: memory.tickNo, lastPid: pid };
   return { ...kept, tickNo: kept.tickNo + 1, ticksForPid: active ? kept.ticksForPid + 1 : kept.ticksForPid };
 });
 
@@ -240,13 +248,22 @@ export const endTick: {
   const metrics = raw?.metrics ?? null;
   if (metrics !== null) {
     const prev = memory.prevMetrics === null ? null : new Map(memory.prevMetrics);
+    const request =
+      prev === null
+        ? null
+        : withCachedTokens(requestDelta(prev, metrics, reading.at), {
+            waiting: memory.cachedWaiting,
+            prev,
+            cur: metrics,
+          });
     next = {
       ...next,
-      ...(prev === null
+      ...(prev === null || request === null
         ? {}
         : {
             lastRequest: mergeRequestStats(memory.lastRequest, lastRequestStats(prev, metrics)),
-            recentRequests: foldRecent([...memory.recentRequests], requestDelta(prev, metrics, reading.at)),
+            recentRequests: foldRecent([...memory.recentRequests], request.delta),
+            cachedWaiting: request.waiting,
           }),
       spec: specStats(metrics),
       prevMetrics: metrics,

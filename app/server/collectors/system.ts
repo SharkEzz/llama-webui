@@ -10,7 +10,8 @@ export interface CpuTimes {
 
 interface Times {
   readonly total: CpuTimes;
-  readonly cores: ReadonlyArray<CpuTimes>;
+  /** By the kernel's number: an offline core is missing. */
+  readonly cores: ReadonlyMap<number, CpuTimes>;
 }
 
 const numbers = (text: string): ReadonlyArray<number> => pipe(text, Str.trim, Str.split(/\s+/), Arr.map(Number));
@@ -18,8 +19,7 @@ const numbers = (text: string): ReadonlyArray<number> => pipe(text, Str.trim, St
 /** `/proc/stat` cpu lines: user nice system idle iowait irq softirq steal (guest is already in user). */
 export const parseProcStat = (text: string): Times | null => {
   let total: CpuTimes | null = null;
-  // Filled by index: a core missing from the file leaves a hole, which reads as `undefined`
-  const cores: Array<CpuTimes | undefined> = [];
+  const cores = new Map<number, CpuTimes>();
   for (const line of Str.split(text, '\n')) {
     const m = /^cpu(\d*)\s+(.*)$/.exec(line);
     if (m === null) continue;
@@ -29,9 +29,9 @@ export const parseProcStat = (text: string): Times | null => {
     const idle = (f[3] ?? 0) + (f[4] ?? 0);
     const t = { busy: sum - idle, total: sum };
     if (m[1] === '') total = t;
-    else cores[Number(m[1])] = t;
+    else cores.set(Number(m[1]), t);
   }
-  return total === null ? null : { total, cores: Arr.filter(cores, (c) => c !== undefined) };
+  return total === null ? null : { total, cores };
 };
 
 export const cpuPct: {
@@ -93,9 +93,9 @@ export const makeSystemSampler = Effect.fn('SystemSampler.make')(function* (
   });
   const tempPath = yield* Effect.cached(findTempPath);
 
-  const freqMhz = (cores: number) =>
+  const freqMhz = (cores: ReadonlyArray<number>) =>
     Effect.forEach(
-      Arr.makeBy(cores, (i) => i),
+      cores,
       (i) => readText(path.join(sysRoot, 'devices/system/cpu', `cpu${i}`, 'cpufreq/scaling_cur_freq')),
       { concurrency: 'unbounded' },
     ).pipe(
@@ -122,19 +122,22 @@ export const makeSystemSampler = Effect.fn('SystemSampler.make')(function* (
     );
     const cur = statText === null ? null : parseProcStat(statText);
     const before = cur === null ? Option.none<Times>() : yield* Ref.getAndSet(prev, Option.some(cur));
+    const cores = Arr.fromIterable(cur?.cores ?? new Map<number, CpuTimes>());
+    const ids = Arr.map(cores, ([id]) => id);
     const milli = Number(Str.trim(tempText ?? ''));
     return {
       cpuPct: cur === null ? 0 : Option.match(before, { onNone: () => 0, onSome: (p) => cpuPct(p.total, cur.total) }),
-      corePct: Arr.map(cur?.cores ?? [], (c, i) =>
+      corePct: Arr.map(cores, ([id, c]) =>
         before.pipe(
-          Option.flatMapNullishOr((p) => p.cores[i]),
+          Option.flatMapNullishOr((p) => p.cores.get(id)),
           Option.match({
             onNone: () => 0,
             onSome: (p) => cpuPct(p, c),
           }),
         ),
       ),
-      freqMhz: yield* freqMhz(cur?.cores.length ?? 0),
+      ...(Arr.some(ids, (id, i) => id !== i) ? { coreIds: ids } : {}),
+      freqMhz: yield* freqMhz(ids),
       tempC: tempText !== null && Number.isFinite(milli) ? milli / 1000 : null,
       load: loadText === null ? null : parseLoadavg(loadText),
       mem: memText === null ? null : parseMeminfo(memText),

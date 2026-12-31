@@ -112,7 +112,8 @@ The CPU card is titled with the processor's model.
 | **Temperature**                 | From the `k10temp` (AMD) or `coretemp` (Intel) sensor; `—` when there is none. |
 | **Load average (1, 5, 15 min)** | The kernel's load averages.                                                    |
 
-Below the list, a grid has one cell per logical core, filled from the bottom by its load. Hover a cell, or focus the
+Below the list, a grid has one cell per logical core, filled from the bottom by its load and named by its number in
+the kernel (an offline core has no cell). Hover a cell, or focus the
 grid with <Kbd>Tab</Kbd> and move with the arrow keys, <Kbd>Home</Kbd> and <Kbd>End</Kbd>, to read a core's exact
 load. A chart plots the total load over the history.
 

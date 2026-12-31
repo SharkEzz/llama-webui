@@ -138,6 +138,12 @@ export const GpuSample = Schema.Struct({
   pcieRxBps: Detail,
   pcieTxBps: Detail,
   /**
+   * The link when `pcieRxBps` and `pcieTxBps` were read (NVML keeps them a few seconds): what they are a share of.
+   * `pcieGen` and `pcieWidth` are the link now, slower once the card is idle.
+   */
+  pcieRateGen: Detail,
+  pcieRateWidth: Detail,
+  /**
    * Peer-to-peer from this card to each other NVIDIA card that is read (NVML only); absent with a single card or
    * another collector.
    */
@@ -171,7 +177,10 @@ export type MemBandwidth = typeof MemBandwidth.Type;
 
 export const SystemSample = Schema.Struct({
   cpuPct: Schema.Finite,
+  /** The load of each logical core online. */
   corePct: Schema.Array(Schema.Finite),
+  /** The kernel's number of each core of `corePct`; absent when they are 0, 1, 2… (no core is offline). */
+  coreIds: Schema.Finite.pipe(Schema.Array, Schema.optionalKey),
   freqMhz: Schema.NullOr(Schema.Finite),
   tempC: Schema.NullOr(Schema.Finite),
   /** Load average over 1, 5 and 15 minutes. */

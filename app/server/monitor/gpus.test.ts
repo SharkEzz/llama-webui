@@ -45,7 +45,7 @@ const collectorsWith = (cards: ReadonlyArray<AmdCard>, asleep: ReadonlyArray<str
       procVram: (_pid, skipNodes) =>
         Effect.sync(() => {
           calls.push(skipNodes);
-          return new Map([[`amd:${cards[0]?.pdev ?? ''}`, 1024]]);
+          return Option.some(new Map([[`amd:${cards[0]?.pdev ?? ''}`, 1024]]));
         }),
       suspended: (c) => Effect.succeed(asleep.includes(c.pdev)),
     },
@@ -85,6 +85,28 @@ describe('collectGpus', () => {
           ['0000:08:00.0', 0],
           ['0000:0d:00.0', 0],
         ],
+      );
+    }),
+  );
+
+  it.effect("bounds the VRAM of another user's process by what its AMD card has in use", () =>
+    Effect.gen(function* () {
+      const { collectors } = collectorsWith([card('0000:08:00.0', 'card1')]);
+      const gpus = yield* collectGpus({
+        collectors: {
+          ...collectors,
+          amd: {
+            ...collectors.amd,
+            read: (c) => Effect.succeed({ ...reading(c), vramUsedBytes: 4096 }),
+            procVram: () => Effect.succeedNone,
+          },
+        },
+        pid: 42,
+        hiddenGpus: [],
+      });
+      assert.deepStrictEqual(
+        Arr.map(gpus, (g) => [g.procVramBytes, g.procVramUpperBound]),
+        [[4096, true]],
       );
     }),
   );

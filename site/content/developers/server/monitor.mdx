@@ -52,7 +52,8 @@ Each tick (`Monitor.tick`):
    tick. `/health` and `/metrics` are still read: both are answered without the model.
 2. `beginTick()`: when the PID differs from the previous tick (restart, other profile, stop), resets everything
    derived from the previous process: the last `/slots` and `/metrics` readings, `lastRequest`, `spec`,
-   `recentRequests`. Counters are never diffed across two processes.
+   `recentRequests`. Counters are never diffed across two processes. A
+   tick without a server resets them too: the PID of a server started by hand may be unknown.
 3. Reads, all at once: `readLlama()` on the active server, every card with the process VRAM of the PID
    (`collectGpus()`), `/proc/<pid>`, the DRAM bandwidth, the machine's CPU and memory, and the disks.
 4. `endTick()`: derives rates, request stats and queue figures, pushes one point per series into the history (`0`
@@ -94,7 +95,8 @@ Details worth knowing:
   two ticks (`tokens_predicted_total`, `tokens_predicted_seconds_total`, `prompt_tokens_total`, `prompt_seconds_total`,
   `prompt_tokens_cached_total`, the speculative decoding counters). `llama-server` publishes the prompt counters when the prompt is done and the generation counters when the
   request ends, so a delta with a prompt opens a request and a generation-only delta completes the current one
-  (`mergeRequestStats()`, `foldRecent()`). With several busy slots, these are per-tick approximations.
+  (`mergeRequestStats()`, `foldRecent()`). The cached tokens are counted when the prompt starts: they wait for the delta
+  that brings it (`withCachedTokens()`). With several busy slots, these are per-tick approximations.
 - `spec` holds the cumulative speculative decoding counters: drafts, drafted and accepted tokens, the acceptance
   rate, and the acceptance per draft position.
 - `gpus` keeps the cards where the `llama-server` process holds more than `USED_GPU_THRESHOLD_BYTES` (64 MiB). It is
@@ -226,10 +228,10 @@ PCIe link and the compute processes. Three values cost a call into the driver ea
 they are read again only once their period has passed since their last read, and each sample in between reports the
 value last read:
 
-| Value                                                     | Period                            | Read by                                                                                  |
-| --------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------- |
-| PCIe throughput, received and sent (the calls that block) | 5 s (`PCIE_THROUGHPUT_PERIOD_MS`) | The System page's GPU card, the Topology page's streaks                                  |
-| Power limit, persistence mode                             | 10 s (`LIMITS_PERIOD_MS`)         | The GPU card (the limit) and the tuning checks, which the System page reloads every 10 s |
+| Value                                                                                                                   | Period                            | Read by                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------- |
+| PCIe throughput, received and sent (the calls that block), and the link it was read on (`pcieRateGen`, `pcieRateWidth`) | 5 s (`PCIE_THROUGHPUT_PERIOD_MS`) | The System page's GPU card, the Topology page's streaks                                  |
+| Power limit, persistence mode                                                                                           | 10 s (`LIMITS_PERIOD_MS`)         | The GPU card (the limit) and the tuning checks, which the System page reloads every 10 s |
 
 The periods are times, not counts of samples: with an interval longer than a period, the value is read on every
 sample. The first sample reads them all, and so does the first sample of a card after it was hidden. A slow value
@@ -270,7 +272,8 @@ for example with MIG), the card's VRAM in use is counted instead, as an upper bo
 ### NVIDIA through nvidia-smi
 
 The `nvidia-smi` reader keeps one long-running `nvidia-smi --query-gpu=… --format=csv,noheader,nounits -lms <interval>`
-stream for utilization, VRAM, temperature, power and bus ID: no PCIe throughput, clocks or fans. The process list
+stream for utilization, VRAM, temperature, power and bus ID: no PCIe throughput, clocks or fans. A card whose memory is `[N/A]` is kept, with a size
+of 0, as through NVML. The process list
 comes from a separate `nvidia-smi --query-compute-apps=pid,gpu_uuid,used_memory` call, one at a time, killed after
 3 seconds (the timeout kills it). The monitor awaits it on the first tick of a new PID and on the one after its load
 ended, then runs it in the background every 5 ticks (`appsEvery` of `Monitor.layerWith`). The binary is `nvidia-smi`, or `$LLAMA_WEBUI_NVIDIA_SMI` when set (to test the tool missing).
@@ -292,7 +295,8 @@ tick.
   (sockets, pipes, the NVIDIA driver's), and a few on a card. The links are read again on every tick, never kept: a
   number closed and opened again between two ticks may point elsewhere. Entries with `drm-driver: amdgpu` give
   `drm-pdev` and `drm-memory-vram`, counted once per `drm-pdev` and `drm-client-id`. With no AMD card read (none, or all
-  hidden or suspended), no descriptor is looked at.
+  hidden or suspended), no descriptor is looked at. The descriptors of another user's `llama-server` cannot be read:
+  what it holds is unknown, and the card's VRAM in use is given as an upper bound (`procVramUpperBound`).
 
 ### `/proc`: process, CPU and memory
 
@@ -300,7 +304,8 @@ tick.
   `/proc/<pid>/status`. `cpuPct` is the CPU time used since the previous sample over the elapsed time, so it exceeds
   100 when several cores work. `heldBytes` is the part the kernel cannot take back while the process runs: `RssAnon`,
   `RssShmem`, and the mapped files it locked (`VmLck`, when it fits in `RssFile`: `--mlock` on a mapped model).
-- The system sampler reads `/proc/stat` (total and per-core usage), `/proc/meminfo`, `/proc/loadavg`, the
+- The system sampler reads `/proc/stat` (total and per-core usage; with a core offline, `coreIds` gives the kernel's
+  number of each one), `/proc/meminfo`, `/proc/loadavg`, the
   average `scaling_cur_freq` of the cores, and the CPU temperature from the first hwmon named `k10temp` or `coretemp`.
 
 ### Disks
@@ -312,8 +317,9 @@ rates per disk and in total.
 The disk that holds the model is found by `resolveModelDisk(path)`: it maps the file's device number to
 `/sys/dev/block/<major>:<minor>`, and from a partition to its parent disk. It returns `null` when the disk is unknown
 (tmpfs, btrfs, NFS, missing file). The monitor runs that lookup in a fiber of its own, never awaited, once per
-profile, and retries a failed one after 30 seconds (`modelDiskRetry` of `Monitor.layerWith`): a `stat` on a dead
-network mount must never block a tick. The model path is the profile's, from `profilePaths()`.
+model, and retries a failed one after 30 seconds (`modelDiskRetry` of `Monitor.layerWith`): a `stat` on a dead
+network mount must never block a tick. The model is the one the server was launched with (`lastCommand` of the
+supervisor), so a profile that changes model has its new disk looked up.
 
 ### DRAM bandwidth (perf)
 

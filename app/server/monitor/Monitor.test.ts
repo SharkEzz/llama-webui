@@ -431,6 +431,49 @@ layer(Base, { excludeTestServices: true, buildPerTest: true })('Monitor', (it) =
     }),
   );
 
+  it.effect('a profile that changes model has its new disk looked up', () =>
+    Effect.gen(function* () {
+      const looked = yield* Ref.make<ReadonlyArray<string>>([]);
+      const recorded = (collectors: Collectors['Service']): Collectors['Service'] => ({
+        ...collectors,
+        disk: Effect.map(
+          collectors.disk,
+          Option.map(
+            Struct.assign({
+              resolveModelDisk: (file: string) =>
+                Ref.update(looked, Arr.append(file)).pipe(Effect.as(Option.some('sda'))),
+            }),
+          ),
+        ),
+      });
+      const first = yield* startFake;
+      yield* withMonitor({ collectors: recorded }, () =>
+        Effect.gen(function* () {
+          yield* Effect.all([next(), next()]);
+          yield* stopFake(first);
+          const profiles = yield* ProfilesRepo;
+          const supervisor = yield* Supervisor;
+          const [profile] = yield* profiles.list;
+          assert.isDefined(profile);
+          const settings = { ...DEFAULT_SETTINGS, binary: FAKE, host: '127.0.0.1' };
+          const cmd = yield* buildCommand({ profile: { ...profile, model: 'other.gguf' }, settings });
+          yield* supervisor.start(cmd);
+          yield* looked.pipe(
+            Ref.get,
+            Effect.repeat({ until: (files) => files.length === 2, schedule: Schedule.spaced('50 millis') }),
+            Effect.timeout('5 seconds'),
+          );
+          const files = yield* Ref.get(looked);
+          assert.deepStrictEqual(
+            Arr.map(files, (f) => Arr.lastNonEmpty(Str.split(f, '/'))),
+            ['m.gguf', 'other.gguf'],
+          );
+          yield* supervisor.stop;
+        }),
+      );
+    }),
+  );
+
   it.effect('a model disk lookup that missed runs again only after the retry delay (#124)', () =>
     Effect.gen(function* () {
       const lookups = yield* Ref.make<ReadonlyArray<number>>([]);

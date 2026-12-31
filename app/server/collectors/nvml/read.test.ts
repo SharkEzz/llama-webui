@@ -50,6 +50,8 @@ const fullReading = (key: string, busId: string, peers?: ReadonlyArray<GpuPeer>)
   pcieWidthMax: 16,
   pcieRxBps: 100 * 1024,
   pcieTxBps: 50 * 1024,
+  pcieRateGen: 4,
+  pcieRateWidth: 16,
 });
 
 /** What the cards answer to the calls that are not read on every sample, and to the fan; a test changes them. */
@@ -58,6 +60,8 @@ interface LiveValues {
   pcieRx: number;
   /** KiB/s */
   pcieTx: number;
+  /** Its current link generation. */
+  pcieGen: number;
   /** mW */
   powerLimit: number;
   persistence: number;
@@ -77,6 +81,7 @@ const fakeNvml = (cards: ReadonlyArray<FakeCard>, rcs: Record<string, Array<numb
   const live: LiveValues = {
     pcieRx: 100,
     pcieTx: 50,
+    pcieGen: 4,
     powerLimit: 300_000,
     persistence: 1,
     fan: 30,
@@ -173,7 +178,10 @@ const fakeNvml = (cards: ReadonlyArray<FakeCard>, rcs: Record<string, Array<numb
         counter === 1 ? 'PcieRx' : 'PcieTx',
         u32(() => (counter === 1 ? live.pcieRx : live.pcieTx)),
       )(h, out),
-    nvmlDeviceGetCurrPcieLinkGeneration: on('CurrPcieLinkGeneration', u32(4)),
+    nvmlDeviceGetCurrPcieLinkGeneration: on(
+      'CurrPcieLinkGeneration',
+      u32(() => live.pcieGen),
+    ),
     nvmlDeviceGetCurrPcieLinkWidth: on('CurrPcieLinkWidth', u32(16)),
     nvmlDeviceGetMaxPcieLinkGeneration: on('MaxPcieLinkGeneration', u32(5)),
     nvmlDeviceGetMaxPcieLinkWidth: on('MaxPcieLinkWidth', u32(16)),
@@ -253,6 +261,9 @@ const sampleAt = (read: NvmlSample, at: ReadonlyArray<number>, needs: GpuNeeds =
 const countsOf = (nvml: ReturnType<typeof fakeNvml>, calls: ReadonlyArray<string>, card: FakeCard) =>
   Arr.map(calls, (call) => nvml.of(call, card));
 
+/** Read on every sample, and once more with the throughput. */
+const RATE_LINK: ReadonlySet<string> = new Set(['CurrPcieLinkGeneration', 'CurrPcieLinkWidth']);
+
 /** The one card of a sample. */
 const only = (snapshot: NvmlSnapshot | undefined): GpuReading => {
   const g = snapshot?.gpus[0];
@@ -268,7 +279,7 @@ describe('the NVML reader', () => {
     for (const card of [CARD_A, CARD_B]) {
       for (const call of STATIC_CALLS) assert.strictEqual(nvml.of(call, card), 1, `${call} of ${card.uuid}`);
       for (const [call, n] of Record.toEntries(SAMPLE_CALLS))
-        assert.strictEqual(nvml.of(call, card), 3 * n, `${call} of ${card.uuid}`);
+        assert.strictEqual(nvml.of(call, card), 3 * n + (RATE_LINK.has(call) ? 1 : 0), `${call} of ${card.uuid}`);
       for (const call of [...PCIE_CALLS, ...LIMIT_CALLS])
         assert.strictEqual(nvml.of(call, card), 1, `${call} of ${card.uuid}`);
     }
@@ -330,12 +341,13 @@ describe('the NVML reader', () => {
     const nvml = fakeNvml([CARD_A]);
     const read = nvmlReader(nvml.lib, handlesOf([CARD_A]));
     read(ALL, 0);
-    Object.assign(nvml.live, { pcieRx: 700, pcieTx: 400, powerLimit: 250_000, persistence: 0 });
-    assert.deepStrictEqual(read(ALL, 4000).gpus, [fullReading('nvidia:GPU-a', '0000:01:00.0')]);
+    Object.assign(nvml.live, { pcieRx: 700, pcieTx: 400, pcieGen: 1, powerLimit: 250_000, persistence: 0 });
+    // The link slowed down since: the throughput of before keeps the one it was read on.
+    assert.deepStrictEqual(read(ALL, 4000).gpus, [{ ...fullReading('nvidia:GPU-a', '0000:01:00.0'), pcieGen: 1 }]);
     const pcieDue = only(read(ALL, 5000));
     assert.deepStrictEqual(
-      [pcieDue.pcieRxBps, pcieDue.pcieTxBps, pcieDue.powerLimitW, pcieDue.persistence],
-      [700 * 1024, 400 * 1024, 300, true],
+      [pcieDue.pcieRxBps, pcieDue.pcieTxBps, pcieDue.pcieRateGen, pcieDue.powerLimitW, pcieDue.persistence],
+      [700 * 1024, 400 * 1024, 1, 300, true],
     );
     const limitsDue = only(read(ALL, 10_000));
     assert.deepStrictEqual(
@@ -463,9 +475,9 @@ describe('the NVML reader', () => {
     assert.deepStrictEqual([first.pcieRxBps, first.pcieTxBps], [null, 50 * 1024]);
     const second = only(read(ALL, 1000));
     assert.strictEqual(second.pcieRxBps, 100 * 1024, 'asked again on the next sample');
-    assert.deepStrictEqual(countsOf(nvml, PCIE_CALLS, CARD_A), [2, 1]);
+    assert.deepStrictEqual(countsOf(nvml, PCIE_CALLS, CARD_A), [2, 2], 'both directions and the link go together');
     read(ALL, 2000);
-    assert.deepStrictEqual(countsOf(nvml, PCIE_CALLS, CARD_A), [2, 1], 'kept once read');
+    assert.deepStrictEqual(countsOf(nvml, PCIE_CALLS, CARD_A), [2, 2], 'kept once read');
     assert.strictEqual(only(read(ALL, 10_000)).powerLimitW, null, 'a failure does not report the value before it');
     assert.strictEqual(only(read(ALL, 11_000)).powerLimitW, 300);
     read(ALL, 12_000);
