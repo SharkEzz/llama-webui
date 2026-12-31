@@ -30,7 +30,7 @@ import { type MemBandwidthSampler, makeMemBandwidth } from './membw.ts';
 import { makeNvidiaSmi, type NvidiaSmi } from './nvidia.ts';
 import { type NvmlReader, startNvml } from './nvml/Nvml.ts';
 import type { NvmlSystem } from './nvml/protocol.ts';
-import { makeProcSampler } from './proc.ts';
+import { makeProcSampler, type ProcReading } from './proc.ts';
 import { makeSystemSampler } from './system.ts';
 
 /** The settings the collectors follow. */
@@ -105,7 +105,7 @@ export class Collectors extends Context.Service<
     readonly nvmlSystem: Effect.Effect<NvmlSystem | null>;
     readonly amd: AmdSource;
     /** CPU % (of one core) and resident memory of a process; none when it cannot be read. */
-    readonly proc: (pid: number) => Effect.Effect<Option.Option<{ cpuPct: number; rssBytes: number }>>;
+    readonly proc: (pid: number) => Effect.Effect<Option.Option<ProcReading>>;
     /** The system collector as it is now: none while it is off. */
     readonly system: Effect.Effect<Option.Option<SystemSource>>;
     /** The disk collector as it is now: none while it is off. */

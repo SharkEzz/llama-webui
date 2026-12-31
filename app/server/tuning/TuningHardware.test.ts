@@ -151,6 +151,20 @@ describe('TuningHardware', () => {
     ),
   );
 
+  it.effect('the RAM the running llama-server holds counts as available, within the total', () =>
+    inPlatform(
+      Effect.gen(function* () {
+        const { home, procRoot } = yield* workspace({ bench: LIST });
+        const holding = (heldBytes: number) =>
+          readAt({ home, procRoot, snapshot: { ...SNAPSHOT, proc: { cpuPct: 0, rssBytes: 30 * GiB, heldBytes } } });
+        const some = yield* holding(12 * GiB);
+        assert.strictEqual(some.ramAvailableBytes, 52 * GiB);
+        const all = yield* holding(30 * GiB);
+        assert.strictEqual(all.ramAvailableBytes, 64 * GiB);
+      }),
+    ),
+  );
+
   it.effect('a failed listing gives its reason, and no RAM without a snapshot or /proc/meminfo', () =>
     inPlatform(
       Effect.gen(function* () {

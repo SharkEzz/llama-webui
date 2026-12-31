@@ -18,6 +18,7 @@ const readings: SysReadings = {
   swappiness: 60,
   cmdline: '',
   iommuActive: false,
+  iommuTypes: {},
   modules: ['nvidia_uvm'],
   backendLibs: ['libggml-cuda.so', 'libggml-vulkan.so'],
   driver: '580.1',
@@ -356,6 +357,14 @@ describe('runChecks', () => {
     assert.strictEqual(byId(ctx({}, { iommuActive: true }), 'kernel.iommu').detail, 'active, single card');
     assert.strictEqual(stateOf(ctx(two, { iommuActive: true }), 'kernel.iommu'), 'warn');
     assert.strictEqual(stateOf(ctx({}, { iommuActive: null }), 'kernel.iommu'), 'unknown');
+    // A kernel built with passthrough as its default: nothing on its command line, the domain of each card says so.
+    const typed = (second: string) =>
+      byId(
+        ctx(two, { iommuActive: true, iommuTypes: { '0000:01:00.0': 'identity', '0000:02:00.0': second } }),
+        'kernel.iommu',
+      );
+    assert.strictEqual(typed('identity').detail, 'passthrough');
+    assert.strictEqual(typed('DMA-FQ').state, 'warn');
   });
 
   it('a spinning or network model disk is a warning', () => {

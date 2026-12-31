@@ -42,7 +42,7 @@ const snapshot: Snapshot = {
     },
   ],
   allGpus: [],
-  proc: { cpuPct: 50, rssBytes: 2048 },
+  proc: { cpuPct: 50, rssBytes: 2048, heldBytes: 1024 },
   system: {
     cpuPct: 10,
     corePct: [10, 20],

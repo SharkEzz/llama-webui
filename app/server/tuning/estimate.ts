@@ -135,7 +135,10 @@ export const estimate = (input: EstimateInput): Estimate => {
   const L = model.blockCount;
   const isMoe = model.expertCount > 0 && Arr.some(model.tensors, (t) => EXPERT_TENSORS.test(t.name));
   const allowOverflow = input.preset === 'big';
-  const threads = pinned.t ?? Math.max(1, hw.cpu.physicalCores);
+  // As llama.cpp by itself: the efficiency cores of a hybrid CPU would slow the others down.
+  const { performanceCores, physicalCores } = hw.cpu;
+  const threads = pinned.t ?? Math.max(1, performanceCores);
+  const coreKind = pinned.t === undefined && performanceCores < physicalCores ? 'performance' : 'physical';
   const batch = pinned.b ?? DEFAULT_BATCH;
   const noFa = pinned.fa === 'off';
   const byId = new Map(Arr.map(hw.devices, (d) => [d.id, d] as const));
@@ -560,7 +563,7 @@ export const estimate = (input: EstimateInput): Estimate => {
           ? 'cache halved, works without flash attention'
           : 'the budget allows it, no loss',
   );
-  row('-t', String(threads), `${threads} physical ${threads === 1 ? 'core' : 'cores'}`);
+  row('-t', String(threads), `${threads} ${coreKind} ${threads === 1 ? 'core' : 'cores'}`);
   if (moeCache && pinned.ub === undefined && pinned.b === undefined)
     row('-b / -ub', '', 'picked by llama-server when it loads the model, up to 8192');
   else if (moeCache && pinned.ub === undefined) row('-b / -ub', String(batch), 'pinned; -ub is picked by llama-server');

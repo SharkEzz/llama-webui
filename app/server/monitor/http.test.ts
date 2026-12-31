@@ -56,7 +56,14 @@ layer(Handlers)('MonitorApi', (it) => {
 });
 
 /** The CPU the server keeps: the topology's CPU node must be this one, not a new read of `/proc/cpuinfo`. */
-const KEPT_CPU = { model: 'Kept CPU', physicalCores: 3, logicalThreads: 5, numaNodes: 1, flags: [] };
+const KEPT_CPU = {
+  model: 'Kept CPU',
+  physicalCores: 3,
+  performanceCores: 3,
+  logicalThreads: 5,
+  numaNodes: 1,
+  flags: [],
+};
 
 const WithKeptCpu = Layer.mergeAll(
   MonitorHandlers.pipe(

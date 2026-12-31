@@ -58,6 +58,34 @@ describe('deviceRole', () => {
       ['host', 'gpu', 'gpu', 'gpu', 'integrated', 'duplicate', 'gpu'],
     );
   });
+
+  it('an iGPU with a model number is one beside a card, and the GPU of a machine without', () => {
+    const vulkan = (name: string) => ({ id: 'Vulkan0', name, totalMib: 32000, freeMib: 32000, backend: 'Vulkan' });
+    const card = { id: 'CUDA0', name: 'NVIDIA GeForce RTX 4070', totalMib: 12282, freeMib: 12000, backend: 'CUDA' };
+    const roles = (name: string) => {
+      const d = vulkan(name);
+      return [deviceRole(d, [d]), deviceRole(d, [card, d])];
+    };
+    for (const igpu of [
+      'Intel(R) UHD Graphics 770 (ADL-S GT1)',
+      'Intel(R) Iris(R) Xe Graphics (TGL GT2)',
+      'Intel(R) Arc(tm) Graphics (MTL)',
+      'Intel(R) Arc(tm) 140V GPU (LNL)',
+      'Intel(R) Arc(tm) B390 GPU (PTL)',
+      'AMD Radeon 780M Graphics (RADV PHOENIX)',
+      'AMD Radeon Vega 8 Graphics (RADV RAVEN)',
+    ])
+      assert.deepStrictEqual([igpu, ...roles(igpu)], [igpu, 'gpu', 'integrated']);
+    for (const gpu of [
+      'Intel(R) Arc(tm) A770 Graphics (DG2)',
+      'Intel(R) Arc(tm) Pro B60 Graphics (BMG G21)',
+      'Intel(R) Iris(R) Xe MAX Graphics (DG1)',
+      'AMD Radeon RX 7600M XT (RADV NAVI33)',
+      'AMD Radeon RX Vega 56 (RADV VEGA10)',
+      'AMD Radeon 8060S Graphics (RADV GFX1151)',
+    ])
+      assert.deepStrictEqual([gpu, ...roles(gpu)], [gpu, 'gpu', 'gpu']);
+  });
 });
 
 describe('measurePlacement', () => {

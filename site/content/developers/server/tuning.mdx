@@ -107,22 +107,25 @@ and at least one tensor matches.
   `null` otherwise; the devices are then the last good list.
 - `cpu`: `CpuInfo` (`app/server/hardware/CpuInfo.ts`, on `readCpuInfo()`), read once for the server, shared with the
   System page and the bench: model, physical cores (distinct
-  physical id and core id pairs in `/proc/cpuinfo`), logical threads, flags, and NUMA nodes
+  physical id and core id pairs in `/proc/cpuinfo`), performance cores (those of `/sys/devices/cpu_core/cpus`, which a
+  hybrid Intel CPU has; every core otherwise), logical threads, flags, and NUMA nodes
   (`/sys/devices/system/node/node*`, 1 when unreadable).
 - `ramTotalBytes`, `ramAvailableBytes`: from the Monitor's latest snapshot, otherwise `/proc/meminfo` (`MemAvailable`,
-  else `MemFree`), otherwise 0.
+  else `MemFree`), otherwise 0. The RAM the running llama-server holds (`proc.heldBytes` of the snapshot: its own memory
+  and a locked model, not the pages of a mapped one) counts as available, within the total: a restart frees it, as it
+  frees its VRAM. The host buffers a GPU driver pins outside the process's counters are not given back.
 
 Each device gets a role from `deviceRole(d, all)` (`packages/webui-shared/src/tuning.ts`):
 
-| Role         | Rule                                                                                                                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host`       | Backend `BLAS` or `CPU`, or no memory (`totalMib ≤ 0`: ZenDNN, BLAS)                                                                                                                                       |
-| `integrated` | The name matches `processor` or `APU` (Vulkan names an iGPU after the CPU), or is `AMD Radeon Graphics` with no model number (ROCm's name for the desktop Ryzen iGPU)                                      |
-| `duplicate`  | The same card already listed through a better ranked backend (CUDA, then ROCm, then Vulkan), names compared without the Vulkan driver suffix (`(RADV GFX1201)`): the Vulkan copy of an NVIDIA or ROCm card |
-| `gpu`        | Anything else                                                                                                                                                                                              |
+| Role         | Rule                                                                                                                                                                                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`       | Backend `BLAS` or `CPU`, or no memory (`totalMib ≤ 0`: ZenDNN, BLAS)                                                                                                                                                                                                                                              |
+| `integrated` | The name matches `processor` or `APU` (Vulkan names an iGPU after the CPU), or is `AMD Radeon Graphics` with no model number (ROCm's name for the desktop Ryzen iGPU); beside a dedicated card, also an Intel GPU that is no Arc card, a laptop Radeon (`Radeon 780M Graphics`) or the Vega of a Ryzen (`Vega 8`) |
+| `duplicate`  | The same card already listed through a better ranked backend (CUDA, then ROCm, then Vulkan), names compared without the Vulkan driver suffix (`(RADV GFX1201)`): the Vulkan copy of an NVIDIA or ROCm card                                                                                                        |
+| `gpu`        | Anything else                                                                                                                                                                                                                                                                                                     |
 
-The large APUs (`Radeon 8060S Graphics`, `Radeon 780M Graphics`) carry a model number: they stay `gpu`, since they
-are the only usable GPU of such a machine. `DEVICE_ROLE_BADGE` gives the badge the Hardware card and the Benchmark
+An iGPU whose name carries a model number stays `gpu` on a machine without a dedicated card: it is its only usable GPU.
+The large APUs (`Radeon 8060S Graphics`) always do. `DEVICE_ROLE_BADGE` gives the badge the Hardware card and the Benchmark
 device picker show for the other roles (`duplicate`, `iGPU`, `host`).
 
 `gpuDevices(all)` keeps the `gpu` devices in `--list-devices` order: it is what a missing `-dev` means, for the
@@ -351,7 +354,7 @@ A family turns into flags this way:
 | `cpu`     | `-ngl 0 -dev none`                                                                                 |
 
 Every candidate also gets `-fa on` (unless `-fa off` is pinned), `-ctk` and `-ctv` set to the cache type, `-t` (the
-physical cores), `-b` (`DEFAULT_BATCH = 2048`) and `-ub`. `-ts` gives each card its budget, minus its
+performance cores, as llama.cpp by itself), `-b` (`DEFAULT_BATCH = 2048`) and `-ub`. `-ts` gives each card its budget, minus its
 compute buffer and, on the first card, the projector, the draft model and the recurrent state, in units of 256 MiB (at least 1); the
 `gpu` family tries the split for the 4 copies of the pipeline first, then for one. Pinned values are applied on top of every
 candidate, so they always win. A candidate passes when its verdict is not `no` and the RAM it needs is available; the
@@ -420,7 +423,7 @@ and one row per flag with a "why" string. The rows are built from the final flag
 | `-c`                | `… estimated in total, <kv> KV cache included, margin kept`                                                                                                                                                                                                         |
 | `-fa`               | The final value. `on`: `faster attention, smaller compute buffers` (`f32`, `f16`, `bf16`, `f8_e4m3`), `required for the quantized KV cache` (any other type); pinned `auto`: `pinned: llama.cpp decides`; pinned `off`: `pinned: attention without flash attention` |
 | `-ctk / -ctv`       | The final types (`q4_0 / q8_0` when they differ). `pinned`, or `the budget allows it, no loss` (`f16`), `cache halved, negligible loss` (quantized), `cache halved, works without flash attention` (`f8_e4m3`)                                                      |
-| `-t`                | `N physical cores`                                                                                                                                                                                                                                                  |
+| `-t`                | `N physical cores`, or `N performance cores` on a hybrid CPU                                                                                                                                                                                                        |
 | `-b / -ub`          | With the MoE cache, no value and `picked by llama-server when it loads the model, up to 8192`. Otherwise `default` for 2048 / 512, otherwise `faster prompt processing, enough VRAM headroom`                                                                       |
 | `--fit`             | `what gets measured is exactly what gets written`                                                                                                                                                                                                                   |
 | `--load-mode`       | `whole model locked in memory, enough RAM`                                                                                                                                                                                                                          |
@@ -491,6 +494,7 @@ empty value when it cannot read, it never fails.
 | `memlockLimitBytes`                | "Max locked memory" in `/proc/self/limits` (`Infinity` for `unlimited`)                                                                                                                                                                 |
 | `swappiness`, `cmdline`, `modules` | `/proc/sys/vm/swappiness`, `/proc/cmdline`, `/proc/modules`                                                                                                                                                                             |
 | `iommuActive`                      | Whether `/sys/class/iommu` has entries                                                                                                                                                                                                  |
+| `iommuTypes`                       | `/sys/bus/pci/devices/<busId>/iommu_group/type` of each card, by bus id: `identity` is passthrough                                                                                                                                      |
 | `backendLibs`                      | The `libggml-*.so` files next to the binary, after resolving symlinks                                                                                                                                                                   |
 | `buildDate`                        | `git log -1 --format=%ct` in the git checkout holding the binary (its folder or one of its three parents)                                                                                                                               |
 | `driver`, `cudaDriver`             | NVML, else `/sys/module/nvidia/version` for the driver                                                                                                                                                                                  |
@@ -499,7 +503,7 @@ empty value when it cannot read, it never fails.
 | `amdGfx`                           | The gfx target of each card ROCm sees, by bus id: `gfx_target_version` (`MMmmss`, minor and stepping in hex: `120001` is `gfx1201`), `domain` and `location_id` of `/sys/class/kfd/kfd/topology/nodes/*/properties`                     |
 | `hipTargets`                       | The targets `libggml-hip.so` next to the binary was built for (`amdgcn-amd-amdhsa--gfx…` in its offload bundles), read in one pass and kept while the file's path, size and modification time do not change; `null` without the library |
 | `systemInfo`, `cudaDriverError`    | The last `system_info:` log line; a log line saying `driver version is insufficient`                                                                                                                                                    |
-| `modelDisk`                        | `queue/rotational` of the model's disk, and the file system type from `/proc/mounts`                                                                                                                                                    |
+| `modelDisk`                        | `queue/rotational` of the model's disk, and the file system type from `/proc/mounts`: the last mount at the longest mount point that covers the model's path, symlinks resolved                                                         |
 
 `readHipTargets()` finds the targets in two forms. A build with its device code in clear has them as text. A build
 with compressed device code (`GGML_HIP_OFFLOAD_COMPRESS`, on by default since llama.cpp #35094) has none readable: the
@@ -528,7 +532,7 @@ opens the bundle. The magic by chance, another format, zlib or a bundle cut shor
 | `build.cuda`                              | An NVIDIA card, no CUDA device listed and no `libggml-cuda*`                                                                                                                                                                             |                                                                                      | permanent   |
 | `build.simd`                              | The CPU has AVX2 or AVX-512 and `system_info` does not show `AVX2 = 1` or `AVX512 = 1`                                                                                                                                                   |                                                                                      | permanent   |
 | `build.age`                               | The last commit is older than 60 days (`OLD_BUILD_MS`)                                                                                                                                                                                   | `git pull && cmake --build build`                                                    | permanent   |
-| `kernel.iommu`                            | Active without passthrough (`iommu=pt`, `amd_iommu=off`, `intel_iommu=off`) with two cards or more                                                                                                                                       |                                                                                      | permanent   |
+| `kernel.iommu`                            | Active with two cards or more, and no passthrough: neither `iommu=pt`, `amd_iommu=off` nor `intel_iommu=off` on the kernel command line, nor every card in an `identity` domain                                                          |                                                                                      | permanent   |
 | `kernel.disk`                             | A spinning disk or a network file system (`NETWORK_FS`)                                                                                                                                                                                  |                                                                                      | permanent   |
 | `kernel.disk-speed`                       | Sequential read under `DISK_OK_BPS = 2 GiB/s`; `unknown` until measured                                                                                                                                                                  |                                                                                      |             |
 | `kernel.swap`                             | Swap in use while the model spills into RAM                                                                                                                                                                                              |                                                                                      |             |

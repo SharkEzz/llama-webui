@@ -550,7 +550,14 @@ layer(NodeServices.layer)('pci', (it) => {
   it.effect('readPciTopology: the CPU given as `cpu` is used, cpuinfo is not read', () =>
     Effect.gen(function* () {
       const m = yield* machine();
-      const cpu = { model: 'Cached CPU', physicalCores: 2, logicalThreads: 4, numaNodes: 1, flags: [] };
+      const cpu = {
+        model: 'Cached CPU',
+        physicalCores: 2,
+        performanceCores: 2,
+        logicalThreads: 4,
+        numaNodes: 1,
+        flags: [],
+      };
       const g = yield* withIds(
         [m.ids],
         readPciTopology({ sysRoot: m.sysRoot, procRoot: m.procRoot, cpu: Effect.succeed(cpu) }),

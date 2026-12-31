@@ -11,6 +11,7 @@ import {
   Stream,
   String as Str,
 } from 'effect';
+import { pipe } from 'effect/Function';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { which } from '../bench/which.ts';
 import { resolveModelDisk } from '../collectors/disk.ts';
@@ -88,21 +89,35 @@ export const largestBar = (resource: string | null): number => {
   return Arr.reduce(sizes, 0, (max, size) => Math.max(max, size));
 };
 
-/** The type of the filesystem mounted at the longest mount point of `/proc/mounts` that covers `path`. */
+/** A field of `/proc/mounts` as it was before the kernel escaped it (space, tab, newline, `#`, then `\\` itself, last). */
+const unescapeMount = (field: string): string =>
+  pipe(
+    field,
+    Str.replaceAll('\\040', ' '),
+    Str.replaceAll('\\011', '\t'),
+    Str.replaceAll('\\012', '\n'),
+    Str.replaceAll('\\043', '#'),
+    Str.replaceAll('\\134', '\\'),
+  );
+
+/**
+ * The type of the filesystem mounted at the longest mount point of `/proc/mounts` that covers `path` (without
+ * symlinks). Of two mounts at one point the last one is seen: it hides the other (the share mounted over its `autofs`).
+ */
 export const fsTypeOf = (options: { readonly mounts: string | null; readonly path: string }): string | null => {
   const { mounts, path } = options;
   if (mounts === null) return null;
   const covering = Arr.getSomes(
     Arr.map(Str.split(mounts, '\n'), (line) => {
-      const [, point, type] = Str.split(line, /\s+/);
-      if (point === undefined || type === undefined || point === '' || type === '') return Option.none();
+      const [, escaped, type] = Str.split(line, /\s+/);
+      if (escaped === undefined || type === undefined || escaped === '' || type === '') return Option.none();
+      const point = unescapeMount(escaped);
       const covers = point === '/' || path === point || Str.startsWith(`${point}/`)(path);
       return covers ? Option.some({ point, type }) : Option.none();
     }),
   );
-  // The first of the longest, as a strict `>` over the lines keeps it.
   const best = Arr.reduce(covering, Option.none<{ readonly point: string; readonly type: string }>(), (acc, m) =>
-    Option.isNone(acc) || m.point.length > acc.value.point.length ? Option.some(m) : acc,
+    Option.isNone(acc) || m.point.length >= acc.value.point.length ? Option.some(m) : acc,
   );
   return Option.match(best, { onNone: () => null, onSome: (m) => m.type });
 };
@@ -335,6 +350,16 @@ export const readSys = Effect.fn('tuning.readSys')(function* (options: SysOption
   const cmdline = yield* textOr(path.join(proc, 'cmdline'), '');
   const iommuEntries = yield* listDir(path.join(sys, 'class/iommu'));
   const iommuActive = Option.match(iommuEntries, { onNone: () => null, onSome: Arr.isReadonlyArrayNonEmpty });
+  const iommuReads = yield* Effect.forEach(options.busIds ?? [], (bus) =>
+    Effect.map(text(path.join(sys, 'bus/pci/devices', bus, 'iommu_group/type')), (type) => [bus, type] as const),
+  );
+  const iommuTypes = Rec.fromEntries(
+    Arr.getSomes(
+      Arr.map(iommuReads, ([bus, type]) =>
+        type === null || type === '' ? Option.none() : Option.some([bus, type] as const),
+      ),
+    ),
+  );
   const moduleList = yield* textOr(path.join(proc, 'modules'), '');
   const modules = Arr.filter(
     Arr.map(Str.split(moduleList, '\n'), (l) => Str.split(l, /\s+/)[0]),
@@ -394,9 +419,10 @@ export const readSys = Effect.fn('tuning.readSys')(function* (options: SysOption
     const disk = yield* resolveModelDisk(options.modelPath, { sysRoot: sys });
     const rot = Option.isNone(disk) ? null : yield* text(path.join(sys, 'block', disk.value, 'queue/rotational'));
     const mounts = yield* text(path.join(proc, 'mounts'));
+    const real = yield* fs.realPath(options.modelPath).pipe(Effect.orElseSucceed(() => options.modelPath ?? ''));
     modelDisk = {
       rotational: rot === null ? null : rot === '1',
-      fsType: fsTypeOf({ mounts, path: options.modelPath }),
+      fsType: fsTypeOf({ mounts, path: real }),
     };
   }
 
@@ -407,6 +433,7 @@ export const readSys = Effect.fn('tuning.readSys')(function* (options: SysOption
     swappiness,
     cmdline,
     iommuActive,
+    iommuTypes,
     modules,
     backendLibs,
     driver,

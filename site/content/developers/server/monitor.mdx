@@ -75,7 +75,7 @@ wait for the next tick follows the new interval. A change refused by the collect
 | Tick                   | `at` (ms), `tick` (counter since start)                                              | Monitor                                 |
 | `llama-server`         | `health`, `rates`, `slots`, `kv`, `queue`, `lastRequest`, `spec`, `recentRequests`   | `/health`, `/slots`, `/metrics`         |
 | GPUs                   | `gpus` (used by the server), `allGpus` (every card, sorted by `busId`), `settledPid` | NVML or `nvidia-smi`, `amdgpu` sysfs    |
-| `llama-server` process | `proc`: `cpuPct`, `rssBytes`, `dramBps`                                              | `/proc/<pid>/stat` and `status`, `perf` |
+| `llama-server` process | `proc`: `cpuPct`, `rssBytes`, `heldBytes`, `dramBps`                                 | `/proc/<pid>/stat` and `status`, `perf` |
 | Machine                | `system` (`SystemSample`, with `memBw`), `disk` (`DiskSample`)                       | `/proc`, `/sys`, `perf`                 |
 | History                | `points`, `history` (`intervalMs`, `capacity`)                                       | `History`                               |
 
@@ -298,7 +298,8 @@ tick.
 
 - The process sampler reads `utime` and `stime` from `/proc/<pid>/stat` (100 ticks per second) and `VmRSS` from
   `/proc/<pid>/status`. `cpuPct` is the CPU time used since the previous sample over the elapsed time, so it exceeds
-  100 when several cores work.
+  100 when several cores work. `heldBytes` is the part the kernel cannot take back while the process runs: `RssAnon`,
+  `RssShmem`, and the mapped files it locked (`VmLck`, when it fits in `RssFile`: `--mlock` on a mapped model).
 - The system sampler reads `/proc/stat` (total and per-core usage), `/proc/meminfo`, `/proc/loadavg`, the
   average `scaling_cur_freq` of the cores, and the CPU temperature from the first hwmon named `k10temp` or `coretemp`.
 
