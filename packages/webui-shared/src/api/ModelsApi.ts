@@ -59,7 +59,8 @@ export class ModelInUse extends Schema.TaggedError<ModelInUse, { readonly ModelI
   { message: Schema.String },
   {
     httpApiStatus: 409,
-    description: 'ModelInUse: The model is actively used by llama-server, an active download, or a running benchmark.',
+    description:
+      'ModelInUse: The model is used by the llama-server that runs or is being launched, an active download, or a running benchmark.',
   },
 ) {}
 
