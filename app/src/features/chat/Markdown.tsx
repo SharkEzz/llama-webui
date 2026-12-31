@@ -1,4 +1,4 @@
-import { Fragment, memo, useState } from 'react';
+import { Fragment, memo, useId, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { type Blocks, nextBlocks, parsedStarts, pieces, recent, topBlocks } from './blocks';
@@ -21,9 +21,14 @@ function noteBlocks() {
 const plugins = [remarkGfm, noteBlocks];
 
 /** One piece of a reply: the whole of it when it is finished, a block of it while it streams. */
-const Block = memo(function Block({ text }: { text: string }) {
+const Block = memo(function Block({ text, prefix }: { text: string; prefix: string }) {
   return (
-    <ReactMarkdown remarkPlugins={plugins} components={components}>
+    <ReactMarkdown
+      remarkPlugins={plugins}
+      // The footnotes of each reply have their own ids: `[^1]` is in more than one
+      remarkRehypeOptions={{ clobberPrefix: prefix }}
+      components={components}
+    >
       {text}
     </ReactMarkdown>
   );
@@ -35,10 +40,11 @@ const Block = memo(function Block({ text }: { text: string }) {
  * puts between two blocks.
  */
 export function MarkdownBlocks({ blocks }: { blocks: Blocks }) {
+  const prefix = `${useId()}-`;
   return pieces(blocks).map((text, i) => (
     <Fragment key={blocks.starts[i]}>
       {i > 0 && '\n'}
-      <Block text={text} />
+      <Block text={text} prefix={prefix} />
     </Fragment>
   ));
 }

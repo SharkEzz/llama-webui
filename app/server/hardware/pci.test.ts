@@ -235,6 +235,25 @@ const linkTo = (graph: TopologyGraph, to: string) =>
   Arr.findFirst(graph.links, (l) => l.to === to).pipe(Option.getOrUndefined);
 
 layer(NodeServices.layer)('pci', (it) => {
+  it.effect('a drive under native multipath is found through its first controller', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const m = yield* machine();
+      const device = path.join(m.sysRoot, 'block', 'nvme0n1', 'device');
+      const subsystem = path.join(m.sysRoot, 'devices', 'virtual', 'nvme-subsystem', 'nvme-subsys0');
+      const controller = yield* fs.realPath(device);
+      yield* fs.makeDirectory(subsystem, { recursive: true });
+      yield* fs.symlink(controller, path.join(subsystem, 'nvme0'));
+      yield* fs.remove(device);
+      yield* fs.symlink(subsystem, device);
+      const g = yield* topologyOf(m);
+      const drive = Arr.findFirst(g.nodes, (n) => n.id === 'pci:0000:02:00.0').pipe(Option.getOrUndefined);
+      assert.strictEqual(drive?.block, 'nvme0n1');
+      assert.strictEqual(drive?.label, 'KINGSTON OM8PGP41024N-A0');
+    }),
+  );
+
   it.effect('readPciTopology: nodes of the reference machine', () =>
     Effect.gen(function* () {
       const g = yield* machine().pipe(Effect.flatMap(topologyOf));

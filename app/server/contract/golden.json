@@ -8914,7 +8914,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "id": 2,
+      "id": 3,
       "title": "New conversation",
       "profileId": 5,
       "modelPath": "<home>/models/m.gguf",
@@ -8940,7 +8940,7 @@
           "type": "start",
           "user": {
             "id": 1,
-            "conversationId": 2,
+            "conversationId": 3,
             "role": "user",
             "content": "Hello",
             "reasoning": "",
@@ -8952,7 +8952,7 @@
           },
           "assistant": {
             "id": 2,
-            "conversationId": 2,
+            "conversationId": 3,
             "role": "assistant",
             "content": "",
             "reasoning": "",

@@ -1,7 +1,6 @@
 import {
   type Api,
   type ChatEvent,
-  type ChatMessage,
   type ConversationDetail,
   type ConversationPatch,
   type ConversationSummary,
@@ -25,7 +24,8 @@ interface ChatState {
   list: ReadonlyArray<ConversationSummary>;
   current: ConversationDetail | null;
   streaming: Streaming | null;
-  loadList: () => Promise<void>;
+  /** Reads the list again; `quiet`, a failure is not said. */
+  loadList: (quiet?: boolean) => Promise<void>;
   /** Opens a conversation and reattaches to its in-progress reply, if any. The last one asked for wins. */
   open: (id: number | null) => Promise<void>;
   /** After a lost connection: reads the conversation asked for again, which may never have been read. */
@@ -43,7 +43,8 @@ interface ChatState {
 /** A reply as an endpoint streams it: the events of the reply, or the endpoint's error. */
 type ReplyCall = (api: HttpApiClient.ForApi<typeof Api>) => Effect.Effect<Stream.Stream<ChatEvent, unknown>, unknown>;
 
-const replace = (messages: ReadonlyArray<ChatMessage>, m: ChatMessage) => messages.map((x) => (x.id === m.id ? m : x));
+const replace = <A extends { readonly id: number }>(rows: ReadonlyArray<A>, row: A) =>
+  rows.map((x) => (x.id === row.id ? row : x));
 
 /** The calls the store makes: the web's, or in a test the same calls on a fake `fetch` (`makeCall(Api, fetchImpl)`). */
 export interface ChatCalls {
@@ -133,6 +134,8 @@ export const makeChatStore = ({ call, callStream }: ChatCalls) =>
         if (e.type === 'start') {
           started = true;
           onStart?.();
+          const listed = get().list.find((c) => c.id === conversationId);
+          if (listed) set({ list: replace(get().list, { ...listed, live: true }) });
           if (cur?.id === conversationId) {
             // Regeneration: the last reply goes away (the server deleted it).
             const messages = e.user
@@ -206,11 +209,11 @@ export const makeChatStore = ({ call, callStream }: ChatCalls) =>
       current: null,
       streaming: null,
 
-      loadList: async () => {
+      loadList: async (quiet = false) => {
         try {
           set({ list: await call((api) => api.chat.list()) });
         } catch (e) {
-          toast.error(errorMessage(e));
+          if (!quiet) toast.error(errorMessage(e));
         }
       },
 

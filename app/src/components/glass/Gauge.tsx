@@ -1,7 +1,8 @@
 import { TONE_VAR, type Tone } from './tones';
 
 interface GaugeProps {
-  value: number;
+  /** Null: not reported, shown as “—”. */
+  value: number | null;
   max?: number;
   label: string;
   unit?: string;
@@ -19,8 +20,8 @@ export function Gauge({ value, max = 100, label, unit = '%', size = 96, tone = '
   const r = (size - stroke) / 2;
   const circumference = 2 * Math.PI * r;
   const arc = circumference * SWEEP;
-  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
-  const display = Number.isInteger(value) ? value : value.toFixed(1);
+  const ratio = max > 0 ? Math.min(1, Math.max(0, (value ?? 0) / max)) : 0;
+  const display = value === null ? '—' : Number.isInteger(value) ? value : value.toFixed(1);
 
   return (
     <figure className="inline-flex shrink-0 flex-col items-center gap-1.5" style={{ width: size }}>
@@ -35,7 +36,8 @@ export function Gauge({ value, max = 100, label, unit = '%', size = 96, tone = '
           aria-label={label}
           aria-valuemin={0}
           aria-valuemax={max}
-          aria-valuenow={value}
+          aria-valuenow={value ?? 0}
+          aria-valuetext={value === null ? 'not reported' : undefined}
         >
           <circle
             cx={size / 2}
@@ -64,7 +66,7 @@ export function Gauge({ value, max = 100, label, unit = '%', size = 96, tone = '
         <div className="absolute inset-0 flex items-center justify-center">
           <span className="num leading-none font-medium" style={{ fontSize: size * 0.22 }}>
             {display}
-            {unit && (
+            {unit && value !== null && (
               <span className="ml-0.5 font-sans text-muted-foreground" style={{ fontSize: size * 0.12 }}>
                 {unit}
               </span>

@@ -1,10 +1,13 @@
 import { MessageSquare } from 'lucide-react';
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef } from 'react';
 import { useChat } from '@/lib/chat';
 import { Message } from './Message';
 
-/** Conversation thread; stays pinned to the bottom unless the user scrolls up to read. */
-export function Thread({ canSend }: { canSend: boolean }) {
+/**
+ * Conversation thread; stays pinned to the bottom unless the user scrolls up to read. Memoized: each render pins it
+ * again, and one of the page alone (its address, when a footnote is followed) must not undo a scroll.
+ */
+export const Thread = memo(function Thread({ canSend }: { canSend: boolean }) {
   const current = useChat((s) => s.current);
   const streaming = useChat((s) => s.streaming);
   const regenerate = useChat((s) => s.regenerate);
@@ -55,4 +58,4 @@ export function Thread({ canSend }: { canSend: boolean }) {
       )}
     </div>
   );
-}
+});

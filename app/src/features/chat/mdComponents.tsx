@@ -12,14 +12,25 @@ export const components: Components = {
     return <CodeBlock code={(typeof text === 'string' ? text : '').replace(/\n$/, '')} lang={lang} />;
   },
   code: ({ children }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{children}</code>,
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer" className="text-primary-ink underline underline-offset-4">
+  // A link within the reply (a footnote and its way back) stays in the page, with the id the other one points to.
+  a: ({ node: _node, className: _className, href, children, ...rest }) => (
+    <a
+      {...rest}
+      href={href}
+      {...(href?.startsWith('#') ? {} : { target: '_blank', rel: 'noreferrer' })}
+      className="text-primary-ink underline underline-offset-4"
+    >
       {children}
     </a>
   ),
   p: ({ children }) => <p className="my-3 leading-7 first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => <h1 className="mt-5 mb-3 text-xl font-semibold">{children}</h1>,
-  h2: ({ children }) => <h2 className="mt-5 mb-3 text-lg font-semibold">{children}</h2>,
+  // The id: the title of the footnotes, which their links name.
+  h2: ({ id, children }) => (
+    <h2 id={id} className="mt-5 mb-3 text-lg font-semibold">
+      {children}
+    </h2>
+  ),
   h3: ({ children }) => <h3 className="mt-4 mb-2 font-semibold">{children}</h3>,
   ul: ({ children }) => <ul className="my-3 list-disc space-y-1 pl-6">{children}</ul>,
   ol: ({ children }) => <ol className="my-3 list-decimal space-y-1 pl-6">{children}</ol>,

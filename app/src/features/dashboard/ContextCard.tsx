@@ -9,7 +9,7 @@ import { Layers } from 'lucide-react';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
-import { formatInt, formatPct } from '@/lib/format';
+import { fmt, formatInt, formatPct } from '@/lib/format';
 
 /** Slots (context used per slot) and request queue; `loading` while the model loads (no /slots yet). */
 export function ContextCard({
@@ -86,7 +86,7 @@ function QueueStat({ label, value }: { label: string; value: number | undefined 
   return (
     <div className="flex flex-col gap-0.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="num text-lg">{value === undefined ? '—' : formatInt(value)}</dd>
+      <dd className="num text-lg">{value === undefined ? '—' : fmt(value)}</dd>
     </div>
   );
 }

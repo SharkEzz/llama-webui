@@ -14,7 +14,9 @@ const whole = (text: string) =>
   renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], components }, text));
 
 /** The reply as it streams: each text extends the previous one, the blocks follow it. */
-const byBlocks = (blocks: Blocks) => renderToStaticMarkup(createElement(MarkdownBlocks, { blocks }));
+const byBlocks = (blocks: Blocks) =>
+  // The ids of the footnotes, each reply's own (`useId`), under the name `whole` gives them.
+  renderToStaticMarkup(createElement(MarkdownBlocks, { blocks })).replaceAll(/_R_\w*_-/g, 'user-content-');
 
 const start = (text: string): Blocks => ({ text, starts: [0], finished: [] });
 
@@ -351,4 +353,21 @@ describe('the memory of a streamed reply', () => {
     };
     expect(kept(blocks)).toBeLessThan(2 ** 20);
   });
+});
+
+test('a footnote and its way back stay in the page, each reply with its own ids; another link opens a tab', () => {
+  const text = 'A[^1] [b](https://b.example)\n\n[^1]: Note.\n';
+  const blocks = start(text);
+  const html = renderToStaticMarkup(
+    createElement('div', null, createElement(MarkdownBlocks, { blocks }), createElement(MarkdownBlocks, { blocks })),
+  );
+  const links = Array.from(html.matchAll(/<a [^>]*>/g), ([tag]) => tag);
+  const inPage = links.filter((tag) => tag.includes('href="#'));
+  expect(inPage).toHaveLength(4);
+  expect(inPage.some((tag) => tag.includes('target='))).toBe(false);
+  for (const tag of inPage) {
+    const target = /href="#([^"]*)"/.exec(tag)?.[1];
+    expect(html.split(`id="${target}"`)).toHaveLength(2);
+  }
+  expect(links.filter((tag) => tag.includes('target="_blank"'))).toHaveLength(2);
 });

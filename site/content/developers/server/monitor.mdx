@@ -310,7 +310,8 @@ tick.
 
 ### Disks
 
-`physicalDisks()` lists `/sys/block` entries backed by a device, without `loop`, `ram` and `zram`, once when the disk
+`physicalDisks()` lists `/sys/block` entries backed by a device, without `loop`, `ram`, `zram` and the hidden
+paths of a multipath NVMe drive, once when the disk
 collector is turned on. The disk sampler reads `/proc/diskstats` (sectors of 512 bytes) and returns the read and write
 rates per disk and in total.
 

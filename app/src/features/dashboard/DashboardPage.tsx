@@ -5,6 +5,7 @@ import { GLASS } from '@/components/glass/glass';
 import { StatTile } from '@/components/glass/StatTile';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { ServerStateBadge } from '@/features/server/ServerStateBadge';
 import { formatInt, formatPct, num } from '@/lib/format';
 import { useMonitor } from '@/lib/monitor';
@@ -35,7 +36,10 @@ export function DashboardPage() {
           {state && <ServerStateBadge state={state} className="text-base" />}
         </header>
 
-        {!active ? (
+        {snapshot === null ? (
+          // Nothing measured yet: whether a server runs is not known
+          <Skeleton className="h-24" />
+        ) : !active ? (
           <Alert className={GLASS}>
             <CircleStop />
             <AlertTitle>llama-server is stopped</AlertTitle>

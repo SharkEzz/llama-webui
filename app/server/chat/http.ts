@@ -31,8 +31,11 @@ export const ChatHandlers = HttpApiBuilder.group(
     /** The conversation with its messages, `live` while a reply is written. */
     const detail = Effect.fn('ChatHandlers.detail')(function* (id: number) {
       const conversation = yield* repo.get(id);
+      // Asked on both sides of the read: a reply that starts or ends meanwhile counts as live, its partial text would
+      // otherwise pass for the saved one. A client that follows an ended reply gets a 204 and reads again.
+      const before = yield* runs.isLive(id);
       const messages = yield* repo.messages(id);
-      const live = yield* runs.isLive(id);
+      const live = before || (yield* runs.isLive(id));
       const reply: ConversationDetail = { ...conversation, messages, live };
       return reply;
     });
