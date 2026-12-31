@@ -1,4 +1,4 @@
-import type { DeviceBudget, Fit } from '@llama-webui/shared';
+import { type DeviceBudget, type Fit, FIT_RATIO } from '@llama-webui/shared';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatBytes } from '@/lib/format';
@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 type Level = 'fits' | 'tight' | 'over';
 
 const levelOf = (bytes: number, budget: number): Level =>
-  bytes <= 0.95 * budget ? 'fits' : bytes <= budget ? 'tight' : 'over';
+  bytes <= FIT_RATIO * budget ? 'fits' : bytes <= budget ? 'tight' : 'over';
 
 const FILL: Record<Level, string> = { fits: 'bg-chart-1', tight: 'bg-warning', over: 'bg-destructive' };
 
@@ -97,7 +97,7 @@ function Bar({ d, name, ram = false }: { d: DeviceBudget; name: string; ram?: bo
           >
             {level === 'tight' ? <TriangleAlert className="size-3.5" /> : <CircleAlert className="size-3.5" />}
             {level === 'tight'
-              ? 'tight: less than 5% headroom'
+              ? `tight: less than ${Math.round(100 * (1 - FIT_RATIO))}% headroom`
               : ram
                 ? `${formatBytes(d.bytes - d.budget)} over: read back from disk (mmap)`
                 : `${formatBytes(d.bytes - d.budget)} over`}

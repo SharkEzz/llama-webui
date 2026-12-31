@@ -6,6 +6,7 @@ import {
   type MemoryKind,
   type MemoryMap,
   type MemoryTensor,
+  MiB,
 } from '@llama-webui/shared';
 import { KIND_ORDER, type Query } from './kinds';
 
@@ -20,7 +21,7 @@ export const STRIP = { title: 34, blocks: 112, axis: 34, gap: 22 } as const;
 export const MIN_BLOCK = 4;
 export const MIN_PART = 3;
 /** Under this, bytes no tensor explains are the rounding of the log. */
-const GAP_SHOWN = 1024 ** 2;
+const GAP_SHOWN = MiB;
 
 export interface Rect {
   x: number;

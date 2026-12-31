@@ -1,4 +1,4 @@
-import { type BenchDevice, type BenchHardware as Hardware, parseDeviceList } from '@llama-webui/shared';
+import { type BenchDevice, type BenchHardware as Hardware, parseDeviceList, MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
   Cache,
@@ -123,7 +123,7 @@ export class BenchHardware extends Context.Service<
         const paths = yield* Path.Path;
         const platform = Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, paths));
 
-        const MAX_OUTPUT = 1024 * 1024;
+        const MAX_OUTPUT = MiB;
 
         const isTooLarge = Schema.is(OutputTooLarge);
 

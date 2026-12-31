@@ -1,3 +1,4 @@
+import { TAG_START } from '@llama-webui/shared';
 import { ChevronsUpDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,7 @@ export function TargetPicker({
   const [search, setSearch] = useState('');
   const [tags, setTags] = useState<ReadonlyArray<{ tag: string | null; at: number }> | null>(null);
   const query = search.trim().toLowerCase();
-  const valid = /^b?\d{0,9}$/.test(query);
+  const valid = TAG_START.test(query);
   useEffect(() => {
     if (!open || !valid) return;
     const ac = new AbortController();

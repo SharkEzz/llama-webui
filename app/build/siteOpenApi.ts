@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HttpRouter } from 'effect/http';
 import { HttpApiScalar } from 'effect/http-api';
+import { DEFAULT_HOST, DEFAULT_PORT } from '../server/config/defaults.ts';
 import { annotatedApi, openApiSpec, SCALAR_CONFIG } from '../server/http/OpenApiDocs.ts';
 import { vendoredLicense } from './licenses.ts';
 
@@ -15,7 +16,7 @@ const DEFAULT_OUT = resolve(import.meta.dirname, '../../site/public');
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
 
 export const SITE_SERVERS = [
-  { url: 'http://127.0.0.1:7860', description: 'Default local llama-webui server' },
+  { url: `http://${DEFAULT_HOST}:${DEFAULT_PORT}`, description: 'Default local llama-webui server' },
 ] as const;
 
 async function packageVersion(): Promise<string> {

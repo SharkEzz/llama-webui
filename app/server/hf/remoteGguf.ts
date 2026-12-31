@@ -1,5 +1,5 @@
 import { gguf } from '@huggingface/gguf';
-import { HfGgufUnreadable, type HfFile, HfUnreachable } from '@llama-webui/shared';
+import { HfGgufUnreadable, type HfFile, HfUnreachable, MiB } from '@llama-webui/shared';
 import { Array as Arr, Effect, type FileSystem, Number as Num, Predicate, Stream } from 'effect';
 import type { HttpClientError, HttpClientResponse } from 'effect/http';
 import type { ParsedShard } from '../models/gguf.ts';
@@ -12,7 +12,7 @@ import { hfEndpoint, hfToken } from './token.ts';
  * The most bytes one answer may carry: `@huggingface/gguf` asks for 2 MB at a time, so a bigger body is a server that
  * ignored the end of the range.
  */
-const MAX_CHUNK = 4 * 1024 * 1024;
+const MAX_CHUNK = 4 * MiB;
 /** Parts read at the same time. */
 const CONCURRENCY = 4;
 

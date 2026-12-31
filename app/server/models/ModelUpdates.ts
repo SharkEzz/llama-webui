@@ -9,6 +9,7 @@ import {
   type ModelUpdates as ModelUpdatesReply,
   ModelUntracked,
   ModelUpToDate,
+  MiB,
 } from '@llama-webui/shared';
 import {
   Array as Arr,
@@ -46,8 +47,6 @@ import { matcher } from './usage.ts';
 
 /** How many repositories are read at once. */
 const CONCURRENCY = 4;
-
-const MiB = 1024 * 1024;
 
 /** What the last reads of a repository gave: its files (kept when a later read fails), and the last failure. */
 interface Known {

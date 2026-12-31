@@ -6,7 +6,7 @@ import type { LinkGeo, PeerGeo, ViewLayout } from './tree';
 
 /* How the stage draws each link: pure, so that the look of the drawing is tested without a DOM. */
 
-/** Widest PCIe link there is: the thickest track. */
+/** The thickest track: the widest link of today's cards, Gen5 x16. A wider one (Gen6) is drawn as thick. */
 const WIDEST_BPS = pcieBps(5, 16) ?? 1;
 
 export const LEVEL_COLOR: Record<Exclude<Level, 'ok'>, string> = {
@@ -17,7 +17,7 @@ export const LEVEL_COLOR: Record<Exclude<Level, 'ok'>, string> = {
 export function trackWidth(link: TopologyLink, flow: LinkFlow | undefined): number {
   if (link.kind === 'memory') return 9;
   if (link.kind === 'internal') return 2;
-  return 3 + 6.5 * Math.sqrt(Math.max(0, flow?.maxBps ?? 0) / WIDEST_BPS);
+  return 3 + 6.5 * Math.sqrt(Math.min(1, Math.max(0, flow?.maxBps ?? 0) / WIDEST_BPS));
 }
 
 /** A link's own color: the tone of the GPU it reaches, indigo for the memory, teal for the rest. */

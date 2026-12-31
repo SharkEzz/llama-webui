@@ -1,4 +1,4 @@
-import type { GpuReading, GpuSample } from '@llama-webui/shared';
+import { type GpuReading, type GpuSample, MiB } from '@llama-webui/shared';
 import { Array as Arr, type Effect, Option, Order, String as Str } from 'effect';
 import { dual, pipe } from 'effect/Function';
 
@@ -56,7 +56,7 @@ export const normalizeBusId = (id: string): string => {
 };
 
 /** A card that holds less of llama-server's VRAM than this is not one of its cards. */
-export const USED_GPU_THRESHOLD_BYTES = 64 * 1024 ** 2;
+export const USED_GPU_THRESHOLD_BYTES = 64 * MiB;
 
 /** The cards llama-server uses, by bus id. */
 export const selectUsedGpus = (gpus: ReadonlyArray<GpuSample>): ReadonlyArray<GpuSample> =>

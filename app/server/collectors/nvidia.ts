@@ -271,7 +271,7 @@ export const makeNvidiaSmi = Effect.fn('makeNvidiaSmi')(function* (options: {
             return;
           }
           const handle = spawned.success;
-          const text = yield* Effect.all([boundedText(handle.stdout, 1024 * 1024), handle.exitCode], {
+          const text = yield* Effect.all([boundedText(handle.stdout, MiB), handle.exitCode], {
             concurrency: 2,
           }).pipe(
             Effect.timeoutOption(appsTimeout),

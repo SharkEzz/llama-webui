@@ -1,4 +1,4 @@
-import { DEVICE_ROLE_BADGE, deviceRole } from '@llama-webui/shared';
+import { DEVICE_ROLE_BADGE, deviceRole, MiB } from '@llama-webui/shared';
 import { Cpu, ListChecks, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -8,8 +8,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { formatBytes } from '@/lib/format';
 import { useTuning } from '@/lib/tuning';
 import { cn } from '@/lib/utils';
-
-const MiB = 1024 ** 2;
 
 /** llama.cpp devices (--list-devices), RAM and CPU: what the estimator splits the model across. */
 export function HardwareCard() {

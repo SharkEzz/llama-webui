@@ -328,8 +328,11 @@ export type DownloadRequest = typeof DownloadRequest.Type;
 
 export type VramFit = 'fits' | 'tight' | 'offload';
 
+/** The share of the VRAM the weights may take and leave room for the KV cache and the compute buffers. */
+export const VRAM_FIT_RATIO = 0.85;
+
 /**
- * Rough idea of whether the weights fit in VRAM (the KV cache and compute buffers come on top): up to 85% fits,
+ * Rough idea of whether the weights fit in VRAM (the KV cache and compute buffers come on top): up to `VRAM_FIT_RATIO` fits,
  * up to 100% is tight, beyond that part of the model stays in RAM. Null without a GPU.
  */
 export const vramFit: {
@@ -338,5 +341,5 @@ export const vramFit: {
 } = dual(2, (bytes: number, vramBytes: number): VramFit | null => {
   if (!(vramBytes > 0)) return null;
   const ratio = bytes / vramBytes;
-  return ratio <= 0.85 ? 'fits' : ratio <= 1 ? 'tight' : 'offload';
+  return ratio <= VRAM_FIT_RATIO ? 'fits' : ratio <= 1 ? 'tight' : 'offload';
 });

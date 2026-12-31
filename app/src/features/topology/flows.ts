@@ -12,6 +12,7 @@ import {
   type TopologyGraph,
   type TopologyLink,
   type TopologyNode,
+  MiB,
 } from '@llama-webui/shared';
 import type { Tone } from '@/components/glass/tones';
 import { fmt, formatBps, formatBytes, formatPct, num, plural } from '@/lib/format';
@@ -42,7 +43,7 @@ const BADGE_PCT_MIN = 0.25;
  * drawing repainting. While the server loads or generates, everything from 100 kB/s shows. A block's details keep
  * every figure.
  */
-export const REST_FLOOR_BPS = 8 * 1024 ** 2;
+export const REST_FLOOR_BPS = 8 * MiB;
 
 /**
  * The link's traffic is worth showing (streaks, track, badge): its busier direction reaches the floor. `busy`:
@@ -279,7 +280,7 @@ const pct = (part: number, total: number) => (total > 0 ? (100 * part) / total :
  * 0.01 MiB a line, and a process always holds more than its buffers (150 MiB and up with CUDA): a small gap is already
  * a whole buffer out.
  */
-const SPILL_MIN_BYTES = 16 * 1024 ** 2;
+const SPILL_MIN_BYTES = 16 * MiB;
 
 interface GpuTank {
   layers: TankLayer[];

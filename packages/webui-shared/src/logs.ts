@@ -1,5 +1,6 @@
 import { Array as Arr, Option, Order, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
+import { fmtInt } from './format.ts';
 
 export const LogLevel = Schema.Literals(['error', 'warn', 'info', 'debug']).annotate({
   identifier: 'LogLevel',
@@ -13,6 +14,9 @@ export const LogKind = Schema.Literals(['srv', 'slot', 'other']).annotate({
 });
 export type LogKind = typeof LogKind.Type;
 
+/** How many lines the server and the page keep. */
+export const LOG_LINES = 10_000;
+
 /** A line of llama-server's log, numbered from 0 on each boot of llama-webui. */
 export const LogLine = Schema.Struct({
   seq: Schema.Int.annotate({ description: 'Monotonic sequence number starting at 0 per bootId.' }),
@@ -21,7 +25,7 @@ export const LogLine = Schema.Struct({
   kind: LogKind,
 }).annotate({
   identifier: 'LogLine',
-  description: 'One line from the in-memory ring buffer (last 10,000 lines).',
+  description: `One line from the in-memory ring buffer (last ${fmtInt(LOG_LINES)} lines).`,
 });
 export type LogLine = typeof LogLine.Type;
 

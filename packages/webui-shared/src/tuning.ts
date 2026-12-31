@@ -3,6 +3,9 @@ import { dual } from 'effect/Function';
 import { BenchDevice, BenchParams, CACHE_TYPES } from './bench.ts';
 import { CpuInfo } from './monitor.ts';
 
+/** The share of a device's budget a placement may take before it is called tight. */
+export const FIT_RATIO = 0.95;
+
 export const PRESET_IDS = ['chat', 'agent', 'context', 'fit', 'big'] as const;
 export const PresetId = Schema.Literals(PRESET_IDS).annotate({
   description: 'Tuning preset objective: chat, agent, context, fit or big.',

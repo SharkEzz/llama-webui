@@ -1,4 +1,5 @@
 import {
+  LLAMA_COMMITS_LIMIT,
   GitFailed,
   type GitMissing,
   LLAMA_CPP_URL,
@@ -40,7 +41,6 @@ const READ_TIMEOUT: Duration.Input = '15 seconds';
 const CHECKOUT_TIMEOUT: Duration.Input = '15 minutes';
 
 /** How many commits a list holds: over two months of llama.cpp. */
-export const COMMITS_LIMIT = 2000;
 /** How many tags a search gives. */
 export const TAGS_LIMIT = 50;
 
@@ -308,7 +308,7 @@ export class LlamaRepo extends Context.Service<
             from.id !== target.id && (yield* Effect.isSuccess(read('merge-base', '--is-ancestor', target.id, from.id)));
           const range = older ? `${target.id}..${from.id}` : `${from.id}..${target.id}`;
           const [log, total] = yield* Effect.all(
-            [read('log', `--max-count=${COMMITS_LIMIT}`, ...LOG_ARGS, range, '--'), count(range)],
+            [read('log', `--max-count=${LLAMA_COMMITS_LIMIT}`, ...LOG_ARGS, range, '--'), count(range)],
             { concurrency: 2 },
           ).pipe(Effect.orDie);
           const reply: LlamaCommits = { from, to: target, older, commits: parseLog(log), total };

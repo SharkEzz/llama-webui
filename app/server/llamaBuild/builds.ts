@@ -1,4 +1,4 @@
-import { LlamaBuildId, LlamaBuildRecord } from '@llama-webui/shared';
+import { LlamaBuildId, LlamaBuildRecord, KEPT_BUILDS } from '@llama-webui/shared';
 import {
   Array as Arr,
   DateTime,
@@ -17,9 +17,6 @@ import { readArtifacts } from './cmake.ts';
  * The builds on the disk: `<dir>/<id>/bin` holds the programs and their libraries, `<dir>/<id>/build.json` what they
  * were made from. A folder without a readable `build.json` is not a build.
  */
-
-/** How many builds that run are kept, besides the one in use. */
-export const KEPT = 3;
 
 const RECORD = 'build.json';
 /** The record of the build whose folder is `folder`. */
@@ -57,12 +54,12 @@ export const removeLeftovers = Effect.fn('llamaBuild.removeLeftovers')(function*
   });
 });
 
-/** The builds to delete: past the last `KEPT` that run, and those that do not once a newer one was made. */
+/** The builds to delete: past the last `KEPT_BUILDS` that run, and those that do not once a newer one was made. */
 export const outdated =
   (isUsed: (id: string) => boolean) =>
   (builds: ReadonlyArray<LlamaBuildRecord>): ReadonlyArray<string> => {
     const good = Arr.filter(builds, ({ error }) => error === null);
-    const kept = new Set(Arr.map([...Arr.take(builds, 1), ...Arr.take(good, KEPT)], ({ id }) => id));
+    const kept = new Set(Arr.map([...Arr.take(builds, 1), ...Arr.take(good, KEPT_BUILDS)], ({ id }) => id));
     return Arr.flatMap(builds, ({ id }) => (kept.has(id) || isUsed(id) ? [] : [id]));
   };
 

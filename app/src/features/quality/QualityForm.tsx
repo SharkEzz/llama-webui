@@ -203,6 +203,7 @@ function TokenHelp({ entry }: { entry: QualityBenchmarkEntry }) {
   return (
     <p className="rounded-lg border border-tone-amber/30 bg-tone-amber/10 px-3 py-2 text-xs leading-5">
       {entry.label} needs a Hugging Face token. Accept the dataset’s terms on{' '}
+      {/* The official site whatever HF_ENDPOINT is: a mirror has no account to accept the terms with. */}
       <a
         href={`https://huggingface.co/datasets/${source}`}
         target="_blank"

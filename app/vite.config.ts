@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { devServer } from './build/devServer.ts';
+import { DEFAULT_HOST, DEFAULT_PORT } from './server/config/defaults.ts';
 import { applyDotEnv } from './server/config/DotEnv.ts';
 
 const r = (p: string) => resolve(import.meta.dirname, p);
@@ -29,10 +30,10 @@ export default defineConfig({
   build: { outDir: '.output/public', emptyOutDir: true },
   // ES modules: the highlighting worker (`src/lib/highlight.worker.ts`) loads each grammar on demand, in chunks.
   worker: { format: 'es' },
-  // Same defaults as the server: local only, port 7860, for an empty variable too.
+  // Same defaults as the server, for an empty variable too.
   server: {
-    host: process.env.LLAMA_WEBUI_HOST || '127.0.0.1',
-    port: Number(process.env.LLAMA_WEBUI_PORT || 7860),
+    host: process.env.LLAMA_WEBUI_HOST || DEFAULT_HOST,
+    port: Number(process.env.LLAMA_WEBUI_PORT || DEFAULT_PORT),
     strictPort: true,
   },
 });

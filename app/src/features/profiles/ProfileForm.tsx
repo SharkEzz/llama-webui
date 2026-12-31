@@ -224,7 +224,7 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, onEdited, i
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {field('name', 'Name')}
           {field('cwd', 'Working directory', {
-            placeholder: '~/models',
+            placeholder: settings?.modelsDir ?? DEFAULT_SETTINGS.modelsDir,
             hint: 'Relative model paths start from here.',
             mono: true,
           })}
@@ -249,7 +249,7 @@ export function ProfileForm({ profile, settings, onSaved, onDeleted, onEdited, i
             mono: true,
           })}
           {field('port', 'Port', {
-            placeholder: String(settings?.port ?? 8080),
+            placeholder: String(settings?.port ?? DEFAULT_SETTINGS.port),
             hint: 'Empty: value from settings.',
             mono: true,
           })}

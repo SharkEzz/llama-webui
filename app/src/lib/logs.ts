@@ -1,9 +1,7 @@
-import { EMPTY_LOG_VIEW, type LogLine, type LogView, mergeLogs, onBoot } from '@llama-webui/shared';
+import { EMPTY_LOG_VIEW, type LogLine, type LogView, mergeLogs, onBoot, LOG_LINES } from '@llama-webui/shared';
 import { create } from 'zustand';
 import { call as webCall } from './api';
 import { onOpen, onWs, useWs, type WsLike } from './ws';
-
-const MAX_LINES = 10_000;
 
 /** The calls and the channel the store uses: the web's, or in a test a fake `fetch` and a store of its own. */
 export interface LogsDeps {
@@ -32,8 +30,8 @@ export const makeLogs = ({ call, ws }: LogsDeps) => {
         // Different boot than the one of the requested lines: start over and reread everything.
         store.setState(onBoot(now, r.bootId));
         const all = await call((api) => api.logs.list({ query: { since: 0 } }));
-        store.setState((s) => mergeLogs(onBoot(s, all.bootId), all.lines, MAX_LINES));
-      } else store.setState(mergeLogs(onBoot(now, r.bootId), r.lines, MAX_LINES));
+        store.setState((s) => mergeLogs(onBoot(s, all.bootId), all.lines, LOG_LINES));
+      } else store.setState(mergeLogs(onBoot(now, r.bootId), r.lines, LOG_LINES));
     } catch {
       // retried on the next reconnect
     }
@@ -46,7 +44,7 @@ export const makeLogs = ({ call, ws }: LogsDeps) => {
 
   /** A `log` message. */
   const lines = (batch: ReadonlyArray<LogLine>): void => {
-    if (following) store.setState((s) => mergeLogs(s, batch, MAX_LINES));
+    if (following) store.setState((s) => mergeLogs(s, batch, LOG_LINES));
   };
 
   /** Starts the store (once): reads the ring now with the channel open, then on each (re)connect. */

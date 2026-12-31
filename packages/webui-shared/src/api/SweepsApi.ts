@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
 import { BenchRun } from '../bench.ts';
-import { Sweep, SweepLive, SweepSpec } from '../sweep.ts';
+import { Sweep, SweepLive, SweepSpec, DEFAULT_VALIDATED, MAX_VALIDATED } from '../sweep.ts';
 import { BenchStartErrors } from './BenchApi.ts';
 import { VariableReserved } from './LaunchErrors.ts';
 import { IdParam } from './params.ts';
@@ -69,16 +69,15 @@ export const SweepRequest = Schema.Struct({
   messageUnexpectedKey: 'unknown key',
 });
 
-/** A validation: the `n` best llama-bench items replayed on llama-server (1 to 5, 3 by default). */
+/** A validation: the `n` best llama-bench items replayed on llama-server. */
 export const ValidateRequest = Schema.Struct({
-  n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(3)),
+  n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_VALIDATED })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_VALIDATED)),
   ),
   stopServer: Schema.optionalKey(Schema.Boolean),
 }).annotate({
   identifier: 'ValidateRequest',
-  description:
-    'Request payload to validate the top `n` (1–5, default 3) `llama-bench` items on a trial `llama-server`.',
+  description: `Request payload to validate the top \`n\` (1–${MAX_VALIDATED}, default ${DEFAULT_VALIDATED}) \`llama-bench\` items on a trial \`llama-server\`.`,
   message: 'Expected object',
   messageUnexpectedKey: 'unknown key',
 });

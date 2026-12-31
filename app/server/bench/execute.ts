@@ -10,6 +10,7 @@ import {
   type Profile,
   serverArgs,
   shellQuote,
+  MiB,
 } from '@llama-webui/shared';
 import {
   Array as Arr,
@@ -60,7 +61,6 @@ const TAIL = 50;
 const LIVE_LINES = 20;
 /** The monitor's snapshots read during a run (the fast probe is the first source). */
 const SAMPLE = '500 millis';
-const MIB = 1024 * 1024;
 
 /** The directory and the variables of the run's source profile; none when it has none or it is gone. */
 const sourceOf = Effect.fn('execute.sourceOf')(function* (spec: Pick<BenchSpec, 'profileId'>) {
@@ -415,7 +415,7 @@ export const execute = Effect.fn('execute.execute')(function* (options: {
     Arr.map(Array.from((yield* Ref.get(peaks)).entries()), ([key, p]) => ({
       key,
       name: p.name,
-      mib: Math.round(p.bytes / MIB),
+      mib: Math.round(p.bytes / MiB),
     })),
     (p) => p.mib > 0,
   );

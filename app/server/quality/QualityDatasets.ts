@@ -1,4 +1,4 @@
-import { DatasetInvalid, HfRateLimited, HfUnreachable, QualityBenchmark } from '@llama-webui/shared';
+import { DatasetInvalid, HfRateLimited, HfUnreachable, QualityBenchmark, QUALITY_CATALOGUE } from '@llama-webui/shared';
 import {
   Array as Arr,
   ConfigProvider,
@@ -32,9 +32,9 @@ export const GPQA_REVISION = '83022cefff930aea54f654c0b282e74b9eeda5c6';
 /** How many versions of a benchmark's dataset are kept in memory. */
 const KEPT_VERSIONS = 2;
 
-const GPQA_REPO = 'Idavidrein/gpqa';
+const GPQA_REPO = QUALITY_CATALOGUE['gpqa-diamond'].source;
 const GPQA_FILE = 'gpqa_diamond.csv';
-const MMLU_PRO_REPO = 'TIGER-Lab/MMLU-Pro';
+const MMLU_PRO_REPO = QUALITY_CATALOGUE['mmlu-pro'].source;
 /** The rows of a page the datasets server gives at most. */
 const PAGE_LENGTH = 100;
 /** The filler the MMLU-Pro options are padded with. */

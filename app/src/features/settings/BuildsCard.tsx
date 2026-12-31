@@ -1,4 +1,4 @@
-import type { LlamaBuild } from '@llama-webui/shared';
+import { type LlamaBuild, KEPT_BUILDS } from '@llama-webui/shared';
 import { Package, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -18,7 +18,7 @@ export function BuildsCard({ builds }: { builds: ReadonlyArray<LlamaBuild> }) {
           ))}
         </ul>
         <p className="text-xs text-muted-foreground">
-          The last three builds are kept, with the one in use. The others are deleted when a new build ends.
+          The last {KEPT_BUILDS} builds are kept, with the one in use. The others are deleted when a new build ends.
         </p>
       </div>
     </GlassCard>

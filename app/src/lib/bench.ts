@@ -14,6 +14,7 @@ import {
   STRICT,
   shellQuote,
   type WsMessage,
+  DEFAULT_SIZE,
 } from '@llama-webui/shared';
 import { Result, Schema } from 'effect';
 import { toast } from 'sonner';
@@ -82,9 +83,9 @@ export const EMPTY_FORM: BenchForm = {
   ctk: '',
   ctv: '',
   ot: '',
-  p: '512',
-  n: '128',
-  r: '3',
+  p: String(DEFAULT_SIZE.p),
+  n: String(DEFAULT_SIZE.n),
+  r: String(DEFAULT_SIZE.r),
   serverArgs: '',
   benchArgs: '',
   env: '',

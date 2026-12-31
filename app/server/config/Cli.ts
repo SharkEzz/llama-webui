@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, type Option, Schema, String as Str } from 'effect';
 import { CliConfig, type CliError, Command, Flag, GlobalFlag } from 'effect/cli';
 import { VERSION } from './AppInfo.ts';
+import { DEFAULT_HOST, DEFAULT_PORT } from './defaults.ts';
 
 /** The options of the command line. A flag left out is `none`: its variable, then its default, apply (`AppConfig`). */
 export interface CliFlags {
@@ -21,14 +22,14 @@ const flags = {
     Flag.withSchema(Schema.NonEmptyString),
     Flag.withMetavar('address'),
     Flag.withDescription(
-      'listen address (default: 127.0.0.1); 0.0.0.0 to open it to the local network (no authentication). env: LLAMA_WEBUI_HOST',
+      `listen address (default: ${DEFAULT_HOST}); 0.0.0.0 to open it to the local network (no authentication). env: LLAMA_WEBUI_HOST`,
     ),
     Flag.optional,
   ),
   port: Flag.Int('port').pipe(
     Flag.withSchema(Port),
     Flag.withMetavar('port'),
-    Flag.withDescription('HTTP port of the UI, API and WebSocket (default: 7860). env: LLAMA_WEBUI_PORT'),
+    Flag.withDescription(`HTTP port of the UI, API and WebSocket (default: ${DEFAULT_PORT}). env: LLAMA_WEBUI_PORT`),
     Flag.optional,
   ),
   dataDir: Flag.String('data-dir').pipe(

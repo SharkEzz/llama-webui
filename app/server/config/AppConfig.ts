@@ -1,5 +1,6 @@
 import { Config, Context, Effect, Layer, Option, Path } from 'effect';
 import type { CliFlags } from './Cli.ts';
+import { DEFAULT_HOST, DEFAULT_PORT } from './defaults.ts';
 import { expandHomeIn, homeDir } from './Home.ts';
 
 /** A flag that was given, else `config`. */
@@ -37,8 +38,8 @@ export class AppConfig extends Context.Service<
         const home = yield* homeDir;
         const dataHome = Config.String('XDG_DATA_HOME').pipe(Config.withDefault(path.join(home, '.local', 'share')));
         return yield* Config.all({
-          host: flagOr(flags.host, Config.String('LLAMA_WEBUI_HOST').pipe(Config.withDefault('127.0.0.1'))),
-          port: flagOr(flags.port, Config.Port('LLAMA_WEBUI_PORT').pipe(Config.withDefault(7860))),
+          host: flagOr(flags.host, Config.String('LLAMA_WEBUI_HOST').pipe(Config.withDefault(DEFAULT_HOST))),
+          port: flagOr(flags.port, Config.Port('LLAMA_WEBUI_PORT').pipe(Config.withDefault(DEFAULT_PORT))),
           dataDir: flagOr(
             flags.dataDir,
             Config.String('LLAMA_WEBUI_DATA_DIR').pipe(

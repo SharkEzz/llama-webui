@@ -30,6 +30,7 @@ import {
   type TuningHardware,
   withCtx,
   type WsMessage,
+  DEFAULT_SIZE,
 } from '@llama-webui/shared';
 import { Option, Schema } from 'effect';
 import { toast } from 'sonner';
@@ -158,12 +159,23 @@ export function otSuggestions(devices: ReadonlyArray<BenchDevice>): string[] {
   return [...OT_TO_CPU, ...gpuDevices(devices).map((d) => `ffn_.*_exps=${d.id}`)];
 }
 
-const isOverrides = Schema.is(BENCH_FIELDS.ot);
+/** The rules of the server's own fields: what the page takes is what the server accepts. */
+export const isField = {
+  ngl: Schema.is(BENCH_FIELDS.ngl),
+  ot: Schema.is(BENCH_FIELDS.ot),
+  ncmoe: Schema.is(BENCH_FIELDS.ncmoe),
+  dev: Schema.is(BENCH_FIELDS.dev),
+  ts: Schema.is(BENCH_FIELDS.ts),
+  kv: Schema.is(BENCH_FIELDS.ctk),
+  t: Schema.is(BENCH_FIELDS.t),
+  b: Schema.is(BENCH_FIELDS.b),
+  ub: Schema.is(BENCH_FIELDS.ub),
+};
 
 /** One value of the -ot row, its rules applied together (`a=CUDA0,b=CPU`); what is expected when a rule is not one. */
 export function parseOverrides(text: string): ReadonlyArray<string> | string {
   const rules = overrideRules(text);
-  return rules.length > 0 && isOverrides(rules) ? rules : 'pattern=buffer (e.g. exps=CPU)';
+  return rules.length > 0 && isField.ot(rules) ? rules : 'pattern=buffer (e.g. exps=CPU)';
 }
 
 /** The `-ncmoe` values to try around `n`, for a model of `layers` layers (more changes nothing). */
@@ -386,7 +398,7 @@ export const useTuning = create<TuningState>()((set, get) => {
     base: {},
     space: {},
     includeUnfit: false,
-    run: { name: '', p: 512, n: 128, r: 3 },
+    run: { name: '', ...DEFAULT_SIZE },
     plan: null,
     planning: false,
     planError: null,

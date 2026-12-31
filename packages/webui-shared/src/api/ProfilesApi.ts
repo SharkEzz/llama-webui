@@ -1,6 +1,6 @@
-import { Schema } from 'effect';
+import { Array as Arr, Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
-import { Profile, ProfileExport, ProfileInput } from '../profile.ts';
+import { Profile, ProfileExport, ProfileInput, RESERVED_FLAGS } from '../profile.ts';
 import { IdParam } from './params.ts';
 
 /** No profile has this id: `Profile not found`. */
@@ -139,7 +139,9 @@ export class ProfilesApi extends HttpApiGroup.make('profiles')
   .annotateMerge(
     OpenApi.annotations({
       title: 'Profiles',
-      description:
-        'Saved `llama-server` launch configurations: CRUD, duplication, JSON import and attachment exports. `args` cannot include flags managed by llama-webui (`--host`, `--port`, `--metrics`, `--slots`, `--props`, `-m`, `--model`, `-mm`, `--mmproj`, `-md`, `--model-draft`, `--spec-draft-model`, `--spec-type`).',
+      description: `Saved \`llama-server\` launch configurations: CRUD, duplication, JSON import and attachment exports. \`args\` cannot include flags managed by llama-webui (${Arr.join(
+        Arr.map(RESERVED_FLAGS, (flag) => `\`${flag}\``),
+        ', ',
+      )}).`,
     }),
   ) {}

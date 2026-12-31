@@ -1,4 +1,4 @@
-import { presetOf } from '@llama-webui/shared';
+import { presetOf, MAX_VALIDATED, DEFAULT_VALIDATED } from '@llama-webui/shared';
 import { CheckCheck, ListOrdered, Play, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -16,7 +16,10 @@ import { SWEEP_STATUS } from './constants';
 import { RankingTable } from './RankingTable';
 import { StopServerDialog } from './StopServerDialog';
 
-const VALIDATE_ITEMS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `Top ${n}` }));
+const VALIDATE_ITEMS = Array.from({ length: MAX_VALIDATED }, (_, i) => ({
+  value: String(i + 1),
+  label: `Top ${i + 1}`,
+}));
 
 /** The open sweep: progress, current item, actions (cancel, resume, validate, delete) and ranking. */
 export function SweepCard() {
@@ -28,7 +31,7 @@ export function SweepCard() {
   const validate = useTuning((s) => s.validate);
   const removeSweep = useTuning((s) => s.removeSweep);
   const open = useTuning((s) => s.open);
-  const [n, setN] = useState('3');
+  const [n, setN] = useState(String(DEFAULT_VALIDATED));
   const [confirm, setConfirm] = useState<'resume' | 'validate' | null>(null);
   const now = useNow(1000);
   const logRef = useRef<HTMLPreElement>(null);
