@@ -126,7 +126,14 @@ export function QualityForm() {
 
           <div className="flex flex-col gap-3 border-t border-border pt-4">
             <ServerLine />
-            <Estimate benchmark={benchmark} size={chosenSize} samples={samples} enabled={measurable} />
+            {/* Read from the last runs: asked again when one ends. */}
+            <Estimate
+              key={live === null ? 'idle' : 'running'}
+              benchmark={benchmark}
+              size={chosenSize}
+              samples={samples}
+              enabled={measurable}
+            />
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={() => void start()} disabled={blocker !== null || starting}>
                 <Play /> Start run

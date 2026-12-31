@@ -125,9 +125,36 @@ test('compareRuns: half of ten common questions gained is a significant differen
   expect(r.significant).toBe(true);
 });
 
-test('compareRuns: identical runs differ by nothing', () => {
+test('compareRuns: identical runs differ by nothing, within what so few questions can tell', () => {
   const a = answers([1, 0, 1, 1, 0]);
-  expect(compareRuns(a, a)).toEqual({ common: 5, diff: 0, low: 0, high: 0, significant: false });
+  const r = compareRuns(a, a);
+  expect(r).toMatchObject({ common: 5, diff: 0, significant: false });
+  // The five questions stand for Wilson's lower bound of all; the others can go either way.
+  const others = 1 - wilson(5, 5).low;
+  expect(others).toBeGreaterThan(0.4);
+  expect(r.low).toBeCloseTo(-others, 10);
+  expect(r.high).toBeCloseTo(others, 10);
+});
+
+test('compareRuns: equal differences keep an interval, and a few questions are never significant', () => {
+  const gained = (n: number) =>
+    compareRuns(answers(Array.from({ length: n }, () => 0)), answers(Array.from({ length: n }, () => 1)));
+  const two = gained(2);
+  expect(two.low).toBeLessThan(0);
+  expect(two.high).toBe(1);
+  expect(two.significant).toBe(false);
+  // Its interval excludes 0, on too few questions.
+  expect(gained(9).low).toBeGreaterThan(0);
+  expect(gained(9).significant).toBe(false);
+  expect(gained(10).significant).toBe(true);
+});
+
+test('runInterval with several samples: equal scores keep the interval of one sample', () => {
+  const items = [item('a', 'correct', 0), item('a', 'correct', 1), item('b', 'correct', 0), item('b', 'correct', 1)];
+  const r = runInterval(items, 2);
+  expect(r?.score).toBe(1);
+  expect(r?.low).toBeCloseTo(wilson(2, 2).low, 10);
+  expect(r?.high).toBe(1);
 });
 
 test('compareRuns: disjoint runs have no common question', () => {

@@ -2,6 +2,7 @@ import { type BenchRun, BenchStatus, type Measure } from '@llama-webui/shared';
 import { Copy, GitCompare, History, MoreHorizontal, RotateCcw, Trash2, UserPlus } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { GlassCard } from '@/components/glass/GlassCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/Select';
@@ -28,7 +29,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { KIND_LABEL, STATUS_LABEL, useBench } from '@/lib/bench';
+import { KIND_LABEL, MAX_COMPARE, STATUS_LABEL, useBench } from '@/lib/bench';
 import { copy } from '@/lib/clipboard';
 import { formatDuration, formatRate, formatShortDate, formatStddev } from '@/lib/format';
 import { stem } from '@/lib/stem';
@@ -36,7 +37,6 @@ import { cn } from '@/lib/utils';
 import { BenchCompareDialog } from './BenchCompareDialog';
 import { flagsOf, formatAccept, formatMib, vramTotal } from './format';
 
-const MAX_COMPARE = 4;
 const STATUS_VARIANT: Record<BenchStatus, 'secondary' | 'outline' | 'destructive'> = {
   queued: 'outline',
   running: 'secondary',
@@ -60,26 +60,22 @@ export function BenchHistory() {
   const [params, setParams] = useSearchParams();
   const focus = Number(params.get('run')) || null;
 
-  // ?run=<id> (from Tuning): history including sweeps, row selected and scrolled into view, then the parameter is removed.
-  // selected and setParams are read fresh without re-running the effect (triggered by ?run, the filters and the runs).
-  const focusRun = useEffectEvent((id: number) => {
-    if (!selected.includes(id)) toggle(id);
-    // After the form has laid out (devices load lazily), otherwise the scroll targets a stale position.
-    setTimeout(
-      () => document.getElementById(`bench-run-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
-      400,
-    );
+  // ?run=<id> (from Tuning): the run selected and scrolled into view, once; the parameter goes at once, so the filters
+  // stay the user's.
+  const focusRun = useEffectEvent(async (id: number) => {
     setParams({}, { replace: true });
+    const outcome = await useBench.getState().reveal(id);
+    if (outcome === 'missing') toast.error(`Run #${id} is not in the history`);
+    // After the form has laid out (devices load lazily), otherwise the scroll targets a stale position.
+    if (outcome === 'shown')
+      setTimeout(
+        () => document.getElementById(`bench-run-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+        400,
+      );
   });
   useEffect(() => {
-    if (focus === null) return;
-    if (filters.sweeps !== 'all') {
-      setFilters({ sweeps: 'all' });
-      return;
-    }
-    if (!runs.some((r) => r.id === focus)) return;
-    focusRun(focus);
-  }, [focus, filters.sweeps, runs, setFilters]);
+    if (focus !== null) void focusRun(focus);
+  }, [focus]);
 
   const models = useMemo(() => [...new Set(runs.map((r) => r.spec.modelPath))].toSorted(), [runs]);
   const shown = runs.filter(

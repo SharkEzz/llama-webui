@@ -1,6 +1,7 @@
 import {
   type BenchDraft,
   type BenchRun,
+  isFlag,
   type Profile,
   type ProfileInput,
   paramsFromServerArgs,
@@ -12,7 +13,7 @@ import {
   sweepCtx,
   withCtx,
 } from '@llama-webui/shared';
-import { Array as Arr, Effect, Option, Path } from 'effect';
+import { Array as Arr, Effect, Option, Path, Record, String as Str } from 'effect';
 import { homeDir } from '../config/Home.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
@@ -33,8 +34,20 @@ export const profileName = (options: {
 };
 
 /**
+ * Whether a value names a file from the folder of the launch (`my.jinja`, `templates/a.jinja`): neither a flag, nor an
+ * absolute path, nor a number. A false one (`org/model`) only keeps that folder for nothing.
+ */
+const isRelativeFile = (value: string): boolean =>
+  !isFlag(value) &&
+  !Str.startsWith('/')(value) &&
+  !Str.startsWith('~')(value) &&
+  /[/.]/.test(value) &&
+  !/^[\d.,]+$/.test(value);
+
+/**
  * The profile a run becomes: the model (and projector and draft model) relative to the models folder when they are in
- * it, its spec type, the folder as the setting types it; the flags of the fields, then the other flags, with the
+ * it, its spec type, the folder as the setting types it; when a flag or a variable names a relative file, the folder
+ * the run had instead (the source profile's, else the model's), where that file is; the flags of the fields, then the other flags, with the
  * sweep's context when the run is a sweep item whose flags set none (#24); the variables of the source profile, then
  * the run's over them.
  */
@@ -45,10 +58,20 @@ export const profileInputOf = (options: {
   readonly source: Option.Option<Profile>;
   readonly modelsDir: string;
   readonly home: string;
+  /** The model's folder. */
+  readonly modelDir: string;
 }): ProfileInput => {
   const { run, modelsDir, home } = options;
   const { spec } = run;
-  const placed = profileModelPath(spec.modelPath, { modelsDir, home });
+  const env = {
+    ...Option.match(options.source, { onNone: () => ({}), onSome: (profile) => profile.env }),
+    ...spec.env,
+  };
+  const named = Arr.some(Arr.appendAll(spec.serverArgs, Record.values(env)), isRelativeFile);
+  const ran = Option.flatMapNullishOr(options.source, (profile) => profile.cwd).pipe(
+    Option.getOrElse(() => options.modelDir),
+  );
+  const placed = profileModelPath(spec.modelPath, { cwd: named ? ran : undefined, modelsDir, home });
   /** A file next to the model: relative to the same folder when it is in it. */
   const beside = (file: string | null) =>
     file === null || file === ''
@@ -65,10 +88,7 @@ export const profileInputOf = (options: {
     ...(spec.specType === null || spec.specType === '' ? {} : { specType: spec.specType }),
     ...(placed.cwd === undefined || placed.cwd === '' ? {} : { cwd: placed.cwd }),
     args: [...serverArgs(spec.params), ...withCtx(spec.serverArgs, Option.getOrNull(ctx))],
-    env: {
-      ...Option.match(options.source, { onNone: () => ({}), onSome: (profile) => profile.env }),
-      ...spec.env,
-    },
+    env,
   };
 };
 
@@ -95,7 +115,9 @@ export const toProfile = Effect.fn('bench.toProfile')(function* (id: number) {
   });
   const { modelsDir } = yield* settings.get;
   const home = yield* homeDir;
-  return yield* profiles.create(profileInputOf({ run, name, sweep, source, modelsDir, home }));
+  return yield* profiles.create(
+    profileInputOf({ run, name, sweep, source, modelsDir, home, modelDir: path.dirname(run.spec.modelPath) }),
+  );
 });
 
 /**

@@ -210,18 +210,46 @@ const BENCH_MANAGED = new Set(BENCH_MANAGED_FLAGS);
 
 export const isLazyModeFlag = (arg: string): boolean => Arr.contains(['-lzm', '--lazy-mode'], flagNameOf(arg));
 
+/** The llama-bench flags with a short form: the short one, and the name both are counted under. */
+const BENCH_ALIASES: Readonly<Record<string, string>> = {
+  '-C': '--cpu-mask',
+  '-at': '--act-type',
+  '-d': '--n-depth',
+  '-dio': '--direct-io',
+  '-embd': '--embeddings',
+  '-fitc': '--fit-ctx',
+  '-fitt': '--fit-target',
+  '-lm': '--load-mode',
+  '-lzm': '--lazy-mode',
+  '-mg': '--main-gpu',
+  '-mmp': '--mmap',
+  '-nkvo': '--no-kv-offload',
+  '-nopo': '--no-op-offload',
+  '-rpc': '--rpc',
+  '-v': '--verbose',
+};
+const benchFlagOf = (arg: string): string => {
+  const flag = flagNameOf(arg);
+  return BENCH_ALIASES[flag] ?? flag;
+};
+/** A range of llama-bench: `0-50`, `0-50+10`, `1-64*2`. */
+const BENCH_RANGE = /^\d+-\d+([+*]\d+)?$/;
+
 /**
- * Why an argument of “llama-bench flags” is refused: a flag llama-webui sets, a flag one of the fields covers, or a
- * list or repeated lazy mode (llama-bench runs one test per value where the app reads one result).
+ * Why an argument of “llama-bench flags” is refused: a flag llama-webui sets, a flag one of the fields covers, or
+ * several values for one flag, as a list, a range or the flag repeated (llama-bench runs one test per value where the
+ * app reads one result).
  */
 export const benchArgIssue: ArgIssue = ({ arg, index = 0, args = [] }) => {
   const flag = flagNameOf(arg);
-  if (isLazyModeFlag(arg) && Arr.some(Arr.take(args, index), isLazyModeFlag))
-    return Option.some('set --lazy-mode only once');
+  const name = benchFlagOf(arg);
+  if (isFlag(arg) && Arr.some(Arr.take(args, index), (before) => isFlag(before) && benchFlagOf(before) === name))
+    return Option.some(`set ${name} only once`);
   if (BENCH_MANAGED.has(flag)) return Option.some(`${flag} is set by llama-webui for every llama-bench run`);
   const field = fieldIssue(arg);
   if (Option.isSome(field)) return field;
-  return Str.includes(',')(arg) ? Option.some('one value only: a list would run several tests') : Option.none();
+  if (Str.includes(',')(arg)) return Option.some('one value only: a list would run several tests');
+  return BENCH_RANGE.test(arg) ? Option.some('one value only: a range would run several tests') : Option.none();
 };
 
 /** An array of arguments refused at the index of each argument `issue` names. */
@@ -242,7 +270,10 @@ const argsField = (issue: ArgIssue) =>
 /** “Other server flags”: rejects reserved flags and those covered by a field, at the offending index. */
 export const serverArgsField = argsField(serverArgIssue);
 
-/** “llama-bench flags”: rejects the flags llama-webui sets, those covered by a field and lists, at the offending index. */
+/**
+ * “llama-bench flags”: rejects the flags llama-webui sets, those covered by a field and several values for one flag, at the
+ * offending index.
+ */
 export const benchArgsField = argsField(benchArgIssue);
 
 const ModelPath = Schema.String.annotate({ message: 'required' })

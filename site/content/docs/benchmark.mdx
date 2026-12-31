@@ -87,9 +87,11 @@ the field instead.
   their long forms, the Hugging Face flags (`-hf`, `-hfr`, `-hff`, `-hft`), and the flags that print something and
   exit (`-h`, `--list-devices`, `--version`): the form says `<flag> is set by llama-webui for every llama-bench run`;
 - a flag that has its own field (`--threads: use the -t field`);
-- more than one `--lazy-mode` option, including aliases (`-lzm`, `--lazy_mode`), because each starts a separate test;
-- a list of values (`--poll 0,50`): llama-bench would run one test per value, where llama-webui reads one result. The
-  form says `one value only: a list would run several tests`.
+- the same flag twice, aliases included (`-lzm` and `--lazy-mode`): the form says `set --lazy-mode only once`;
+- a list of values (`--poll 0,50`) or a range (`--poll 0-50+10`): the form says `one value only: a list would run
+several tests`.
+
+In the last two cases llama-bench would run one test per value, where llama-webui reads one result.
 
 Unlike the server flags, this field has no completion nor flag help: llama-webui has no list of llama-bench's flags.
 
@@ -185,9 +187,10 @@ checked, the other boxes are disabled.
 
 <Screenshot name="benchmark-compare" alt="Comparing 2 runs dialog: one column per run, rows for tool, model and each flag; the -sm row is highlighted because one run used layer and the other tensor" />
 
-The **Comparing N runs** dialog has one column per run and one row per setting: **Tool**, **Model**, every flag from
-`-ngl` to `-ub`, **Other flags** (`ignored` for a llama-bench run), **-p / -n / -r**, then the results: **Prompt**,
-**Generation**, **Draft accepted**, the VRAM peak of each card, and the **Build** and **CPU** the run used. Settings that
+The **Comparing N runs** dialog has one column per run and one row per setting: **Tool**, **Model**, **Projector**, **Draft
+model**, **Speculative types**, every flag from `-ngl` to `-ub`, **Other flags** (`ignored` for a llama-bench run),
+**llama-bench flags** (`ignored` for a server run), **Variables**, **-p / -n / -r**, then the results: **Prompt**,
+**Generation**, **Draft accepted**, the VRAM peak of each card (two identical cards are numbered), and the **Build** and **CPU** the run used. Settings that
 differ between runs are highlighted; measurements are not.
 
 Two notes appear when they apply: llama-bench and server runs are not directly comparable, and the runs used different
@@ -208,6 +211,9 @@ named after the model and the run (`<model> — bench #12`, with a number added 
 
 - the model, the projector and the draft model, and the speculative types;
 - the run's flags in `llama-server` syntax, followed by its other server flags;
+- the models folder as its working directory, or, when a flag names a file by a relative path
+  (`--chat-template-file my.jinja`), the folder the run was launched from: that of the profile it started from, else the
+  model's;
 - the environment variables of the profile the run started from, if any, then the run's own, which win (those of
   Settings still apply under them when the profile starts).
 

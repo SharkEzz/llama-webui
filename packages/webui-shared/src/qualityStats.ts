@@ -48,11 +48,22 @@ export const wilson = (correct: number, n: number): { low: number; high: number 
   return { low: correct <= 0 ? 0 : clamp01(centre - half), high: correct >= n ? 1 : clamp01(centre + half) };
 };
 
-/** The mean of `values` with its t interval (sample standard deviation, n − 1); null with fewer than two values. */
-const meanInterval = (values: ReadonlyArray<number>): { mean: number; low: number; high: number } | null => {
+/**
+ * The mean of `values`, each from `min` to 1, with its t interval (sample standard deviation, n − 1); null with fewer
+ * than two values. Equal values have no deviation, which says nothing of the questions not asked: the share of all
+ * questions with that value is then at least Wilson's lower bound, and the others can have any value.
+ */
+const meanInterval = (
+  values: ReadonlyArray<number>,
+  min: -1 | 0,
+): { mean: number; low: number; high: number } | null => {
   const n = values.length;
   if (n < 2) return null;
   const mean = values.reduce((sum, v) => sum + v, 0) / n;
+  if (values.every((v) => v === values[0])) {
+    const { low: share } = wilson(n, n);
+    return { mean, low: mean * share + min * (1 - share), high: mean * share + (1 - share) };
+  }
   const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (n - 1);
   const half = (tQuantile(n - 1) * Math.sqrt(variance)) / Math.sqrt(n);
   return { mean, low: mean - half, high: mean + half };
@@ -73,13 +84,16 @@ export const runInterval = (
     const correct = scores.reduce((sum, s) => sum + s, 0);
     return { score: correct / scores.length, ...wilson(correct, scores.length) };
   }
-  const r = meanInterval(scores);
+  const r = meanInterval(scores, 0);
   return r === null ? null : { score: r.mean, low: clamp01(r.low), high: clamp01(r.high) };
 };
 
+/** The fewest common questions from which a difference can be told from noise. */
+export const MIN_COMMON_QUESTIONS = 10;
+
 /**
  * `b` against `a` on the questions both scored: the mean of `b − a` with its t interval; `significant` when the
- * interval excludes 0. Fewer than two common questions give nulls.
+ * interval excludes 0 on `MIN_COMMON_QUESTIONS` questions or more. Fewer than two common questions give nulls.
  */
 export const compareRuns = (
   a: ReadonlyArray<ScoredItem>,
@@ -91,13 +105,13 @@ export const compareRuns = (
     const scoreA = scoresA.get(id);
     if (scoreA !== undefined) differences.push(scoreB - scoreA);
   }
-  const r = meanInterval(differences);
+  const r = meanInterval(differences, -1);
   if (r === null) return { common: differences.length, diff: null, low: null, high: null, significant: false };
   return {
     common: differences.length,
     diff: r.mean,
     low: r.low,
     high: r.high,
-    significant: r.low > 0 || r.high < 0,
+    significant: differences.length >= MIN_COMMON_QUESTIONS && (r.low > 0 || r.high < 0),
   };
 };

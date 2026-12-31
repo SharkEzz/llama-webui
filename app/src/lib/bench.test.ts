@@ -320,3 +320,28 @@ test('a run to repeat is not replaced by the profile asked before it (BEN-15)', 
   await asked;
   expect(store.getState().form.modelPath).toBe('/m/a.gguf');
 });
+
+test('a run to reveal clears the filters and takes the place of the oldest of a full selection', async () => {
+  const runs = [1, 2, 3, 4, 5, 6].map((id) => run({ id, status: 'ok' }));
+  const { store, seen } = server({ 'GET /api/bench/runs': () => json(200, { runs, live: null }) });
+  store.getState().setFilters({ kind: 'server', status: 'failed' });
+  for (const id of [1, 2, 3, 4]) store.getState().toggle(id);
+  await store.getState().load();
+
+  await expect(store.getState().reveal(5)).resolves.toBe('shown');
+  expect(store.getState().selected).toEqual([2, 3, 4, 5]);
+  expect(store.getState().filters).toEqual({ kind: 'all', model: 'all', status: 'all', sweeps: 'all' });
+  await expect(store.getState().reveal(5)).resolves.toBe('shown');
+  await expect(store.getState().reveal(99)).resolves.toBe('missing');
+  expect(store.getState().selected).toEqual([2, 3, 4, 5]);
+  expect(seen.every((s) => s.route === 'GET /api/bench/runs')).toBe(true);
+});
+
+test('of two runs to reveal at once, the last one is shown, without reading again and again', async () => {
+  const runs = [run({ id: 1, status: 'ok' }), run({ id: 2, status: 'ok' })];
+  const { store, seen } = server({ 'GET /api/bench/runs': () => json(200, { runs, live: null }) });
+  const outcomes = await Promise.all([store.getState().reveal(1), store.getState().reveal(2)]);
+  expect(outcomes).toEqual(['replaced', 'shown']);
+  expect(store.getState().selected).toEqual([2]);
+  expect(seen).toHaveLength(2);
+});

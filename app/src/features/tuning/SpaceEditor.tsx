@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toggleDevice } from '@/features/bench/benchFormLook';
 import { nearbyNcmoe, otSuggestions, parseOverrides, useTuning } from '@/lib/tuning';
+import { useDraft } from '@/lib/useDraft';
 import { cn } from '@/lib/utils';
 import { PlanTable } from './PlanTable';
 
@@ -398,15 +399,21 @@ function NumField({
   hint?: string;
 }) {
   const id = `sweep-${label.split(' ')[0]}`;
+  // What is typed: the field can be emptied, the last number stays the sweep's and comes back when it is left.
+  const [text, setText] = useDraft(String(value));
   return (
     <Field label={label} id={id} hint={hint}>
       <Input
         id={id}
         type="number"
         min={1}
-        value={value}
+        value={text}
         className="num"
-        onChange={(e) => e.target.value !== '' && onChange(Number(e.target.value))}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (e.target.value !== '') onChange(Number(e.target.value));
+        }}
+        onBlur={() => setText(String(value))}
       />
     </Field>
   );

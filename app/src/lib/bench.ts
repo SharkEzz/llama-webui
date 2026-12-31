@@ -252,9 +252,17 @@ interface BenchState {
   removeFailed: () => Promise<void>;
   toProfile: (id: number) => Promise<Profile | null>;
   toggle: (id: number) => void;
+  /**
+   * Selects a run and lets the history show it: every filter cleared, the oldest of a full selection dropped. Tells
+   * whether the history has it; `replaced` when another run was asked for meanwhile.
+   */
+  reveal: (id: number) => Promise<'shown' | 'missing' | 'failed' | 'replaced'>;
   /** A message of the runs (`bench-run`, `bench-progress`, `bench-deleted`). */
   receive: (m: BenchMessage) => void;
 }
+
+/** How many runs the comparison takes. */
+export const MAX_COMPARE = 4;
 
 /** The messages of the runs on the push channel. */
 type BenchMessage = Extract<WsMessage, { type: 'bench-run' | 'bench-progress' | 'bench-deleted' }>;
@@ -273,192 +281,217 @@ export const makeBenchStore = ({ call }: BenchCalls) => {
   /** The last read of the runs, and the last draft asked for the form: an older answer is dropped. */
   let loadSeq = 0;
   let draftSeq = 0;
+  /** The last run asked to be shown: an older one stops there. */
+  let revealSeq = 0;
   /** Whether the list shows a run: those of the sweeps only when they are asked for. */
   const shown = (run: BenchRun, filters: BenchFilters) => run.sweepId === null || filters.sweeps === 'all';
 
-  return create<BenchState>()((set, get) => ({
-    runs: [],
-    live: null,
-    loaded: false,
-    devices: null,
-    filters: { kind: 'all', model: 'all', status: 'all', sweeps: 'none' },
-    form: EMPTY_FORM,
-    errors: {},
-    selected: [],
-    launching: false,
-
-    async load() {
+  return create<BenchState>()((set, get) => {
+    /** Reads the runs and the live run; what a later read replaced is dropped. */
+    const read = async (): Promise<'done' | 'replaced' | 'failed'> => {
       const seq = ++loadSeq;
       try {
         const { reply, touched } = await inFlight.during(() =>
           call((api) => api.bench.runs({ query: { sweep: get().filters.sweeps, limit: String(HISTORY_LIMIT) } })),
         );
-        if (seq !== loadSeq) return;
+        if (seq !== loadSeq) return 'replaced';
         const { listed, added } = settle(reply.runs, touched);
         // The newest first, as the server lists them.
         const runs = [...added.filter((run) => shown(run, get().filters)).toSorted((a, b) => b.id - a.id), ...listed];
         const live = touched.live ? touched.live.value : reply.live;
         set({ runs, live, loaded: true, selected: get().selected.filter((id) => runs.some((r) => r.id === id)) });
+        return 'done';
       } catch (e) {
         fail(e);
+        return 'failed';
       }
-    },
+    };
+    return {
+      runs: [],
+      live: null,
+      loaded: false,
+      devices: null,
+      filters: { kind: 'all', model: 'all', status: 'all', sweeps: 'none' },
+      form: EMPTY_FORM,
+      errors: {},
+      selected: [],
+      launching: false,
 
-    async loadDevices() {
-      try {
-        set({ devices: [...(await call((api) => api.bench.devices()))] });
-      } catch {
-        set({ devices: [] });
-      }
-    },
+      async load() {
+        await read();
+      },
 
-    setFilters(f) {
-      const prev = get().filters;
-      set({ filters: { ...prev, ...f } });
-      if (f.sweeps && f.sweeps !== prev.sweeps) void get().load();
-    },
-
-    setForm(patch) {
-      const errors = { ...get().errors };
-      for (const k of Object.keys(patch).filter(isFormField)) delete errors[k];
-      set({ form: { ...get().form, ...patch }, errors });
-    },
-
-    async fromProfile(id) {
-      const { form } = get();
-      const seq = ++draftSeq;
-      if (id === null) {
-        set({ form: { ...form, profileId: null }, errors: {} });
-        return;
-      }
-      try {
-        const draft = await call((api) => api.bench.fromProfile({ params: { id } }));
-        if (seq !== draftSeq) return;
-        set({
-          form: formFromSpec(draft, { ...EMPTY_FORM, kind: form.kind, p: form.p, n: form.n, r: form.r }),
-          errors: {},
-        });
-      } catch (e) {
-        if (seq === draftSeq) fail(e);
-      }
-    },
-
-    rerun(run) {
-      draftSeq++;
-      set({ form: formFromSpec(run.spec), errors: {} });
-    },
-
-    async launch(stopServer = false) {
-      const built = specFromForm(get().form);
-      if ('error' in built) {
-        set({ errors: { [built.field]: built.error } });
-        return 'error';
-      }
-      /** Each issue on the field it names, the first one kept. */
-      const showIssues = (
-        issues: ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly message: string }>,
-      ) => {
-        const errors: Partial<Record<FormField, string>> = {};
-        for (const i of issues) {
-          // A part without a field shows nowhere
-          const field = fieldOf(i.path);
-          if (isFormField(field)) errors[field] ??= i.message;
+      async loadDevices() {
+        try {
+          set({ devices: [...(await call((api) => api.bench.devices()))] });
+        } catch {
+          set({ devices: [] });
         }
-        set({ errors });
-      };
-      const decoded = decodeSpec(built.spec);
-      if (Result.isFailure(decoded)) {
-        showIssues(requestInvalid(decoded.failure.issue).issues);
-        return 'error';
-      }
-      const spec = decoded.success;
-      set({ launching: true });
-      using _launching = defer(() => set({ launching: false }));
-      try {
-        const run = await call((api) => api.bench.run({ payload: { spec, stopServer } }));
-        // The run's `bench-run` message may have come first: added only when it is not listed yet.
-        const { runs, filters } = get();
-        const listed = runs.some((r) => r.id === run.id) || !shown(run, filters);
-        set({ errors: {}, runs: listed ? runs : [run, ...runs] });
-        return 'ok';
-      } catch (e) {
-        if (errorTag(e) === 'ServerRunning') return 'confirm';
-        const issues = issuesOf(e);
-        if (issues.length > 0) showIssues(issues);
-        else fail(e);
-        return 'error';
-      }
-    },
+      },
 
-    async cancel() {
-      const live = get().live;
-      if (!live) return;
-      try {
-        await call((api) => api.bench.cancel({ params: { id: live.runId } }));
-      } catch (e) {
-        fail(e);
-      }
-    },
+      setFilters(f) {
+        const prev = get().filters;
+        set({ filters: { ...prev, ...f } });
+        if (f.sweeps && f.sweeps !== prev.sweeps) void get().load();
+      },
 
-    async remove(id) {
-      try {
-        await call((api) => api.bench.remove({ params: { id } }));
-        set({ runs: get().runs.filter((r) => r.id !== id), selected: get().selected.filter((s) => s !== id) });
-      } catch (e) {
-        fail(e);
-      }
-    },
+      setForm(patch) {
+        const errors = { ...get().errors };
+        for (const k of Object.keys(patch).filter(isFormField)) delete errors[k];
+        set({ form: { ...get().form, ...patch }, errors });
+      },
 
-    async removeFailed() {
-      try {
-        const { deleted } = await call((api) => api.bench.deleteFailed({ query: { failed: '1' } }));
-        toast.success(deleted === 0 ? 'No failed runs' : `${deleted} ${plural(deleted, 'run')} deleted`);
-        await get().load();
-      } catch (e) {
-        fail(e);
-      }
-    },
-
-    async toProfile(id) {
-      try {
-        const p = await call((api) => api.bench.toProfile({ params: { id } }));
-        toast.success(`Profile “${p.name}” created`);
-        return p;
-      } catch (e) {
-        fail(e);
-        return null;
-      }
-    },
-
-    toggle(id) {
-      const s = get().selected;
-      set({ selected: s.includes(id) ? s.filter((x) => x !== id) : [...s, id] });
-    },
-
-    receive(m) {
-      switch (m.type) {
-        case 'bench-progress':
-          inFlight.progressed(m.payload);
-          set({ live: m.payload });
+      async fromProfile(id) {
+        const { form } = get();
+        const seq = ++draftSeq;
+        if (id === null) {
+          set({ form: { ...form, profileId: null }, errors: {} });
           return;
-        case 'bench-run': {
-          const run = m.payload;
-          inFlight.changed(run);
+        }
+        try {
+          const draft = await call((api) => api.bench.fromProfile({ params: { id } }));
+          if (seq !== draftSeq) return;
+          set({
+            form: formFromSpec(draft, { ...EMPTY_FORM, kind: form.kind, p: form.p, n: form.n, r: form.r }),
+            errors: {},
+          });
+        } catch (e) {
+          if (seq === draftSeq) fail(e);
+        }
+      },
+
+      rerun(run) {
+        draftSeq++;
+        set({ form: formFromSpec(run.spec), errors: {} });
+      },
+
+      async launch(stopServer = false) {
+        const built = specFromForm(get().form);
+        if ('error' in built) {
+          set({ errors: { [built.field]: built.error } });
+          return 'error';
+        }
+        /** Each issue on the field it names, the first one kept. */
+        const showIssues = (
+          issues: ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly message: string }>,
+        ) => {
+          const errors: Partial<Record<FormField, string>> = {};
+          for (const i of issues) {
+            // A part without a field shows nowhere
+            const field = fieldOf(i.path);
+            if (isFormField(field)) errors[field] ??= i.message;
+          }
+          set({ errors });
+        };
+        const decoded = decodeSpec(built.spec);
+        if (Result.isFailure(decoded)) {
+          showIssues(requestInvalid(decoded.failure.issue).issues);
+          return 'error';
+        }
+        const spec = decoded.success;
+        set({ launching: true });
+        using _launching = defer(() => set({ launching: false }));
+        try {
+          const run = await call((api) => api.bench.run({ payload: { spec, stopServer } }));
+          // The run's `bench-run` message may have come first: added only when it is not listed yet.
           const { runs, filters } = get();
-          if (!shown(run, filters)) return;
-          const i = runs.findIndex((r) => r.id === run.id);
-          set({ runs: i === -1 ? [run, ...runs] : runs.map((r) => (r.id === run.id ? run : r)) });
-          return;
+          const listed = runs.some((r) => r.id === run.id) || !shown(run, filters);
+          set({ errors: {}, runs: listed ? runs : [run, ...runs] });
+          return 'ok';
+        } catch (e) {
+          if (errorTag(e) === 'ServerRunning') return 'confirm';
+          const issues = issuesOf(e);
+          if (issues.length > 0) showIssues(issues);
+          else fail(e);
+          return 'error';
         }
-        case 'bench-deleted': {
-          const gone = new Set(m.payload.ids);
-          inFlight.deleted(gone);
-          const { runs, selected } = get();
-          set({ runs: runs.filter((r) => !gone.has(r.id)), selected: selected.filter((id) => !gone.has(id)) });
+      },
+
+      async cancel() {
+        const live = get().live;
+        if (!live) return;
+        try {
+          await call((api) => api.bench.cancel({ params: { id: live.runId } }));
+        } catch (e) {
+          fail(e);
         }
-      }
-    },
-  }));
+      },
+
+      async remove(id) {
+        try {
+          await call((api) => api.bench.remove({ params: { id } }));
+          set({ runs: get().runs.filter((r) => r.id !== id), selected: get().selected.filter((s) => s !== id) });
+        } catch (e) {
+          fail(e);
+        }
+      },
+
+      async removeFailed() {
+        try {
+          const { deleted } = await call((api) => api.bench.deleteFailed({ query: { failed: '1' } }));
+          toast.success(deleted === 0 ? 'No failed runs' : `${deleted} ${plural(deleted, 'run')} deleted`);
+          await get().load();
+        } catch (e) {
+          fail(e);
+        }
+      },
+
+      async toProfile(id) {
+        try {
+          const p = await call((api) => api.bench.toProfile({ params: { id } }));
+          toast.success(`Profile “${p.name}” created`);
+          return p;
+        } catch (e) {
+          fail(e);
+          return null;
+        }
+      },
+
+      toggle(id) {
+        const s = get().selected;
+        set({ selected: s.includes(id) ? s.filter((x) => x !== id) : [...s, id] });
+      },
+
+      async reveal(id) {
+        set({ filters: { kind: 'all', model: 'all', status: 'all', sweeps: 'all' } });
+        const seq = ++revealSeq;
+        const isLast = () => seq === revealSeq;
+        let outcome = await read();
+        // Two of them reading again would replace each other's read without end.
+        while (outcome === 'replaced' && isLast()) outcome = await read();
+        if (!isLast()) return 'replaced';
+        if (outcome === 'failed') return 'failed';
+        const { runs, selected } = get();
+        if (!runs.some((r) => r.id === id)) return 'missing';
+        if (!selected.includes(id)) set({ selected: [...selected.slice(1 - MAX_COMPARE), id] });
+        return 'shown';
+      },
+
+      receive(m) {
+        switch (m.type) {
+          case 'bench-progress':
+            inFlight.progressed(m.payload);
+            set({ live: m.payload });
+            return;
+          case 'bench-run': {
+            const run = m.payload;
+            inFlight.changed(run);
+            const { runs, filters } = get();
+            if (!shown(run, filters)) return;
+            const i = runs.findIndex((r) => r.id === run.id);
+            set({ runs: i === -1 ? [run, ...runs] : runs.map((r) => (r.id === run.id ? run : r)) });
+            return;
+          }
+          case 'bench-deleted': {
+            const gone = new Set(m.payload.ids);
+            inFlight.deleted(gone);
+            const { runs, selected } = get();
+            set({ runs: runs.filter((r) => !gone.has(r.id)), selected: selected.filter((id) => !gone.has(id)) });
+          }
+        }
+      },
+    };
+  });
 };
 
 export const useBench = makeBenchStore({ call: webCall });

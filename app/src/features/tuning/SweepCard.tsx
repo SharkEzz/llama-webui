@@ -48,6 +48,9 @@ export function SweepCard() {
   const done = c.total - c.queued - c.running;
   const finished = runs.filter((r) => r.status === 'ok' && r.durationMs !== null);
   const avgMs = finished.length ? finished.reduce((a, r) => a + r.durationMs!, 0) / finished.length : null;
+  // The time its items ran: the sweep may have been stopped for days between two of them.
+  const elapsed =
+    runs.reduce((ms, r) => ms + (r.durationMs ?? 0), 0) + (itemLive ? Math.max(0, now - itemLive.startedAt) : 0);
   const left = avgMs !== null ? avgMs * (c.queued + c.running) : null;
   const explored = runs.some((r) => r.kind === 'bench' && r.status === 'ok');
 
@@ -103,7 +106,7 @@ export function SweepCard() {
               {c.ok} ok · {c.failed} failed
               {c.cancelled > 0 && ` · ${c.cancelled} cancelled`}
               {c.interrupted > 0 && ` · ${c.interrupted} interrupted`}
-              {running && ` · ${formatDuration(now - sweep.createdAt)}`}
+              {running && ` · ${formatDuration(elapsed)}`}
               {running && left !== null && ` · ≈ ${formatDuration(left)} left`}
             </span>
           </div>

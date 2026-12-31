@@ -1,7 +1,7 @@
 import {
+  BENCH_FIELDS,
   type BenchParams,
   CACHE_TYPES,
-  type CacheType,
   type Estimate,
   MOE_CACHE_ARGS,
   mergeFlags,
@@ -10,6 +10,7 @@ import {
   presetOf,
   profileModelPath,
 } from '@llama-webui/shared';
+import { Schema } from 'effect';
 import { toast } from 'sonner';
 import { errorMessage, errorTag } from '@/lib/api';
 import { EMPTY_FORM, formFromSpec, useBench } from '@/lib/bench';
@@ -96,41 +97,44 @@ export function benchFromEstimate(e: Estimate, namesOf?: (flag: string) => Reado
   });
 }
 
-function isCacheType(str: string | undefined): str is CacheType {
-  return CACHE_TYPES.some((c) => c === str);
-}
+/** The rules of the server's own fields: what is pinned is what it accepts. */
+const is = {
+  ngl: Schema.is(BENCH_FIELDS.ngl),
+  ncmoe: Schema.is(BENCH_FIELDS.ncmoe),
+  dev: Schema.is(BENCH_FIELDS.dev),
+  ts: Schema.is(BENCH_FIELDS.ts),
+  t: Schema.is(BENCH_FIELDS.t),
+  ub: Schema.is(BENCH_FIELDS.ub),
+  kv: Schema.is(BENCH_FIELDS.ctk),
+};
 
 export type PinKey = 'ngl' | 'ncmoe' | 'dev' | 'ts' | 'kv' | 't' | 'ub';
 
 /** Value typed to pin a flag → BenchParams patch, or an error message. */
 export function parsePin(key: PinKey, text: string): Partial<BenchParams> | string {
   const t = text.trim();
-  const int = (v: string) => (/^\d+$/.test(v) ? Number(v) : null);
+  // A number written in digits: `1e3` or an empty text is none.
+  const n = /^\d+$/.test(t) ? Number(t) : null;
+  const list = t.split(/[\s,/]+/).filter(Boolean);
   switch (key) {
     case 'ngl': {
-      if (t === 'all') return { ngl: 'all' };
-      const n = int(t);
-      return n === null ? 'a number of layers or “all”' : { ngl: n };
+      const v = n ?? t;
+      return is.ngl(v) ? { ngl: v } : 'a number of layers, “all” or “auto”';
     }
     case 'ncmoe':
+      return is.ncmoe(n) ? { ncmoe: n } : 'an integer from 0 to 9999';
     case 't':
-    case 'ub': {
-      const n = int(t);
-      return n === null || (key !== 'ncmoe' && n === 0) ? 'an integer' : { [key]: n };
-    }
-    case 'dev': {
-      const ids = t.split(/[\s,/]+/).filter(Boolean);
-      return ids.length === 0 ? 'at least one device (CUDA0,Vulkan3)' : { dev: ids };
-    }
+      return is.t(n) ? { t: n } : 'an integer from 1 to 1024';
+    case 'ub':
+      return is.ub(n) ? { ub: n } : 'an integer from 1';
+    case 'dev':
+      return list.length > 0 && is.dev(list) ? { dev: list } : 'device names (CUDA0,Vulkan3)';
     case 'ts': {
-      const xs = t
-        .split(/[\s,/]+/)
-        .filter(Boolean)
-        .map(Number);
-      return xs.length < 2 || xs.some((x) => !Number.isFinite(x) || x < 0) ? 'proportions (3,1)' : { ts: xs };
+      const ts = list.map(Number);
+      return ts.length > 1 && is.ts(ts) ? { ts } : 'proportions (3,1)';
     }
     case 'kv':
-      return isCacheType(t) ? { ctk: t, ctv: t } : `one of ${CACHE_TYPES.join(', ')}`;
+      return is.kv(t) ? { ctk: t, ctv: t } : `one of ${CACHE_TYPES.join(', ')}`;
   }
 }
 

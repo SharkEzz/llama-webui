@@ -1,6 +1,6 @@
 import type { Estimate } from '@llama-webui/shared';
 import { expect, test } from 'vitest';
-import { benchOfEstimate } from './actions';
+import { benchOfEstimate, parsePin } from './actions';
 
 const estimate = (moeCache: boolean | null): Estimate => ({
   ok: true,
@@ -31,4 +31,28 @@ test('the MoE cache is measured on llama-server, with the flags of the recommend
       params: estimate(moeCache).params,
       args: ['-c', '32768'],
     });
+});
+
+test('a pinned value follows the rules of the server', () => {
+  expect(parsePin('ngl', ' 20 ')).toEqual({ ngl: 20 });
+  expect(parsePin('ngl', 'auto')).toEqual({ ngl: 'auto' });
+  expect(parsePin('ngl', 'some')).toBeTypeOf('string');
+  expect(parsePin('t', '16')).toEqual({ t: 16 });
+  expect(parsePin('ncmoe', '0')).toEqual({ ncmoe: 0 });
+  for (const [key, text] of [
+    ['t', '2000'],
+    ['t', '0'],
+    ['t', ''],
+    ['ub', '0'],
+    ['ncmoe', '10000'],
+    ['dev', 'CUDA-0'],
+    ['dev', ''],
+    ['ts', '3'],
+    ['ts', '3,x'],
+    ['kv', 'q3'],
+  ] as const)
+    expect(parsePin(key, text), `${key} ${text}`).toBeTypeOf('string');
+  expect(parsePin('dev', 'CUDA0, Vulkan3')).toEqual({ dev: ['CUDA0', 'Vulkan3'] });
+  expect(parsePin('ts', '3/1')).toEqual({ ts: [3, 1] });
+  expect(parsePin('kv', 'q8_0')).toEqual({ ctk: 'q8_0', ctv: 'q8_0' });
 });

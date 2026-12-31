@@ -32,8 +32,14 @@ describe('verdictText', () => {
   });
 
   it('a difference of two scores never reads past ±100 points, however few the questions', () => {
-    expect(verdictText(cmp({ common: 4, diff: -0.25, low: -1.0455, high: 0.5455 }))).toBe(
+    expect(verdictText(cmp({ common: 10, diff: -0.25, low: -1.0455, high: 0.5455 }))).toBe(
       'No significant difference. The 95% interval (−100.0 to +54.6 pts) includes 0.',
+    );
+  });
+
+  it('too few questions in common: no verdict, whatever the interval', () => {
+    expect(verdictText(cmp({ common: 9, diff: 1, low: 0.4, high: 1 }))).toBe(
+      'Only 9 scored questions in common: at least 10 are needed to tell a difference from noise.',
     );
   });
 
