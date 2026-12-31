@@ -55,6 +55,9 @@ a suggestion to add it, and click × on a value to remove it.
 experts in RAM; a few `-dev` sets (the recommended one, all cards, all CUDA cards, the largest card alone) when there is
 more than one; and `-ub` 512 and 2048 for **Agent & RAG**.
 
+A `-dev` set keeps the order you check the cards in: `CUDA1,CUDA0` and `CUDA0,CUDA1` are two values. The proportions of
+`-ts` follow that order.
+
 Rules separated by commas (`blk\.[0-9]\.ffn_.*_exps=CUDA0,exps=CPU`) are one value: the configuration applies them all, the
 first that matches a tensor winning.
 
