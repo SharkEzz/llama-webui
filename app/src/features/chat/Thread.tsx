@@ -12,14 +12,15 @@ export function Thread({ canSend }: { canSend: boolean }) {
   const stick = useRef(true);
   const onRegenerate = useCallback(() => void regenerate(), [regenerate]);
 
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  });
+  // Before the effect that scrolls: another conversation opens at its end, wherever the last one was.
   useLayoutEffect(() => {
     stick.current = true;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- current.id is a trigger: re-pin to the bottom on every conversation change
   }, [current?.id]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  });
 
   const messages = current?.messages ?? [];
   const lastAssistant = messages.findLast((m) => m.role === 'assistant');

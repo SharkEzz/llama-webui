@@ -9,7 +9,9 @@ import { highlight } from '@/lib/highlight';
  * last piece of a streamed reply (a list item's) does not render again at each flush.
  */
 export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string; lang?: string | undefined }) {
-  const [html, setHtml] = useState<string | null>(null);
+  // Kept with the code it shows: the reply may go on after a pause long enough to highlight it.
+  const [done, setDone] = useState<{ code: string; html: string } | null>(null);
+  const html = done?.code === code ? done.html : null;
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -17,8 +19,8 @@ export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string;
     // While streaming, the code changes every frame: wait for it to settle a moment.
     const t = setTimeout(() => {
       highlight(code, lang).then(
-        (h) => live && setHtml(h),
-        () => live && setHtml(null),
+        (h) => live && setDone(h === null ? null : { code, html: h }),
+        () => live && setDone(null),
       );
     }, 120);
     return () => {

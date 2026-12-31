@@ -2,16 +2,19 @@ import { contextUsed, servesRequests } from '@llama-webui/shared';
 import { MessagesSquare, SlidersHorizontal } from 'lucide-react';
 import { useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import { toast } from 'sonner';
 import { GLASS } from '@/components/glass/glass';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { errorMessage } from '@/lib/api';
 import { useChat } from '@/lib/chat';
 import { formatInt } from '@/lib/format';
 import { useServer } from '@/lib/server';
 import { stem } from '@/lib/stem';
 import { useDrawer } from '@/lib/useDrawer';
 import { cn } from '@/lib/utils';
+import { onOpen, useWs } from '@/lib/ws';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { SamplingPanel } from './SamplingPanel';
@@ -55,24 +58,35 @@ export function ChatPage() {
   const streaming = useChat((s) => s.streaming !== null && s.streaming.conversationId === s.current?.id);
   const loadList = useChat((s) => s.loadList);
   const open = useChat((s) => s.open);
+  const reopen = useChat((s) => s.reopen);
   const create = useChat((s) => s.create);
   const send = useChat((s) => s.send);
   const stop = useChat((s) => s.stop);
   const canSend = useServer((s) => servesRequests(s.view?.state));
   const props = useServerProps();
   const drawer = useDrawer();
-  const convId = id ? Number(id) : null;
+  const convId = id && Number.isInteger(Number(id)) ? Number(id) : null;
 
   useEffect(() => void loadList(), [loadList]);
-  useEffect(() => void open(convId !== null && Number.isInteger(convId) ? convId : null), [convId, open]);
+  useEffect(() => void open(convId), [convId, open]);
+  useEffect(() => onOpen(useWs, () => void reopen()), [reopen]);
 
-  const onSend = async (text: string) => {
-    let target = currentId;
-    if (target === undefined) {
-      target = await create();
-      void navigate(`/chat/${target}`, { replace: true });
+  /** Whether the message was sent: to the conversation of the address, or to a new one without any. */
+  const onSend = async (text: string): Promise<boolean> => {
+    try {
+      if (convId === null) {
+        const created = await create();
+        void navigate(`/chat/${created}`, { replace: true });
+      } else if (currentId !== convId) {
+        // Not read yet, or llama-webui did not answer: never sent to another one.
+        await open(convId);
+        if (useChat.getState().current?.id !== convId) return false;
+      }
+      return await send(text);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return false;
     }
-    await send(text);
   };
 
   const serving = props?.model_path ? stem(props.model_path) : null;
@@ -140,7 +154,7 @@ export function ChatPage() {
           </div>
         </header>
         <Thread canSend={canSend} />
-        <Composer canSend={canSend} streaming={streaming} onSend={(t) => void onSend(t)} onStop={() => void stop()} />
+        <Composer canSend={canSend} streaming={streaming} onSend={onSend} onStop={() => void stop()} />
       </section>
     </div>
   );

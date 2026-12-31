@@ -1,3 +1,4 @@
+import { defer } from '@llama-webui/shared';
 import { ArrowUp, Square } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -8,17 +9,21 @@ import { Textarea } from '@/components/ui/textarea';
 interface ComposerProps {
   canSend: boolean;
   streaming: boolean;
-  onSend: (text: string) => void;
+  /** Whether the message was sent: the box keeps one that was not. */
+  onSend: (text: string) => Promise<boolean>;
   onStop: () => void;
 }
 
 /** Input box: Enter sends, Shift+Enter adds a new line; Stop during a reply. */
 export function Composer({ canSend, streaming, onSend, onStop }: ComposerProps) {
   const [text, setText] = useState('');
-  const submit = () => {
-    if (!canSend || streaming || !text.trim()) return;
-    onSend(text);
-    setText('');
+  const [sending, setSending] = useState(false);
+  const submit = async () => {
+    if (!canSend || streaming || sending || !text.trim()) return;
+    setSending(true);
+    using _sending = defer(() => setSending(false));
+    // What was typed meanwhile stays.
+    if (await onSend(text)) setText((now) => (now === text ? '' : now));
   };
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
@@ -42,7 +47,7 @@ export function Composer({ canSend, streaming, onSend, onStop }: ComposerProps) 
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              submit();
+              void submit();
             }
           }}
           placeholder="Your message (Enter to send, Shift+Enter for a new line)"
@@ -56,7 +61,12 @@ export function Composer({ canSend, streaming, onSend, onStop }: ComposerProps) 
               <Square />
             </Button>
           ) : (
-            <Button size="icon-sm" aria-label="Send" disabled={!canSend || !text.trim()} onClick={submit}>
+            <Button
+              size="icon-sm"
+              aria-label="Send"
+              disabled={!canSend || sending || !text.trim()}
+              onClick={() => void submit()}
+            >
               <ArrowUp />
             </Button>
           )}

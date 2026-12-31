@@ -142,7 +142,7 @@ test('a send the server refuses (409) shows its message and rereads nothing', as
       json(409, { _tag: 'ReplyInProgress', message: 'A reply is already in progress in this conversation' }),
   });
   await store.getState().open(1);
-  await store.getState().send('Hi');
+  expect(await store.getState().send('Hi')).toBe(false);
   expect(shown).toHaveBeenCalledExactlyOnceWith('A reply is already in progress in this conversation');
   expect(routes()).toEqual(['GET /api/chat/1', 'POST /api/chat/1/messages']);
   expect(store.getState().current).toEqual(detail(1, [], false));
@@ -166,4 +166,88 @@ test('a reply left for another conversation is aborted, and neither rereads nor 
   expect(store.getState().current?.id).toBe(2);
   expect(store.getState().streaming).toBeNull();
   expect(shown).not.toHaveBeenCalled();
+});
+
+test('a send tells that it was sent when the reply starts, not when it ends', async () => {
+  const { store } = server({
+    'GET /api/chat/1': () => json(200, detail(1, [], false)),
+    'POST /api/chat/1/messages': () => sse([{ type: 'start', user, assistant: streaming }], 'open'),
+  });
+  await store.getState().open(1);
+  expect(await store.getState().send('Hi')).toBe(true);
+  expect(store.getState().streaming?.conversationId).toBe(1);
+  await store.getState().open(null);
+});
+
+test('a send that does not reach llama-webui says so, and keeps the conversation shown', async () => {
+  const shown = vi.spyOn(toast, 'error');
+  const { store, routes } = server({
+    'GET /api/chat/1': () => json(200, detail(1, [user, saved], false)),
+    'POST /api/chat/1/messages': [],
+  });
+  await store.getState().open(1);
+  expect(await store.getState().send('Hi')).toBe(false);
+  expect(shown).toHaveBeenCalledTimes(1);
+  expect(routes()).toEqual(['GET /api/chat/1', 'POST /api/chat/1/messages']);
+  expect(store.getState().current?.messages).toEqual([user, saved]);
+});
+
+test('of two quick switches, the last one is shown, whichever answers last', async () => {
+  const late = Promise.withResolvers<Response>();
+  const fetchImpl = ((input: string | URL) =>
+    String(input).endsWith('/1') ? late.promise : Promise.resolve(json(200, detail(2, [], false)))) as typeof fetch;
+  const store = makeChatStore({ call: makeCall(Api, fetchImpl), callStream: makeCallStream(Api, fetchImpl) });
+  const first = store.getState().open(1);
+  await store.getState().open(2);
+  late.resolve(json(200, detail(1, [], false)));
+  await first;
+  expect(store.getState().current?.id).toBe(2);
+});
+
+test('going back to the conversation shown drops the answer of the other one', async () => {
+  const late = Promise.withResolvers<Response>();
+  const fetchImpl = ((input: string | URL) =>
+    String(input).endsWith('/2') ? late.promise : Promise.resolve(json(200, detail(1, [], false)))) as typeof fetch;
+  const store = makeChatStore({ call: makeCall(Api, fetchImpl), callStream: makeCallStream(Api, fetchImpl) });
+  await store.getState().open(1);
+  const other = store.getState().open(2);
+  await store.getState().open(1);
+  late.resolve(json(200, detail(2, [], false)));
+  await other;
+  expect(store.getState().current?.id).toBe(1);
+});
+
+test('a restart during a reply keeps the conversation shown, and rereads it on reconnection', async () => {
+  vi.spyOn(toast, 'error').mockReturnValue(1);
+  const down = () => {
+    throw new TypeError('fetch failed');
+  };
+  const { store, routes } = server({
+    'GET /api/chat/1': [() => json(200, detail(1, [], false)), down, () => json(200, detail(1, [user, saved], false))],
+    'POST /api/chat/1/messages': () =>
+      sse([{ type: 'start', user, assistant: streaming }], new TypeError('terminated')),
+  });
+  await store.getState().open(1);
+  await store.getState().send('Hi');
+  await vi.waitFor(() => expect(routes()).toHaveLength(3));
+  await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+  expect(store.getState().current?.messages[0]).toEqual(user);
+  await store.getState().reopen();
+  expect(store.getState().current?.messages).toEqual([user, saved]);
+});
+
+test('a conversation that could not be read is read on reconnection', async () => {
+  vi.spyOn(toast, 'error').mockReturnValue(1);
+  const { store } = server({
+    'GET /api/chat/5': [
+      () => {
+        throw new TypeError('fetch failed');
+      },
+      () => json(200, detail(5, [], false)),
+    ],
+  });
+  await store.getState().open(5);
+  expect(store.getState().current).toBeNull();
+  await store.getState().reopen();
+  expect(store.getState().current?.id).toBe(5);
 });
