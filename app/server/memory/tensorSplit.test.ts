@@ -15,6 +15,7 @@ const model = (more: Partial<ModelInfo> = {}, dtype = Q4_0): ModelInfo => {
   return {
     ...base,
     headCount: 8,
+    headCounts: Arr.replicate(8, 6),
     headCountKv: Arr.replicate(8, 6),
     keyLength: 256,
     keyLengthSwa: 256,

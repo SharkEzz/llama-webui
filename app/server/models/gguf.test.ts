@@ -574,6 +574,53 @@ layer(Live, { excludeTestServices: true })('readModel', (it) => {
     }),
   );
 
+  it.effect('refuses a file cut short: before its last tensor, or in its header', () =>
+    Effect.gen(function* () {
+      const { fs, write } = yield* workspace;
+      const path = yield* write('cut.gguf', DENSE_KV, DENSE_TENSORS);
+      const { size } = yield* fs.stat(path);
+      yield* fs.truncate(path, Number(size) - 6400 - 64);
+      const tensors = yield* readError(path);
+      assert.match(tensors, /^unreadable GGUF: truncated file \(.+, and its last tensor starts at .+\)$/);
+      // The names of the last tensors are gone.
+      yield* fs.truncate(path, 700);
+      const header = yield* readError(path);
+      assert.match(header, /^unreadable GGUF: /);
+    }),
+  );
+
+  it.effect('reads the heads given per layer: the most of them, and the size of the first layer’s', () =>
+    Effect.gen(function* () {
+      const { write } = yield* workspace;
+      const heads: Record<string, KvValue> = {
+        ...DENSE_KV,
+        'llama.attention.head_count': { type: 'u32[]', value: [4, 8] },
+      };
+      const reader = yield* GgufReader;
+      const listed = yield* write('heads.gguf', heads, DENSE_TENSORS);
+      const both = yield* reader.read(listed);
+      assert.deepStrictEqual(
+        [both.headCount, both.headCounts, both.headCountKv, both.keyLength],
+        [8, [4, 8], [2, 2], 16],
+      );
+      // Without KV heads, those of each layer.
+      const without = Record.remove(heads, 'llama.attention.head_count_kv');
+      const bare = yield* write('alone.gguf', without, DENSE_TENSORS);
+      const alone = yield* reader.read(bare);
+      assert.deepStrictEqual(alone.headCountKv, [4, 8]);
+    }),
+  );
+
+  it.effect('the feed-forward width comes from the header when no tensor tells it', () =>
+    Effect.gen(function* () {
+      const { write } = yield* workspace;
+      const reader = yield* GgufReader;
+      const path = yield* write('ffn.gguf', { ...DENSE_KV, 'llama.feed_forward_length': u32(100) }, DENSE_TENSORS);
+      const model = yield* reader.read(path);
+      assert.strictEqual(model.feedForwardFloats, 3 * 100);
+    }),
+  );
+
   it.effect('the stamp is the mtime in ms and the size of every part', () =>
     Effect.gen(function* () {
       const { fs, write } = yield* workspace;

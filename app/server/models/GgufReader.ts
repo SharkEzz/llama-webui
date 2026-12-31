@@ -102,9 +102,9 @@ export class GgufReader extends Context.Service<
         const files = shardFiles(path);
         const parts = yield* statParts(files);
         const { shards, parameterCount } = yield* parse(path).pipe(Effect.trackDuration(CacheMetrics.ggufParse));
-        const issue = headerIssue(shards);
-        if (Option.isSome(issue)) return yield* ModelReadError.make({ message: `unreadable GGUF: ${issue.value}` });
         const sizes = Arr.map(parts, (info) => Number(info.size));
+        const issue = headerIssue({ shards, fileSizes: sizes });
+        if (Option.isSome(issue)) return yield* ModelReadError.make({ message: `unreadable GGUF: ${issue.value}` });
         const model: ModelInfo = { ...parseModel({ path, shards, fileSizes: sizes, parameterCount }), files };
         return { stamp: stampOf(parts), model };
       });

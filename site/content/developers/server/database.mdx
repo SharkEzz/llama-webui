@@ -10,7 +10,7 @@ domain owns the repository of its tables, a `Context.Service` that takes the `Sq
 | File                                    | Role                                                                                                           |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `app/server/db/Db.ts`                   | `layer` (the file of the data directory) and `layerAt(filename)`: opens the database and runs the migrations.  |
-| `app/server/db/migrations.ts`           | `MIGRATIONS` (keyed `0001_<name>` … `0024_<name>`) and `rebuild()`, a table rebuild checked for broken links.  |
+| `app/server/db/migrations.ts`           | `MIGRATIONS` (keyed `0001_<name>` … `0025_<name>`) and `rebuild()`, a table rebuild checked for broken links.  |
 | `app/server/db/LegacyBridge.ts`         | `recognise` and `keepSchemaVersion`: a database of an earlier version opens as it is, and still opens with it. |
 | `app/server/settings/SettingsRepo.ts`   | `SettingsRepo`: the `settings` table.                                                                          |
 | `app/server/profiles/ProfilesRepo.ts`   | `ProfilesRepo`: the `profiles` table.                                                                          |
@@ -81,7 +81,7 @@ Tests open a migrated database in memory with `Db.layerAt(':memory:')`, which `S
 
 ## Migrations
 
-`MIGRATIONS` has one entry per schema version, keyed `0001_<name>` … `0024_<name>` for `SqliteMigrator.fromRecord`,
+`MIGRATIONS` has one entry per schema version, keyed `0001_<name>` … `0025_<name>` for `SqliteMigrator.fromRecord`,
 each an effect that runs its statements: the 17 of the Nitro server, then those of the Effect server. The rule is written above it:
 
 ```ts title="app/server/db/migrations.ts"

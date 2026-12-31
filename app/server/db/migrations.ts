@@ -350,4 +350,6 @@ export const MIGRATIONS: Record<string, Migration> = {
     path TEXT PRIMARY KEY,
     version TEXT NOT NULL
   );`),
+  // every model is read again: heads given per layer were read as one, a truncated file as a whole one
+  '0025_model_cache_heads': statements(`DELETE FROM model_cache;`),
 };

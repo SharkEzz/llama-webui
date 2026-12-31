@@ -55,6 +55,7 @@ export const fakeModel = (o: FakeModel = {}): ModelInfo => {
     blockCount: layers,
     embeddingLength: 4096,
     headCount: 32,
+    headCounts: Array.from({ length: layers }, () => 32),
     headCountKv: Array.from({ length: layers }, () => 4),
     keyLength: 128,
     valueLength: 128,

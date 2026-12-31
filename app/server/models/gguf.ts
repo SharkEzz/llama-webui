@@ -1,4 +1,5 @@
 import { parseGgufShardFilename } from '@huggingface/gguf';
+import { fmtBytes } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Order, Predicate, Schema, String as Str } from 'effect';
 import { fileTypeName } from './ggml.ts';
 import { tensorBytes } from './sizes.ts';
@@ -37,7 +38,10 @@ export interface ModelInfo {
   readonly params: number;
   readonly blockCount: number;
   readonly embeddingLength: number;
+  /** The most attention heads of a layer. */
   readonly headCount: number;
+  /** One value per layer (a scalar is repeated). */
+  readonly headCounts: ReadonlyArray<number>;
   /** One value per layer (a scalar is repeated). */
   readonly headCountKv: ReadonlyArray<number>;
   readonly keyLength: number;
@@ -259,6 +263,14 @@ const layerFlags = (raw: ReadonlyArray<unknown>, layers: number): Array<boolean>
 const num = (meta: Metadata, key: string, fallback: number): number =>
   Option.getOrElse(numberOf(field(meta, key)), () => fallback);
 
+/** A key the header gives as one number for every layer, or as a list of one per layer; `missing` without it. */
+const perLayer = (raw: unknown, layers: number, missing: (layer: number) => number): Array<number> =>
+  Arr.isArray(raw)
+    ? Arr.map(raw, (v) => Option.getOrElse(numberOf(v), () => 0))
+    : times(layers, (i) => Option.getOrElse(numberOf(raw), () => missing(i)));
+
+const most = (values: ReadonlyArray<number>): number => Arr.reduce(values, 0, Num.max);
+
 const numOrNull = (meta: Metadata, key: string): number | null => Option.getOrNull(numberOf(field(meta, key)));
 
 /** The architecture the header names, `?` without one: the prefix of its keys. */
@@ -273,14 +285,31 @@ const blockCountOf = (meta: Metadata): number => num(meta, `${archOf(meta)}.bloc
 /** The most layers a header may announce: 8 times what llama.cpp loads (`LLAMA_MAX_LAYERS`, 512). */
 const MAX_BLOCK_COUNT = 4096;
 
+/** Why a part of `size` bytes is not whole, as an interrupted copy leaves it; none when nothing says so. */
+const truncation = (shard: ParsedShard, size: number): Option.Option<string> => {
+  // The header itself is cut: what is read past the end of the file is zeros.
+  if (Arr.some(shard.tensorInfos, (t) => t.name === '')) return Option.some('truncated file (a tensor has no name)');
+  const last = Arr.reduce(shard.tensorInfos, 0n, (far, t) => (t.offset > far ? t.offset : far));
+  const start = Number(shard.tensorDataOffset + last);
+  return Arr.isReadonlyArrayNonEmpty(shard.tensorInfos) && start > size
+    ? Option.some(`truncated file (${fmtBytes(size)}, and its last tensor starts at ${fmtBytes(start)})`)
+    : Option.none();
+};
+
 /**
- * Pure: why the parts of a model must not go to `parseModel`; none when they may. The block count is any number the
- * file holds, and what is computed from it has one entry per layer: one of 4 billion would exhaust the memory of the
- * server.
+ * Pure: why the parts of a model, of `fileSizes` bytes each, must not go to `parseModel`; none when they may. The block
+ * count is any number the file holds, and what is computed from it has one entry per layer: one of 4 billion would
+ * exhaust the memory of the server. A truncated part gives tensors of a negative size. One cut inside its last tensor
+ * is not seen.
  */
-export const headerIssue = (shards: ReadonlyArray<ParsedShard>): Option.Option<string> => {
+export const headerIssue = (options: {
+  readonly shards: ReadonlyArray<ParsedShard>;
+  readonly fileSizes: ReadonlyArray<number>;
+}): Option.Option<string> => {
+  const { shards, fileSizes } = options;
   const blockCount = blockCountOf(metadataOf(shards));
-  return blockCount <= MAX_BLOCK_COUNT ? Option.none() : Option.some(`implausible block count ${blockCount}`);
+  if (blockCount > MAX_BLOCK_COUNT) return Option.some(`implausible block count ${blockCount}`);
+  return Arr.findFirst(Arr.zip(shards, fileSizes), ([shard, size]) => truncation(shard, size));
 };
 
 /**
@@ -301,17 +330,17 @@ const vocabOf = (meta: Metadata, arch: string, tensors: ReadonlyArray<TensorInfo
 
 const FFN_DOWN = /^blk\.\d+\.ffn_down\.weight$/;
 const FFN_EXPERTS = /^(blk\.\d+)\.ffn_\w+_(?:ch)?exps\.weight$/;
-/** Feed-forward width over embedding width, for a header whose tensors do not tell it. */
+/** Feed-forward width over embedding width, for a header that does not give it and whose tensors do not tell it. */
 const FFN_RATIO = 4;
 
 /**
  * f32 elements per token that the widest feed-forward block holds at once, which sizes the compute buffers at a small
  * context: a dense block, the gate, the up projection and their product; an expert block, the output of each of its
- * tensors for every expert used.
+ * tensors for every expert used. Without either, a dense block of `width`.
  */
 const feedForwardFloats = (
   tensors: ReadonlyArray<TensorInfo>,
-  { embedding, used }: { readonly embedding: number; readonly used: number },
+  { width, used }: { readonly width: number; readonly used: number },
 ): number => {
   let dense = 0;
   const experts = new Map<string, number>();
@@ -321,7 +350,7 @@ const feedForwardFloats = (
     if (block !== undefined) experts.set(block, (experts.get(block) ?? 0) + (t.shape[1] ?? 0));
   }
   const widest = Math.max(3 * dense, used * Arr.reduce(experts.values(), 0, Num.max));
-  return widest > 0 ? widest : 3 * FFN_RATIO * embedding;
+  return widest > 0 ? widest : 3 * width;
 };
 
 const byOffset = Order.mapInput(Order.BigInt, (t: ParsedShard['tensorInfos'][number]) => t.offset);
@@ -365,12 +394,16 @@ export const parseModel = ({
   );
   const blockCount = blockCountOf(meta);
   const embeddingLength = num(meta, k('embedding_length'), 0);
-  const headCount = num(meta, k('attention.head_count'), 1);
-  const kvRaw = field(meta, k('attention.head_count_kv'));
-  const headCountKv = Arr.isArray(kvRaw)
-    ? Arr.map(kvRaw, Number)
-    : times(blockCount, () => Option.getOrElse(numberOf(kvRaw), () => headCount));
-  const headDim = headCount > 0 ? Math.floor(embeddingLength / headCount) : 0;
+  const headCounts = perLayer(field(meta, k('attention.head_count')), blockCount, () => 1);
+  const headCount = most(headCounts) || 1;
+  const headCountKv = perLayer(
+    field(meta, k('attention.head_count_kv')),
+    blockCount,
+    (i) => headCounts[i] ?? headCount,
+  );
+  // llama.cpp divides by the heads of the first layer (`n_head()`).
+  const headDim = Math.floor(embeddingLength / (headCounts[0] || headCount));
+  const ffnWidth = most(perLayer(field(meta, k('feed_forward_length')), 1, () => 0)) || FFN_RATIO * embeddingLength;
   const ftype = numOrNull(meta, 'general.file_type');
   const quant = ftype !== null ? (fileTypeName(ftype) ?? '?') : '?';
   const withState = new Set(
@@ -437,6 +470,7 @@ export const parseModel = ({
     blockCount,
     embeddingLength,
     headCount,
+    headCounts,
     headCountKv,
     keyLength,
     valueLength,
@@ -464,7 +498,7 @@ export const parseModel = ({
       indexer: indexerKey,
       sources: Arr.isArray(kvLayers) ? Arr.getSomes(Arr.map(kvLayers, numberOf)) : [],
     }),
-    feedForwardFloats: feedForwardFloats(tensors, { embedding: embeddingLength, used: expertUsedCount }),
+    feedForwardFloats: feedForwardFloats(tensors, { width: ffnWidth, used: expertUsedCount }),
     streams: Math.max(1, num(meta, k('hyper_connection.count'), 1)),
     tensors,
   };

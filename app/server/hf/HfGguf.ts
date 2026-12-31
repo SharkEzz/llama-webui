@@ -184,7 +184,8 @@ export class HfGguf extends Context.Service<
             revision: files.sha,
             files: variant.files,
           });
-          const issue = headerIssue(shards);
+          const fileSizes = Arr.map(variant.files, (file) => file.size);
+          const issue = headerIssue({ shards, fileSizes });
           if (Option.isSome(issue)) {
             return yield* HfGgufUnreadable.make({ message: `Unreadable GGUF ${variant.key}: ${issue.value}` });
           }
@@ -192,7 +193,7 @@ export class HfGguf extends Context.Service<
             ...parseModel({
               path: variant.key,
               shards,
-              fileSizes: Arr.map(variant.files, (file) => file.size),
+              fileSizes,
               parameterCount,
             }),
             files: Arr.map(variant.files, (file) => file.path),
