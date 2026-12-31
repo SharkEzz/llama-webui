@@ -258,8 +258,12 @@ export class Downloads extends Context.Service<
         const checkSpace = Effect.fnUntraced(function* (dir: string, need: number) {
           // What the queue ahead still has to write lands on the same disk most of the time.
           const active = yield* repo.active;
-          const total =
-            need + Arr.reduce(active, 0, (sum, item) => sum + Math.max(0, item.totalBytes - item.bytesDone));
+          let total = need;
+          for (const item of active) {
+            const files = Arr.filter(item.files, (file) => !file.done);
+            // Its `.part` files are written already: the free space does not count them.
+            total += (yield* remaining(item.dir, files, item.replaces)).bytes;
+          }
           const free = yield* freeBytes(dir);
           if (free !== null && free < total + margin) {
             return yield* DiskFull.make({

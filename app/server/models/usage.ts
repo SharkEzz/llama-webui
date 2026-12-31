@@ -19,6 +19,7 @@ import { resolveProfilePaths } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
 import { ActiveWrites } from './ActiveWrites.ts';
 import { ModelSourcesRepo } from './ModelSourcesRepo.ts';
+import { asideOf } from './setAside.ts';
 
 /**
  * Whether a path another part of the app opens is one of `files`: as written (resolved), or once its links are
@@ -160,14 +161,11 @@ export const removeEmptyFolders = Effect.fn('models.removeEmptyFolders')(functio
   );
 });
 
-/** Where `file` is set aside before it is removed: a hidden name next to it, which no scan lists as a model. */
-const asideOf = (paths: Path.Path, file: string) =>
-  paths.join(paths.dirname(file), `.${paths.basename(file)}.llama-webui-deleting`);
-
 /**
  * Removes all of `files` or none (a link: the link only): each is first renamed aside, in its own folder, and they are
  * removed only once every rename succeeded. A rename that fails puts back the files already set aside, then is a
- * defect; a file already gone is skipped. A model of several files (shards, a projector) is never left in part.
+ * defect; a file already gone is skipped. A model of several files (shards, a projector) is never left in part. Not to
+ * be interrupted: `deleteModel` runs it whole, and the next start restores what a kill left aside (`setAside.ts`).
  */
 const removeAllOrNone = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem;
@@ -195,7 +193,8 @@ const removeAllOrNone = Effect.fnUntraced(function* (files: ReadonlyArray<string
  * `deleteProfiles` the profiles that open it (the running server's refused, 409), then its files, all or none
  * (`removeAllOrNone`); then the folders left empty up to `root`, and the default profile setting when it named a
  * deleted profile. A file that cannot be removed is a defect (500) that rolls the profiles back and leaves every file
- * of the model in place: no profile is lost for a model still on disk, and no file for a profile kept.
+ * of the model in place: no profile is lost for a model still on disk, and no file for a profile kept. Once begun, it
+ * goes to its end: a client that leaves (its page closed) interrupts nothing.
  */
 export const deleteModel = Effect.fn('models.deleteModel')(function* (options: {
   readonly entry: ModelEntry;
@@ -223,20 +222,22 @@ export const deleteModel = Effect.fn('models.deleteModel')(function* (options: {
 
   const ids = deleteProfiles ? Arr.map(usage.profiles, (profile) => profile.id) : [];
   yield* Effect.gen(function* () {
-    // A profile deleted meanwhile is gone all the same.
-    yield* Effect.forEach(
-      ids,
-      (id) =>
-        refuseRunning(id).pipe(
-          Effect.andThen(profiles.remove(id)),
-          Effect.catchTag('ProfileNotFound', () => Effect.void),
-        ),
-      { discard: true },
-    );
-    yield* sources.forget(entry.files);
-    yield* removeAllOrNone(entry.files);
-  }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die));
-  yield* removeEmptyFolders(root, entry.files);
-  yield* clearDefaultProfile(ids);
+    yield* Effect.gen(function* () {
+      // A profile deleted meanwhile is gone all the same.
+      yield* Effect.forEach(
+        ids,
+        (id) =>
+          refuseRunning(id).pipe(
+            Effect.andThen(profiles.remove(id)),
+            Effect.catchTag('ProfileNotFound', () => Effect.void),
+          ),
+        { discard: true },
+      );
+      yield* sources.forget(entry.files);
+      yield* removeAllOrNone(entry.files);
+    }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die));
+    yield* removeEmptyFolders(root, entry.files);
+    yield* clearDefaultProfile(ids);
+  }).pipe(Effect.uninterruptible);
   return { deletedFiles: entry.files, deletedProfiles: ids };
 });

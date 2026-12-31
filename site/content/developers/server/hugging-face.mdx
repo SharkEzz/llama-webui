@@ -189,7 +189,7 @@ listed twice in the request (`400` `ListedTwice` `… is listed twice`) and a ke
    when every variant is skipped, the response has no item and the web app says the model is already downloaded. For an
    update (`replaces`), no file is left out, whatever its size, and a `.part` left by another version is deleted.
 3. Checks the disk space: the bytes still needed (a `.part` counts as written), plus what the active items still have
-   to write, plus the margin (1 GiB), against the free space of the folder's file system (`freeBytesOf()`: the folder
+   to write (their `.part` files counted the same way), plus the margin (1 GiB), against the free space of the folder's file system (`freeBytesOf()`: the folder
    or its nearest existing parent). It refuses with `507` `DiskFull`
    `Not enough disk space: 1.5 GiB to download (plus 1.0 GiB margin), 2.0 GiB free`. When the free space is unknown,
    there is no check.
@@ -211,7 +211,10 @@ done, an attempt:
 
 A destination file with the expected size counts as done (renamed into place just before a stop, before the row
 recorded it). Otherwise the offset is the size of the `.part`; a `.part`
-larger than the file cannot be this file and is deleted. An empty file has nothing to ask the Hub for: its empty
+larger than the file cannot be this file and is deleted. So is one started for another version of the file: the
+`download_parts` table keeps the version each `.part` holds the start of, its sha256, else the repository and the commit
+(`DownloadsRepo.partVersion()`). A `.part` without a row, from an older llama-webui, is resumed only when the file has a
+sha256 to check. An empty file has nothing to ask the Hub for: its empty
 `.part` is created on the spot, then checked and renamed like any other.
 
   </Step>

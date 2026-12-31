@@ -76,13 +76,14 @@ layer(NodeServices.layer)('Db', (it) => {
       const after = yield* withDb(file, (sql) =>
         Effect.all({ rows: rowsOf(sql), migrations: sql`SELECT migration_id, name FROM effect_sql_migrations` }),
       );
-      assert.strictEqual(after.migrations.length, 23);
+      assert.strictEqual(after.migrations.length, 24);
       assert.deepStrictEqual(after.migrations[16], { migration_id: 17, name: 'profiles_autoincrement' });
       assert.deepStrictEqual(after.migrations[17], { migration_id: 18, name: 'profiles_draft' });
       assert.deepStrictEqual(after.migrations[18], { migration_id: 19, name: 'quality' });
       assert.deepStrictEqual(after.migrations[19], { migration_id: 20, name: 'quality_paused' });
       assert.deepStrictEqual(after.migrations[20], { migration_id: 21, name: 'model_sources' });
       assert.deepStrictEqual(after.migrations[22], { migration_id: 23, name: 'model_cache_quant' });
+      assert.deepStrictEqual(after.migrations[23], { migration_id: 24, name: 'download_parts' });
       // Migration 18 adds two columns to each profile, NULL when its arguments hold no draft flag.
       assert.deepStrictEqual(after.rows, {
         ...before,
@@ -99,7 +100,7 @@ layer(NodeServices.layer)('Db', (it) => {
       yield* withDb(file, (sql) =>
         Effect.gen(function* () {
           const version = yield* sql`SELECT version FROM schema_version`;
-          assert.deepStrictEqual(version, [{ version: 23 }]);
+          assert.deepStrictEqual(version, [{ version: 24 }]);
           const profiles = yield* sql`SELECT id, name FROM profiles ORDER BY id`;
           assert.deepStrictEqual(profiles, [
             { id: 3, name: 'a' },
@@ -173,7 +174,7 @@ layer(NodeServices.layer)('Db', (it) => {
         path.join(dataDir, 'llama-webui.sqlite'),
         (sql) => sql`SELECT version FROM schema_version`,
       );
-      assert.deepStrictEqual(version, [{ version: 23 }]);
+      assert.deepStrictEqual(version, [{ version: 24 }]);
     }),
   );
 
@@ -240,7 +241,7 @@ layer(NodeServices.layer)('Db', (it) => {
       const first = yield* withDb(file, countsOf);
       const second = yield* withDb(file, countsOf);
       assert.deepStrictEqual(second, first);
-      assert.deepStrictEqual(first.migrations, [{ n: 23 }]);
+      assert.deepStrictEqual(first.migrations, [{ n: 24 }]);
     }),
   );
 

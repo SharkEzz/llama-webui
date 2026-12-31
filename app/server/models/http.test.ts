@@ -15,6 +15,7 @@ import {
   ConfigProvider,
   Context,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   Number as Num,
@@ -77,6 +78,9 @@ class Writes extends Context.Service<Writes, Ref.Ref<ReadonlyArray<DownloadItem>
 /** A shard the file system refuses to remove. */
 const STUCK = 'Stuck-00002-of-00002.gguf';
 
+/** A shard the file system takes its time to set aside. */
+const SLOW = 'Slow-00001-of-00002.gguf';
+
 /** Node's file system, but `rename` and `remove` of a `STUCK` file fail as a refused permission. */
 const StuckFs = Layer.effect(
   FileSystem.FileSystem,
@@ -89,7 +93,13 @@ const StuckFs = Layer.effect(
       );
     return FileSystem.FileSystem.of({
       ...fs,
-      rename: Effect.fn((from, to) => (paths.basename(from) === STUCK ? refused('rename', from) : fs.rename(from, to))),
+      rename: Effect.fn((from, to) =>
+        paths.basename(from) === STUCK
+          ? refused('rename', from)
+          : fs
+              .rename(from, to)
+              .pipe(Effect.andThen(paths.basename(from) === SLOW ? Effect.sleep('200 millis') : Effect.void)),
+      ),
       remove: Effect.fn((file, options) =>
         paths.basename(file) === STUCK ? refused('remove', file) : fs.remove(file, options),
       ),
@@ -435,6 +445,24 @@ describe('ModelsApi', () => {
           assert.deepStrictEqual(profilesKept, [a.id]);
           assert.strictEqual((yield* settings.get).defaultProfileId, a.id);
         }),
+    );
+
+    it.effect('a client that leaves during a deletion does not stop it: no file is left aside', () =>
+      Effect.gen(function* () {
+        const { fs, models, write } = yield* workspace;
+        const first = yield* write(SLOW);
+        yield* write('Slow-00002-of-00002.gguf');
+        const asked = yield* Effect.forkChild(remove(first, false));
+        yield* Effect.repeat(fs.exists(first), { until: (there) => !there, schedule: Schedule.spaced('5 millis') });
+        yield* Fiber.interrupt(asked);
+        const left = yield* fs
+          .readDirectory(models)
+          .pipe(
+            Effect.repeat({ until: (names) => names.length === 0, schedule: Schedule.spaced('10 millis') }),
+            Effect.timeoutOption('2 seconds'),
+          );
+        assert.deepStrictEqual(left, Option.some([]));
+      }),
     );
 
     it.effect('a model the running server uses or a download writes is a 409, and nothing is deleted', () =>

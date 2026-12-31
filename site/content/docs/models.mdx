@@ -186,5 +186,7 @@ To have flags chosen for your hardware instead of writing them yourself, pick th
 Deleting is refused while the file is in use: by the server that runs or is starting (stop it first), by a benchmark or sweep in
 progress, or by a Hugging Face download still writing it. If a file cannot be removed (its folder is read-only, for
 example), the deletion stops with an error, every file of the model stays in place (a model in several files is
-never left in part) and the profiles are kept. Benchmark runs, sweeps and conversations keep
+never left in part) and the profiles are kept. Leaving the page does not stop a
+deletion. If llama-webui is killed during one, its next start puts the files that are left back in the list: delete the
+model again. Benchmark runs, sweeps and conversations keep
 their history.
