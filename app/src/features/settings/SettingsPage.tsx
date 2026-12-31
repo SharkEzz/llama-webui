@@ -1,4 +1,12 @@
-import { isLoopback, type Settings, type SystemInfo, type ThemeMode } from '@llama-webui/shared';
+import {
+  isLoopback,
+  type Settings,
+  type SystemInfo,
+  type ThemeMode,
+  DOWNLOADS_RANGE,
+  HISTORY_RANGE,
+  UPDATE_CHECK_HOURS,
+} from '@llama-webui/shared';
 import { ListChecks } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -24,7 +32,10 @@ import { EnvField, GpuSwitches, SwitchRow, TextField } from './fields';
 const LlamaCppTab = lazy(async () => ({ default: (await import('./LlamaCppTab')).LlamaCppTab }));
 
 const INTERVALS = [250, 500, 1000, 2000].map((ms) => ({ value: String(ms), label: `${ms} ms` }));
-const CONCURRENT_DOWNLOADS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }));
+const CONCURRENT_DOWNLOADS = Array.from({ length: DOWNLOADS_RANGE.max - DOWNLOADS_RANGE.min + 1 }, (_, i) => {
+  const n = String(DOWNLOADS_RANGE.min + i);
+  return { value: n, label: n };
+});
 const THEMES: { value: ThemeMode; label: string }[] = [
   { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
@@ -198,8 +209,8 @@ function DownloadsCard({ settings, errors, save }: SectionProps & { errors: Sett
           <p className="text-xs text-destructive">{errors.maxConcurrentDownloads}</p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            How many models can download at the same time (1–5). Takes effect immediately; lowering the limit lets
-            running downloads finish.
+            How many models can download at the same time ({DOWNLOADS_RANGE.min}–{DOWNLOADS_RANGE.max}). Takes effect
+            immediately; lowering the limit lets running downloads finish.
           </p>
         )}
       </div>
@@ -207,7 +218,7 @@ function DownloadsCard({ settings, errors, save }: SectionProps & { errors: Sett
         <SwitchRow
           id="checkModelUpdates"
           label="Check models for updates"
-          hint="Asks Hugging Face, when the Models page opens and at most every 6 hours, whether the models downloaded from it have a new version. Off: only the Check for updates button does."
+          hint={`Asks Hugging Face, when the Models page opens and at most every ${UPDATE_CHECK_HOURS} hours, whether the models downloaded from it have a new version. Off: only the Check for updates button does.`}
           checked={settings.checkModelUpdates}
           onChange={(checkModelUpdates) => void save({ checkModelUpdates })}
         />
@@ -274,8 +285,8 @@ function Monitoring({ settings, save }: SectionProps) {
               <span className="num text-sm text-muted-foreground">{formatDuration(history * 1000)}</span>
             </div>
             <Slider
-              min={30}
-              max={1800}
+              min={HISTORY_RANGE.min}
+              max={HISTORY_RANGE.max}
               step={30}
               value={history}
               onValueChange={(v) => setHistory(typeof v === 'number' ? v : v[0]!)}

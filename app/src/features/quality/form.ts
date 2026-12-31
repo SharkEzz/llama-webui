@@ -1,11 +1,13 @@
-import type {
-  QualityBenchmark,
-  QualityBenchmarkEntry,
-  QualityEstimate,
-  QualityRun,
-  QualityRunRequest,
-  QualitySamples,
-  QualitySampling,
+import {
+  type QualityBenchmark,
+  type QualityBenchmarkEntry,
+  type QualityEstimate,
+  type QualityRun,
+  type QualityRunRequest,
+  type QualitySamples,
+  type QualitySampling,
+  MAX_CONCURRENCY,
+  MAX_TEMPERATURE,
 } from '@llama-webui/shared';
 import { formatDuration, formatInt, plural } from '@/lib/format';
 
@@ -44,9 +46,17 @@ export function requestOf(
   form: QualityFormValues,
 ): { request: QualityRunRequest } | { field: keyof AdvancedFields; error: string } {
   const fields = {
-    concurrency: parse(form.advanced.concurrency, (n) => Number.isInteger(n) && n >= 1 && n <= 64, 'Between 1 and 64'),
+    concurrency: parse(
+      form.advanced.concurrency,
+      (n) => Number.isInteger(n) && n >= 1 && n <= MAX_CONCURRENCY,
+      `Between 1 and ${MAX_CONCURRENCY}`,
+    ),
     maxTokens: parse(form.advanced.maxTokens, (n) => Number.isInteger(n) && n >= 1, 'A whole number, at least 1'),
-    temperature: parse(form.advanced.temperature, (n) => n >= 0 && n <= 2, 'Between 0 and 2'),
+    temperature: parse(
+      form.advanced.temperature,
+      (n) => n >= 0 && n <= MAX_TEMPERATURE,
+      `Between 0 and ${MAX_TEMPERATURE}`,
+    ),
     seed: parse(form.advanced.seed, Number.isInteger, 'A whole number'),
   };
   for (const field of FIELDS) {

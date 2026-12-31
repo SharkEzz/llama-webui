@@ -1,6 +1,8 @@
 import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/http-api';
 import {
+  LLAMA_BUILD_LINES,
+  TAG_START,
   LlamaBuild,
   LlamaBuildId,
   LlamaBuildRequest,
@@ -16,7 +18,7 @@ import {
   LlamaTargetRequest,
   LlamaVersion,
 } from '../llamaBuild.ts';
-import { Settings } from '../settings.ts';
+import { Settings, UPDATE_CHECK_HOURS } from '../settings.ts';
 import { BenchRunning } from './BenchApi.ts';
 import { LlamaBuildRunning } from './LlamaBuildErrors.ts';
 import { QualityRunning } from './QualityErrors.ts';
@@ -142,8 +144,7 @@ export class LlamaBuildInUse extends Schema.TaggedError<LlamaBuildInUse, { reado
   },
 ) {}
 
-/** The start of a tag, its `b` or not: `b137`, `137`. */
-const TagSearch = Schema.String.check(Schema.isPattern(/^b?\d{0,9}$/, { message: 'Expected the start of a tag' }));
+const TagSearch = Schema.String.check(Schema.isPattern(TAG_START, { message: 'Expected the start of a tag' }));
 
 const params = { id: LlamaBuildId };
 
@@ -186,8 +187,7 @@ export class LlamaBuildApi extends HttpApiGroup.make('llamaBuild')
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Check for new llama.cpp commits',
-        description:
-          'Fetches the default branch and its tags from GitHub. Without `force`, only when the `checkLlamaUpdates` setting is on and the last check is over 6 hours old. A failed fetch is told in `error`, the rest being what the clone already knew. Does nothing without a clone.',
+        description: `Fetches the default branch and its tags from GitHub. Without \`force\`, only when the \`checkLlamaUpdates\` setting is on and the last check is over ${UPDATE_CHECK_HOURS} hours old. A failed fetch is told in \`error\`, the rest being what the clone already knew. Does nothing without a clone.`,
       }),
     ),
     HttpApiEndpoint.get('commits', '/api/llama-build/commits', {
@@ -245,8 +245,7 @@ export class LlamaBuildApi extends HttpApiGroup.make('llamaBuild')
     HttpApiEndpoint.get('run', '/api/llama-build/run', { success: LlamaBuildRunView }).annotateMerge(
       OpenApi.annotations({
         summary: 'Get the current or last build run',
-        description:
-          'Returns the build in progress, or the last one since llama-webui started, with the last 5000 lines of its output. Live over `/ws`: `llama-build-run` and `llama-build-log`.',
+        description: `Returns the build in progress, or the last one since llama-webui started, with the last ${LLAMA_BUILD_LINES} lines of its output. Live over \`/ws\`: \`llama-build-run\` and \`llama-build-log\`.`,
       }),
     ),
     HttpApiEndpoint.post('start', '/api/llama-build/run', {

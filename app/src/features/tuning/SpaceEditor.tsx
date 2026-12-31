@@ -16,20 +16,19 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toggleDevice } from '@/features/bench/benchFormLook';
-import { nearbyNcmoe, otSuggestions, parseOverrides, useTuning } from '@/lib/tuning';
+import { isField, nearbyNcmoe, otSuggestions, parseOverrides, useTuning } from '@/lib/tuning';
 import { useDraft } from '@/lib/useDraft';
 import { cn } from '@/lib/utils';
+import { parsePin } from './actions';
 import { PlanTable } from './PlanTable';
 
 const show = (v: unknown) => (Array.isArray(v) ? v.join(',') : String(v));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const int = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : null);
-const list = (t: string) => {
-  const xs = t
-    .split(/[\s,/]+/)
-    .filter(Boolean)
-    .map(Number);
-  return xs.length >= 2 && xs.every((x) => Number.isFinite(x) && x >= 0) ? xs : null;
+/** The parser of a field: its number, or what is expected when the server would refuse it. */
+const whole = (key: 'ncmoe' | 't' | 'b' | 'ub', expected: string) => (t: string) => {
+  const n = int(t);
+  return isField[key](n) ? n : expected;
 };
 
 /** The search space: one row per flag, each added value multiplies the configurations. */
@@ -93,14 +92,17 @@ export function SpaceEditor() {
               flag="-ngl"
               values={space.ngl ?? []}
               onChange={(ngl) => setSpace({ ngl })}
-              parse={(t) => (t.trim() === 'all' ? 'all' : int(t)) ?? 'a number of layers or “all”'}
+              parse={(t) => {
+                const pin = parsePin('ngl', t);
+                return typeof pin === 'string' ? pin : (pin.ngl ?? t);
+              }}
               suggestions={['all']}
             />
             <ValuesRow
               flag="-ncmoe"
               values={space.ncmoe ?? []}
               onChange={(v) => setSpace({ ncmoe: v })}
-              parse={(t) => int(t) ?? 'an integer'}
+              parse={whole('ncmoe', 'an integer from 0 to 9999')}
               suggestions={around}
               hint={ncmoe > 0 ? `around the estimate (${ncmoe})` : undefined}
             />
@@ -109,7 +111,10 @@ export function SpaceEditor() {
               flag="-ts"
               values={space.ts ?? []}
               onChange={(ts) => setSpace({ ts })}
-              parse={(t) => list(t) ?? 'proportions (3,1)'}
+              parse={(t) => {
+                const pin = parsePin('ts', t);
+                return typeof pin === 'string' ? pin : (pin.ts ?? []);
+              }}
               hint="applied to -dev sets of the same length"
             />
             <ValuesRow
@@ -139,21 +144,21 @@ export function SpaceEditor() {
               flag="-ub"
               values={space.ub ?? []}
               onChange={(ub) => setSpace({ ub })}
-              parse={(t) => int(t) || 'an integer'}
+              parse={whole('ub', 'an integer from 1')}
               suggestions={[256, 512, 1024, 2048]}
             />
             <ValuesRow
               flag="-b"
               values={space.b ?? []}
               onChange={(b) => setSpace({ b })}
-              parse={(t) => int(t) || 'an integer'}
+              parse={whole('b', 'an integer from 1')}
               suggestions={[512, 2048, 4096]}
             />
             <ValuesRow
               flag="-t"
               values={space.t ?? []}
               onChange={(t) => setSpace({ t })}
-              parse={(t) => int(t) || 'an integer'}
+              parse={whole('t', 'an integer from 1 to 1024')}
               suggestions={
                 hw ? [...new Set([hw.cpu.performanceCores, hw.cpu.physicalCores, hw.cpu.logicalThreads])] : []
               }

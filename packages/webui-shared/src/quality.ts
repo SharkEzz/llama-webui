@@ -45,13 +45,20 @@ const IntBetween = (label: string, minimum: number, maximum: number) =>
     Schema.isBetween({ minimum, maximum }, { message: `${label}: between ${minimum} and ${maximum}` }),
   );
 
+/** The most questions asked at once, and the highest temperature. */
+export const MAX_CONCURRENCY = 64;
+export const MAX_TEMPERATURE = 2;
+
 /** The sampling settings of a run as a person sets them; a missing key = the server's value (the profile's). */
 export const QualitySampling = Schema.Struct({
   maxTokens: Schema.optionalKey(IntAtLeast('Max tokens', 1)),
   temperature: Schema.optionalKey(
     Schema.Number.annotate({ message: 'expected a number' }).check(
       Schema.isFinite({ message: 'expected a number' }),
-      Schema.isBetween({ minimum: 0, maximum: 2 }, { message: 'Temperature: between 0 and 2' }),
+      Schema.isBetween(
+        { minimum: 0, maximum: MAX_TEMPERATURE },
+        { message: `Temperature: between 0 and ${MAX_TEMPERATURE}` },
+      ),
     ),
   ),
   seed: Schema.optionalKey(Whole('Seed')),
@@ -125,7 +132,7 @@ export const QualityRunRequest = Schema.Struct({
   benchmark: QualityBenchmark.annotateKey({ messageMissingKey: 'required' }),
   size: IntAtLeast('Size', 1).annotateKey({ messageMissingKey: 'required' }),
   samples: Schema.optionalKey(QualitySamples),
-  concurrency: Schema.optionalKey(IntBetween('Concurrency', 1, 64)),
+  concurrency: Schema.optionalKey(IntBetween('Concurrency', 1, MAX_CONCURRENCY)),
   sampling: Schema.optionalKey(QualitySampling),
 })
   .annotate({

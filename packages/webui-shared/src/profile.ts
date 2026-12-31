@@ -143,8 +143,7 @@ export const ProfileInput = Schema.Struct({
     Port.annotate({ description: 'Listen port (--port, 1–65535); falls back to settings.port.' }),
   ),
   args: Args.annotate({
-    description:
-      'Extra llama-server CLI arguments, one token per item. Cannot contain reserved flags (--host, --port, --metrics, --slots, --props, -m, --model, -mm, --mmproj, -md, --model-draft, --spec-draft-model, --spec-type).',
+    description: `Extra llama-server CLI arguments, one token per item. Cannot contain reserved flags (${Arr.join(RESERVED_FLAGS, ', ')}).`,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   env: LaunchEnv.annotate({
     description:

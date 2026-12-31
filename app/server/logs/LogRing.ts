@@ -1,4 +1,4 @@
-import { classifyLine, type LogLine } from '@llama-webui/shared';
+import { classifyLine, type LogLine, LOG_LINES } from '@llama-webui/shared';
 import {
   Array as Arr,
   Context,
@@ -83,5 +83,5 @@ export class LogRing extends Context.Service<
     );
 
   /** The last 10 000 lines. */
-  static readonly layer: Layer.Layer<LogRing, never, WsHub> = LogRing.layerWith({ capacity: 10_000 });
+  static readonly layer: Layer.Layer<LogRing, never, WsHub> = LogRing.layerWith({ capacity: LOG_LINES });
 }

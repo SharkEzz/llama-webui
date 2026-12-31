@@ -21,6 +21,7 @@ import {
   FILL_WARN_PCT,
   LINK_CRIT,
   LINK_WARN,
+  REST_FLOOR_BPS,
   driverP2p,
   p2pSummary,
   placementSeries,
@@ -220,7 +221,7 @@ export function Legend({ snapshot, graph, tones, view, reducedMotion }: LegendPr
           <li>Link thickness: PCIe capacity.</li>
           <li>
             Streaks: measured throughput (log scale), one direction per lane. The label of a link gives its current
-            state and its exact figures. At rest, a link shows its traffic only from 8 MiB/s.
+            state and its exact figures. At rest, a link shows its traffic only from {formatBytes(REST_FLOOR_BPS, 0)}/s.
           </li>
           <li>
             Percentage on a label: share of the link&apos;s current capacity, amber from {fmt(LINK_WARN * 100, 0)}%, red

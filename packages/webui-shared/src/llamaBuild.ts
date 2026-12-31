@@ -8,6 +8,12 @@ export const LLAMA_CPP_URL = 'https://github.com/ggml-org/llama.cpp';
 /** A tag of a llama.cpp build: `b13810`. */
 export const LlamaTag = Schema.String.check(Schema.isPattern(/^b\d{1,9}$/, { message: 'Expected a tag like b1234' }));
 
+/** The start of a tag, its `b` or not: `b137`, `137`. */
+export const TAG_START = /^b?\d{0,9}$/;
+
+/** How many builds that run are kept, besides the one in use. */
+export const KEPT_BUILDS = 3;
+
 /** A commit of the clone, as a version of llama.cpp. */
 export const LlamaVersion = Schema.Struct({
   /** Its full hash. */
@@ -81,6 +87,9 @@ export const LlamaCommit = Schema.Struct({
 });
 export type LlamaCommit = typeof LlamaCommit.Type;
 
+/** How many commits the list between two versions holds at most. */
+export const LLAMA_COMMITS_LIMIT = 2000;
+
 /** The commits between the build in use and another version (`GET /api/llama-build/commits`), newest first. */
 export const LlamaCommits = Schema.Struct({
   from: LlamaVersion,
@@ -92,7 +101,7 @@ export const LlamaCommits = Schema.Struct({
   total: Schema.Int,
 }).annotate({
   identifier: 'LlamaCommits',
-  description: 'Commits between the llama.cpp build in use and another version, newest first (2000 at most).',
+  description: `Commits between the llama.cpp build in use and another version, newest first (${LLAMA_COMMITS_LIMIT} at most).`,
 });
 export type LlamaCommits = typeof LlamaCommits.Type;
 
@@ -271,7 +280,7 @@ export const LlamaBuildRunView = Schema.Struct({
   lines: Schema.Array(LlamaBuildLine),
 }).annotate({
   identifier: 'LlamaBuildRunView',
-  description: 'The current or last build of llama.cpp with the last lines of its output (5000 at most).',
+  description: `The current or last build of llama.cpp with the last lines of its output (${LLAMA_BUILD_LINES} at most).`,
 });
 export type LlamaBuildRunView = typeof LlamaBuildRunView.Type;
 

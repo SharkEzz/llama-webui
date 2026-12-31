@@ -17,6 +17,7 @@ import {
   type Scope,
   String as Str,
 } from 'effect';
+import { BENCH_FLAGS } from '../compat/Compat.ts';
 import { health } from '../llama/probes.ts';
 import { LogRing } from '../logs/LogRing.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
@@ -159,6 +160,18 @@ describe('execute', () => {
         });
         const command = yield* commandOf(spec);
         assert.isTrue(Str.endsWith('-t 8 --numa distribute')(command.display));
+      }),
+    ),
+  );
+
+  it.effect('Checks looks for the flags a llama-bench run and its device listing pass', () =>
+    fresh((model) =>
+      Effect.gen(function* () {
+        const spec = yield* specOf({ kind: 'bench', modelPath: model });
+        const command = yield* commandOf(spec);
+        const own = Arr.dropWhile(command.argv, (arg) => arg !== '-m');
+        const passed = Arr.append(Arr.filter(own, Str.startsWith('-')), '--list-devices');
+        assert.deepStrictEqual(Arr.sort(passed, Str.Order), Arr.sort(BENCH_FLAGS, Str.Order));
       }),
     ),
   );

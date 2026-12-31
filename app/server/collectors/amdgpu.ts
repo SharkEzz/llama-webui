@@ -1,4 +1,4 @@
-import type { GpuReading } from '@llama-webui/shared';
+import { type GpuReading, MiB, GiB } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Option, Order, Path, String as Str } from 'effect';
 import { readLinkCurrent, readLinkMax, readNum, slotLink } from '../hardware/pcieLink.ts';
 import { PciIds } from '../hardware/PciIds.ts';
@@ -27,7 +27,7 @@ export interface AmdCard {
   linkMax?: { readonly gen: number; readonly width: number };
 }
 
-const UNITS: Readonly<Record<string, number>> = { KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 };
+const UNITS: Readonly<Record<string, number>> = { KiB: 1024, MiB, GiB };
 
 export function parseFdinfo(
   text: string,

@@ -1,13 +1,15 @@
-import type { VramFit } from '@llama-webui/shared';
+import { type VramFit, VRAM_FIT_RATIO } from '@llama-webui/shared';
 import { TONE_VAR, type Tone } from '@/components/glass/tones';
 import { Badge } from '@/components/ui/badge';
 
+const FIT_PCT = Math.round(100 * VRAM_FIT_RATIO);
+
 const FIT: Record<VramFit, { label: string; tone: Tone; title: string }> = {
-  fits: { label: 'Fits in VRAM', tone: 'teal', title: 'At most 85% of the VRAM' },
+  fits: { label: 'Fits in VRAM', tone: 'teal', title: `At most ${FIT_PCT}% of the VRAM` },
   tight: {
     label: 'Tight',
     tone: 'amber',
-    title: '85–100% of the VRAM: little room left for the compute buffers',
+    title: `${FIT_PCT}–100% of the VRAM: little room left for the compute buffers`,
   },
   offload: { label: 'Partial offload', tone: 'rose', title: 'Larger than the VRAM: part of the model stays in RAM' },
 };

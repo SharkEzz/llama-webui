@@ -317,7 +317,7 @@ with one copy, which is what llama.cpp allocates once it retries. It is `off` wh
 | ------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | `no`    | An unknown device, or a device over its budget                                       | `unknown device: CUDA7`, `CUDA0: 17.1 GiB for 14.7 GiB usable` |
 | `tight` | RAM above what is available: `mmap` reads the rest from disk, slow but not a failure | `RAM: … for … available, the rest is re-read from disk`        |
-| `tight` | A device above `MIN_FREE_RATIO = 0.95` of its budget                                 | `CUDA0: … for … usable, thin margin`                           |
+| `tight` | A device above `FIT_RATIO = 0.95` of its budget                                      | `CUDA0: … for … usable, thin margin`                           |
 | `fits`  | Everything else                                                                      | `null`                                                         |
 
 ## The estimator

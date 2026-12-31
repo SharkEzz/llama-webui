@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Order, Schema } from 'effect';
+import { Array as Arr, Effect, Option, Order, Schema, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import {
   BENCH_FIELDS,
@@ -13,6 +13,7 @@ import {
   serverArgsField,
   storedSpecBase,
 } from './bench.ts';
+import { GiB } from './format.ts';
 import { NOISE, PRESET_IDS, type PresetId, presetOf } from './tuning.ts';
 
 /** A dimension's values: at least one, each under its field's rules. */
@@ -274,7 +275,7 @@ export const rankRuns: {
 });
 
 /** The read bandwidth a load is assumed to have when the model's disk was not measured. */
-const LOAD_BYTES_PER_SEC = 1.5 * 1024 ** 3;
+const LOAD_BYTES_PER_SEC = 1.5 * GiB;
 
 /**
  * Rough duration of a sweep: one load per item, at the disk's measured bandwidth (`bytesPerSec`) when there is one, plus
@@ -289,3 +290,14 @@ export function estimatedSweepSeconds(o: {
   const speed = o.bytesPerSec !== undefined && o.bytesPerSec > 0 ? o.bytesPerSec : LOAD_BYTES_PER_SEC;
   return Math.round(o.items * (o.fileBytes / speed + 10 * o.r));
 }
+
+/** How many items a validation replays at most, and without being told. */
+export const MAX_VALIDATED = 5;
+export const DEFAULT_VALIDATED = 3;
+
+const VALIDATION = 'validation · ';
+/** The label of the validation of the item labelled `label`. */
+export const validationLabel = (label: string): string => `${VALIDATION}${label}`;
+/** The label of an item, or of the item a validation replays. */
+export const replayedLabel = (label: string): string =>
+  Str.startsWith(VALIDATION)(label) ? Str.slice(VALIDATION.length)(label) : label;

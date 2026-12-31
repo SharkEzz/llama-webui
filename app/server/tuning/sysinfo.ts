@@ -1,4 +1,5 @@
 import { zstdDecompressSync } from 'node:zlib';
+import { MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
   Effect,
@@ -187,7 +188,7 @@ const ZSTD = 1;
 /** The longest header: magic, version and method (u16), then v2 `total u32, raw u32, hash u64`, v3 both sizes u64. */
 const BUNDLE_HEADER_MAX = 32;
 /** The compressed bundle of one source file is under 1 MiB, its code under 10 MiB: more is the magic by chance. */
-const BUNDLE_MAX = 256 * 1024 ** 2;
+const BUNDLE_MAX = 256 * MiB;
 /** A bundle starts with the table of its code objects, each with its target: the code after it is not read. */
 const BUNDLE_TABLE = 64 * 1024;
 

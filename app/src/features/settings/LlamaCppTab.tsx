@@ -1,4 +1,10 @@
-import { LLAMA_CPP_URL, type LlamaBuildStatus, type LlamaVersion, type Settings } from '@llama-webui/shared';
+import {
+  LLAMA_CPP_URL,
+  type LlamaBuildStatus,
+  type LlamaVersion,
+  type Settings,
+  UPDATE_CHECK_HOURS,
+} from '@llama-webui/shared';
 import { Download, ExternalLink, RefreshCw, Tag } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -42,7 +48,7 @@ export function LlamaCppTab({
           <SwitchRow
             id="checkLlamaUpdates"
             label="Check llama.cpp for updates"
-            hint="Asks GitHub, when the Settings page opens and at most every 6 hours, whether llama.cpp has new commits. Off: only the Check for updates button does."
+            hint={`Asks GitHub, when the Settings page opens and at most every ${UPDATE_CHECK_HOURS} hours, whether llama.cpp has new commits. Off: only the Check for updates button does.`}
             checked={settings.checkLlamaUpdates}
             onChange={(checkLlamaUpdates) => void save({ checkLlamaUpdates })}
           />

@@ -26,6 +26,7 @@ import {
   type VariableReserved,
   validationCtx,
   withMinCtx,
+  validationLabel,
 } from '@llama-webui/shared';
 import {
   Array as Arr,
@@ -742,7 +743,7 @@ export class BenchRunner extends Context.Service<
               // The context the sweep was planned at, not the model's full one (#24).
               serverArgs: withMinCtx(sweep.spec.serverArgs, validationCtx(sweep.spec)),
             }),
-            label: `validation · ${run.sweepLabel ?? 'base'}`,
+            label: validationLabel(run.sweepLabel ?? 'base'),
             fit: run.fit ?? 'fits',
           }));
           return yield* startSweep({

@@ -1,4 +1,4 @@
-import { WsMessage, WsPing, WsPong } from '@llama-webui/shared';
+import { WsMessage, WsPing, WsPong, MiB } from '@llama-webui/shared';
 import {
   Clock,
   Context,
@@ -31,7 +31,7 @@ const MAX_MISSED = 2;
  * that reconnects reads the current state again, where a message dropped (a log line, a point of the charts) would be
  * a hole it does not know of. What waits is thus this and one message at most, however large.
  */
-const MAX_BACKLOG = 4 * 1024 * 1024;
+const MAX_BACKLOG = 4 * MiB;
 
 /** How long the stop waits for the clients to be sent what the shutdown steps published. */
 const FLUSH_TIMEOUT = '500 millis';

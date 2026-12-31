@@ -1,5 +1,4 @@
 import {
-  BENCH_FIELDS,
   type BenchParams,
   CACHE_TYPES,
   type Estimate,
@@ -9,15 +8,15 @@ import {
   type Profile,
   presetOf,
   profileModelPath,
+  DEFAULT_SETTINGS,
 } from '@llama-webui/shared';
-import { Schema } from 'effect';
 import { toast } from 'sonner';
 import { errorMessage, errorTag } from '@/lib/api';
 import { EMPTY_FORM, formFromSpec, useBench } from '@/lib/bench';
 import { useModels } from '@/lib/models';
 import { createProfile, useProfiles } from '@/lib/profiles';
 import { stem } from '@/lib/stem';
-import { splitMoePlacement, useTuning } from '@/lib/tuning';
+import { isField, splitMoePlacement, useTuning } from '@/lib/tuning';
 
 /**
  * What the Benchmark form gets of the estimate. llama-bench has no MoE cache: with it, the run goes to llama-server, on
@@ -48,7 +47,7 @@ export async function profileFromEstimate(
   const { modelPath, mmprojPath, draftPath, specType, profileId, serverArgs, env } = useTuning.getState();
   const list = useModels.getState().list;
   if (!modelPath) return null;
-  const opts = { modelsDir: list?.setting ?? '~/models', home: list?.home ?? '' };
+  const opts = { modelsDir: list?.setting ?? DEFAULT_SETTINGS.modelsDir, home: list?.home ?? '' };
   const placed = profileModelPath(modelPath, opts);
   const mmproj = mmprojPath ? profileModelPath(mmprojPath, { ...opts, cwd: placed.cwd }).model : undefined;
   const draft = draftPath ? profileModelPath(draftPath, { ...opts, cwd: placed.cwd }).model : undefined;
@@ -97,17 +96,6 @@ export function benchFromEstimate(e: Estimate, namesOf?: (flag: string) => Reado
   });
 }
 
-/** The rules of the server's own fields: what is pinned is what it accepts. */
-const is = {
-  ngl: Schema.is(BENCH_FIELDS.ngl),
-  ncmoe: Schema.is(BENCH_FIELDS.ncmoe),
-  dev: Schema.is(BENCH_FIELDS.dev),
-  ts: Schema.is(BENCH_FIELDS.ts),
-  t: Schema.is(BENCH_FIELDS.t),
-  ub: Schema.is(BENCH_FIELDS.ub),
-  kv: Schema.is(BENCH_FIELDS.ctk),
-};
-
 export type PinKey = 'ngl' | 'ncmoe' | 'dev' | 'ts' | 'kv' | 't' | 'ub';
 
 /** Value typed to pin a flag → BenchParams patch, or an error message. */
@@ -119,22 +107,22 @@ export function parsePin(key: PinKey, text: string): Partial<BenchParams> | stri
   switch (key) {
     case 'ngl': {
       const v = n ?? t;
-      return is.ngl(v) ? { ngl: v } : 'a number of layers, “all” or “auto”';
+      return isField.ngl(v) ? { ngl: v } : 'a number of layers, “all” or “auto”';
     }
     case 'ncmoe':
-      return is.ncmoe(n) ? { ncmoe: n } : 'an integer from 0 to 9999';
+      return isField.ncmoe(n) ? { ncmoe: n } : 'an integer from 0 to 9999';
     case 't':
-      return is.t(n) ? { t: n } : 'an integer from 1 to 1024';
+      return isField.t(n) ? { t: n } : 'an integer from 1 to 1024';
     case 'ub':
-      return is.ub(n) ? { ub: n } : 'an integer from 1';
+      return isField.ub(n) ? { ub: n } : 'an integer from 1';
     case 'dev':
-      return list.length > 0 && is.dev(list) ? { dev: list } : 'device names (CUDA0,Vulkan3)';
+      return list.length > 0 && isField.dev(list) ? { dev: list } : 'device names (CUDA0,Vulkan3)';
     case 'ts': {
       const ts = list.map(Number);
-      return ts.length > 1 && is.ts(ts) ? { ts } : 'proportions (3,1)';
+      return ts.length > 1 && isField.ts(ts) ? { ts } : 'proportions (3,1)';
     }
     case 'kv':
-      return is.kv(t) ? { ctk: t, ctv: t } : `one of ${CACHE_TYPES.join(', ')}`;
+      return isField.kv(t) ? { ctk: t, ctv: t } : `one of ${CACHE_TYPES.join(', ')}`;
   }
 }
 

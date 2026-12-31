@@ -8,6 +8,7 @@ import {
   gpuDevices,
   isLazyModeFlag,
   MiB,
+  FIT_RATIO,
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, Predicate, String as Str } from 'effect';
 import type { ModelInfo } from '../models/gguf.ts';
@@ -316,10 +317,8 @@ export const measurePlacement = (input: PlacementInput): PlacementMeasure => {
   };
 };
 
-const MIN_FREE_RATIO = 0.95;
-
 /**
- * `fits`: every device under 95% of its budget (total − margin − other processes) and enough RAM; `tight`: under
+ * `fits`: every device under `FIT_RATIO` of its budget (total − margin − other processes) and enough RAM; `tight`: under
  * budget, or RAM exceeded (mmap re-reads the rest from disk: slow, not a failure); otherwise `no`. `measured` is
  * measured from the input when it is not given.
  */
@@ -352,7 +351,7 @@ export const fitOf = (input: PlacementInput & { readonly measured?: PlacementMea
       verdict: 'tight',
       reason: `RAM: ${fmtBytes(measured.ram)} for ${fmtBytes(input.ramAvailableBytes)} available, the rest is re-read from disk`,
     };
-  const near = Arr.findFirst(vram, (v) => v.bytes > MIN_FREE_RATIO * v.budget);
+  const near = Arr.findFirst(vram, (v) => v.bytes > FIT_RATIO * v.budget);
   if (Option.isSome(near))
     return {
       ...base,

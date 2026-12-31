@@ -3,6 +3,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from 'effect/ht
 import { DownloadItem } from '../hf.ts';
 import { ModelDelete, ModelDeleted, ModelDetail, ModelList, ModelUsage } from '../models.ts';
 import { ModelCommits, ModelPathRequest, ModelUpdate, ModelUpdates } from '../modelUpdates.ts';
+import { UPDATE_CHECK_HOURS } from '../settings.ts';
 import { AlreadyQueued, DiskFull } from './DownloadsApi.ts';
 import { HubErrors } from './HfApi.ts';
 import { ProfileRunning } from './ProfilesApi.ts';
@@ -142,8 +143,7 @@ export class ModelsApi extends HttpApiGroup.make('models')
     HttpApiEndpoint.get('updates', '/api/models/updates', { success: ModelUpdates }).annotateMerge(
       OpenApi.annotations({
         summary: 'List model updates',
-        description:
-          'Compares the local models with their Hugging Face repositories by SHA-256. A repository not read for 6 hours is read again, unless the `checkModelUpdates` setting is off. Only repositories a model was downloaded from or verified against are read: a repository guessed from the folder of a model (`<modelsDir>/<org>/<name>`) is read by `POST /api/models/updates/check` only.',
+        description: `Compares the local models with their Hugging Face repositories by SHA-256. A repository not read for ${UPDATE_CHECK_HOURS} hours is read again, unless the \`checkModelUpdates\` setting is off. Only repositories a model was downloaded from or verified against are read: a repository guessed from the folder of a model (\`<modelsDir>/<org>/<name>\`) is read by \`POST /api/models/updates/check\` only.`,
       }),
     ),
     HttpApiEndpoint.post('checkUpdates', '/api/models/updates/check', { success: ModelUpdates }).annotateMerge(

@@ -283,6 +283,9 @@ const ModelPath = Schema.String.annotate({ message: 'required' })
   )
   .annotateKey({ messageMissingKey: 'required' });
 
+/** The tokens of the prompt, those generated and the repetitions of a run, by default. */
+export const DEFAULT_SIZE = { p: 512, n: 128, r: 3 } as const;
+
 /** Fields shared by a run and a sweep, as a person writes them. */
 export const benchSpecBase = {
   modelPath: ModelPath,
@@ -292,9 +295,9 @@ export const benchSpecBase = {
   /** The speculative decoding types (`--spec-type`), separated by commas: a server run only. */
   specType: Schema.NullOr(SpecType).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   profileId: Schema.NullOr(Schema.Int).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-  p: int(1, 32_768).pipe(Schema.withDecodingDefaultKey(Effect.succeed(512))),
-  n: int(1, 4096).pipe(Schema.withDecodingDefaultKey(Effect.succeed(128))),
-  r: int(1, 20).pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
+  p: int(1, 32_768).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_SIZE.p))),
+  n: int(1, 4096).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_SIZE.n))),
+  r: int(1, 20).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_SIZE.r))),
   env: LaunchEnv.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   benchArgs: benchArgsField,
 };

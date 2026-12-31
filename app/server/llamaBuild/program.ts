@@ -1,4 +1,4 @@
-import { shellQuote } from '@llama-webui/shared';
+import { shellQuote, MiB } from '@llama-webui/shared';
 import {
   Array as Arr,
   Deferred,
@@ -78,7 +78,7 @@ export const runLogged = Effect.fn('llamaBuild.runLogged')(function* (options: {
   return yield* StepFailed.make({ message: Option.getOrElse(failureOf(seen), () => endedBy(name, ending)) });
 }, Effect.scoped);
 
-const MAX_OUTPUT = 4 * 1024 * 1024;
+const MAX_OUTPUT = 4 * MiB;
 const ANSWER_TIMEOUT: Duration.Input = '30 seconds';
 
 /** Checks that `<file> <arg>` answers: fails with its last words, or how it ended, when it does not exit with 0. */

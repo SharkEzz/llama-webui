@@ -7,6 +7,7 @@ import {
   rankRuns,
   type Sweep,
   sweepCtx,
+  replayedLabel,
 } from '@llama-webui/shared';
 import { Copy, ExternalLink, MoreHorizontal, Star, UserPlus } from 'lucide-react';
 import { useState } from 'react';
@@ -156,7 +157,7 @@ function Ranking({
                   <TableCell className="font-mono text-xs whitespace-normal">
                     <span className="flex items-center gap-1.5">
                       {best && <Star className="size-3.5 shrink-0 fill-current text-primary-ink" aria-label="best" />}
-                      {r.run.sweepLabel?.replace(/^validation · /, '') ?? `#${r.run.id}`}
+                      {r.run.sweepLabel === null ? `#${r.run.id}` : replayedLabel(r.run.sweepLabel)}
                     </span>
                   </TableCell>
                   <TableCell>

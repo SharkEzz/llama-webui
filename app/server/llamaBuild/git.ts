@@ -1,11 +1,11 @@
-import { GitFailed, GitMissing } from '@llama-webui/shared';
+import { GitFailed, GitMissing, MiB } from '@llama-webui/shared';
 import { Array as Arr, Duration, Effect, Option, String as Str } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import { which } from '../bench/which.ts';
 import { boundedText } from '../process/bounded.ts';
 
 /** How much a git command may print: the log of 2000 commits is under 1 MiB. */
-const MAX_OUTPUT = 16 * 1024 * 1024;
+const MAX_OUTPUT = 16 * MiB;
 
 /** Its messages in English whatever the machine's language, and no question asked on a terminal nobody reads. */
 const ENV = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' };

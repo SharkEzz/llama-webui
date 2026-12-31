@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from 'effect/http-api';
-import { LogLine } from '../logs.ts';
+import { fmtInt } from '../format.ts';
+import { LOG_LINES, LogLine } from '../logs.ts';
 import { SeqParam } from './params.ts';
 
 /** llama-server's log: the lines still held from `since` (0 when absent), the number of the next one, the boot id. */
@@ -12,8 +13,7 @@ export class LogsApi extends HttpApiGroup.make('logs')
     }).annotateMerge(
       OpenApi.annotations({
         summary: 'Read buffered llama-server logs',
-        description:
-          'Returns lines from the 10,000-line in-memory ring buffer starting at sequence number `since` (default `0`), together with the next expected `seq` and the current `bootId`.',
+        description: `Returns lines from the ${fmtInt(LOG_LINES)}-line in-memory ring buffer starting at sequence number \`since\` (default \`0\`), together with the next expected \`seq\` and the current \`bootId\`.`,
       }),
     ),
   )

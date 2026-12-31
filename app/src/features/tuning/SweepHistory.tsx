@@ -1,4 +1,4 @@
-import { presetOf } from '@llama-webui/shared';
+import { presetOf, replayedLabel } from '@llama-webui/shared';
 import { History } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { GlassCard } from '@/components/glass/GlassCard';
@@ -64,7 +64,7 @@ export function SweepHistory() {
                 <TableCell className="max-w-64 text-xs whitespace-normal">
                   {s.best ? (
                     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="font-mono">{s.best.label?.replace(/^validation · /, '') ?? '—'}</span>
+                      <span className="font-mono">{s.best.label === null ? '—' : replayedLabel(s.best.label)}</span>
                       <span className="shrink-0 num">{formatRate(s.best.tgTps)}</span>
                       {s.best.kind === 'server' && <Badge variant="secondary">server</Badge>}
                     </span>

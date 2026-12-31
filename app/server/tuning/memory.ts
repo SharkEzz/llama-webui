@@ -1,4 +1,4 @@
-import { type BenchDevice, type CacheType, MiB } from '@llama-webui/shared';
+import { type BenchDevice, type CacheType, MiB, GiB } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, String as Str } from 'effect';
 import { dual } from 'effect/Function';
 import type { ModelInfo, TensorInfo } from '../models/gguf.ts';
@@ -277,7 +277,7 @@ export type LazyMode = 'on' | 'auto' | 'off';
  * modelled: `auto` falls back to `off` when the model is not memory-mapped and one of its devices cannot use a mapped
  * file (an integrated GPU).
  */
-export const LAZY_MIN_BYTES = 4 * 1024 ** 3;
+export const LAZY_MIN_BYTES = 4 * GiB;
 
 /**
  * Only these architectures mark the table weight with TENSOR_READ_LAZY (qwen4exp and clef2 built on it, gemma4;
