@@ -145,19 +145,4 @@ export const PIN_OF_ROW: Record<string, PinKey> = {
   '-b / -ub': 'ub',
 };
 
-export const PIN_LABEL: Record<keyof BenchParams, string> = {
-  ngl: '-ngl',
-  ncmoe: '-ncmoe',
-  dev: '-dev',
-  ts: '-ts',
-  ot: '-ot',
-  sm: '-sm',
-  fa: '-fa',
-  ctk: '-ctk',
-  ctv: '-ctv',
-  t: '-t',
-  b: '-b',
-  ub: '-ub',
-};
-
 export const pinValue = (v: unknown) => (Array.isArray(v) ? v.join(',') : String(v));

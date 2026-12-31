@@ -1,5 +1,6 @@
+import { Option } from 'effect';
 import { expect, test } from 'vitest';
-import { classifyLine, type LogLine, type LogView, mergeLogs, onBoot } from './logs.ts';
+import { classifyLine, lastLaunch, LAUNCH_LOG_PREFIX, type LogLine, type LogView, mergeLogs, onBoot } from './logs.ts';
 
 const line = (seq: number): LogLine => ({ seq, text: `l${seq}`, level: 'info', kind: 'other' });
 const view = (seqs: number[], extra: Partial<LogView> = {}): LogView => ({
@@ -15,6 +16,14 @@ test('onBoot: same boot → nothing changes; another boot → everything starts 
   expect(onBoot(v, 'a')).toBe(v);
   expect(onBoot(v, 'b')).toEqual({ lines: [], seq: 0, bootId: 'b', hiddenBefore: -1 });
   expect(onBoot({ ...v, bootId: null }, 'a')).toEqual({ ...v, bootId: 'a' }); // first hello: adopt it
+});
+
+test('lastLaunch: the last launch line and what follows it', () => {
+  const launch = (seq: number): LogLine => ({ ...line(seq), text: `${LAUNCH_LOG_PREFIX} llama-server` });
+  expect(lastLaunch([launch(0), line(1), launch(2), line(3), line(4)])).toEqual(
+    Option.some({ launch: launch(2), after: [line(3), line(4)] }),
+  );
+  expect(lastLaunch([line(0)])).toEqual(Option.none());
 });
 
 test('mergeLogs: append at the end, deduplicated and sorted replay, cap', () => {

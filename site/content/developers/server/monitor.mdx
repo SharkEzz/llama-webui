@@ -348,7 +348,7 @@ export interface GpuNeeds {
 
 `Placement` (`app/server/monitor/Placement.ts`) reads how the loaded model is split across devices from `llama-server`'s startup log lines, which
 the API does not expose: `using device … (<bus id>)`, `<device> <kind> buffer size = … MiB`, `<device> MoE cache size = … MiB`,
-`offloaded N/M layers to GPU`. `parseLoad()` (`placementLog.ts`) starts from the last launch line (`LAUNCH_LOG_PREFIX`) in the log
+`offloaded N/M layers to GPU`. `parseLoad()` (`placementLog.ts`) starts from the last launch line (`lastLaunch()`) in the log
 ring, skips the `-fit` probes, and counts compute buffers per context. The second "offloaded" line opens a
 draft model, whose buffers are all summed in `draftBytes`. `llama-server` logs the buffer sizes from `-lv 4` on, which `buildCommand()` adds to a
 profile without a verbosity of its own.

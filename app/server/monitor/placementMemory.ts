@@ -9,6 +9,7 @@ import {
 } from '@llama-webui/shared';
 import { Array as Arr, Effect, FileSystem, Option, Path, String as Str } from 'effect';
 import { readTrimmed } from '../collectors/read.ts';
+import { isGpuClass, vendorOf } from '../hardware/pciDevice.ts';
 import { finite } from './finite.ts';
 import type { ParsedLoad } from './placementLog.ts';
 
@@ -17,12 +18,6 @@ export interface SysfsGpu {
   readonly busId: string;
   readonly vendor: TopologyNode['vendor'];
 }
-
-const VENDORS: Readonly<Record<string, TopologyNode['vendor']>> = {
-  '0x10de': 'nvidia',
-  '0x1002': 'amd',
-  '0x8086': 'intel',
-};
 
 /**
  * Reads GPU PCI busIds and vendors from sysfs (`/sys/bus/pci/devices`), without waking suspended cards. Returns empty
@@ -39,9 +34,9 @@ export const readSysfsGpus = (
     for (const busId of entries) {
       const dir = path.join(sysfsRoot, busId);
       const cls = yield* readTrimmed(path.join(dir, 'class'));
-      if (cls === null || !Str.startsWith('0x03')(Str.toLowerCase(cls))) continue;
-      const rawVendor = yield* readTrimmed(path.join(dir, 'vendor'));
-      const vendor = rawVendor === null ? 'other' : (VENDORS[Str.toLowerCase(rawVendor)] ?? 'other');
+      if (!isGpuClass(cls)) continue;
+      const vendorId = yield* readTrimmed(path.join(dir, 'vendor'));
+      const vendor = vendorOf(vendorId);
       out.push({ busId: Str.toLowerCase(busId), vendor });
     }
     return out;

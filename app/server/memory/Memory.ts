@@ -1,5 +1,5 @@
-import { LAUNCH_LOG_PREFIX, type LaunchLayout, launchLayout, type ServerState } from '@llama-webui/shared';
-import { Array as Arr, Context, Effect, Layer, Option, Path, Ref, Stream, String as Str } from 'effect';
+import { lastLaunch, type LaunchLayout, launchLayout, type ServerState } from '@llama-webui/shared';
+import { Array as Arr, Context, Effect, Layer, Option, Path, Ref, Stream } from 'effect';
 import { LogRing } from '../logs/LogRing.ts';
 import { GgufReader } from '../models/GgufReader.ts';
 import { Placement } from '../monitor/Placement.ts';
@@ -65,10 +65,9 @@ export class Memory extends Context.Service<
         const known = yield* Ref.get(read).pipe(Effect.map(Option.filter((r) => r.pid === pid)));
         if (Option.isSome(known)) return known.value.launch;
         const lines = yield* ring.since(0);
-        const texts = Arr.map(lines, (line) => line.text);
-        const launch = Option.match(Arr.findLastIndex(texts, Str.startsWith(LAUNCH_LOG_PREFIX)), {
+        const launch = Option.match(lastLaunch(lines), {
           onNone: () => NO_LAUNCH,
-          onSome: (start) => launchLayout(Arr.drop(texts, start + 1)),
+          onSome: ({ after }) => launchLayout(Arr.map(after, (line) => line.text)),
         });
         yield* Ref.set(read, Option.some({ pid, launch }));
         return launch;

@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { benchBinary, fitParamsBinary, isLlamaServerOn, parseCmdline } from './process.ts';
+import { benchBinary, fileName, fitParamsBinary, isLlamaServerOn, parseCmdline } from './process.ts';
+
+test('fileName is the last segment of a path', () => {
+  expect(fileName('Q8_0/repo-Q8_0-00001-of-00003.gguf')).toBe('repo-Q8_0-00001-of-00003.gguf');
+  expect(fileName('m.gguf')).toBe('m.gguf');
+});
 
 test('benchBinary sits next to the server binary', () => {
   expect(benchBinary('/x/bin/llama-server')).toBe('/x/bin/llama-bench');

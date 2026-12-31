@@ -42,6 +42,7 @@ import { LogRing } from '../logs/LogRing.ts';
 import { DryRuns } from '../memory/DryRuns.ts';
 import { causeMessage, type Ending, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/followed.ts';
+import { stopGently } from '../process/stopGently.ts';
 import { LlamaMetrics } from '../runtime/Metrics.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { WsHub } from '../ws/WsHub.ts';
@@ -575,19 +576,14 @@ export class Supervisor extends Context.Service<
                 })
               : Option.none(),
           );
-          // The wait is made interruptible for the timeout to end it, in a finalizer too.
-          const { handle } = running.program;
           const stopAt = yield* Clock.currentTimeMillis;
-          const stopped = yield* handle
-            .kill({ killSignal: 'SIGTERM' })
-            .pipe(Effect.ignore, Effect.interruptible, Effect.timeoutOption(killTimeout));
-          if (Option.isNone(stopped)) {
-            yield* Metric.update(LlamaMetrics.sigkill, 1);
-            yield* ring.push(`[llama-webui] not stopped after ${Duration.toMillis(killTimeout)} ms, SIGKILL`);
-            yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore);
-          }
-          // Its exit handled by the fiber that watches it: the state says so, its scope is closed.
-          yield* running.program.ended;
+          // Done once its exit was handled by the fiber that watches it: the state says so, its scope is closed.
+          yield* stopGently({
+            program: running.program,
+            killTimeout,
+            onSigkill: (text) =>
+              Metric.update(LlamaMetrics.sigkill, 1).pipe(Effect.andThen(ring.push(`[llama-webui] ${text}`))),
+          });
           const endAt = yield* Clock.currentTimeMillis;
           yield* Metric.update(LlamaMetrics.stop, Duration.millis(endAt - stopAt));
         });

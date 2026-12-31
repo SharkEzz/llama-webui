@@ -49,6 +49,39 @@ export function onWs<T extends WsMessage['type']>(
   return () => set.delete(listener);
 }
 
+/** What a store follows of the channel: its status (`useWs`, or in a test a store of its own). */
+export interface WsLike {
+  getState: () => { readonly status: WsStatus };
+  subscribe: (
+    listener: (state: { readonly status: WsStatus }, prev: { readonly status: WsStatus }) => void,
+  ) => () => void;
+}
+
+/** Runs `fn` each time the channel opens: what was pushed while it was down is read again. */
+export const onOpen = (ws: WsLike, fn: () => void): (() => void) =>
+  ws.subscribe((s, prev) => {
+    if (s.status === 'open' && prev.status !== 'open') fn();
+  });
+
+/**
+ * Runs `read` for a page that is shown; the returned function stops. With the channel open, at once; while it connects,
+ * once it opens (one read on a cold load, after which no message is missed); with the channel down, at once (the page
+ * shows the data or the failure without waiting). Then again on each reconnect.
+ */
+export const readWhileShown = (ws: WsLike, read: () => void): (() => void) => {
+  let done = false;
+  const readNow = () => {
+    done = true;
+    read();
+  };
+  if (ws.getState().status !== 'connecting') readNow();
+  return ws.subscribe((s, prev) => {
+    if (s.status === 'open' && prev.status !== 'open') readNow();
+    // The first connection failed: read anyway, the page then says whether the server answers.
+    else if (s.status === 'closed' && !done) readNow();
+  });
+};
+
 let socket: WebSocket | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let backoff = BACKOFF_START_MS;

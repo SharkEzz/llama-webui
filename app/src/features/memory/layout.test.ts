@@ -182,6 +182,13 @@ test('parseQuery reads a layer, a kind and a tensor name', () => {
   expect(parseQuery('attn_norm').kinds).toEqual(['norm']);
   expect(parseQuery('blk.3.attn_output_norm.weight').kinds).toEqual(['norm']);
   expect(parseQuery('attn_output.weight').kinds).toEqual(['attention', 'ssm']);
+  // As the server sorts them, whatever else their name holds
+  expect(parseQuery('ffn_norm_exps').kinds).toEqual(['norm']);
+  expect(parseQuery('attn_rot_embd').kinds).toEqual(['attention', 'ssm']);
+  for (const name of ['exps', 'down_exps', 'ffn_exps', 'blk.3.ffn_gate_up_exps.weight'])
+    expect(parseQuery(name).kinds, name).toEqual(['experts']);
+  expect(parseQuery('ffn').kinds).toEqual(['ffn']);
+  expect(parseQuery('cache_k').kinds).toEqual(['kv']);
   // Outside of the layers, as the server sorts them
   for (const name of ['output.weight', 'output_norm.weight', 'output_n'])
     expect(parseQuery(name).kinds).toEqual(['output']);

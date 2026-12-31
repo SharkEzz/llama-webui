@@ -21,6 +21,7 @@ import { baseUrlOf, health, locate } from '../llama/probes.ts';
 import { linesOf } from '../logs/lines.ts';
 import { type Ending, endingOf } from '../process/ending.ts';
 import { FORCE_KILL_AFTER, type Followed, followProgram } from '../process/followed.ts';
+import { stopGently } from '../process/stopGently.ts';
 import { BenchMetrics } from '../runtime/Metrics.ts';
 import type { BuiltCommand } from '../supervisor/command.ts';
 import { draftAcceptPct, measure } from './measure.ts';
@@ -60,28 +61,6 @@ const ERRORS = 10;
 /** `10 min`, `5 s`, `200 ms`. */
 export const duration = (ms: number): string =>
   ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`;
-
-/**
- * Stops a program the way the supervisor does: SIGTERM, then, `killTimeout` later, `say` the SIGKILL and send it; done
- * once its exit was handled.
- */
-export const stopGently = Effect.fn('bench.stopGently')(function* (options: {
-  readonly program: Followed;
-  readonly killTimeout: Duration.Input;
-  readonly say: (text: string) => Effect.Effect<void>;
-}) {
-  const { handle } = options.program;
-  const killTimeout = Duration.fromInputUnsafe(options.killTimeout);
-  // The wait is made interruptible for the timeout to end it.
-  const stopped = yield* handle
-    .kill({ killSignal: 'SIGTERM' })
-    .pipe(Effect.ignore, Effect.interruptible, Effect.timeoutOption(killTimeout));
-  if (Option.isNone(stopped)) {
-    yield* options.say(`not stopped after ${Duration.toMillis(killTimeout)} ms, SIGKILL`);
-    yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore);
-  }
-  yield* options.program.ended;
-});
 
 /**
  * A llama-server started for the measurement (from llama-tui's `BenchRunner.trial`): `/health` until it loaded, a
@@ -284,7 +263,7 @@ export const runTrial = Effect.fn('trial.runTrial')(function* (options: {
     Effect.onExit((ended) =>
       Exit.hasInterrupts(ended)
         ? program.stop
-        : stopGently({ program, killTimeout: options.killTimeout, say: options.say }),
+        : stopGently({ program, killTimeout: options.killTimeout, onSigkill: options.say }),
     ),
   );
 });

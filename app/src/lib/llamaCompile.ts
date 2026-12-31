@@ -12,7 +12,7 @@ import { errorMessage, call as webCall } from './api';
 import { useLlamaBuild } from './llamaBuild';
 import { isRunning, restartServer, useServer } from './server';
 import { useSettings } from './settings';
-import { onWs, useWs } from './ws';
+import { onOpen, onWs, useWs } from './ws';
 
 type CompileMessage = Extract<WsMessage, { type: 'llama-build-run' | 'llama-build-log' }>;
 
@@ -190,7 +190,5 @@ export function startCompileSync(): void {
   const receive = (m: CompileMessage) => useLlamaCompile.getState().receive(m);
   onWs('llama-build-run', receive);
   onWs('llama-build-log', receive);
-  useWs.subscribe((s, prev) => {
-    if (s.status === 'open' && prev.status !== 'open') void useLlamaCompile.getState().load();
-  });
+  onOpen(useWs, () => void useLlamaCompile.getState().load());
 }

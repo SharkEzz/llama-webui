@@ -1,7 +1,4 @@
-import { flagNameOf } from './llama/flags.ts';
-
-/** A token that names a flag (`-c`, `--numa`, `--ctx-size=8192`), not a value (`-1`, `0`). */
-const isFlag = (token: string): boolean => /^--?[a-z]/i.test(token);
+import { flagNameOf, isFlag } from './llama/flags.ts';
 
 /** `-c` and `--ctx-size` are the same flag; any other flag is known under its own name only. */
 const ctxNames = (flag: string): ReadonlyArray<string> =>

@@ -2,7 +2,7 @@ import { defer, type ServerView } from '@llama-webui/shared';
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { call, errorMessage } from './api';
-import { onWs, useWs } from './ws';
+import { onOpen, onWs, useWs } from './ws';
 
 interface ServerStore {
   view: ServerView | null;
@@ -27,9 +27,7 @@ export function startServerSync() {
   if (started) return;
   started = true;
   onWs('server-state', (m) => useServer.setState({ view: m.payload }));
-  useWs.subscribe((s, prev) => {
-    if (s.status === 'open' && prev.status !== 'open') void refresh();
-  });
+  onOpen(useWs, () => void refresh());
 }
 
 async function action(send: () => Promise<ServerView>): Promise<boolean> {

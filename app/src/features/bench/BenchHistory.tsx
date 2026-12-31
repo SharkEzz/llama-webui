@@ -31,9 +31,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { KIND_LABEL, STATUS_LABEL, useBench } from '@/lib/bench';
 import { copy } from '@/lib/clipboard';
 import { formatDuration, formatRate, formatShortDate, formatStddev } from '@/lib/format';
+import { stem } from '@/lib/stem';
 import { cn } from '@/lib/utils';
 import { BenchCompareDialog } from './BenchCompareDialog';
-import { flagsOf, formatAccept, formatMib, modelName, vramTotal } from './format';
+import { flagsOf, formatAccept, formatMib, vramTotal } from './format';
 
 const MAX_COMPARE = 4;
 const STATUS_VARIANT: Record<BenchStatus, 'secondary' | 'outline' | 'destructive'> = {
@@ -133,7 +134,7 @@ export function BenchHistory() {
           <FilterSelect
             label="Model"
             value={filters.model}
-            items={[{ value: 'all', label: 'All models' }, ...models.map((m) => ({ value: m, label: modelName(m) }))]}
+            items={[{ value: 'all', label: 'All models' }, ...models.map((m) => ({ value: m, label: stem(m) }))]}
             onChange={(v) => setFilters({ model: v })}
             wide
           />
@@ -215,7 +216,7 @@ export function BenchHistory() {
                       className={cn('truncate font-mono text-xs', filters.sweeps === 'all' ? 'max-w-28' : 'max-w-36')}
                       title={r.spec.modelPath}
                     >
-                      {modelName(r.spec.modelPath)}
+                      {stem(r.spec.modelPath)}
                     </TableCell>
                     <TableCell className={filters.sweeps === 'all' ? 'max-w-28' : 'max-w-36'}>
                       <Tooltip>

@@ -153,17 +153,15 @@ Each domain has a module in `app/src/lib/` with a zustand store, its REST calls 
 function. A sync function runs once and does two things:
 
 - it subscribes to the WebSocket messages of its domain with `onWs(type, fn)`;
-- it subscribes to `useWs` and reads the current state over REST every time the status becomes `open`, which covers
-  the first connection and every reconnection.
+- it reads the current state over REST every time the channel opens (`onOpen(useWs, fn)`), which covers the first
+  connection and every reconnection.
 
 ```ts title="app/src/lib/server.ts"
 export function startServerSync() {
   if (started) return;
   started = true;
   onWs('server-state', (m) => useServer.setState({ view: m.payload }));
-  useWs.subscribe((s, prev) => {
-    if (s.status === 'open' && prev.status !== 'open') void refresh();
-  });
+  onOpen(useWs, () => void refresh());
 }
 ```
 
@@ -260,6 +258,8 @@ was reloaded). `Markdown.test.ts` checks the retention after a garbage collectio
   function. Each frame is decoded with the shared `WsMessage` schema and dispatched by `type`; a frame that does not decode
   (not JSON, a type or a field the page does not know) is skipped and logged to the console (`decodeFrame()`:
   `llama-webui: a message of the server does not decode`, with the schema error).
+- **Reads.** `onOpen(ws, fn)` runs `fn` on each connection; `readWhileShown(ws, read)` reads for a page that is shown (the
+  Topology and Memory map pages): at once, or when the channel opens while it connects, then on each reconnection.
 - **HMR.** In development, `import.meta.hot.dispose` closes the socket and clears the retry timer, so a hot update
   of the client does not leave ghost sockets behind.
 

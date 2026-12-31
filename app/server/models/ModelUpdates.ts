@@ -32,6 +32,7 @@ import type { NewDownload } from '../hf/repo.ts';
 import { hfEndpoint } from '../hf/token.ts';
 import { groupRepoFiles } from '../hf/variants.ts';
 import { ProfilesRepo } from '../profiles/ProfilesRepo.ts';
+import { CHECK_FAILED, CHECK_FRESH, isCheckDue } from '../runtime/updateCheck.ts';
 import { SettingsRepo } from '../settings/SettingsRepo.ts';
 import { resolveProfilePaths } from '../supervisor/command.ts';
 import { Supervisor } from '../supervisor/Supervisor.ts';
@@ -43,9 +44,6 @@ import { ModelSourcesRepo } from './ModelSourcesRepo.ts';
 import { scanModels } from './scan.ts';
 import { matcher } from './usage.ts';
 
-/** How long a repository read is good for, and how long a failure waits before the page's next look asks again. */
-const FRESH: Duration.Input = '6 hours';
-const FAILED: Duration.Input = '5 minutes';
 /** How many repositories are read at once. */
 const CONCURRENCY = 4;
 
@@ -305,15 +303,20 @@ export class ModelUpdates extends Context.Service<
           return reply;
         });
 
-        const older = (at: Option.Option<{ readonly at: number }>, ms: number, now: number) =>
-          Option.match(at, { onNone: () => true, onSome: (last) => now - last.at >= ms });
+        const timeOf = Option.map((check: { readonly at: number }) => check.at);
 
         const list = Effect.gen(function* () {
           const { checkModelUpdates } = yield* settings.get;
           return yield* compared({
             guesses: false,
             due: (repo, now) =>
-              checkModelUpdates && older(repo.read, freshMs, now) && older(repo.failed, failedMs, now),
+              checkModelUpdates &&
+              isCheckDue({
+                last: { answered: timeOf(repo.read), failed: timeOf(repo.failed) },
+                freshMs,
+                failedMs,
+                now,
+              }),
           });
         }).pipe(Effect.withSpan('ModelUpdates.list'));
 
@@ -424,5 +427,5 @@ export class ModelUpdates extends Context.Service<
       }),
     );
 
-  static readonly layer = ModelUpdates.layerWith({ fresh: FRESH, failed: FAILED });
+  static readonly layer = ModelUpdates.layerWith({ fresh: CHECK_FRESH, failed: CHECK_FAILED });
 }

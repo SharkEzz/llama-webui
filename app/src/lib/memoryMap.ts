@@ -1,7 +1,7 @@
 import type { MemoryMap, ServerState } from '@llama-webui/shared';
 import { create } from 'zustand';
 import { call as webCall } from './api';
-import { onWs, useWs, type WsStatus } from './ws';
+import { onWs, readWhileShown, useWs, type WsLike } from './ws';
 
 interface MemoryMapState {
   /** What the buffers of the loaded model hold; null when no model is loaded. */
@@ -10,14 +10,6 @@ interface MemoryMapState {
   loaded: boolean;
   /** The last read failed. */
   error: boolean;
-}
-
-/** What the store follows of the push channel: its status (the web's `useWs`, or a store of a test). */
-interface WsLike {
-  getState: () => { readonly status: WsStatus };
-  subscribe: (
-    listener: (state: { readonly status: WsStatus }, prev: { readonly status: WsStatus }) => void,
-  ) => () => void;
 }
 
 /** The calls and the channel the store uses: the web's, or in a test a fake `fetch` and a store of its own. */
@@ -57,19 +49,8 @@ export const makeMemoryMap = ({ call, ws }: MemoryMapDeps) => {
     void refresh();
   };
 
-  /** Reads the map at once, or when the channel opens while it connects; then on each reconnect, until stopped. */
-  const watch = (): (() => void) => {
-    let read = false;
-    const readNow = () => {
-      read = true;
-      void refresh();
-    };
-    if (ws.getState().status !== 'connecting') readNow();
-    return ws.subscribe((s, prev) => {
-      if (s.status === 'open' && prev.status !== 'open') readNow();
-      else if (s.status === 'closed' && !read) readNow();
-    });
-  };
+  /** Reads the map while a page shows it (`readWhileShown`); the returned function stops. */
+  const watch = (): (() => void) => readWhileShown(ws, () => void refresh());
 
   return { store, refresh, receiveServer, watch };
 };

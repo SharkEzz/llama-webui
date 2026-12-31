@@ -12,6 +12,7 @@ import {
   flagNameOf,
   flagOf,
   flagSuggestions,
+  isFlag,
   parseHelp,
   unknownFlags,
   valuesOf,
@@ -156,6 +157,12 @@ describe('complete', () => {
   test('no match', () => {
     expect(complete(catalog, '--zzz')).toStrictEqual({ insert: '', candidates: [] });
   });
+});
+
+test('isFlag tells a flag from a value that starts with a dash', () => {
+  for (const flag of ['-c', '--numa', '--ctx-size=8192', '-ngl', '---ctx-size', '--'])
+    expect(isFlag(flag), flag).toBe(true);
+  for (const value of ['-1', '-0.5', '-.5', '-', '', '0', 'a-b', '1,-1']) expect(isFlag(value), value).toBe(false);
 });
 
 describe('unknownFlags', () => {

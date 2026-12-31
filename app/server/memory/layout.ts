@@ -1,4 +1,5 @@
 import {
+  EXPERT_TENSORS,
   type BenchParams,
   bufferBytes,
   type CacheKind,
@@ -23,7 +24,6 @@ import {
 import { Array as Arr, Number as Num, Option, Order, Predicate, String as Str } from 'effect';
 import { tensorTypeName } from '../models/ggml.ts';
 import type { ModelInfo } from '../models/gguf.ts';
-import { EXPERTS } from '../models/sizes.ts';
 import {
   holdsKv,
   isInputTensor,
@@ -157,8 +157,8 @@ const rulesOf = ({ args, launch }: LayoutInput): ReadonlyArray<Rule> => [
         }),
       );
     if (Arr.contains(['-cmoe', '--cpu-moe'], flag))
-      return [{ matches: (name) => EXPERTS.test(name), device: HOST_MEMORY }];
-    if (Arr.contains(['-ncmoe', '--n-cpu-moe'], flag)) return firstInRam(value, EXPERTS);
+      return [{ matches: (name) => EXPERT_TENSORS.test(name), device: HOST_MEMORY }];
+    if (Arr.contains(['-ncmoe', '--n-cpu-moe'], flag)) return firstInRam(value, EXPERT_TENSORS);
     return Arr.contains(['-ncffn', '--n-cpu-ffn'], flag) ? firstInRam(value, DENSE_FFN) : [];
   }),
   ...Arr.flatMap(launch.rules, ruleOf),

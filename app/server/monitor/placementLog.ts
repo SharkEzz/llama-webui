@@ -1,11 +1,15 @@
 import {
-  LAUNCH_LOG_PREFIX,
+  FIT_DONE,
+  FIT_START,
+  lastLaunch,
+  LAYERS_OFFLOADED,
   type LogLine,
   MiB,
   type ModelPlacement,
   P2P_LOG_LINE,
   type P2pStatus,
   type PlacementBuffer,
+  USING_DEVICE,
 } from '@llama-webui/shared';
 import { Array as Arr, Number as Num, Option, String as Str } from 'effect';
 
@@ -16,13 +20,8 @@ import { Array as Arr, Number as Num, Option, String as Str } from 'effect';
  * `-lv 4` to a profile that sets no verbosity.
  */
 
-/** The line llama-webui writes before each launch: the placement is read from the lines after the last one. */
-export const LAUNCH_MARK = LAUNCH_LOG_PREFIX;
-
 /** Optional llama.cpp prefix (“0.11.852.017 I”), kept in `LogLine.text`. */
 const PREFIX = /^(?:\d+\.\d+(?:\.\d+)*\s+[IWEDT]\s+)?/;
-const USING = /using device (\S+) \(.*\) \(([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f])\)/i;
-const LAYERS = /offloaded (\d+)\/(\d+) layers to GPU/;
 /**
  * The buffers of a device, sorted as llama.cpp's own memory breakdown does. `RS`: state of a hybrid model's recurrent
  * layers (Mamba, DeltaNet…), the equivalent of their KV cache; `rotation`: tables of a quantized cache. The `output`
@@ -48,8 +47,6 @@ const MMPROJ = /^(?:clip\w*|(?:reserve|alloc)_compute_meta):/;
  * load the model without allocating (layers, 0 MiB buffers, contexts, then the draft or the MTP): at -lv 5, their lines
  * come out in between and are not the real load.
  */
-const FIT_START = 'fitting params to device memory ...';
-const FIT_DONE = 'common_fit_params: fitting params to free memory took';
 /** One device of the Meta device that -sm tensor creates: its buffers are logged as `Meta()`, at their largest. */
 const META_MEMBER = /llama_prepare_model_devices: - device \d+: (\S+)/;
 const META = 'Meta(';
@@ -152,10 +149,7 @@ const group = (match: RegExpExecArray, i: number): string => match[i] ?? '';
  * The fitting probes (-fit, visible at -lv 5) come before the load: they are skipped.
  */
 export const parseLoad = (lines: ReadonlyArray<LogLine>): ParsedLoad | null =>
-  Arr.findLastIndex(lines, (line) => Str.startsWith(LAUNCH_MARK)(line.text)).pipe(
-    Option.flatMap((start) => Option.map(Arr.get(lines, start), (launch) => loadAt(lines, start, launch))),
-    Option.getOrNull,
-  );
+  lastLaunch(lines).pipe(Option.map(loadOf), Option.getOrNull);
 
 /** The placement of `parseLoad`, on its own. */
 export const parsePlacement = (lines: ReadonlyArray<LogLine>): ModelPlacement | null =>
@@ -163,22 +157,26 @@ export const parsePlacement = (lines: ReadonlyArray<LogLine>): ModelPlacement | 
 
 /** Device → PCI busId map from the last launch in `lines` (“using device” and NCCL rank lines). */
 export const parseBusIds = (lines: ReadonlyArray<LogLine>): ReadonlyMap<string, string> =>
-  Arr.findLastIndex(lines, (line) => Str.startsWith(LAUNCH_MARK)(line.text)).pipe(
-    Option.map((start) => {
-      const after = Arr.drop(lines, start + 1);
+  lastLaunch(lines).pipe(
+    Option.map(({ after }) => {
       const busIds = ncclBusIds(after);
       for (const line of after) {
         const body = Str.replace(PREFIX, '')(line.text);
-        const using = USING.exec(body);
-        if (using !== null) busIds.set(group(using, 1), Str.toLowerCase(group(using, 2)));
+        const using = USING_DEVICE.exec(body);
+        if (using?.[2] !== undefined) busIds.set(group(using, 1), Str.toLowerCase(using[2]));
       }
       return busIds;
     }),
     Option.getOrElse((): ReadonlyMap<string, string> => new Map()),
   );
 
-const loadAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLine): ParsedLoad => {
-  const after = Arr.drop(lines, start + 1);
+const loadOf = ({
+  launch,
+  after,
+}: {
+  readonly launch: LogLine;
+  readonly after: ReadonlyArray<LogLine>;
+}): ParsedLoad => {
   const busIds = ncclBusIds(after);
   const buffers = new Map<string, Tally>();
   let layers: ModelPlacement['layers'] = null;
@@ -230,12 +228,12 @@ const loadAt = (lines: ReadonlyArray<LogLine>, start: number, launch: LogLine): 
       if (!Arr.contains(metaMembers, device)) metaMembers.push(device);
       continue;
     }
-    const using = USING.exec(body);
+    const using = USING_DEVICE.exec(body);
     if (using !== null) {
-      busIds.set(group(using, 1), Str.toLowerCase(group(using, 2)));
+      if (using[2] !== undefined) busIds.set(group(using, 1), Str.toLowerCase(using[2]));
       continue;
     }
-    const offloaded = LAYERS.exec(body);
+    const offloaded = LAYERS_OFFLOADED.exec(body);
     if (offloaded !== null) {
       if (loaded) break;
       if (layers !== null) {

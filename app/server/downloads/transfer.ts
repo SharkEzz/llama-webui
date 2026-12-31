@@ -14,15 +14,15 @@ import {
   Ref,
   Schema,
   type Scope,
-  String as Str,
   Stream,
 } from 'effect';
 import { dual } from 'effect/Function';
-import { HttpClientRequest, type HttpClientResponse } from 'effect/http';
+import type { HttpClientResponse } from 'effect/http';
 import { type HubError, hubError, reasonOf } from '../hf/HfClient.ts';
 import { HfHttp } from '../hf/HfHttp.ts';
 import { fileDest, partPath, sizeOf } from '../hf/paths.ts';
-import { hfEndpoint, hfToken, hubHeaders } from '../hf/token.ts';
+import { getFile, resolveUrl } from '../hf/resolveFile.ts';
+import { hfEndpoint, hfToken } from '../hf/token.ts';
 import { ModelSourcesRepo } from '../models/ModelSourcesRepo.ts';
 import { DownloadMetrics } from '../runtime/Metrics.ts';
 import { ServerLock } from '../runtime/ServerLock.ts';
@@ -44,9 +44,6 @@ export const STALL: Duration.Input = '60 seconds';
 
 /** The time between two looks at whether the benchmark that holds an update back has ended. */
 const BENCH_POLL: Duration.Input = '1 second';
-
-/** How many redirects an attempt follows (the Hub's `resolve` answers one, to the CDN): the next one fails it. */
-const MAX_REDIRECTS = 6;
 
 /** What a transfer tells of its progress: the phase, the file it is on, the bytes of the item written so far. */
 export interface TransferProgress {
@@ -216,42 +213,29 @@ export const transferWith = (options: {
         Effect.gen(function* () {
           const { token } = yield* hfToken.pipe(Effect.provideService(FileSystem.FileSystem, fs));
           const endpoint = yield* hfEndpoint;
-          const origin = Option.map(Option.fromNullishOr(URL.parse(endpoint)), (url) => url.origin);
-          const range: Record<string, string> = offset > 0 ? { range: `bytes=${offset}-` } : {};
-          const segments = Arr.join(Arr.map(Str.split(file.path, '/'), encodeURIComponent), '/');
-          let url = `${endpoint}/${item.repo}/resolve/${item.revision}/${segments}`;
-          for (let hops = 0; ; hops++) {
-            const onEndpoint = Option.exists(origin, (o) => URL.parse(url)?.origin === o);
-            const headers = { ...hubHeaders(onEndpoint ? token : null), ...range };
-            const response = yield* http
-              .execute(HttpClientRequest.get(url, { headers }))
-              .pipe(Effect.mapError((error) => error.pipe(reasonOf, unreachable)));
-            const location = response.headers.location;
-            if (response.status >= 300 && response.status < 400 && location !== undefined) {
-              if (hops === MAX_REDIRECTS) {
-                return yield* TransferFailed.make({
-                  message: 'Too many redirects from Hugging Face',
-                  code: 'hf-unreachable',
-                  status: 502,
-                });
-              }
-              const next = URL.parse(location, url);
-              if (next === null) return yield* unreachable(`invalid redirect to ${location}`);
-              url = next.href;
-              continue;
-            }
-            if (response.status === 200 || response.status === 206) return response;
-            if (response.status === 416) {
-              yield* remove(part);
-              return yield* Retryable.make({ message: `${file.path}: range not satisfiable` });
-            }
-            const error = hubError(response, { repo: item.repo, hasToken: token !== null });
-            // A 429 is the Hub's `HfRateLimited`.
-            if (error._tag === 'HfRateLimited' || response.status === 408 || response.status >= 500) {
-              return yield* Retryable.make({ message: error.message });
-            }
-            return yield* refused(error);
+          const response = yield* getFile({
+            url: resolveUrl({ endpoint, repo: item.repo, revision: item.revision, path: file.path }),
+            endpoint,
+            token,
+            range: offset > 0 ? `bytes=${offset}-` : undefined,
+          }).pipe(
+            Effect.provideService(HfHttp, http),
+            Effect.catchTags({
+              HfUnreachable: ({ message }) => Retryable.make({ message }),
+              TooManyRedirects: ({ message }) => TransferFailed.make({ message, code: 'hf-unreachable', status: 502 }),
+            }),
+          );
+          if (response.status === 200 || response.status === 206) return response;
+          if (response.status === 416) {
+            yield* remove(part);
+            return yield* Retryable.make({ message: `${file.path}: range not satisfiable` });
           }
+          const error = hubError(response, { repo: item.repo, hasToken: token !== null });
+          // A 429 is the Hub's `HfRateLimited`.
+          if (error._tag === 'HfRateLimited' || response.status === 408 || response.status >= 500) {
+            return yield* Retryable.make({ message: error.message });
+          }
+          return yield* refused(error);
         });
 
       /** The body of `file` from `offset`, appended to `part` (or written from zero) and to `hash`, which follows it. */

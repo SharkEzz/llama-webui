@@ -1,17 +1,9 @@
 import { EMPTY_LOG_VIEW, type LogLine, type LogView, mergeLogs, onBoot } from '@llama-webui/shared';
 import { create } from 'zustand';
 import { call as webCall } from './api';
-import { onWs, useWs, type WsStatus } from './ws';
+import { onOpen, onWs, useWs, type WsLike } from './ws';
 
 const MAX_LINES = 10_000;
-
-/** What the store follows of the push channel: its status (the web's `useWs`, or a store of a test). */
-interface WsLike {
-  getState: () => { readonly status: WsStatus };
-  subscribe: (
-    listener: (state: { readonly status: WsStatus }, prev: { readonly status: WsStatus }) => void,
-  ) => () => void;
-}
 
 /** The calls and the channel the store uses: the web's, or in a test a fake `fetch` and a store of its own. */
 export interface LogsDeps {
@@ -62,9 +54,7 @@ export const makeLogs = ({ call, ws }: LogsDeps) => {
     if (following) return;
     following = true;
     if (ws.getState().status === 'open') void replay();
-    ws.subscribe((s, prev) => {
-      if (s.status === 'open' && prev.status !== 'open') void replay();
-    });
+    onOpen(ws, () => void replay());
   };
 
   return { store, hello, lines, follow };

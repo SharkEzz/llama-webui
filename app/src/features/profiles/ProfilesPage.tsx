@@ -1,4 +1,4 @@
-import { profileModelPath, type Settings } from '@llama-webui/shared';
+import { fileName, profileModelPath, type Settings } from '@llama-webui/shared';
 import { Download, Plus, SlidersHorizontal, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -16,8 +16,6 @@ import { stem } from '@/lib/stem';
 import { cn } from '@/lib/utils';
 import type { Draft } from './draft';
 import { ProfileForm } from './ProfileForm';
-
-const basename = (p: string) => p.split('/').pop() ?? p;
 
 export function ProfilesPage() {
   const { profiles, loaded, reload } = useProfiles();
@@ -152,7 +150,7 @@ export function ProfilesPage() {
                     )}
                   </span>
                   <span className="w-full truncate font-mono text-[0.7rem] font-normal text-muted-foreground">
-                    {basename(p.model)}
+                    {fileName(p.model)}
                   </span>
                 </Button>
               );
