@@ -1,5 +1,5 @@
 import type { GpuP2pStatus, GpuPeer, GpuReading } from '@llama-webui/shared';
-import { Array as Arr, Number as Num, Record } from 'effect';
+import { Array as Arr, Number as Num, Option, Record } from 'effect';
 import { dual } from 'effect/Function';
 import { type GpuNeeds, gpuSkipped, identityReading, normalizeBusId } from '../gpu.ts';
 import type { NvmlProc, NvmlSnapshot, NvmlSystem } from './protocol.ts';
@@ -43,7 +43,9 @@ const P2P_STATUS: ReadonlyArray<GpuP2pStatus> = [
 /**
  * How long the PCIe throughput read is kept. Each counter blocks about 20 ms per card in the driver (rx and tx: about
  * 40 ms of wall and 2 to 5 ms of CPU per card), and what shows it does not need it every second: the System page's GPU
- * card, the Topology page's link streaks and the monitor's `pcieRx`/`pcieTx` history hold it for up to this long.
+ * card, the Topology page's link streaks and the monitor's `pcieRx`/`pcieTx` history hold it for up to this long. The
+ * link is read with it and kept as long (`pcieRateGen`, `pcieRateWidth`), beside the link of each sample: an idle card
+ * slows its link down, and the throughput of a transfer that just ended must not be set against that slower link.
  */
 export const PCIE_THROUGHPUT_PERIOD_MS = 5_000;
 
@@ -178,12 +180,17 @@ export const nvmlReader: {
     pcieWidthMax: once(() => answerU32(lib.nvmlDeviceGetMaxPcieLinkWidth(h, u32))),
     powerDefaultLimitW: once(() => answerU32(lib.nvmlDeviceGetPowerManagementDefaultLimit(h, u32), 1, 1000)),
     slow: {
-      pcieRxBps: every(PCIE_THROUGHPUT_PERIOD_MS, () =>
-        answerU32(lib.nvmlDeviceGetPcieThroughput(h, PCIE_RX, u32), 1024),
-      ),
-      pcieTxBps: every(PCIE_THROUGHPUT_PERIOD_MS, () =>
-        answerU32(lib.nvmlDeviceGetPcieThroughput(h, PCIE_TX, u32), 1024),
-      ),
+      pcie: every(PCIE_THROUGHPUT_PERIOD_MS, () => {
+        const rx = answerU32(lib.nvmlDeviceGetPcieThroughput(h, PCIE_RX, u32), 1024);
+        const tx = answerU32(lib.nvmlDeviceGetPcieThroughput(h, PCIE_TX, u32), 1024);
+        const gen = answerU32(lib.nvmlDeviceGetCurrPcieLinkGeneration(h, u32));
+        const width = answerU32(lib.nvmlDeviceGetCurrPcieLinkWidth(h, u32));
+        const failed = Arr.findFirst([rx, tx, gen, width], ({ rc }) => rc !== SUCCESS && rc !== NOT_SUPPORTED);
+        return {
+          rc: Option.match(failed, { onNone: () => SUCCESS, onSome: ({ rc }) => rc }),
+          value: { rxBps: rx.value, txBps: tx.value, gen: gen.value, width: width.value },
+        };
+      }),
       powerLimitW: every(LIMITS_PERIOD_MS, () => answerU32(lib.nvmlDeviceGetPowerManagementLimit(h, u32), 1, 1000)),
       persistence: every(LIMITS_PERIOD_MS, () => answerU32(lib.nvmlDeviceGetPersistenceMode(h, u32))),
     },
@@ -263,6 +270,7 @@ export const nvmlReader: {
       const memOk = lib.nvmlDeviceGetMemoryInfo_v2(h, mem) === SUCCESS; // unknown VRAM reads as 0, the GPU stays listed
       const utilOk = lib.nvmlDeviceGetUtilizationRates(h, util) === SUCCESS;
       const persistence = slow.persistence.at(nowMs);
+      const pcie = slow.pcie.at(nowMs);
       const p2p = readPeers(index, needs);
 
       gpus.push({
@@ -287,8 +295,10 @@ export const nvmlReader: {
         pcieWidth: readU32(lib.nvmlDeviceGetCurrPcieLinkWidth(h, u32)),
         pcieGenMax: card.pcieGenMax(),
         pcieWidthMax: card.pcieWidthMax(),
-        pcieRxBps: slow.pcieRxBps.at(nowMs),
-        pcieTxBps: slow.pcieTxBps.at(nowMs),
+        pcieRxBps: pcie.rxBps,
+        pcieTxBps: pcie.txBps,
+        pcieRateGen: pcie.gen,
+        pcieRateWidth: pcie.width,
         ...(Arr.isArrayNonEmpty(p2p) ? { p2p } : {}),
       });
       readProcs(h, key, procs);

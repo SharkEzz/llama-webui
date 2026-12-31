@@ -56,7 +56,8 @@ const DRM_NODE = /^(card|renderD)\d+$/;
  * of every `/proc/<pid>/fd/N` link (one `readlink`, no file opened) and the fdinfo only of a descriptor open on a DRM
  * node (`card<N>`, `renderD<N>`) that is not in `skipNodes` (a hidden or suspended card): a process holds tens of
  * descriptors and a few of them on a card. The links are read again on every tick, never kept: a number closed then
- * opened again between two ticks may point elsewhere.
+ * opened again between two ticks may point elsewhere. None when the descriptors may not be read: the process belongs to
+ * another user, and what it holds is unknown. A process that is gone holds nothing.
  */
 export const readProcAmdVram = Effect.fn('amdgpu.readProcAmdVram')(function* (
   pid: number,
@@ -66,13 +67,17 @@ export const readProcAmdVram = Effect.fn('amdgpu.readProcAmdVram')(function* (
   const path = yield* Path.Path;
   const procRoot = options.procRoot ?? '/proc';
   const dir = path.join(procRoot, String(pid));
-  const entries = yield* fs
-    .readDirectory(path.join(dir, 'fd'))
-    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  const entries = yield* fs.readDirectory(path.join(dir, 'fd')).pipe(
+    Effect.asSome,
+    Effect.catch((e) =>
+      Effect.succeed(e.reason._tag === 'PermissionDenied' ? Option.none() : Option.some(Arr.empty<string>())),
+    ),
+  );
+  if (Option.isNone(entries)) return Option.none();
   const seen = new Set<string>();
   const perCard = new Map<string, number>();
   yield* Effect.forEach(
-    entries,
+    entries.value,
     (entry) =>
       Effect.gen(function* () {
         const target = yield* fs.readLink(path.join(dir, 'fd', entry)).pipe(Effect.option);
@@ -91,7 +96,7 @@ export const readProcAmdVram = Effect.fn('amdgpu.readProcAmdVram')(function* (
       }),
     { concurrency: 'unbounded' },
   );
-  return perCard;
+  return Option.some(perCard);
 });
 
 /** The cards of `/sys/class/drm` whose vendor is AMD, with their name, DRM nodes and slot link. */

@@ -135,6 +135,24 @@ export function requestDelta(prev: Map<string, number>, cur: Map<string, number>
   };
 }
 
+/**
+ * `d` with the cached tokens counted for its prompt, and those still waiting for one. llama.cpp counts the cached
+ * tokens when a prompt starts and the prompt's own when it ends: with a tick in between, the first delta holds
+ * cached tokens alone. They wait (`waiting`) for the delta that brings the prompt.
+ */
+export function withCachedTokens(
+  d: RequestRecord | null,
+  cached: { waiting: number; prev: Map<string, number>; cur: Map<string, number> },
+): { delta: RequestRecord | null; waiting: number } {
+  const total =
+    cached.waiting +
+    Math.max(0, m0(cached.cur, 'prompt_tokens_cached_total') - m0(cached.prev, 'prompt_tokens_cached_total'));
+  if (d === null) return { delta: null, waiting: total };
+  return d.promptTokens > 0
+    ? { delta: { ...d, cachedTokens: total }, waiting: 0 }
+    : { delta: { ...d, cachedTokens: 0 }, waiting: total };
+}
+
 /** Newest first. Same split as mergeRequestStats: a prompt delta opens a request, a generation-only delta completes it. */
 export function foldRecent(list: RequestRecord[], d: RequestRecord | null, max = 40): RequestRecord[] {
   if (!d) return list;

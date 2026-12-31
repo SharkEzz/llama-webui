@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { Effect, FileSystem, Option, Path } from 'effect';
+import { Effect, FileSystem, Option, Path, String as Str } from 'effect';
 import { TestClock } from 'effect/testing';
 import { devMajorMinor, makeDiskSampler, physicalDisks, resolveModelDisk } from './disk.ts';
 import { makeProcSampler, parseHeld } from './proc.ts';
@@ -41,6 +41,34 @@ layer(NodeServices.layer)('machine samplers', (it) => {
         assert.closeTo(second.cpuPct, 12.5, 1e-9);
         assert.closeTo(second.corePct[0] ?? -1, (100 * 140) / 190, 1e-9);
         assert.closeTo(second.corePct[1] ?? -1, (100 * 10) / 760, 1e-9);
+      }),
+    ),
+  );
+
+  it.effect('the system sampler keeps the number of each core when one is offline', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { proc, sys, path } = yield* tmp;
+        const system = yield* makeSystemSampler({ procRoot: proc, sysRoot: sys });
+        const freq = (core: number) => path.join(sys, `devices/system/cpu/cpu${core}/cpufreq/scaling_cur_freq`);
+        yield* Effect.all([write(freq(0), '1000000\n'), write(freq(1), '5000000\n'), write(freq(2), '3000000\n')]);
+        const online = stat(100, 900, [50, 450], [50, 450]);
+        yield* write(path.join(proc, 'stat'), online);
+        const all = yield* system.sample;
+        assert.isUndefined(all.coreIds);
+        // Core 1 goes offline, core 2 comes up: neither is read against the other.
+        const line = (user: number, idle: number) => `cpu2 ${user} 0 0 ${idle} 0 0 0 0 0 0`;
+        const two = (user: number, idle: number) =>
+          Str.replace(/cpu1 .*/, line(user, idle))(stat(200, 1600, [190, 500], [0, 0]));
+        yield* write(path.join(proc, 'stat'), two(500, 500));
+        const second = yield* system.sample;
+        assert.deepStrictEqual(second.coreIds, [0, 2]);
+        assert.closeTo(second.corePct[0] ?? -1, (100 * 140) / 190, 1e-9);
+        assert.strictEqual(second.corePct[1], 0);
+        assert.strictEqual(second.freqMhz, 2000);
+        yield* write(path.join(proc, 'stat'), two(530, 570));
+        const third = yield* system.sample;
+        assert.strictEqual(third.corePct[1], 30);
       }),
     ),
   );

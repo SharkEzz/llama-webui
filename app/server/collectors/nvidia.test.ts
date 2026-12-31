@@ -120,6 +120,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('nvidia-smi', (it) => {
         powerW: 49.86,
       });
       assert.isNull(Option.getOrThrow(parseNvidiaGpuLine(Str.replace('49.86', '[N/A]')(LINE))).powerW);
+      const unknown = Option.getOrThrow(parseNvidiaGpuLine(Str.replace('5895, 16303', '[N/A], [N/A]')(LINE)));
+      assert.deepStrictEqual([unknown.key, unknown.vramUsedBytes, unknown.vramTotalBytes], [CARD, 0, 0]);
       assert.isTrue(Option.isNone(parseNvidiaGpuLine('garbage')));
     }),
   );

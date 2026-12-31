@@ -200,7 +200,8 @@ with the host, which would otherwise leave streaks running all the time. The det
 ### A link near its limit
 
 Each direction of a PCIe link has the full capacity of the link in its current state (a link that slowed down to Gen1
-saturates much sooner than at its maximum). When the busier direction reaches 25% of that capacity, the label adds
+saturates much sooner than at its maximum). NVIDIA traffic is compared with the link as it was when the traffic was
+read. When the busier direction reaches 25% of that capacity, the label adds
 the percentage, such as **87% of capacity**. The link, its streaks and that line turn amber from 70% and red from 90%.
 
 This mostly shows while a model loads: reading it from an NVMe drive and sending it to the GPUs can fill a link.

@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node';
 import { assert, layer } from '@effect/vitest';
-import { Array as Arr, Effect, FileSystem, Layer, Option, Path, Record, String as Str } from 'effect';
+import { Array as Arr, Effect, FileSystem, Layer, Option, Path, PlatformError, Record, String as Str } from 'effect';
 import { PciIds } from '../hardware/PciIds.ts';
 import {
   type AmdCard,
@@ -44,6 +44,10 @@ const tmp = Effect.fnUntraced(function* (prefix: string) {
   const fs = yield* FileSystem.FileSystem;
   return yield* fs.makeTempDirectoryScoped({ prefix });
 });
+
+/** The VRAM per card of a process whose descriptors may be read. */
+const vramOf = (...args: Parameters<typeof readProcAmdVram>) =>
+  readProcAmdVram(...args).pipe(Effect.map(Option.getOrThrow));
 
 const drmTree = Effect.fn('drmTree')(function* (full: boolean = false) {
   const path = yield* Path.Path;
@@ -197,10 +201,10 @@ layer(NO_IDS)('amdgpu', (it) => {
         yield* link('/dev/dri/card2', path.join(fd, '98'));
         yield* write(path.join(dir, '3'), 'pos: 0\n');
         yield* link('/dev/dri/renderD129', path.join(fd, '3'));
-        const m = yield* readProcAmdVram(123, { procRoot: root, skipNodes: new Set() });
+        const m = yield* vramOf(123, { procRoot: root, skipNodes: new Set() });
         assert.strictEqual(m.get('amd:0000:08:00.0'), 6146240 * 1024);
         assert.strictEqual(m.get('amd:0000:0d:00.0'), 32 * 1024);
-        assert.strictEqual((yield* readProcAmdVram(999, { procRoot: root, skipNodes: new Set() })).size, 0);
+        assert.strictEqual((yield* vramOf(999, { procRoot: root, skipNodes: new Set() })).size, 0);
       }),
     ),
   );
@@ -422,6 +426,23 @@ layer(NO_IDS)('amdgpu', (it) => {
     ),
   );
 
+  it.effect("readProcAmdVram tells another user's process from one that holds nothing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const denied = (method: string) => (file: string) =>
+        Effect.fail(
+          PlatformError.systemError({ _tag: 'PermissionDenied', module: 'FileSystem', method, pathOrDescriptor: file }),
+        );
+      const read = readProcAmdVram(1, { procRoot: '/nowhere', skipNodes: new Set() });
+      const gone = yield* read;
+      assert.isTrue(Option.isSome(gone));
+      const unknown = yield* read.pipe(
+        Effect.provideService(FileSystem.FileSystem, { ...fs, readDirectory: denied('readDirectory') }),
+      );
+      assert.isTrue(Option.isNone(unknown));
+    }),
+  );
+
   it.effect('readProcAmdVram skips fds on cards not to read (hidden or suspended), without opening their fdinfo', () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -436,7 +457,7 @@ layer(NO_IDS)('amdgpu', (it) => {
         yield* write(path.join(fdinfo, '98'), igpuText);
         yield* link('/dev/dri/renderD128', path.join(fd, '96'));
         yield* link('/dev/dri/renderD129', path.join(fd, '98'));
-        const m = yield* readProcAmdVram(123, { procRoot: root, skipNodes: new Set(['card2', 'renderD129']) });
+        const m = yield* vramOf(123, { procRoot: root, skipNodes: new Set(['card2', 'renderD129']) });
         assert.strictEqual(m.get('amd:0000:08:00.0'), 6146240 * 1024);
         assert.isFalse(m.has('amd:0000:0d:00.0'));
       }),
@@ -458,7 +479,7 @@ layer(NO_IDS)('amdgpu', (it) => {
         yield* link('/models/qwen.gguf', path.join(fd, '5'));
         // A descriptor closed between the listing and its link: its fdinfo is left alone.
         yield* write(path.join(fdinfo, '6'), vramText);
-        const read = readProcAmdVram(123, { procRoot: root, skipNodes: new Set() });
+        const read = vramOf(123, { procRoot: root, skipNodes: new Set() });
         assert.strictEqual((yield* read).size, 0);
         // Number 5 closed, then opened again on a card: seen on the next read.
         yield* fs.remove(path.join(fd, '5'));

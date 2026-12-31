@@ -12,6 +12,7 @@ import {
   parsePrometheus,
   parseSlots,
   requestDelta,
+  withCachedTokens,
   specStats,
 } from './metrics.ts';
 
@@ -211,6 +212,26 @@ describe('context usage and recent requests', () => {
       genTps: 5,
       specAccept: 0.5,
     });
+  });
+
+  test('withCachedTokens keeps the cached tokens counted before the end of their prompt', () => {
+    const m = (prompt: number, cached: number, gen = 0) =>
+      new Map([
+        ['llamacpp:prompt_tokens_total', prompt],
+        ['llamacpp:prompt_tokens_cached_total', cached],
+        ['llamacpp:tokens_predicted_total', gen],
+      ]);
+    const tick = (waiting: number, prev: Map<string, number>, cur: Map<string, number>) =>
+      withCachedTokens(requestDelta(prev, cur, 1), { waiting, prev, cur });
+    const started = tick(0, m(0, 0), m(0, 20_000));
+    expect(started).toStrictEqual({ delta: null, waiting: 20_000 });
+    // The end of another request's generation does not take them.
+    const other = tick(started.waiting, m(0, 20_000), m(0, 20_000, 5));
+    expect(other).toMatchObject({ delta: { genTokens: 5, cachedTokens: 0 }, waiting: 20_000 });
+    const ended = tick(other.waiting, m(0, 20_000, 5), m(300, 20_000, 5));
+    expect(ended).toMatchObject({ delta: { promptTokens: 300, cachedTokens: 20_000 }, waiting: 0 });
+    // Both in one tick.
+    expect(tick(0, m(0, 0), m(300, 20_000)).delta?.cachedTokens).toBe(20_000);
   });
 
   test('foldRecent starts on prompt deltas and completes on generation-only deltas', () => {

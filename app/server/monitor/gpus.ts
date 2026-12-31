@@ -1,5 +1,5 @@
 import type { GpuReading, GpuSample } from '@llama-webui/shared';
-import { Array as Arr, Effect, Order } from 'effect';
+import { Array as Arr, Effect, Option, Order } from 'effect';
 import type { AmdCard } from '../collectors/amdgpu.ts';
 import { hiddenAmdReading, suspendedAmdReading } from '../collectors/amdgpu.ts';
 import type { Collectors } from '../collectors/Collectors.ts';
@@ -44,21 +44,26 @@ export const collectGpus = Effect.fn('Monitor.collectGpus')(function* (options: 
   );
   // After the AMD reads: they named the nodes to skip. Without an AMD card read, no VRAM of the process is shown on one.
   const amdRead = Arr.some(amdReadings, (g) => g.hidden !== true && g.suspended !== true);
-  const amdProc = pid === null || !amdRead ? new Map<string, number>() : yield* amd.procVram(pid, skipNodes);
+  const amdProc =
+    pid === null || !amdRead ? Option.some(new Map<string, number>()) : yield* amd.procVram(pid, skipNodes);
   const sample =
-    (procOn: (key: string) => ProcVram | undefined) =>
+    (procOn: (card: GpuReading) => ProcVram | undefined) =>
     (g: GpuReading): GpuSample => {
       if (gpuSkipped(needs, g.busId)) return { ...identityReading(g, 'hidden'), procVramBytes: 0 };
       if (g.suspended === true || g.hidden === true) return { ...g, procVramBytes: 0 };
-      const proc = procOn(g.key);
+      const proc = procOn(g);
       return {
         ...g,
         procVramBytes: proc?.bytes ?? 0,
         ...(proc?.upperBound === true ? { procVramUpperBound: true } : {}),
       };
     };
-  const onNvidia = (key: string) => nvidiaProc.get(key);
-  // amdgpu counts the process's own VRAM: always measured.
-  const onAmd = (key: string): ProcVram => ({ bytes: amdProc.get(key) ?? 0, upperBound: false });
+  const onNvidia = (g: GpuReading) => nvidiaProc.get(g.key);
+  // amdgpu counts the process's own VRAM. For a process of another user it is unknown: all the VRAM in use bounds it.
+  const onAmd = (g: GpuReading): ProcVram =>
+    Option.match(amdProc, {
+      onNone: () => ({ bytes: g.vramUsedBytes, upperBound: true }),
+      onSome: (perCard) => ({ bytes: perCard.get(g.key) ?? 0, upperBound: false }),
+    });
   return Arr.sort([...Arr.map(nvidiaReadings, sample(onNvidia)), ...Arr.map(amdReadings, sample(onAmd))], byBusId);
 });
