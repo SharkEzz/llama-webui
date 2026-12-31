@@ -7,7 +7,7 @@
 import type { Flag } from '../api/FlagsApi.ts';
 
 export interface FlagCatalog {
-  flags: Flag[];
+  flags: ReadonlyArray<Flag>;
   /** Every name of every flag. */
   byName: Map<string, Flag>;
 }
@@ -37,7 +37,7 @@ function namesAndValue(prefix: string): { names: string[]; value?: string } {
 }
 
 /** Catalogue rebuilt from the flag list (as the API sends it in JSON). */
-export function catalogFrom(flags: Flag[]): FlagCatalog {
+export function catalogFrom(flags: ReadonlyArray<Flag>): FlagCatalog {
   const byName = new Map<string, Flag>();
   for (const f of flags) for (const n of f.names) byName.set(n, f);
   return { flags, byName };

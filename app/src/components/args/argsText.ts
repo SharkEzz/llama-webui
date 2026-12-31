@@ -11,10 +11,13 @@ export function formatArgs(args: readonly string[]): string {
   return lines.map((l) => shellQuote(l)).join('\n');
 }
 
-/** Arguments of the typed text (line breaks separate like spaces), the rules of an `-ot` in one (`joinOverrides`). */
+/**
+ * Arguments of the typed or pasted text (line breaks separate like spaces, inside quotes too; a `\` at the end of a line
+ * is dropped), the rules of an `-ot` in one (`joinOverrides`).
+ */
 export function parseArgs(text: string): string[] | { error: string } {
-  const args = shellSplit(text.replaceAll(/\r?\n/g, ' '));
-  return Array.isArray(args) ? joinOverrides(args) : args;
+  const args = shellSplit(text);
+  return Array.isArray(args) ? joinOverrides(args.map((arg) => arg.replaceAll(/\r?\n/g, ' '))) : args;
 }
 
 /** The word under the cursor and its bounds; the previous word is used to find a value's flag. */

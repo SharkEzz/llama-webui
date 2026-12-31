@@ -1,4 +1,4 @@
-import { fileName, profileModelPath, type Settings } from '@llama-webui/shared';
+import { fileName, type Profile, profileModelPath, type Settings } from '@llama-webui/shared';
 import { Download, Plus, SlidersHorizontal, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -27,6 +27,10 @@ export function ProfilesPage() {
   useEffect(() => {
     void reload().catch((e: unknown) => toast.error(errorMessage(e)));
     call((api) => api.settings.get()).then(setSettings, () => {});
+    // A profile may have been saved in another tab meanwhile.
+    const onFocus = () => void reload().catch(() => {});
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [reload]);
 
   const creating = params.get('new') === '1';
@@ -51,7 +55,10 @@ export function ProfilesPage() {
     };
   }, [fromModel, models]);
   const requested = Number(params.get('id'));
-  const selected = creating ? null : (profiles.find((p) => p.id === requested) ?? profiles[0] ?? null);
+  // The profile with unsaved edits stays shown when a reload of the list moves it, or no longer has it.
+  const [edited, setEdited] = useState<Profile | null>(null);
+  const kept = edited && (profiles.find((p) => p.id === edited.id) ?? edited);
+  const selected = creating ? null : (profiles.find((p) => p.id === requested) ?? kept ?? profiles[0] ?? null);
   const select = (id: number | 'new') => setParams(id === 'new' ? { new: '1' } : { id: String(id) }, { replace: true });
 
   // Opened without a selection: the running profile, written once into the URL (a later start or stop must not
@@ -61,9 +68,9 @@ export function ProfilesPage() {
   useEffect(() => {
     if (preselected.current || !loaded || view === null) return;
     preselected.current = true;
-    if (params.has('id') || params.has('new') || runningId === null) return;
+    if (params.has('id') || params.has('new') || runningId === null || edited !== null) return;
     if (profiles.some((p) => p.id === runningId)) setParams({ id: String(runningId) }, { replace: true });
-  }, [loaded, view, params, runningId, profiles, setParams]);
+  }, [loaded, view, params, runningId, profiles, edited, setParams]);
 
   const onFile = async (file: File) => {
     let raw: unknown;
@@ -163,8 +170,12 @@ export function ProfilesPage() {
               initial={initial}
               profile={selected}
               settings={settings}
-              onSaved={(p) => void reload().then(() => select(p.id))}
-              onDeleted={() => void reload().then(() => setParams({}, { replace: true }))}
+              onEdited={setEdited}
+              onSaved={(p) => reload().then(() => select(p.id))}
+              onDeleted={() => {
+                setEdited(null);
+                void reload().then(() => setParams({}, { replace: true }));
+              }}
             />
           </GlassCard>
         </div>

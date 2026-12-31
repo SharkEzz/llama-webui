@@ -14,6 +14,11 @@ test('a variable that stands for a reserved flag is a mistake, as the flag is in
   expect(parseEnv('LLAMA_ARG_CTX_SIZE=4096')).toEqual({ LLAMA_ARG_CTX_SIZE: '4096' });
 });
 
+test('a command pasted from a model card, with a backslash at the end of its lines', () => {
+  expect(parseArgs('-c 4096 \\\n  -ngl 99 \\\n  --jinja')).toEqual(['-c', '4096', '-ngl', '99', '--jinja']);
+  expect(parseArgs('--chat-template "a\nb"')).toEqual(['--chat-template', 'a b']);
+});
+
 test('tensor overrides separated by commas are one argument, however they are spaced (#271)', () => {
   const args = ['-ot', 'blk\\.(1|2)\\.=CUDA0,exps=CPU', '-c', '4096'];
   for (const value of [
